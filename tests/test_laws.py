@@ -1368,3 +1368,176 @@ def test_plaw_max_uslm_zero_disables_bulk_archive_and_per_law_acquisition(tmp_pa
     assert row["uslm_outcome"] == "not_requested"
     assert row["law_text_outcome"] == "not_requested"
     assert _rows(sections) == []
+
+
+def _law_record(congress: int, number: int, *, law_type: str = "Public Law", bill_type: str = "HR", bill_number: int | None = None, update_date: str = "2025-04-07") -> dict[str, Any]:
+    bnum = number if bill_number is None else bill_number
+    return {
+        "congress": congress,
+        "type": bill_type,
+        "number": str(bnum),
+        "title": f"Act {congress}-{number}",
+        "originChamber": "House" if bill_type.upper().startswith("H") else "Senate",
+        "originChamberCode": "H" if bill_type.upper().startswith("H") else "S",
+        "latestAction": {"actionDate": "2014-11-26", "text": f"Became {law_type} No: {congress}-{number}."},
+        "updateDate": update_date,
+        "updateDateIncludingText": update_date,
+        "url": f"https://api.congress.gov/v3/bill/{congress}/{bill_type.lower()}/{bnum}?format=json",
+        "laws": [{"type": law_type, "number": f"{congress}-{number}"}],
+    }
+
+
+def test_list_laws_pools_unstable_page_boundaries_and_keeps_public_and_private_distinct():
+    """``law/{congress}`` ignores ``sort`` and repeats/skips bills across fixed 250-row pages (113th & 116th).
+
+    Planted negative control: single-pass ``walk_route`` sees ``len == declared == 296`` yet misses HR 3465
+    (law 113-251) because HR 1233 (law 113-187) repeats at offset 250. ``_list_laws`` uses
+    ``CongressListingReader.pooled``, which shifts page size to 237 and recovers every distinct law.
+    Public Law 115-1 and Private Law 115-1 also remain distinct by ``law_id``.
+    """
+    from spicy_docs.reading.paged_json import PagedJsonBudget
+    from spicy_docs.sources.congress.listing import LIST_ROUTES, CongressListingReader, list_route_url
+
+    from spicy_regs.transforms.build_laws import _list_laws
+    from spicy_regs.transforms.congress_walk import walk_route
+
+    population = [_law_record(113, i) for i in range(1, 297)]
+    population[186] = _law_record(113, 187, bill_number=1233)
+    population[250] = _law_record(113, 251, bill_number=3465)
+
+    seen_limits: list[tuple[int, int]] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        params = httpx.URL(request.url).params
+        limit = int(params.get("limit", "250"))
+        offset = int(params.get("offset", "0"))
+        seen_limits.append((limit, offset))
+        if limit == 250 and offset == 250:
+            # Mirror live Congress.gov 113th bug: repeat index 186 (HR 1233) and drop index 250 (HR 3465).
+            page = [population[186], *population[251:296]]
+        else:
+            page = population[offset : offset + limit]
+        next_offset = offset + len(page)
+        pagination: dict[str, Any] = {"count": len(population)}
+        if next_offset < len(population):
+            pagination["next"] = str(request.url.copy_set_param("offset", str(next_offset)))
+        payload = json.dumps({"bills": page, "pagination": pagination}).encode()
+        return httpx.Response(
+            200,
+            headers={"Content-Type": "application/json"},
+            stream=httpx.ByteStream(payload),
+        )
+
+    budget = PagedJsonBudget(max_requests=2, max_page_bytes=8 * 1024 * 1024, timeout_seconds=10.0, min_request_interval_seconds=0.0)
+    with CongressListingReader(budget=budget, api_key="test-key", transport=httpx.MockTransport(answer)) as reader:
+        # Planted negative control: single-pass walk_route silently drops 113-public-251 while matching count=296.
+        single = walk_route(
+            reader,
+            LIST_ROUTES["law"],
+            list_route_url(LIST_ROUTES["law"], congress=113, limit=250),
+            max_pages=20,
+            label="Laws control",
+        )
+        single_ids = {f"113-public-{entry['number'].split('-')[1]}" for rec in single.records for entry in rec["laws"]}
+        assert len(single.records) == 296
+        assert "113-public-251" not in single_ids
+
+        # Fix: _list_laws calls reader.pooled, sees duplicates on limit=250, shifts to limit=237, and recovers all 296.
+        listed = _list_laws(reader, (113,))
+        law_ids = [plain["law_id"] for _, _, plain in listed]
+        assert len(law_ids) == 296 and len(set(law_ids)) == 296
+        assert {"113-public-187", "113-public-251"} <= set(law_ids)
+        assert (237, 0) in seen_limits
+
+    # Public Law 115-1 and Private Law 115-1 keep distinct law_ids and deterministic ordering.
+    both_115 = [
+        _law_record(115, 1, law_type="Public Law", bill_number=39),
+        _law_record(115, 1, law_type="Private Law", bill_number=4641),
+    ]
+    listed_115 = _list_laws(StubListingReader({115: both_115}), (115,))
+    assert [plain["law_id"] for _, _, plain in listed_115] == ["115-public-1", "115-private-1"]
+
+
+def test_list_laws_journals_contract_refusal_and_fails_closed_on_incomplete_pool(tmp_path):
+    from spicy_docs.reading.paged_json import IncompleteWalkError
+
+    from spicy_regs.source_evidence import CaptureEvidence
+    from spicy_regs.transforms.build_laws import _list_laws
+
+    bad_congress_law = {
+        **_law_record(119, 10),
+        "laws": [{"type": "Public Law", "number": "118-99"}],
+    }
+    evidence = CaptureEvidence(tmp_path, "laws")
+    listed = _list_laws(StubListingReader({119: [LAW_119_1, bad_congress_law]}), (119,), evidence=evidence)
+    assert [plain["law_id"] for _, _, plain in listed] == ["119-public-1"]
+    (refused,) = [event for event in _journal(evidence) if event["event"] == "law-list-refused"]
+    assert (refused["congress"], refused["bill_type"], refused["bill_number"]) == (119, "hr", "10")
+    assert refused["law"] == {"type": "Public Law", "number": "118-99"}
+
+    class UnsettledReader:
+        def records(self, route, url, *, max_pages=100):
+            raise AssertionError("pooled reader must be used")
+
+        def pooled(self, route, url, *, key, version=None, max_pages=100):
+            raise IncompleteWalkError("law", declared=296, distinct=289, passes=4, restarted=0)
+
+    with pytest.raises(IncompleteWalkError):
+        _list_laws(UnsettledReader(), (113,))
+
+
+def test_table3_normalizes_legacy_page_spellings_and_preserves_nonmatching(tmp_path, scoped):
+    """Legacy HTML-page Table III rows (113th–118th) normalize to bulk spellings without refetching OLRC."""
+    seed(
+        tmp_path,
+        "table3_records",
+        [
+            {
+                "act_key": "113-1", "stated_key": "113\u20131", "seq": "0",
+                "congress": "113th Cong.", "act_date": "Jan. 6, 2013",
+                "statutes_at_large_volume": "127 Stat.", "record_volume": "127",
+                "usc_title": "42", "usc_section": "1983 nt",
+            },
+            {
+                "act_key": "114-2", "stated_key": "114\u20132", "seq": "0",
+                "congress": "114th Cong.", "act_date": "Sept. 30, 2015",
+                "statutes_at_large_volume": "76A Stat.", "record_volume": "76A",
+                "usc_title": "8", "usc_section": "1101",
+            },
+            {
+                "act_key": "113-3", "stated_key": "113\u20133", "seq": "0",
+                "congress": "113th Cong.", "act_date": "Feb. 30, 2014",
+                "statutes_at_large_volume": "127 Stat.", "record_volume": "127",
+                "usc_title": "5", "usc_section": "552",
+            },
+            {
+                "act_key": "1789-08-07:9", "stated_key": "1789-08-07:9", "seq": "0",
+                "congress": "1st Cong.", "act_date": "Aug. 7, 1789",
+                "statutes_at_large_volume": "1 Stat.", "record_volume": "1",
+                "usc_title": "33", "usc_section": "1",
+            },
+            {
+                "act_key": "119-1", "stated_key": "119-1", "seq": "0",
+                "congress": "119", "act_date": "2025-01-29",
+                "statutes_at_large_volume": "139", "record_volume": "139",
+                "usc_title": "8", "usc_section": "1226",
+            },
+        ],
+    )
+    _, _, table3, _ = _build(tmp_path, olrc=StubOlrc(bulk=ConnectionError("stub: offline")))
+    by_act = {row["act_key"]: row for row in _rows(table3)}
+
+    assert (by_act["113-1"]["stated_key"], by_act["113-1"]["congress"], by_act["113-1"]["act_date"], by_act["113-1"]["statutes_at_large_volume"]) == (
+        "113-1", "113", "2013-01-06", "127",
+    )
+    assert (by_act["114-2"]["stated_key"], by_act["114-2"]["congress"], by_act["114-2"]["act_date"], by_act["114-2"]["statutes_at_large_volume"]) == (
+        "114-2", "114", "2015-09-30", "76A",
+    )
+    # Impossible prose calendar date is preserved verbatim instead of fabricated or dropped.
+    assert by_act["113-3"]["act_date"] == "Feb. 30, 2014"
+    assert (by_act["1789-08-07:9"]["stated_key"], by_act["1789-08-07:9"]["congress"], by_act["1789-08-07:9"]["act_date"], by_act["1789-08-07:9"]["statutes_at_large_volume"]) == (
+        "1789-08-07:9", "1", "1789-08-07", "1",
+    )
+    assert (by_act["119-1"]["stated_key"], by_act["119-1"]["congress"], by_act["119-1"]["act_date"], by_act["119-1"]["statutes_at_large_volume"]) == (
+        "119-1", "119", "2025-01-29", "139",
+    )

@@ -134,7 +134,7 @@ from spicy_docs.transport.credentials import CredentialRefusedError, scrub_crede
 
 from spicy_regs.generations import spicy_docs_code
 from spicy_regs.sources import r2
-from spicy_regs.sources.congress_bills import API_KEY_ENV_VARS, _resolve_api_key
+from spicy_regs.sources.congress_bills import API_KEY_ENV_VARS, _resolve_api_key, list_identity
 from spicy_regs.transforms.congress_scope import congresses_from_env
 from spicy_regs.transforms.congress_walk import ListingSource, PerRunCap, walk_route
 from spicy_regs.transforms.read_checkpoints import checkpoint_metadata, read_checkpoints
@@ -259,6 +259,24 @@ def table3_rule() -> str:
 
 #: A public-law key as Table III states it: ``119-4`` in the bulk, ``119–4`` on a page.
 _PUBLIC_LAW_KEY = re.compile(r"(\d+)[-\u2013](\d+)")
+_TABLE3_CONGRESS_PROSE = re.compile(r"^\s*(\d+)(?:st|nd|rd|th)\s+Cong\.?\s*$", re.IGNORECASE)
+_TABLE3_VOLUME_PROSE = re.compile(r"^\s*(\d+[A-Za-z]?)\s+Stat\.?\s*$", re.IGNORECASE)
+_TABLE3_DATE_PROSE = re.compile(r"^\s*([A-Za-z]+)\.?\s+(\d{1,2}),\s+(\d{4})\s*$")
+_TABLE3_STATED_KEY = re.compile(r"^\s*(\d+)[-\u2013\u2014](\d+)\s*$")
+_TABLE3_MONTHS: Mapping[str, int] = {
+    "jan": 1, "january": 1,
+    "feb": 2, "february": 2,
+    "mar": 3, "march": 3,
+    "apr": 4, "april": 4,
+    "may": 5,
+    "jun": 6, "june": 6,
+    "jul": 7, "july": 7,
+    "aug": 8, "august": 8,
+    "sep": 9, "sept": 9, "september": 9,
+    "oct": 10, "october": 10,
+    "nov": 11, "november": 11,
+    "dec": 12, "december": 12,
+}
 
 
 def olrc_acquirer(
@@ -446,25 +464,52 @@ def _newest_release_point(points: Iterable[object]) -> str | None:
 
 
 def _list_laws(
-    reader: ListingSource, congresses: tuple[int, ...]
+    reader: ListingSource,
+    congresses: tuple[int, ...],
+    *,
+    evidence: CaptureEvidence | None = None,
 ) -> list[tuple[Mapping[str, Any], Mapping[str, Any], dict]]:
     """Every ``(record, laws[] entry, plain row)`` the route lists, newest law first.
 
-    The plain row — the shaper with no USLM — is the key and the version the
-    incremental rule reads; an entry the contract refuses is logged and
-    skipped rather than published with a hole in its key.
+    Uses ``reader.pooled`` (when available) because ``law/{congress}`` does not
+    honor ``sort`` and repeats/skips bills across fixed-size page boundaries
+    (measured 2026-12-30: 113th repeated 7 bills across offsets 0/250 and 116th
+    repeated 3, silently dropping 12 enacted laws under a single-pass walk).
+    Varying page sizes (250, 237, 223) pools distinct bills until the declared
+    count is reached, or raises ``IncompleteWalkError`` instead of publishing a
+    gap. An entry the contract refuses is logged, journaled when ``evidence`` is
+    attached, and skipped rather than published with a hole in its key.
     """
     route = LIST_ROUTES["law"]
+    pooled_fn = getattr(reader, "pooled", None)
     listed: list[tuple[Mapping[str, Any], Mapping[str, Any], dict]] = []
     for congress in congresses:
-        walk = walk_route(
-            reader,
-            route,
-            list_route_url(route, congress=congress, limit=MAX_LIMIT),
-            max_pages=MAX_PAGES,
-            label=f"Laws: Congress {congress}",
-        )
-        for record in walk.records:
+        url = list_route_url(route, congress=congress, limit=MAX_LIMIT)
+        if callable(pooled_fn):
+            walk = pooled_fn(
+                route,
+                url,
+                key=list_identity,
+                version=lambda record: str(record.get("updateDate") or ""),
+                max_pages=MAX_PAGES,
+            )
+            logger.info(
+                "Laws: Congress {} — {:,} distinct records, {:,} declared, in {} walk(s)",
+                congress,
+                len(walk.records),
+                walk.declared,
+                walk.passes,
+            )
+            records = walk.records
+        else:
+            records = walk_route(
+                reader,
+                route,
+                url,
+                max_pages=MAX_PAGES,
+                label=f"Laws: Congress {congress}",
+            ).records
+        for record in records:
             entries = record.get("laws")
             for law in entries if isinstance(entries, list) else ():
                 if not isinstance(law, Mapping):
@@ -473,9 +518,18 @@ def _list_laws(
                     plain = shape_law(record, law)
                 except TableContractError as error:
                     logger.warning("Laws: list entry {!r} refused by the contract: {}", law, error)
+                    if evidence is not None:
+                        evidence.event(
+                            "law-list-refused",
+                            congress=congress,
+                            bill_type=str(record.get("type") or "").lower() or None,
+                            bill_number=None if record.get("number") is None else str(record.get("number")),
+                            law=dict(law),
+                            reason=_transport_error(error)[:500],
+                        )
                     continue
                 listed.append((record, law, plain))
-    listed.sort(key=lambda item: (int(item[2]["congress"]), int(item[2]["number"])), reverse=True)
+    listed.sort(key=lambda item: (int(item[2]["congress"]), int(item[2]["number"]), item[2]["law_type"]), reverse=True)
     return listed
 
 
@@ -1242,10 +1296,72 @@ def _rows_digest(rows: list[dict]) -> str | None:
     return digest(json_column([{name: value for name, value in row.items() if name != "observed_at"} for row in rows]))
 
 
+def _normalize_table3_congress(value: str | None) -> str | None:
+    if value is None:
+        return None
+    match = _TABLE3_CONGRESS_PROSE.fullmatch(value)
+    return match[1] if match else value
+
+
+def _normalize_table3_volume(value: str | None) -> str | None:
+    if value is None:
+        return None
+    match = _TABLE3_VOLUME_PROSE.fullmatch(value)
+    return match[1] if match else value
+
+
+def _normalize_table3_stated_key(value: str | None) -> str | None:
+    if value is None:
+        return None
+    match = _TABLE3_STATED_KEY.fullmatch(value)
+    return f"{match[1]}-{match[2]}" if match else value
+
+
+def _normalize_table3_act_date(value: str | None) -> str | None:
+    if value is None:
+        return None
+    match = _TABLE3_DATE_PROSE.fullmatch(value)
+    if match is None:
+        return value
+    month = _TABLE3_MONTHS.get(match[1].lower())
+    if month is None:
+        return value
+    try:
+        return datetime(int(match[3]), month, int(match[2])).date().isoformat()
+    except ValueError:
+        return value
+
+
+_TABLE3_NORMALIZERS: tuple[tuple[str, Callable[[str | None], str | None]], ...] = (
+    ("stated_key", _normalize_table3_stated_key),
+    ("congress", _normalize_table3_congress),
+    ("act_date", _normalize_table3_act_date),
+    ("statutes_at_large_volume", _normalize_table3_volume),
+)
+
+
+def _normalize_table3_columns(table: Any) -> Any:
+    """Normalize legacy OLRC Table III HTML-page spellings to the bulk file's canonical format.
+
+    Historical page-era rows (113th–118th Congresses) store ``'113–1'``, ``'113th Cong.'``,
+    ``'Jan. 6, 2013'``, and ``'127 Stat.'`` where the bulk XML stores ``'113-1'``, ``'113'``,
+    ``'2013-01-06'``, and ``'127'``. Non-matching values pass through unchanged.
+    """
+    for column, normalizer in _TABLE3_NORMALIZERS:
+        if column not in table.column_names:
+            continue
+        values = table[column].to_pylist()
+        mapping = {val: normalizer(val) for val in set(values)}
+        if any(mapping[val] != val for val in mapping):
+            table = set_column(table, column, [mapping[val] for val in values])
+    return table
+
+
 def _rederive_places(path: Path, *, action: bool) -> Path:
     """Every row's ``usc_section_key`` and ``usc_place`` again, from its stored section (and action); O(rows).
 
     Table III passes no action: it prints the place inside the section. Each distinct pair is read once.
+    For Table III, also normalize legacy HTML-page act-level spellings to the bulk file's canonical format.
     """
     import pyarrow.parquet as pq
 
@@ -1255,7 +1371,10 @@ def _rederive_places(path: Path, *, action: bool) -> Path:
     pairs = list(zip(sections, actions, strict=True))
     derived = {pair: usc_section_place(*pair) for pair in set(pairs)}
     table = set_column(table, "usc_section_key", [derived[pair][0] for pair in pairs])
-    write_in_place(set_column(table, "usc_place", [derived[pair][1] for pair in pairs]), path)
+    table = set_column(table, "usc_place", [derived[pair][1] for pair in pairs])
+    if not action:
+        table = _normalize_table3_columns(table)
+    write_in_place(table, path)
     return path
 
 
@@ -1312,7 +1431,7 @@ def build_laws(
     if evidence:
         evidence.event("selection", congresses=congresses, max_uslm=max_uslm,
                        uslm_reader_version=USLM_READER_VERSION, table3_rule=table3_rule())
-    listed = _list_laws(reader, congresses)
+    listed = _list_laws(reader, congresses, evidence=evidence)
     if evidence:
         evidence.event("law-list-complete", law_ids=[plain["law_id"] for _, _, plain in listed])
     text_sections: list[dict] = []

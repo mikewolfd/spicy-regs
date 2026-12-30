@@ -714,3 +714,63 @@ def test_statute_compilations_wiring_workflow_freshness_and_dictionary():
     assert set(triggers) == {"schedule", "workflow_dispatch"}
     assert triggers["schedule"] == [{"cron": "17 4 * * 0"}]
     assert triggers["workflow_dispatch"]["inputs"]["skip_upload"]["default"] is True
+
+
+def test_statute_compilation_sections_disables_body_dictionary_and_enables_page_index(tmp_path: Path):
+    """Sections prose column ``body`` must avoid dictionary pages while keeping page indexes enabled."""
+    import pyarrow as pa
+
+    # Build enough distinct long section bodies that global use_dictionary=True emits a dictionary page.
+    sections_xml = "".join(
+        f"""<section identifier="/us/scomp/113/23/tI/s{i}">
+              <num value="{i}">SEC. {i}.</num>
+              <heading>PROVISION {i}</heading>
+              <content>Provision {i} authorizes unique regulatory standards {'clause-' + str(i) + ' ' * 20}{'x' * 80} under title 42.</content>
+            </section>"""
+        for i in range(1, 40)
+    )
+    large_xml = f"""<?xml version="1.0" encoding="UTF-8"?>
+<statuteCompilation xmlns="http://schemas.gpo.gov/xml/uslm"
+    xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <meta>
+    <dc:title>Dictionary Layout Regression Act</dc:title>
+    <citableAs>Public Law 113\xe2\x80\x9323</citableAs>
+    <docNumber>23</docNumber>
+    <dc:type>Statute Compilation</dc:type>
+    <processedBy>GPO</processedBy>
+    <processedDate>2026-11-27</processedDate>
+    <property role="fileId">10542</property>
+    <congress>113</congress>
+    <approvedDate>2013-08-09</approvedDate>
+  </meta>
+  <main><title identifier="/us/scomp/113/23/tI"><num value="I">TITLE I</num>{sections_xml}</title></main>
+</statuteCompilation>""".encode("utf-8")
+
+    _, s_path, stats = build_statute_compilations(
+        _make_comps_zip({"COMPS-10542.xml": large_xml}),
+        tmp_path,
+        source_url=statute_compilations_archive_locator(),
+        observed_at=OBSERVED_AT,
+    )
+    assert stats["sections"] == 39
+
+    with pq.ParquetFile(s_path) as pf:
+        assert pf.metadata.num_row_groups == 1
+        rg = pf.metadata.row_group(0)
+        cols = {rg.column(i).path_in_schema: rg.column(i) for i in range(rg.num_columns)}
+        assert "PLAIN_DICTIONARY" not in cols["body"].encodings
+        assert "RLE_DICTIONARY" not in cols["body"].encodings
+        assert not cols["body"].is_stats_set
+        assert cols["compilation_id"].is_stats_set
+        assert cols["seq"].is_stats_set
+        assert all(col.has_offset_index for col in cols.values())
+
+    # Planted negative control: global use_dictionary=True DOES dictionary-encode ``body``.
+    control = tmp_path / "control.parquet"
+    table = pq.read_table(s_path)
+    with pq.ParquetWriter(control, pa.schema(table.schema), compression="zstd", use_dictionary=True) as writer:
+        writer.write_table(table)
+    with pq.ParquetFile(control) as pf_ctrl:
+        rg_ctrl = pf_ctrl.metadata.row_group(0)
+        body_ctrl = {rg_ctrl.column(i).path_in_schema: rg_ctrl.column(i) for i in range(rg_ctrl.num_columns)}["body"]
+        assert "RLE_DICTIONARY" in body_ctrl.encodings or "PLAIN_DICTIONARY" in body_ctrl.encodings
