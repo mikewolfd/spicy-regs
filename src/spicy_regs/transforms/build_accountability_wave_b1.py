@@ -284,17 +284,19 @@ def _fjc_rows(entry: dict, stream: BinaryIO) -> Iterator[dict]:
             raise ValueError("Unexpected FJC IDB member")
     case_type = _CASE_TYPES[member]
     for number, fields in enumerate(fjc_idb.iter_zip(stream), 2):
+        # spicy-docs#113 restores regex-filtered public DOCKET; keep Wave B-1 schema unchanged until a dedicated schema PR adds it.
+        active = {key: val for key, val in fields.items() if key != "DOCKET"}
         if number == 2:
-            if "CIRCUIT" not in fields or fields.keys() - FJC_FIELDS.keys():
+            if "CIRCUIT" not in active or active.keys() - FJC_FIELDS.keys():
                 raise ValueError("Unexpected filtered FJC IDB columns")
-            columns = [(key, FJC_FIELDS[key]) for key in fields]
+            columns = [(key, FJC_FIELDS[key]) for key in active]
             if len({dest for _, dest in columns}) != len(columns):
                 raise ValueError("Ambiguous filtered FJC IDB columns")
         yield {
             "source_member": member,
             "record_number": number,
             "case_type": case_type,
-            **{dest: fields[key] for key, dest in columns},
+            **{dest: active[key] for key, dest in columns},
         }
 
 
