@@ -62,6 +62,26 @@ def _json(value):
 
 
 ALL_PUBLIC_EXTRACT: Mapping[str, str] = MappingProxyType({"population": "all-rows-in-public-extract"})
+_MAX_EXCLUSION_TERM_YEAR = 2099
+_EXCLUSION_SENTINEL_ID_COLUMNS = frozenset({"npi", "cage_code", "uei"})
+_ISO_DATE_YEAR_RE = re.compile(r"^(\d{4})[-/]\d{1,2}[-/]\d{1,2}(?:[T ].*)?$")
+_US_DATE_YEAR_RE = re.compile(r"^\d{1,2}[-/]\d{1,2}[-/](\d{4})$")
+
+
+def _clean_exclusion_value(column: str, value: str | None) -> str | None:
+    """Normalize blank, whitespace, all-zero ID sentinels, and absurd far-future termination typos to None."""
+    if value is None:
+        return None
+    stripped = value.strip()
+    if not stripped:
+        return None
+    if column in _EXCLUSION_SENTINEL_ID_COLUMNS and set(stripped) == {"0"}:
+        return None
+    if column == "termination_date_raw":
+        match = _ISO_DATE_YEAR_RE.match(stripped) or _US_DATE_YEAR_RE.match(stripped)
+        if match and int(match.group(1)) > _MAX_EXCLUSION_TERM_YEAR:
+            return None
+    return stripped
 
 
 def validate_selection(kind, selection):
@@ -139,8 +159,14 @@ def build_sam_source(records, output_dir: Path, *, kind, capture, selection, sna
             uncertain = [name for name, value in fields.items()
                          if text_encoding == "latin-1" and not value.isascii()]
             unqualified_count += bool(uncertain)
+            projected = (
+                {column: _clean_exclusion_value(column, fields.get(native)) for column, native in FIELDS[kind].items()}
+                if kind == "exclusions"
+                else {column: fields.get(native) for column, native in FIELDS[kind].items()}
+            )
+            native_id = _clean_exclusion_value("native_id", item["native_id"]) if kind == "exclusions" else item["native_id"]
             yield {
-                "snapshot_id": snapshot_id, "native_id": item["native_id"],
+                "snapshot_id": snapshot_id, "native_id": native_id,
                 "source_url": capture["request_url"], "source_sha256": capture["response_sha256"],
                 "observed_at": capture["observed_at"], "snapshot_date": snapshot_date,
                 "text_encoding": text_encoding,
@@ -151,7 +177,7 @@ def build_sam_source(records, output_dir: Path, *, kind, capture, selection, sna
                 "source_line_end": item["line_end"],
                 "source_locator_json": _json({key: item[key] for key in ["ordinal", "line_start", "line_end"]}),
                 "raw_fields_json": raw, "record_content_sha256": "sha256:" + hashlib.sha256(raw.encode()).hexdigest(),
-                **{column: fields.get(native) for column, native in FIELDS[kind].items()},
+                **projected,
             }
 
     table = TABLES[kind]

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
+import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -95,6 +97,137 @@ def _content(node):
     }
 
 
+REDACTED_TEXT = "[REDACTED]"
+_SSN_VALUE_RE = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
+_YEAR_RE = re.compile(r"\b((?:18|19|20)\d{2})\b")
+_ISO_DATE_RE = re.compile(r"^((?:18|19|20)\d{2})-(\d{2})-(\d{2})$")
+_SENSITIVE_ID_TYPE_RE = re.compile(
+    r"\b(?:"
+    r"ssn|social\s+security|social\s+insurance|passport|driver'?s?\s+licen[cs]e|driving\s+licen[cs]e|"
+    r"national\s+(?:foreign\s+)?id|personal\s+(?:id|number)|identification\s+(?:no|num|number|card)|"
+    r"identity\s+card|id\s+card|cedula|dni|nie|nif|nit|cpf|curp|rfc|cuit|cuil|inn|pesel|sin|nin|nino|"
+    r"tax\s+id|tin|itin|fiscal\s+code|voter|citizen(?:ship)?\s+id|military\s+id|seaman|refugee|"
+    r"residence\s+permit|resident\s+card|green\s+card|alien|uscis|visa|birth\s+certificate|"
+    r"pps|hkid|nric|aadhaar|bvn|emirates\s+id|iqama|iquama|medicare"
+    r")\b",
+    re.IGNORECASE,
+)
+_STREET_PART_TYPE_RE = re.compile(
+    r"^(?:address(?:\s*(?:line)?\s*\d+)?|street(?:\s*\d+)?|p\.?\s*o\.?\s*box|"
+    r"apt|apartment|suite|building|house|flat|unit|room)\b",
+    re.IGNORECASE,
+)
+_DIRECT_STREET_TAGS = frozenset({"address1", "address2", "address3", "street", "street1", "street2", "street3"})
+_SENSITIVE_DOC_VALUE_TAGS = frozenset({"documentNumber", "formattedNumber", "note", "comment", "additionalDetails"})
+_SENSITIVE_FEATURE_VALUE_TAGS = frozenset({"value", "detail", "note", "comment"})
+_VALUE_DATE_START_TAGS = frozenset({"fromDateBegin", "fromDateEnd"})
+_VALUE_DATE_END_TAGS = frozenset({"toDateBegin", "toDateEnd"})
+
+
+def _local_name(node) -> str:
+    return node["name"].removeprefix(NAMESPACE) if isinstance(node, dict) else ""
+
+
+def _scrub_ssn_in_node(node) -> None:
+    """Replace any literal U.S. SSN pattern inside text leaves of ``node``."""
+    content = node.get("content")
+    if not isinstance(content, list):
+        return
+    for idx, item in enumerate(content):
+        if isinstance(item, str):
+            scrubbed = _SSN_VALUE_RE.sub(REDACTED_TEXT, item)
+            if scrubbed != item:
+                content[idx] = scrubbed
+        elif isinstance(item, dict):
+            _scrub_ssn_in_node(item)
+
+
+def _scrub_identity_document(doc) -> None:
+    doc_type = _text(_one(doc, "type")) or ""
+    sensitive_type = bool(_SENSITIVE_ID_TYPE_RE.search(doc_type))
+    for child in doc["content"]:
+        if not isinstance(child, dict):
+            continue
+        tag = _local_name(child)
+        if tag in _SENSITIVE_DOC_VALUE_TAGS:
+            raw = _text(child) or ""
+            if raw and (sensitive_type or _SSN_VALUE_RE.search(raw)):
+                child["content"] = [REDACTED_TEXT]
+        else:
+            _scrub_ssn_in_node(child)
+
+
+def _scrub_feature(feature) -> None:
+    type_node = _one(feature, "type")
+    feature_type = (_text(type_node) or "").strip()
+    feature_type_id = _attribute(type_node, "featureTypeId")
+    is_birthdate = feature_type_id == "8" or feature_type.lower() in {"birthdate", "date of birth"}
+    if is_birthdate:
+        val_node = _one(feature, "value")
+        if val_node is not None:
+            raw_val = (_text(val_node) or "").strip()
+            year_match = _YEAR_RE.search(raw_val)
+            if raw_val and raw_val != (year_match.group(1) if year_match else ""):
+                val_node["content"] = [year_match.group(1) if year_match else REDACTED_TEXT]
+        for vdate in _children(feature, "valueDate"):
+            for child in vdate["content"]:
+                if not isinstance(child, dict):
+                    continue
+                tag = _local_name(child)
+                raw_date = (_text(child) or "").strip()
+                m = _ISO_DATE_RE.match(raw_date)
+                if not m:
+                    continue
+                year = m.group(1)
+                if tag in _VALUE_DATE_START_TAGS and raw_date != f"{year}-01-01":
+                    child["content"] = [f"{year}-01-01"]
+                elif tag in _VALUE_DATE_END_TAGS and raw_date != f"{year}-12-31":
+                    child["content"] = [f"{year}-12-31"]
+        return
+    sensitive_type = bool(_SENSITIVE_ID_TYPE_RE.search(feature_type))
+    for child in feature["content"]:
+        if not isinstance(child, dict):
+            continue
+        tag = _local_name(child)
+        if sensitive_type and tag in _SENSITIVE_FEATURE_VALUE_TAGS:
+            if _text(child):
+                child["content"] = [REDACTED_TEXT]
+        else:
+            _scrub_ssn_in_node(child)
+
+
+def _scrub_address(address) -> None:
+    for child in address["content"]:
+        if not isinstance(child, dict):
+            continue
+        tag = _local_name(child)
+        if tag.lower() in _DIRECT_STREET_TAGS:
+            if _text(child):
+                child["content"] = [REDACTED_TEXT]
+        elif tag == "addressPart":
+            part_type = (_text(_one(child, "type")) or "").strip()
+            val_node = _one(child, "value")
+            if val_node is not None and _text(val_node):
+                if _STREET_PART_TYPE_RE.match(part_type):
+                    val_node["content"] = [REDACTED_TEXT]
+                else:
+                    _scrub_ssn_in_node(val_node)
+        else:
+            _scrub_address(child)
+
+
+def _scrub_individual_entity(node):
+    """Scrub sensitive natural-person PII while preserving entity structure, names, city, country, and UIDs."""
+    scrubbed = copy.deepcopy(node)
+    for doc in _children(scrubbed, "identityDocuments", "identityDocument"):
+        _scrub_identity_document(doc)
+    for feature in _children(scrubbed, "features", "feature"):
+        _scrub_feature(feature)
+    for address in _children(scrubbed, "addresses", "address"):
+        _scrub_address(address)
+    return scrubbed
+
+
 def _entity(item, snapshot_id, scope):
     record = item["record"]
     node = record["element"]
@@ -108,8 +241,15 @@ def _entity(item, snapshot_id, scope):
     ):
         raise ValueError("OFAC entity identity differs from its literal source")
     kind = _one(node, "generalInfo", "entityType")
+    entity_type_raw = _text(kind)
+    entity_type_ref_id = _attribute(kind, "refId")
+    is_individual = (
+        (entity_type_raw is not None and entity_type_raw.strip().lower() == "individual")
+        or entity_type_ref_id == "600"
+    )
+    published_node = _scrub_individual_entity(node) if is_individual else node
     names = []
-    for name in _children(node, "names", "name"):
+    for name in _children(published_node, "names", "name"):
         if _text(_one(name, "isPrimary")) == "true":
             for translation in _children(name, "translations", "translation"):
                 if _text(_one(translation, "isPrimary")) == "true":
@@ -121,14 +261,14 @@ def _entity(item, snapshot_id, scope):
         "selected_list": scope["selected_list"],
         "entity_id": entity_id,
         "identity_id": identity_id,
-        "entity_type_raw": _text(kind),
-        "entity_type_ref_id": _attribute(kind, "refId"),
+        "entity_type_raw": entity_type_raw,
+        "entity_type_ref_id": entity_type_ref_id,
         "primary_names_json": _json(names),
-        **{column: _json(_children(node, section)) for column, section in SECTIONS.items()},
+        **{column: _json(_children(published_node, section)) for column, section in SECTIONS.items()},
         "entity_content_sha256": "sha256:" + hashlib.sha256(_json(_content(node)).encode()).hexdigest(),
         "source_record_id": item["sourceRecordId"],
         "source_locator_json": _json(record["source_locator"]),
-        "raw_entity_json": _json(node),
+        "raw_entity_json": _json(published_node),
     }
 
 

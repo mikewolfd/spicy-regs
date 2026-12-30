@@ -300,3 +300,68 @@ def test_planted_political_row_must_agree_with_its_status_and_edition(tmp_path: 
     with pytest.raises(ValueError, match=reason):
         build_opm_plumbook([row, {**row, **change}], tmp_path)
     assert not (tmp_path / f"{TABLE}.parquet").exists()
+
+
+def test_escs_post_acquisition_and_parse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+
+    from spicy_regs.pipelines.opm_plumbook import ESCS_DOWNLOAD_URL, acquire_escs_csv
+
+    sample_csv = (
+        "\ufeffAgency,Organization,Position Title,Position Placement,Position Status,Appointment Type,"
+        'Expiration Date,"Level, Grade, or Pay",Duty Location,First Name,Last Name,Individual Unique ID,'
+        "Pay Plan,Tenure,Begin Date,Vacate Date\r\n"
+        'Department of Energy,Office of the Secretary,"Secretary\nof Energy",Plum,Filled,PAS,,I,'
+        '"Washington, DC",Alex,Example,1001,EX,,01/20/2025,\r\n'
+        "Library of Congress,Office,Librarian,Plum,Historical,PAS,,III,"
+        '"Washington, DC",Jordan,Former,1002,EX,,09/14/2016,05/08/2025\r\n'
+        "Department of Energy,Science,Deputy,Plum,Filled,CA,,ES,"
+        '"Washington, DC",Pat,Career,1003,ES,,01/01/2018,\r\n'
+        "Department of Energy,Counsel,General Counsel,Plum,Vacant,PAS,,IV,"
+        '"Washington, DC",,,1004,EX,,01/20/2025,\r\n'
+    ).encode("utf-8")
+    seen: list[tuple[str, str, bytes]] = []
+
+    def serve(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, str(request.url), request.content))
+        return httpx.Response(200, headers={"content-type": "text/csv"}, content=sample_csv)
+
+    csv_path = tmp_path / "escs.csv"
+    descriptor = acquire_escs_csv(csv_path, transport=httpx.MockTransport(serve))
+    assert seen == [("POST", ESCS_DOWNLOAD_URL, b"{}")]
+    assert descriptor["request_url"] == ESCS_DOWNLOAD_URL
+    assert descriptor["byte_size"] == len(sample_csv)
+    assert descriptor["source_format"] == "opm_spa_csv"
+
+    monkeypatch.setenv("SPICYGOV_RAW_ROOT", str(tmp_path / "raw"))
+    out_dir = tmp_path / "out"
+    build_plum_pipeline(
+        csv_path,
+        out_dir,
+        source_url=ESCS_DOWNLOAD_URL,
+        source_format="opm_spa_csv",
+        observed_at=str(descriptor["observed_at"]),
+        publication_date="2026-12-30",
+    )
+    rows = pq.read_table(out_dir / "generation" / f"{TABLE}.parquet").to_pylist()
+    assert len(rows) == 2
+    by_name = {r["incumbent_name"]: r for r in rows}
+    assert by_name["Alex Example"]["position_status"] == "Filled"
+    assert by_name["Alex Example"]["incumbent_start_date"] == "2025-01-20"
+    assert by_name["Alex Example"]["vacate_date"] is None
+    assert by_name["Jordan Former"]["position_status"] == "Historical"
+    assert by_name["Jordan Former"]["vacate_date"] == "2025-05-08"
+
+    for bad_response in (
+        httpx.Response(503, content=b"down"),
+        httpx.Response(200, headers={"content-type": "text/html"}, content=b"<html>nope</html>"),
+        httpx.Response(200, headers={"content-type": "text/csv"}, content=b"<!doctype html><html></html>"),
+        httpx.Response(200, headers={"content-type": "text/csv"}, content=b""),
+    ):
+        target = tmp_path / "bad.csv"
+        with pytest.raises(ValueError, match="OPM ESCS"):
+            acquire_escs_csv(target, transport=httpx.MockTransport(lambda _r, resp=bad_response: resp))
+        assert not target.exists()
+
+    with pytest.raises(ValueError, match="allowlist"):
+        acquire_escs_csv(tmp_path / "evil.csv", url="https://example.invalid/plum.csv")

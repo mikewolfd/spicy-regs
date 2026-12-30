@@ -127,9 +127,13 @@ def test_reviewed_document_number_and_typed_relationship_remain_literal(tmp_path
     assert child(relation, "type")["content"] == ["Acting for or on behalf of"]
     assert child(relation, "relatedEntity")["attributes"] == [["entityId", "4697"]]
     assert child(relation, "relatedEntity")["content"] == ["HIZBALLAH"]
-    assert [json.loads(row["raw_entity_json"]) for row in (company, related)] == [
-        record["element"] for record in FIXTURE["deeper_sdn"]["records"]
-    ]
+    assert json.loads(company["raw_entity_json"]) == FIXTURE["deeper_sdn"]["records"][0]["element"]
+    assert json.loads(related["raw_entity_json"]) == module._scrub_individual_entity(
+        FIXTURE["deeper_sdn"]["records"][1]["element"]
+    )
+    assert related["entity_content_sha256"] != company["entity_content_sha256"]
+    related_doc = child(json.loads(related["identifiers_json"])[0], "identityDocument")
+    assert child(related_doc, "documentNumber")["content"] == [module.REDACTED_TEXT]
 
 
 def test_refresh_add_change_and_absence_preserve_prior_observations(tmp_path):
@@ -298,6 +302,123 @@ def _xml(node):
     attributes = "".join(f" {key}={quoteattr(value)}" for key, value in node["attributes"])
     body = "".join(escape(item) if isinstance(item, str) else _xml(item) for item in node["content"])
     return f"<{name}{attributes}>{body}</{name}>"
+
+
+def _el(tag: str, content: list[Any], attrs: list[list[str]] | None = None) -> dict[str, Any]:
+    return {
+        "name": module.NAMESPACE + tag,
+        "attributes": attrs or [],
+        "namespace_declarations": [],
+        "path": [1],
+        "content": content,
+    }
+
+
+def _sensitive_sections() -> list[dict[str, Any]]:
+    return [
+        _el("addresses", [
+            _el("address", [
+                _el("country", ["United States"], [["refId", "11001"]]),
+                _el("translations", [
+                    _el("translation", [
+                        _el("addressParts", [
+                            _el("addressPart", [_el("type", ["ADDRESS1"]), _el("value", ["123 Main St Apt 4B"])]),
+                            _el("addressPart", [_el("type", ["ADDRESS2"]), _el("value", ["Floor 2"])]),
+                            _el("addressPart", [_el("type", ["CITY"]), _el("value", ["Anytown"])]),
+                        ]),
+                    ]),
+                ]),
+            ]),
+        ]),
+        _el("identityDocuments", [
+            _el("identityDocument", [_el("type", ["US SSN"]), _el("documentNumber", ["000-00-0000"])]),
+            _el("identityDocument", [_el("type", ["Driver's License No."]), _el("documentNumber", ["DL0000000"])]),
+            _el("identityDocument", [_el("type", ["Passport"]), _el("documentNumber", ["P00000000"])]),
+            _el("identityDocument", [_el("type", ["National ID No."]), _el("documentNumber", ["999-00-9999"])]),
+        ]),
+        _el("features", [
+            _el("feature", [
+                _el("type", ["Birthdate"], [["featureTypeId", "8"]]),
+                _el("value", ["15 Mar 1980"]),
+                _el("valueDate", [
+                    _el("fromDateBegin", ["1980-03-15"]),
+                    _el("fromDateEnd", ["1980-03-15"]),
+                    _el("toDateBegin", ["1980-03-15"]),
+                    _el("toDateEnd", ["1980-03-15"]),
+                ]),
+            ]),
+            _el("feature", [
+                _el("type", ["Passport Details"]),
+                _el("value", ["P00000000"]),
+            ]),
+            _el("feature", [
+                _el("type", ["Notes"]),
+                _el("value", ["Listed with synthetic SSN 000-00-0000"]),
+            ]),
+        ]),
+    ]
+
+
+def test_individual_pii_scrubbed_while_entity_vessel_aircraft_stay_intact(tmp_path):
+    base = deepcopy(EXCERPTS["sdn"]["records"][:-1])
+    entities = []
+    for entity_id, identity_id, kind_label, kind_ref in (
+        ("9001", "19001", "Individual", "600"),
+        ("9002", "19002", "Entity", "601"),
+        ("9003", "19003", "Vessel", "602"),
+        ("9004", "19004", "Aircraft", "603"),
+    ):
+        rec = deepcopy(EXCERPTS["sdn"]["records"][-1])
+        rec["id"] = f"ofac:sdn:synthetic:{entity_id}"
+        rec["entity_id"] = entity_id
+        rec["identity_id"] = identity_id
+        rec["element"]["attributes"] = [["id", entity_id]]
+        rec["element"]["content"] = [
+            _el("generalInfo", [
+                _el("identityId", [identity_id]),
+                _el("entityType", [kind_label], [["refId", kind_ref]]),
+            ]),
+            _el("sanctionsPrograms", [_el("sanctionsProgram", ["TEST-PROG"])]),
+            _el("names", [
+                _el("name", [
+                    _el("isPrimary", ["true"]),
+                    _el("translations", [
+                        _el("translation", [
+                            _el("isPrimary", ["true"]),
+                            _el("formattedFullName", [f"SYNTHETIC {kind_label.upper()}"]),
+                        ]),
+                    ]),
+                ]),
+            ]),
+            *_sensitive_sections(),
+        ]
+        entities.append(rec)
+
+    rows, _ = read(module.build_ofac([Reader(records=base + entities)], tmp_path))
+    by_id = {row["entity_id"]: row for row in rows}
+
+    indiv = by_id["9001"]
+    assert indiv["entity_id"] == "9001" and indiv["identity_id"] == "19001"
+    assert json.loads(indiv["primary_names_json"]) == ["SYNTHETIC INDIVIDUAL"]
+    assert "TEST-PROG" in indiv["programs_json"]
+    assert "Anytown" in indiv["addresses_json"] and "United States" in indiv["addresses_json"]
+    for col in ("identifiers_json", "features_json", "addresses_json", "raw_entity_json"):
+        text = indiv[col]
+        for secret in ("000-00-0000", "DL0000000", "P00000000", "999-00-9999", "123 Main St Apt 4B", "Floor 2", "1980-03-15", "15 Mar 1980"):
+            assert secret not in text, f"{secret!r} leaked in {col}"
+    assert "1980-01-01" in indiv["features_json"] and "1980-12-31" in indiv["features_json"]
+    assert '"1980"' in indiv["features_json"]
+    assert module.REDACTED_TEXT in indiv["identifiers_json"]
+    assert module.REDACTED_TEXT in indiv["addresses_json"]
+
+    for non_person_id in ("9002", "9003", "9004"):
+        row = by_id[non_person_id]
+        assert "000-00-0000" in row["identifiers_json"]
+        assert "DL0000000" in row["identifiers_json"]
+        assert "P00000000" in row["identifiers_json"]
+        assert "123 Main St Apt 4B" in row["addresses_json"]
+        assert "1980-03-15" in row["features_json"]
+        assert "123 Main St Apt 4B" in row["raw_entity_json"]
 
 
 def export_zip(selected="sdn"):

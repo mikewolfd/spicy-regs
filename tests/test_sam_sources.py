@@ -44,7 +44,7 @@ def test_literal_exclusions_blank_uei_repeats_and_raw_fields_survive(tmp_path):
         kind="exclusions", capture=capture(body), selection={"population":"all-rows-in-public-extract"})
     rows=pq.read_table(paths[0]).to_pylist()
     assert [r["native_id"] for r in rows]==["S4","S4"]
-    assert rows[0]["uei"]=="" and rows[1]["termination_date_raw"]=="Indefinite"
+    assert rows[0]["uei"] is None and rows[1]["termination_date_raw"]=="Indefinite"
     assert json.loads(rows[0]["raw_fields_json"])["Unique Entity ID"]==""
     assert summary["source_rows"]==summary["selected_rows"]==2 and summary["distinct_native_ids"]==1
     assert "exclusion_status_flag" not in pq.read_schema(paths[0]).names
@@ -110,7 +110,7 @@ def test_native_generation_replay_query_and_update(tmp_path,monkeypatch):
         with mcp_server._build_connection() as con:
             row=con.execute("SELECT native_id,name_raw,uei,additional_comments_raw,source_sha256 FROM sam_exclusion_observations WHERE native_id='S4NATIVE'").fetchone()
         assert row is not None
-        assert row[:4]==("S4NATIVE","Unregistered party","",comment)
+        assert row[:4]==("S4NATIVE","Unregistered party",None,comment)
         assert summary["text_encoding"] == "utf-8-sig"
         summaries.append(summary)
         outputs.append(output)
@@ -250,3 +250,80 @@ def test_validate_selection_rejects_malformed_and_mixed_inputs():
             module.validate_selection("exclusions", bad_excl)
     with pytest.raises(ValueError, match="SAM notice selection requires"):
         module.validate_selection("entities", {"population": "all-rows-in-public-extract"})
+
+
+def test_exclusions_normalize_blanks_sentinels_and_far_future_typos_without_touching_raw(tmp_path):
+    body = csv_body(rows=[
+        {
+            "SAM Number": "S-SENTINEL",
+            "Name": "  Acme Example  ",
+            "First": "   ",
+            "Unique Entity ID": "000000000000",
+            "CAGE": "00000",
+            "NPI": "0000000000",
+            "Active Date": "2024-01-10",
+            "Termination Date": "2227-09-01",
+            "Additional Comments": "",
+        },
+        {
+            "SAM Number": "S-SHORT-UEI",
+            "Name": "Beta Example",
+            "Unique Entity ID": "00000",
+            "CAGE": "",
+            "NPI": "   ",
+            "Termination Date": "2103-02-07",
+        },
+        {
+            "SAM Number": "S-US-TYPO",
+            "Name": "Gamma Example",
+            "Unique Entity ID": "ABC123DEF456",
+            "CAGE": "1A2B3",
+            "NPI": "1234567893",
+            "Termination Date": "09/01/2227",
+        },
+        {
+            "SAM Number": "S-VALID",
+            "Name": "Delta Example",
+            "Unique Entity ID": "",
+            "CAGE": "   ",
+            "NPI": "1234567893",
+            "Termination Date": "Indefinite",
+        },
+        {
+            "SAM Number": "S-NORMAL-DATE",
+            "Name": "Epsilon Example",
+            "Termination Date": "2099-12-31",
+        },
+    ])
+    paths, _ = module.build_sam_source(
+        csv_records(io.BytesIO(body), kind="exclusions"),
+        tmp_path,
+        kind="exclusions",
+        capture=capture(body),
+        selection={"population": "all-rows-in-public-extract"},
+    )
+    by_id = {row["native_id"]: row for row in pq.read_table(paths[0]).to_pylist()}
+
+    s = by_id["S-SENTINEL"]
+    assert s["name_raw"] == "Acme Example"
+    assert s["first_name_raw"] is None
+    assert s["uei"] is None and s["cage_code"] is None and s["npi"] is None
+    assert s["termination_date_raw"] is None and s["additional_comments_raw"] is None
+    assert s["active_date_raw"] == "2024-01-10"
+    raw_s = json.loads(s["raw_fields_json"])
+    assert raw_s["NPI"] == "0000000000" and raw_s["CAGE"] == "00000"
+    assert raw_s["Unique Entity ID"] == "000000000000" and raw_s["Termination Date"] == "2227-09-01"
+
+    short = by_id["S-SHORT-UEI"]
+    assert short["uei"] is None and short["cage_code"] is None and short["npi"] is None
+    assert short["termination_date_raw"] is None
+
+    typo = by_id["S-US-TYPO"]
+    assert typo["uei"] == "ABC123DEF456" and typo["cage_code"] == "1A2B3" and typo["npi"] == "1234567893"
+    assert typo["termination_date_raw"] is None
+
+    valid = by_id["S-VALID"]
+    assert valid["uei"] is None and valid["cage_code"] is None and valid["npi"] == "1234567893"
+    assert valid["termination_date_raw"] == "Indefinite"
+
+    assert by_id["S-NORMAL-DATE"]["termination_date_raw"] == "2099-12-31"
