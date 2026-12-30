@@ -46,7 +46,7 @@ from spicy_docs.sources.govinfo.uslm import (
 )
 from spicy_docs_citations.govinfo import MAX_LAW_CONGRESS, MAX_LAW_NUMBER
 
-from spicy_regs.parquet_layout import ParquetWriter, write_table
+from spicy_regs.parquet_layout import BufferedParquetWriter, write_table
 
 COMPILATIONS = "statute_compilations"
 SECTIONS = "statute_compilation_sections"
@@ -893,11 +893,10 @@ def build_statute_compilations(
                 selected_infos.append((selection, info))
             selected_infos.sort(key=lambda item: item[0].file_id)
 
-            with ParquetWriter(
+            with BufferedParquetWriter(
                 sections_tmp,
                 SECTIONS_SCHEMA,
                 compression="zstd",
-                use_dictionary=True,
             ) as section_writer:
                 for selection, info in selected_infos:
                     xml_bytes = read_member(
