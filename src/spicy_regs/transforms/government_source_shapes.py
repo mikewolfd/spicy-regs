@@ -631,7 +631,7 @@ FCC_OPEN_DATE_SENTINEL_PREFIX = "2099-12-31"
 
 
 def _normalize_fcc_date_closed(value: Any) -> Any:
-    if isinstance(value, str) and value.startswith(FCC_OPEN_DATE_SENTINEL_PREFIX):
+    if isinstance(value, str) and value.strip().startswith(FCC_OPEN_DATE_SENTINEL_PREFIX):
         return None
     return value
 

@@ -32,6 +32,7 @@ import hashlib
 from collections.abc import Generator, Hashable, Iterable, Iterator, Mapping
 from contextlib import closing
 from datetime import UTC, date, datetime, timedelta
+from datetime import date as _CalendarDate
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -631,6 +632,12 @@ def build_fcc_filings(
     """
     if isinstance(first_run_days, bool) or not isinstance(first_run_days, int) or first_run_days < 1:
         raise ValueError("first_run_days must be a positive integer")
+    if since is not None and (not isinstance(since, _CalendarDate) or isinstance(since, datetime)):
+        raise ValueError("since must be a datetime.date (not datetime)")
+    if until is not None and (not isinstance(until, _CalendarDate) or isinstance(until, datetime)):
+        raise ValueError("until must be a datetime.date (not datetime)")
+    if since is not None and until is not None and since > until:
+        raise ValueError(f"FCC filings selection start ({since}) must not follow until ({until})")
     generation_id = generation_id or uuid4().hex
     prior_file = output_dir / "_fcc_filings_prior.parquet"
     prior_native = output_dir / ".fcc_filings_prior_native.parquet"
@@ -653,6 +660,8 @@ def build_fcc_filings(
                     first_run_days,
                     since,
                 )
+        if until is not None and since > until:
+            raise ValueError(f"FCC filings selection start ({since}) must not follow until ({until})")
         logger.info(
             "FCC filings: fetching filings received since {} until {} (proceedings={})",
             since,

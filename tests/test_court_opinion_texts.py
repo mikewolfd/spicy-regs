@@ -1300,3 +1300,149 @@ def test_write_block_splits_oversized_block_under_max_shard_bytes_and_preserves_
             assert set(tbl["opinion_block"].to_pylist()) == {"0"}
             seen_ids.extend(int(v) for v in tbl["opinion_id"].to_pylist())
     assert seen_ids == list(range(10, 22))
+
+
+def test_write_block_atomic_dir_commit_recovers_from_sigkill_staging_and_partial_tmp(tmp_path):
+    """P0-3: _write_block commits atomically via staging dir rename and rebuilds partial pre-patch dirs."""
+    rng = random.Random(31)
+    rows = [
+        (
+            str(n),
+            str(n * 2),
+            "2026-09-01T00:00:00Z",
+            None,
+            None,
+            "".join(rng.choices("abcdefghijklmnopqrstuvwxyz0123456789 ", k=25_000)),
+        )
+        for n in range(10, 22)
+    ]
+    export = _export(tmp_path, rows)
+
+    def _run_until_spill(dest: Path) -> tuple[Path, list[Path]]:
+        # Reuse phase 1 directly so spill buckets remain intact for crash-resume simulations.
+        spill_dir = dest / f".{build.DATASET}-spill"
+        dest.mkdir(parents=True, exist_ok=True)
+        build._spill(
+            export,
+            spill_dir,
+            source_id=export.name,
+            source_sha256="sha256:" + hashlib.sha256(export.read_bytes()).hexdigest(),
+            identity={"converter_version": "test"},
+            dump_date=date(2026, 9, 30),
+            max_rows=None,
+            workers=0,
+            convert=None,
+            parse_workers=1,
+            piece_bytes=build.PIECE_BYTES,
+            work_dir=dest,
+        )
+        buckets = sorted(spill_dir.glob(f"{build._BUCKET}=*.parquet"))
+        return spill_dir, buckets
+
+    # 1. Pre-rename SIGKILL: stale .opinion_block=0.staging with partial part-000000.parquet; block_dir absent.
+    out1 = tmp_path / "sigkill-pre-rename"
+    spill1, buckets1 = _run_until_spill(out1)
+    table_dir1 = out1 / build.DATASET
+    staging1 = table_dir1 / ".opinion_block=0.staging"
+    staging1.mkdir(parents=True)
+    (staging1 / "part-000000.parquet").write_bytes(b"truncated")
+    written1 = build._write_block(0, buckets1, table_dir1, 30_000, build.DEFAULT_COMPRESSION_LEVEL, max_shard_bytes=16_000)
+    assert written1 == len(rows)
+    assert not staging1.exists()
+    block_dir1 = table_dir1 / "opinion_block=0"
+    assert not list(block_dir1.glob(".*"))
+    assert len(sorted(block_dir1.glob("part-*.parquet"))) >= 2
+    assert all(not b.exists() for b in buckets1)
+
+    # 2. Post-rename SIGKILL: complete block_dir + leftover staging + leftover spill buckets -> skips & cleans.
+    fake_bucket = spill1 / "spill_bucket=0.parquet"
+    fake_bucket.write_bytes(b"leftover")
+    staging1.mkdir()
+    (staging1 / "stale.parquet").write_bytes(b"stale")
+    written_skip = build._write_block(0, [fake_bucket], table_dir1, 30_000, build.DEFAULT_COMPRESSION_LEVEL, max_shard_bytes=16_000)
+    assert written_skip == len(rows)
+    assert not staging1.exists()
+    assert not fake_bucket.exists()
+
+    # 3. Pre-patch partial commit: part-000000.parquet + .part-000001.parquet.tmp -> discards partial & rebuilds all rows.
+    out2 = tmp_path / "sigkill-pre-patch"
+    _, buckets2 = _run_until_spill(out2)
+    table_dir2 = out2 / build.DATASET
+    block_dir2 = table_dir2 / "opinion_block=0"
+    block_dir2.mkdir(parents=True)
+    with build._member_writer(block_dir2 / "part-000000.parquet") as partial_writer:
+        partial_writer.write_table(pq.read_table(buckets2[0]).select(build.SCHEMA.names).slice(0, 2))
+    (block_dir2 / ".part-000001.parquet.tmp").write_bytes(b"interrupted")
+    written2 = build._write_block(0, buckets2, table_dir2, 30_000, build.DEFAULT_COMPRESSION_LEVEL, max_shard_bytes=16_000)
+    assert written2 == len(rows)
+    assert not list(block_dir2.glob(".*"))
+    rebuilt_ids = [
+        int(v)
+        for p in sorted(block_dir2.glob("part-*.parquet"))
+        for v in pq.ParquetFile(p).read()["opinion_id"].to_pylist()
+    ]
+    assert rebuilt_ids == list(range(10, 22))
+
+
+def test_pipeline_forwards_and_validates_max_shard_bytes(tmp_path, monkeypatch):
+    """P2-1: build_court_opinion_texts_generation and CLI forward --max-shard-bytes."""
+    rows = [(str(n), str(n * 2), "2026-09-01T00:00:00Z", "<p>hello</p>", None, None) for n in range(1, 4)]
+    export = _export(tmp_path, rows)
+    export_sha = "sha256:" + hashlib.sha256(export.read_bytes()).hexdigest()
+    raw_root = tmp_path / "raw"
+
+    for bad in (0, -1, False):
+        with pytest.raises(ValueError, match="max_shard_bytes must be a positive integer"):
+            pipeline.build_court_opinion_texts_generation(
+                tmp_path / f"bad-{bad}",
+                export_path=export,
+                source_sha256=export_sha,
+                archive_root=raw_root,
+                max_rows=3,
+                max_shard_bytes=bad,  # type: ignore[arg-type]
+            )
+
+    seen: dict[str, object] = {}
+
+    class _StopAfterCapture(RuntimeError):
+        pass
+
+    def fake_build(*args, **kwargs):
+        seen["max_shard_bytes"] = kwargs.get("max_shard_bytes")
+        raise _StopAfterCapture("captured")
+
+    # Verify CLI parsing forwards --max-shard-bytes into build_court_opinion_texts_generation.
+    cli_seen: dict[str, object] = {}
+
+    def fake_gen(output_dir, **kwargs):
+        cli_seen["max_shard_bytes"] = kwargs.get("max_shard_bytes")
+        return SimpleNamespace(
+            family="court-opinion-texts",
+            artifact_digest="sha256:" + "0" * 64,
+            logical_id="urn:test",
+            evidence_digest="sha256:" + "1" * 64,
+            generation_dir=output_dir / "generation",
+            evidence_dir=output_dir / "evidence",
+            run_path=output_dir / "run.json",
+            exceptions_path=None,
+            disk_preflight=None,
+            run={"max_shard_bytes": kwargs.get("max_shard_bytes")},
+        )
+
+    with monkeypatch.context() as mp:
+        mp.setattr(pipeline, "build_court_opinion_texts_generation", fake_gen)
+        assert pipeline.main(["--output-dir", str(tmp_path / "cli"), "--max-shard-bytes", "123456"]) == 0
+    assert cli_seen["max_shard_bytes"] == 123456
+
+    monkeypatch.setattr(pipeline, "build_court_opinion_texts", fake_build)
+    with pytest.raises(_StopAfterCapture):
+        pipeline.build_court_opinion_texts_generation(
+            tmp_path / "gen-out",
+            export_path=export,
+            source_sha256=export_sha,
+            archive_root=raw_root,
+            max_rows=3,
+            workers=0,
+            max_shard_bytes=65_536,
+        )
+    assert seen["max_shard_bytes"] == 65_536

@@ -492,6 +492,24 @@ def test_retire_prior_rows_drops_exactly_the_scope(tmp_path):
         retire_prior_rows(prior, **{"congress; DROP": "1"})
 
 
+def test_retire_prior_rows_handles_single_quote_in_path(tmp_path):
+    from spicy_regs.transforms.table_merge import prior_scratch_path, retire_prior_rows
+
+    quoted_dir = tmp_path / "o'brien"
+    quoted_dir.mkdir()
+    prior = prior_scratch_path(quoted_dir, "committee_assignments")
+    _write(
+        prior,
+        "committee_assignments",
+        [
+            {"congress": "119", "chamber": "house", "system_code": "a", "bioguide_id": "1"},
+            {"congress": "118", "chamber": "house", "system_code": "b", "bioguide_id": "2"},
+        ],
+    )
+    assert retire_prior_rows(prior, congress="119") == 1
+    assert [r["congress"] for r in pq.read_table(prior).to_pylist()] == ["118"]
+
+
 def _seed_laws(tmp_path: Path, rows: list[dict]) -> None:
     from spicy_regs.transforms.table_merge import prior_scratch_path
 

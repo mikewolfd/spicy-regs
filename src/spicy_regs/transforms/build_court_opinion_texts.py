@@ -800,48 +800,57 @@ def _write_block(
 ) -> int:
     """Sort one ``opinion_block``'s spill buckets, assert ID uniqueness, commit atomically, and unlink buckets.
 
+    All ``part-NNNNNN.parquet`` files for the block are written into a sibling ``.opinion_block=<k>.staging``
+    directory, closed, and committed via one POSIX directory rename into ``opinion_block=<k>`` before spill
+    buckets are deleted. A ``SIGKILL`` before the rename leaves ``opinion_block=<k>`` absent with spill
+    buckets intact; a ``SIGKILL`` after the rename leaves every part committed. No dotfiles remain inside
+    ``opinion_block=<k>`` so ``generations._copy_split`` accepts the directory unchanged.
+
     When ``max_shard_bytes`` is set, roll to ``part-000001.parquet``, ``part-000002.parquet``, ...
     whenever a staged part reaches ``max_shard_bytes``, preserving ``opinion_block = opinion_id // 150_000``
     Hive partition pruning while keeping individual shards under the edge byte ceiling.
     """
     block_dir = table_dir / f"opinion_block={block}"
-    existing_parts = sorted(block_dir.glob("part-*.parquet")) if block_dir.is_dir() else []
-    if existing_parts:
-        # Block already committed in an earlier attempt before interruption; clean any leftover spill buckets.
-        for leftover in block_dir.glob(".part-*.tmp"):
-            leftover.unlink(missing_ok=True)
-        for bucket in buckets:
-            bucket.unlink(missing_ok=True)
-        return sum(pq.ParquetFile(part).metadata.num_rows for part in existing_parts)
+    staging_dir = table_dir / f".opinion_block={block}.staging"
+    if block_dir.is_dir():
+        existing_parts = sorted(block_dir.glob("part-*.parquet"))
+        leftover_tmps = list(block_dir.glob(".part-*.tmp"))
+        if existing_parts and not leftover_tmps:
+            # Block already committed atomically before interruption; clean any stale staging/spill leftovers.
+            if staging_dir.exists():
+                shutil.rmtree(staging_dir)
+            for bucket in buckets:
+                bucket.unlink(missing_ok=True)
+            return sum(pq.ParquetFile(part).metadata.num_rows for part in existing_parts)
+        # Pre-patch partial commit (empty dir or leftover .part-*.tmp): drop incomplete dir and rebuild from spill.
+        shutil.rmtree(block_dir)
 
     if not buckets:
         raise FileNotFoundError(f"{DATASET}: missing spill buckets for uncommitted opinion_block={block}")
 
-    block_dir.mkdir(parents=True, exist_ok=True)
-    for leftover in block_dir.glob(".part-*.tmp"):
-        leftover.unlink(missing_ok=True)
+    table_dir.mkdir(parents=True, exist_ok=True)
+    if staging_dir.exists():
+        shutil.rmtree(staging_dir)
+    staging_dir.mkdir(parents=True, exist_ok=True)
     written = 0
     previous_max_id: int | None = None
     part_index = 0
-    staged_parts: list[tuple[Path, Path]] = []
     member: pq.ParquetWriter | None = None
-    current_pending: Path | None = None
+    current_path: Path | None = None
 
     def open_next_part() -> None:
-        nonlocal member, current_pending, part_index
-        final_path = block_dir / f"part-{part_index:06d}.parquet"
-        pending_path = block_dir / f".{final_path.name}.tmp"
-        member = _member_writer(pending_path, compression_level=compression_level)
-        current_pending = pending_path
-        staged_parts.append((pending_path, final_path))
+        nonlocal member, current_path, part_index
+        part_path = staging_dir / f"part-{part_index:06d}.parquet"
+        member = _member_writer(part_path, compression_level=compression_level)
+        current_path = part_path
         part_index += 1
 
     def close_current_part() -> None:
-        nonlocal member, current_pending
+        nonlocal member, current_path
         if member is not None:
             member.close()
             member = None
-            current_pending = None
+            current_path = None
 
     try:
         open_next_part()
@@ -889,22 +898,20 @@ def _write_block(
                 del segment
                 if (
                     max_shard_bytes is not None
-                    and current_pending is not None
-                    and current_pending.exists()
-                    and current_pending.stat().st_size >= max_shard_bytes
+                    and current_path is not None
+                    and current_path.exists()
+                    and current_path.stat().st_size >= max_shard_bytes
                 ):
                     close_current_part()
             del projected, order, ordered_sizes
         close_current_part()
-        for pending_path, final_path in staged_parts:
-            pending_path.replace(final_path)
+        staging_dir.replace(block_dir)
     except BaseException:
         try:
             close_current_part()
         finally:
-            for pending_path, final_path in staged_parts:
-                pending_path.unlink(missing_ok=True)
-                final_path.unlink(missing_ok=True)
+            if staging_dir.exists():
+                shutil.rmtree(staging_dir, ignore_errors=True)
         raise
 
     for bucket in buckets:

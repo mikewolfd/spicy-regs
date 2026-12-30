@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import os
 import time
-from collections.abc import Generator, Iterable, Mapping, Sequence
+from collections.abc import Generator, Iterable, Mapping
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import date
@@ -40,12 +40,7 @@ from spicy_regs.sources.courtlistener import CourtListenerOpinionSearchReader, r
 from spicy_regs.transforms._courtlistener_writer import CourtListenerTableWriter, check_headroom
 from spicy_regs.transforms.build_court_bulk_tables import _highest_cluster_id
 from spicy_regs.transforms.build_court_opinion_clusters import (
-    BATCH_ROWS,
-    TARGET_CLUSTER_SHARD_BYTES,
-    _LEGACY_NATIVE_SCHEMA,
-    _SCHEMA,
-    _shape_search,
-    with_cluster_source_link,
+    BATCH_ROWS, _LEGACY_NATIVE_SCHEMA, _SCHEMA, _shape_search, with_cluster_source_link,
 )
 from spicy_regs.transforms.court_scope import CourtScope, court_jurisdictions
 
@@ -254,119 +249,13 @@ def catch_up_court_opinion_clusters(
     )
 
 
-def _append_search_shard(
-    search_prior_files: Sequence[Path],
-    delta: Path,
-    destination_dir: Path,
-    *,
-    bulk_ceiling: int,
-    max_shard_bytes: int = TARGET_CLUSTER_SHARD_BYTES,
-    guard,
-) -> list[Path]:
-    """Append fresh Search rows strictly to ``ingest_source=search/part-NNNNNN.parquet``.
-
-    Never reads or rewrites ``ingest_source=bulk/`` shards. Refuses any ``delta`` row at or
-    below ``bulk_ceiling``, any duplicate/null ID inside ``delta``, and any overlap with
-    existing ``search_prior_files``. Rolls to the next ``part-NNNNNN.parquet`` once a
-    staged shard reaches ``max_shard_bytes`` (default 240 MiB, under the 280 MiB edge cap).
-    """
-    schema = SUBJECT_SCHEMAS[DATASET]
-    if not schema.equals(pq.read_schema(delta)):
-        raise ValueError("Court catch-up delta requires the native subject schema")
-    delta_ids = pq.read_table(delta, columns=["cluster_id"])["cluster_id"]
-    if len(pc.call_function("unique", [delta_ids])) != len(delta_ids) or delta_ids.null_count:
-        raise ValueError("Court catch-up delta repeats or omits a cluster identity")
-    numeric_ids = [int(value) for value in delta_ids.to_pylist()]
-    if numeric_ids and min(numeric_ids) <= bulk_ceiling:
-        raise ValueError(
-            f"Court catch-up delta id {min(numeric_ids)} does not exceed bulk ceiling {bulk_ceiling}"
-        )
-    sources: list[Path] = []
-    meta: dict[bytes, bytes] = {}
-    for prior in search_prior_files:
-        if pq.read_schema(prior) not in (schema, _LEGACY_NATIVE_SCHEMA):
-            raise ValueError("Court catch-up requires matching native subject schemas")
-        if not meta:
-            meta = custom_metadata(prior)
-        sources.append(prior)
-    sources.append(delta)
-
-    layout = table_layout(DATASET)
-    search_dir = destination_dir / "ingest_source=search"
-    search_dir.mkdir(parents=True, exist_ok=True)
-    committed: list[Path] = []
-    part_index = 0
-    writer: BufferedParquetWriter | None = None
-    staged_path: Path | None = None
-    final_path: Path | None = None
-
-    def open_part() -> None:
-        nonlocal writer, staged_path, final_path, part_index
-        final_path = search_dir / f"part-{part_index:06d}.parquet"
-        staged_path = search_dir / f".{final_path.name}.{uuid4().hex}.partial"
-        writer = BufferedParquetWriter(staged_path, schema, compression="zstd", layout=layout)
-        if meta:
-            writer.add_key_value_metadata(meta)
-        part_index += 1
-
-    def close_part() -> None:
-        nonlocal writer, staged_path, final_path
-        if writer is not None:
-            if writer.is_open:
-                writer.close()
-            assert staged_path is not None and final_path is not None
-            staged_path.replace(final_path)
-            committed.append(final_path)
-            writer = None
-            staged_path = None
-            final_path = None
-
-    try:
-        for source in sources:
-            with pq.ParquetFile(source) as parquet:
-                for batch in parquet.iter_batches(batch_size=BATCH_ROWS):
-                    guard()
-                    check_headroom(0, path=search_dir)
-                    if source != delta:
-                        overlap = pc.call_function(
-                            "is_in", [batch.column("cluster_id")], options=pc.SetLookupOptions(value_set=delta_ids)
-                        )
-                        if pc.call_function("any", [overlap]).as_py():
-                            raise ValueError("Court catch-up delta overlaps the selected prior")
-                    if writer is None:
-                        open_part()
-                    assert writer is not None and staged_path is not None
-                    writer.write_batch(with_cluster_source_link(batch))
-                    if writer._bytes >= max_shard_bytes:
-                        writer._flush()
-                    if staged_path.exists() and staged_path.stat().st_size >= max_shard_bytes:
-                        close_part()
-        close_part()
-    except BaseException:
-        if writer is not None:
-            try:
-                if writer.is_open:
-                    writer.close()
-            finally:
-                if staged_path is not None:
-                    staged_path.unlink(missing_ok=True)
-        for path in committed:
-            path.unlink(missing_ok=True)
-        raise
-    return committed
-
-
-def _published_prior_members(
+def _published_prior(
     evidence: CaptureEvidence,
     *,
     generation_dir: Path | None = None,
     base_url: str | None = None,
-) -> tuple[Mapping, tuple[publication.Member, ...], tuple[publication.Member, ...], bool]:
-    """Return ``(entry, bulk_members, search_members, is_split)`` for the captured prior.
-
-    Supports both legacy monolithic ``court_opinion_clusters.parquet`` and split
-    ``ingest_source``-partitioned tables (where daily catch-up touches only ``search`` shards).
-    """
+) -> tuple[Mapping, publication.Member]:
+    """The captured generation's entry and its native subject member."""
     snapshot = evidence.read_snapshot
     if snapshot is None or evidence.family != FAMILY:
         raise ValueError("Court catch-up requires the captured court publication snapshot")
@@ -376,46 +265,12 @@ def _published_prior_members(
     entry = owner[1]
     if "etlReceipts" in entry:
         raise ValueError("Court catch-up requires a receipt-retired native prior generation")
-    descriptor = entry["tables"][OUTPUT]
-    is_split = publication.is_split_table(descriptor)
-    members = publication.table_members(
+    (subject_member,) = publication.table_members(
         snapshot,
         OUTPUT,
         generation_dir=generation_dir,
         base_url=base_url if base_url is not None else (os.getenv("R2_PUBLIC_URL") or None),
     )
-    if not is_split:
-        (subject_member,) = members
-        return entry, (subject_member,), (), False
-    if descriptor.get("partitionColumns") != ["ingest_source"]:
-        raise ValueError(
-            f"Court catch-up supports split partitionColumns ['ingest_source'], got {descriptor.get('partitionColumns')!r}"
-        )
-    bulk_members: list[publication.Member] = []
-    search_members: list[publication.Member] = []
-    for member in members:
-        if "/ingest_source=bulk/" in member.path:
-            bulk_members.append(member)
-        elif "/ingest_source=search/" in member.path:
-            search_members.append(member)
-        else:
-            raise ValueError(f"Unsupported court_opinion_clusters partition member path: {member.path}")
-    return entry, tuple(bulk_members), tuple(search_members), True
-
-
-def _published_prior(
-    evidence: CaptureEvidence,
-    *,
-    generation_dir: Path | None = None,
-    base_url: str | None = None,
-) -> tuple[Mapping, publication.Member]:
-    """The captured generation's entry and its native subject member."""
-    entry, bulk_members, _, is_split = _published_prior_members(
-        evidence, generation_dir=generation_dir, base_url=base_url
-    )
-    if is_split:
-        raise ValueError("Court catch-up single-member helper received a split ingest_source-partitioned prior")
-    (subject_member,) = bulk_members
     return entry, subject_member
 
 
@@ -429,18 +284,10 @@ def _native_ceiling(prior: Path) -> int:
     return above
 
 
-def _append_search_rows(
-    output_dir: Path,
-    results: Iterable[dict],
-    *,
-    prior: Path | None,
-    selected: SelectedInputs,
-    scope: CourtScope,
-    evidence: CaptureEvidence | None = None,
-    search_prior_files: Sequence[Path] | None = None,
-    bulk_ceiling: int | None = None,
-) -> Path:
-    """Convert a completed selection's rows and append them to the prior; return the private candidate."""
+def _append_search_rows(output_dir: Path, results: Iterable[dict], *, prior: Path,
+                        selected: SelectedInputs, scope: CourtScope,
+                        evidence: CaptureEvidence | None = None) -> Path:
+    """Convert a completed selection's rows and append them to the prior; return the private complete candidate."""
     staged = output_dir / (".clusters-delta-" + uuid4().hex + ".parquet")
     writer = CourtListenerTableWriter(staged, schema=_SCHEMA, batch_size=BATCH_ROWS)
     try:
@@ -472,20 +319,6 @@ def _append_search_rows(
     with TemporaryDirectory(prefix=".court-append-", dir=bundle.parent) as temporary:
         complete = Path(temporary) / "bundle"
         complete.mkdir()
-        if search_prior_files is not None:
-            if bulk_ceiling is None:
-                raise ValueError("Court delta-shard catch-up requires bulk_ceiling from export-selection")
-            _append_search_shard(
-                search_prior_files,
-                delta,
-                complete,
-                bulk_ceiling=bulk_ceiling,
-                guard=selected.check,
-            )
-            selected.check()
-            publish_directory_no_replace(complete, bundle)
-            return bundle
-        assert prior is not None
         _append_native(prior, delta, complete / OUTPUT, guard=selected.check)
         selected.check()
         publish_directory_no_replace(complete, bundle)
@@ -580,15 +413,7 @@ def daily_catch_up(output_dir: Path, *, evidence: CaptureEvidence, source_editio
     public_url = os.getenv("R2_PUBLIC_URL")
     if not public_url:
         raise ValueError("Court daily catch-up reads its prior from R2_PUBLIC_URL")
-    entry, bulk_members, search_members, is_split = _published_prior_members(evidence, base_url=public_url)
-    bulk_ceiling: int | None = None
-    if is_split:
-        export_event = evidence.inherited_event("export-selection")
-        if export_event is None or type(export_event.get("through")) is not int:
-            raise ValueError("Court split-prior catch-up requires integer bulk export-selection.through")
-        bulk_ceiling = export_event["through"]
-        if bulk_ceiling > above:
-            raise ValueError("Court published bulk ceiling exceeds the id its journal says it reached")
+    entry, subject_member = _published_prior(evidence, base_url=public_url)
     allowed, not_before, usage = quota.daily_allowance(
         quota.read_usage(token, None), wanted, request_interval=DAILY_REQUEST_INTERVAL_SECONDS,
         reserve=DOCKET_REQUESTS, lock_step_seconds=LOCK_STEP_SECONDS,
@@ -627,34 +452,16 @@ def daily_catch_up(output_dir: Path, *, evidence: CaptureEvidence, source_editio
     directory = output_dir / ".catchup-prior"
     directory.mkdir(parents=True, exist_ok=True)
     selected = SelectedInputs(output_dir, output_dir / ".catchup-pins", public_url="")
-    prior: Path | None = None
-    search_prior_files: list[Path] | None = None
-    if is_split:
-        search_bytes = sum(member.byte_size or 0 for member in search_members)
-        check_headroom(search_bytes, path=directory)
-        search_prior_files = []
-        for idx, member in enumerate(search_members):
-            target = directory / f"search-part-{idx:06d}.parquet"
-            downloaded = publication.fetch_member(public_url, member, target)
-            if isinstance(downloaded, bool):
-                raise ValueError("Court catch-up search shard is not a pinned published member")
-            selected.adopt_download(target, downloaded)
-            if _native_ceiling(target) > above:
-                raise ValueError("Court published table holds a cluster above the id its journal says it reached")
-            search_prior_files.append(target)
-        check_headroom(2 * search_bytes, path=directory)
-    else:
-        (subject_member,) = bulk_members
-        prior = directory / OUTPUT
-        check_headroom(subject_member.byte_size or 0, path=directory)
-        downloaded = publication.fetch_member(public_url, subject_member, prior)
-        if isinstance(downloaded, bool):
-            raise ValueError("Court catch-up prior is not a pinned published member")
-        selected.adopt_download(prior, downloaded)
-        if _native_ceiling(prior) > above:
-            raise ValueError("Court published table holds a cluster above the id its journal says it reached")
-        # Refuse now, not after the day's requests: the appended copy and the generation's copy each need this much.
-        check_headroom(2 * (subject_member.byte_size or 0), path=directory)
+    prior = directory / OUTPUT
+    check_headroom(subject_member.byte_size or 0, path=directory)
+    downloaded = publication.fetch_member(public_url, subject_member, prior)
+    if isinstance(downloaded, bool):
+        raise ValueError("Court catch-up prior is not a pinned published member")
+    selected.adopt_download(prior, downloaded)
+    if _native_ceiling(prior) > above:
+        raise ValueError("Court published table holds a cluster above the id its journal says it reached")
+    # Refuse now, not after the day's requests: the appended copy and the generation's copy each need this much.
+    check_headroom(2 * (subject_member.byte_size or 0), path=directory)
     scope = CourtScope.for_courts(court_jurisdictions(dump_date=source_edition))
 
     records: list[dict] = []
@@ -723,19 +530,9 @@ def daily_catch_up(output_dir: Path, *, evidence: CaptureEvidence, source_editio
     logger.info("Opinion clusters: {:,} clusters in {} windows and {} requests, through id {:,}; about {:,} remain",
                 len(records), walked, spend.attempts, floor, max(backlog - len(records), 0))
     candidate = _append_search_rows(
-        output_dir,
-        records,
-        prior=prior,
-        selected=selected,
-        scope=scope,
+        output_dir, records, prior=prior, selected=selected, scope=scope,
         evidence=evidence,
-        search_prior_files=search_prior_files,
-        bulk_ceiling=bulk_ceiling,
     )
-    # The candidate holds every prior row it rewrote; generation admission needs the disk more than a second copy.
-    if prior is not None:
-        prior.unlink()
-    if search_prior_files is not None:
-        for path in search_prior_files:
-            path.unlink()
+    # The candidate holds every prior row; generation admission needs the disk more than a second copy.
+    prior.unlink()
     return candidate, fault

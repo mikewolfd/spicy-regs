@@ -939,7 +939,7 @@ def _duckdb_session(output_dir: Path):
     con.execute("SET memory_limit='12GB'")
     con.execute("SET preserve_insertion_order=false")
     con.execute("SET threads=2")
-    con.execute(f"SET temp_directory='{spill_dir}'")
+    con.execute("SET temp_directory=?", [str(spill_dir)])
     return con
 
 
@@ -1115,8 +1115,6 @@ def retire_prior_rows(prior_file: Path, **scope: str) -> int:
     prior table; values are bound as parameters, and an empty scope or a
     non-snake_case column refuses.
     """
-    import duckdb
-
     if not scope:
         raise ValueError("retire_prior_rows needs at least one scope column")
     for column in scope:
@@ -1125,13 +1123,14 @@ def retire_prior_rows(prior_file: Path, **scope: str) -> int:
     where = " AND ".join(f"{column} = ?" for column in scope)
     values = list(scope.values())
     kept_file = prior_file.with_name(prior_file.stem + "_kept.parquet")
-    con = duckdb.connect()
+    con = _duckdb_session(prior_file.parent)
     try:
-        retired = con.execute(f"SELECT count(*) FROM read_parquet('{prior_file}') WHERE {where}", values).fetchone()
+        params = [str(prior_file), *values]
+        retired = con.execute(f"SELECT count(*) FROM read_parquet(?) WHERE {where}", params).fetchone()
         relation = con.sql(
-            f"SELECT * FROM read_parquet('{prior_file}') WHERE NOT ({where}) OR "
+            f"SELECT * FROM read_parquet(?) WHERE NOT ({where}) OR "
             f"({' OR '.join(f'{c} IS NULL' for c in scope)})",
-            params=values,
+            params=params,
         )
         write_query(relation, kept_file)
     finally:

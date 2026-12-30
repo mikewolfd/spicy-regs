@@ -33,7 +33,7 @@ newest export reads neither dump and republishes the prior's rows.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Generator
+from collections.abc import Generator
 from contextlib import closing
 from datetime import date
 from functools import partial
@@ -74,8 +74,6 @@ CL_BASE_URL = "https://www.courtlistener.com"
 
 #: Rows buffered before each parquet batch write.
 BATCH_ROWS = 25_000
-#: Target shard ceiling (240 MiB, safely under the 280 MiB edge cap) when splitting by ``ingest_source``.
-TARGET_CLUSTER_SHARD_BYTES = 240 * 1024 * 1024
 
 # Published schema: all VARCHAR, keyed by cluster_id. ``cl_docket_id`` is the
 # bulk dump's ``docket_id``, renamed to match ``court_dockets.cl_docket_id`` so
@@ -323,93 +321,6 @@ def _add_empty_links(source: Path, destination: Path) -> None:
         writer.add_key_value_metadata(custom_metadata(source))
         for batch in prior.iter_batches(batch_size=BATCH_ROWS):
             writer.write_batch(with_cluster_source_link(batch))
-
-
-def shard_clusters_table(
-    source: Path,
-    dest_dir: Path,
-    *,
-    max_shard_bytes: int = TARGET_CLUSTER_SHARD_BYTES,
-    guard: Callable[[], None] | None = None,
-) -> list[Path]:
-    """Split a native clusters file into ``<= max_shard_bytes`` ``ingest_source``-partitioned shards.
-
-    Partitions by the existing ``ingest_source`` column (``ingest_source=bulk/part-NNNNNN.parquet``,
-    ``ingest_source=search/part-NNNNNN.parquet``) without altering the schema. Daily catch-up can
-    then download, check, rewrite, and upload only the small ``search`` delta shard(s) while
-    ``publication.py`` reuses unchanged ``bulk`` shards server-side across generations.
-    """
-    import pyarrow.compute as pc
-
-    if isinstance(max_shard_bytes, bool) or not isinstance(max_shard_bytes, int) or max_shard_bytes < 1:
-        raise ValueError("max_shard_bytes must be a positive integer")
-    schema = pq.read_schema(source)
-    if schema not in (_NATIVE_SCHEMA, _LEGACY_NATIVE_SCHEMA):
-        raise ValueError("shard_clusters_table requires the native court_opinion_clusters schema")
-    layout = table_layout("court_opinion_clusters")
-    meta = custom_metadata(source)
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    writers: dict[str, tuple[BufferedParquetWriter, Path, Path, int]] = {}
-    committed: list[Path] = []
-
-    def _open_part(bucket: str, index: int) -> tuple[BufferedParquetWriter, Path, Path, int]:
-        part_dir = dest_dir / f"ingest_source={bucket}"
-        part_dir.mkdir(parents=True, exist_ok=True)
-        final_path = part_dir / f"part-{index:06d}.parquet"
-        staged_path = part_dir / f".{final_path.name}.{uuid4().hex}.partial"
-        writer = BufferedParquetWriter(staged_path, _NATIVE_SCHEMA, compression="zstd", layout=layout)
-        if meta:
-            writer.add_key_value_metadata(meta)
-        return writer, staged_path, final_path, index
-
-    def _close_part(bucket: str) -> None:
-        writer, staged_path, final_path, _ = writers.pop(bucket)
-        writer.close()
-        staged_path.replace(final_path)
-        committed.append(final_path)
-
-    def _abort_all() -> None:
-        for writer, staged_path, _, _ in list(writers.values()):
-            try:
-                if writer.is_open:
-                    writer.close()
-            finally:
-                staged_path.unlink(missing_ok=True)
-        writers.clear()
-
-    part_counts: dict[str, int] = {}
-    try:
-        with pq.ParquetFile(source) as parquet:
-            for batch in parquet.iter_batches(batch_size=BATCH_ROWS):
-                if guard is not None:
-                    guard()
-                normalized = with_cluster_source_link(batch)
-                table = pa.Table.from_batches([normalized], schema=_NATIVE_SCHEMA)
-                raw_sources = table.column("ingest_source").to_pylist()
-                if any(value not in ("bulk", "search") for value in raw_sources):
-                    bad = sorted({repr(value) for value in raw_sources if value not in ("bulk", "search")})
-                    raise ValueError(f"Unsupported ingest_source partition value(s): {', '.join(bad)}")
-                for bucket in ("bulk", "search"):
-                    mask = pc.call_function("equal", [table.column("ingest_source"), pa.scalar(bucket, pa.string())])
-                    subset = table.filter(mask)
-                    if subset.num_rows == 0:
-                        continue
-                    if bucket not in writers:
-                        idx = part_counts.get(bucket, 0)
-                        writers[bucket] = _open_part(bucket, idx)
-                        part_counts[bucket] = idx + 1
-                    writer, staged_path, _, _ = writers[bucket]
-                    writer.write_table(subset)
-                    if writer._bytes >= max_shard_bytes:
-                        writer._flush()
-                    if staged_path.exists() and staged_path.stat().st_size >= max_shard_bytes:
-                        _close_part(bucket)
-        for bucket in list(writers):
-            _close_part(bucket)
-    except BaseException:
-        _abort_all()
-        raise
-    return sorted(committed)
 
 
 def build_court_opinion_clusters(
