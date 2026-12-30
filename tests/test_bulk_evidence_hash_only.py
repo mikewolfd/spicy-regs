@@ -352,7 +352,11 @@ def test_local_publication_cli_enforces_bulk_blob_limit_override_and_corrupt_evi
     family = "irs-form990"
     schema = IRS_SCHEMAS["irs990_filings"]
     src_pq = tmp_path / "irs990_filings.parquet"
-    pq.write_table(pa.Table.from_pylist([], schema=schema), src_pq)
+    sample_row = {
+        field.name: (2024 if pa.types.is_integer(field.type) else None if pa.types.is_decimal(field.type) else "fixture")
+        for field in schema
+    }
+    pq.write_table(pa.Table.from_pylist([sample_row], schema=schema), src_pq)
 
     ev = CaptureEvidence(tmp_path / "ev-build", family)
     ev.retain_bytes(b"B" * 2048, stage="oversized-blob", raw_source=True)

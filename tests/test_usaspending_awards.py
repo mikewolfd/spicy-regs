@@ -887,3 +887,327 @@ def test_invalid_subaward_cannot_complete_a_generation(tmp_path, change):
     assert not (dest / "generation").exists()
     (journal,) = (dest / "source-evidence").glob("*/artifact/journal.jsonl")
     assert all(json.loads(line)["event"] != "selected-inputs" for line in journal.read_text().splitlines())
+
+
+def test_individual_recipient_pii_is_redacted_while_entities_stay_intact(tmp_path, monkeypatch):
+    """SBA/FABS individual records redact names, home ZIPs, and raw PII fields without harming entities."""
+    import spicy_docs.sources.usaspending_awards as upstream
+    from spicy_regs.transforms.build_usaspending_awards import REDACTED_RECIPIENT_NAME
+
+    base_sba = {
+        **ROW,
+        "awarding_agency_code": "073",
+        "funding_agency_code": "073",
+        "cfda_number": "59.008",
+        "recipient_address_line_1": "123 Elm St Apt 4B",
+        "business_types_code": "",
+        "business_types_description": "",
+    }
+    rows = [
+        # SBA 073 INDIVIDUAL with record_type_code=2 (unredacted publisher row).
+        {
+            **base_sba,
+            "assistance_transaction_unique_key": "IND-DESC",
+            "assistance_award_unique_key": "A-IND-DESC",
+            "award_id_fain": "SBA-1",
+            "recipient_name": "Jane Q. Example",
+            "recipient_state_code": "WA",
+            "recipient_zip_code": "981011234",
+            "business_types_description": "INDIVIDUAL",
+        },
+        # record_type_code=3 without business_types fields.
+        {
+            **base_sba,
+            "assistance_transaction_unique_key": "IND-RT3",
+            "assistance_award_unique_key": "A-IND-RT3",
+            "award_id_fain": "SBA-2",
+            "record_type_code": "3",
+            "recipient_name": "John R. Sample",
+            "recipient_zip_code": "200015678",
+        },
+        # FABS business_types_code containing P (solo and multi-code).
+        {
+            **base_sba,
+            "assistance_transaction_unique_key": "IND-CODE-P",
+            "assistance_award_unique_key": "A-IND-CODE-P",
+            "award_id_fain": "SBA-3",
+            "recipient_name": "Alex M. Citizen",
+            "recipient_zip_code": "021391111",
+            "business_types_code": "P",
+        },
+        {
+            **base_sba,
+            "assistance_transaction_unique_key": "IND-CODE-PR",
+            "assistance_award_unique_key": "A-IND-CODE-PR",
+            "award_id_fain": "SBA-4",
+            "recipient_name": "Pat L. Citizen",
+            "recipient_zip_code": "021392222",
+            "business_types_code": "PR",
+        },
+        # Multi-valued and mixed-case description.
+        {
+            **base_sba,
+            "assistance_transaction_unique_key": "IND-MULTI",
+            "assistance_award_unique_key": "A-IND-MULTI",
+            "award_id_fain": "SBA-5",
+            "recipient_name": "Taylor S. Person",
+            "recipient_zip_code": "941023333",
+            "business_types_description": "Small Business; individual",
+        },
+        # Publisher-redacted marker with leftover ZIP+4.
+        {
+            **base_sba,
+            "assistance_transaction_unique_key": "IND-MARKER",
+            "assistance_award_unique_key": "A-IND-MARKER",
+            "award_id_fain": "SBA-6",
+            "recipient_name": "Redacted Due To PII",
+            "recipient_zip_code": "303019999",
+        },
+        # Positive entity controls (including NON-INDIVIDUAL and substring negative controls).
+        {
+            **base_sba,
+            "assistance_transaction_unique_key": "ENT-CORP",
+            "assistance_award_unique_key": "A-ENT-CORP",
+            "award_id_fain": "CORP-1",
+            "recipient_uei": "CORP00000001",
+            "recipient_name": "ACME MANUFACTURING INC",
+            "recipient_zip_code": "100010001",
+            "business_types_code": "Q",
+            "business_types_description": "FOR-PROFIT ORGANIZATION",
+        },
+        {
+            **base_sba,
+            "assistance_transaction_unique_key": "ENT-NONIND",
+            "assistance_award_unique_key": "A-ENT-NONIND",
+            "award_id_fain": "NONIND-1",
+            "recipient_uei": "NONIND000001",
+            "recipient_name": "NON-INDIVIDUAL VENTURES LLC",
+            "recipient_zip_code": "606010002",
+            "business_types_code": "X",
+            "business_types_description": "NON-INDIVIDUAL",
+        },
+        {
+            **base_sba,
+            "assistance_transaction_unique_key": "ENT-SUBSTR",
+            "assistance_award_unique_key": "A-ENT-SUBSTR",
+            "award_id_fain": "SUBSTR-1",
+            "recipient_uei": "ORG000000001",
+            "recipient_name": "INDIVIDUAL RIGHTS COALITION",
+            "recipient_zip_code": "200020003",
+            "business_types_code": "M",
+            "business_types_description": "OTHER (NON-INDIVIDUAL)",
+        },
+        {
+            **base_sba,
+            "assistance_transaction_unique_key": "ENT-TRIBAL",
+            "assistance_award_unique_key": "A-ENT-TRIBAL",
+            "award_id_fain": "TRIBAL-1",
+            "recipient_uei": "TRIBAL000001",
+            "recipient_name": "EXAMPLE TRIBAL GOVERNMENT",
+            "recipient_zip_code": "995010004",
+            "business_types_code": "I",
+            "business_types_description": "INDIAN/NATIVE AMERICAN TRIBAL GOVERNMENT",
+        },
+        {
+            **base_sba,
+            "assistance_transaction_unique_key": "ENT-UNIV",
+            "assistance_award_unique_key": "A-ENT-UNIV",
+            "award_id_fain": "UNIV-1",
+            "recipient_uei": "UNIV00000001",
+            "recipient_name": "STATE UNIVERSITY",
+            "recipient_zip_code": "481090005",
+            "business_types_code": "H",
+            "business_types_description": "PUBLIC/STATE CONTROLLED INSTITUTION OF HIGHER EDUCATION",
+        },
+        {
+            **base_sba,
+            "assistance_transaction_unique_key": "ENT-GOV",
+            "assistance_award_unique_key": "A-ENT-GOV",
+            "award_id_fain": "GOV-1",
+            "recipient_uei": "GOV000000001",
+            "recipient_name": "EXAMPLE STATE DEPARTMENT",
+            "recipient_zip_code": "958140006",
+            "business_types_code": "A",
+            "business_types_description": "STATE GOVERNMENT",
+        },
+    ]
+
+    # Simulate an upstream allowlist that leaves name/address keys inside raw_cells_json.
+    real_filter = upstream.pii_filtered_fields
+
+    def leaky_filter(fields):
+        filtered = real_filter(fields)
+        for key in ("recipient_name", "recipient_address_line_1", "recipient_zip_code"):
+            if key in fields:
+                filtered[key] = fields[key]
+        return filtered
+
+    monkeypatch.setattr(upstream, "pii_filtered_fields", leaky_filter)
+    body = archive(rows)
+    sel = {**selection(body), "agency_code": "073"}
+    literal = read_transaction_archive(body, sha256=digest(body), award_family="assistance")
+    tx_path, awards_path, *_ = build_tables(literal, tmp_path, selection=sel)
+
+    tx_by_key = {row["transaction_key"]: row for row in pq.read_table(tx_path).to_pylist()}
+    awards_by_key = {row["award_key"]: row for row in pq.read_table(awards_path).to_pylist()}
+
+    for key, award_key, planted_name, planted_zip in (
+        ("IND-DESC", "A-IND-DESC", "Jane Q. Example", "981011234"),
+        ("IND-RT3", "A-IND-RT3", "John R. Sample", "200015678"),
+        ("IND-CODE-P", "A-IND-CODE-P", "Alex M. Citizen", "021391111"),
+        ("IND-CODE-PR", "A-IND-CODE-PR", "Pat L. Citizen", "021392222"),
+        ("IND-MULTI", "A-IND-MULTI", "Taylor S. Person", "941023333"),
+        ("IND-MARKER", "A-IND-MARKER", "Redacted Due To PII", "303019999"),
+    ):
+        row = tx_by_key[key]
+        assert row["recipient_name"] == REDACTED_RECIPIENT_NAME
+        assert row["recipient_zip"] is None
+        assert awards_by_key[award_key]["recipient_zip"] is None
+        raw_cells = json.loads(row["raw_cells_json"])
+        assert raw_cells["cfda_number"] == "59.008"
+        assert "recipient_name" not in raw_cells
+        assert "recipient_address_line_1" not in raw_cells
+        assert "recipient_zip_code" not in raw_cells
+        assert "123 Elm St" not in row["raw_cells_json"]
+        assert planted_zip not in row["raw_cells_json"]
+        if planted_name != "Redacted Due To PII":
+            assert planted_name not in row["raw_cells_json"]
+    assert tx_by_key["IND-DESC"]["recipient_state_code"] == "WA"
+
+    for key, award_key, expected_name, expected_zip in (
+        ("ENT-CORP", "A-ENT-CORP", "ACME MANUFACTURING INC", "100010001"),
+        ("ENT-NONIND", "A-ENT-NONIND", "NON-INDIVIDUAL VENTURES LLC", "606010002"),
+        ("ENT-SUBSTR", "A-ENT-SUBSTR", "INDIVIDUAL RIGHTS COALITION", "200020003"),
+        ("ENT-TRIBAL", "A-ENT-TRIBAL", "EXAMPLE TRIBAL GOVERNMENT", "995010004"),
+        ("ENT-UNIV", "A-ENT-UNIV", "STATE UNIVERSITY", "481090005"),
+        ("ENT-GOV", "A-ENT-GOV", "EXAMPLE STATE DEPARTMENT", "958140006"),
+    ):
+        assert tx_by_key[key]["recipient_name"] == expected_name
+        assert tx_by_key[key]["recipient_zip"] == expected_zip
+        assert awards_by_key[award_key]["recipient_zip"] == expected_zip
+
+
+def test_subaward_and_contract_individual_pii_screens(tmp_path):
+    from spicy_regs.transforms.build_usaspending_awards import REDACTED_RECIPIENT_NAME, _subaward, _transaction
+
+    sub_base = {
+        "archive_sha256": "sha256:" + "0" * 64,
+        "archive_url": URL,
+        "archive_version": "2026-11-06",
+        "award_family": "sub_assistance",
+        "fiscal_year": 2025,
+        "awarding_agency_code": "513",
+    }
+    ind_sub = _subaward(
+        {**_report(assistance=True), "subawardee_business_types": "Small Business, Individual"}, sub_base
+    )
+    inds_sub = _subaward(
+        {**_report(assistance=True), "subawardee_business_types": "Small Business, Individuals"}, sub_base
+    )
+    marker_sub = _subaward(
+        {**_report(assistance=True), "subawardee_name": "REDACTED DUE TO PII"}, sub_base
+    )
+    nonind_sub = _subaward(
+        {**_report(assistance=True), "subawardee_business_types": "Non-Individual, For-Profit"}, sub_base
+    )
+    assert ind_sub["subawardee_zip"] is None
+    assert inds_sub["subawardee_zip"] is None
+    assert marker_sub["subawardee_zip"] is None
+    assert nonind_sub["subawardee_zip"] == "00501"
+
+    contract_base = {**sub_base, "award_family": "contracts", "fiscal_year": 2026, "awarding_agency_code": "097"}
+    redacted_contract = _transaction(_contract(recipient_name="Redacted Due To PII"), contract_base)
+    raw_marker_contract = _transaction(_contract(recipient_name_raw="REDACTED DUE TO PII"), contract_base)
+    org_ind_contract = _transaction(_contract(organizational_type="INDIVIDUAL"), contract_base)
+    org_sole_prop_contract = _transaction(_contract(organizational_type="SOLE PROPRIETORSHIP"), contract_base)
+    normal_contract = _transaction(_contract(), contract_base)
+    assert redacted_contract["recipient_name"] == REDACTED_RECIPIENT_NAME
+    assert redacted_contract["recipient_zip"] is None
+    assert raw_marker_contract["recipient_name"] == REDACTED_RECIPIENT_NAME
+    assert raw_marker_contract["recipient_zip"] is None
+    assert org_ind_contract["recipient_name"] == REDACTED_RECIPIENT_NAME
+    assert org_ind_contract["recipient_zip"] is None
+    assert org_sole_prop_contract["recipient_name"] == "TEST"
+    assert org_sole_prop_contract["recipient_zip"] == "012340123"
+    assert normal_contract["recipient_name"] == "TEST"
+    assert normal_contract["recipient_zip"] == "012340123"
+    assert not list(tmp_path.iterdir())
+
+
+def test_individual_screen_code_delimiters_label_wrappers_and_raw_key_strip(monkeypatch):
+    """Cover whitespace-delimited FABS codes, label variants, negative controls, and token-based raw strip."""
+    import spicy_docs.sources.usaspending_awards as upstream
+    from spicy_regs.transforms.build_usaspending_awards import (
+        REDACTED_RECIPIENT_NAME,
+        _is_individual_recipient,
+        _transaction,
+    )
+
+    assist_base = {
+        "archive_sha256": "sha256:" + "1" * 64,
+        "archive_url": URL,
+        "archive_version": "2026-11-06",
+        "award_family": "assistance",
+        "fiscal_year": 2025,
+        "awarding_agency_code": "073",
+    }
+
+    # Whitespace-delimited FABS code and expanded description variants trigger redaction.
+    for extra in (
+        {"business_types_code": "P R"},
+        {"business_types_code": "Q / P"},
+        {"business_types_description": "INDIVIDUALS"},
+        {"business_types_description": "INDIVIDUAL RECIPIENT"},
+        {"business_types_description": "INDIVIDUAL (P)"},
+        {"business_types_description": "P - INDIVIDUAL"},
+        {"recipient_name_raw": "Redacted Due To PII"},
+    ):
+        assert _is_individual_recipient({**ROW, **extra}, assistance=True) is True
+
+    # Negative controls remain untouched.
+    for extra in (
+        {"business_types_code": "NONPROFIT"},
+        {"business_types_code": "Q R"},
+        {"business_types_description": "NON-INDIVIDUAL"},
+        {"business_types_description": "OTHER (NON-INDIVIDUAL)"},
+        {"business_types_description": "INDIVIDUAL RIGHTS COALITION"},
+    ):
+        assert _is_individual_recipient({**ROW, **extra}, assistance=True) is False
+
+    # Expanded raw_cells_json defense-in-depth strip drops explicit + token-matched keys while keeping safe keys.
+    leaky_extra = {
+        "recipient_doing_business_as_name": "DBA Person",
+        "recipient_parent_name": "Parent Person",
+        "recipient_parent_name_raw": "Parent Person Raw",
+        "recipient_city_code": "99999",
+        "primary_place_of_performance_city_name": "Hometown",
+        "primary_place_of_performance_zip_4": "981011234",
+        "highly_compensated_officer_1_name": "Officer Name",
+        "contact_phone": "555-0100",
+        "home_street_1": "42 Maple Ln",
+        "awarding_agency_name": "Small Business Administration",
+        "cfda_number": "59.008",
+    }
+    real_filter = upstream.pii_filtered_fields
+    monkeypatch.setattr(upstream, "pii_filtered_fields", lambda raw: {**real_filter(raw), **leaky_extra})
+    redacted = _transaction(
+        {**ROW, "awarding_agency_code": "073", "business_types_code": "P R", "recipient_zip_code": "981011234", **leaky_extra},
+        assist_base,
+    )
+    assert redacted["recipient_name"] == REDACTED_RECIPIENT_NAME
+    assert redacted["recipient_zip"] is None
+    raw_cells = json.loads(redacted["raw_cells_json"])
+    for forbidden in (
+        "recipient_doing_business_as_name",
+        "recipient_parent_name",
+        "recipient_parent_name_raw",
+        "recipient_city_code",
+        "primary_place_of_performance_city_name",
+        "primary_place_of_performance_zip_4",
+        "highly_compensated_officer_1_name",
+        "contact_phone",
+        "home_street_1",
+    ):
+        assert forbidden not in raw_cells
+    assert raw_cells["awarding_agency_name"] == "Small Business Administration"
+    assert raw_cells["cfda_number"] == "59.008"

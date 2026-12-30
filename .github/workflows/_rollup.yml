@@ -362,6 +362,16 @@ jobs:
           Path('output/invocation.json').write_text(json.dumps(receipt, indent=2) + '\n')
           PY
 
+      - name: Warn on dry run (skip_upload=true)
+        if: inputs.skip_upload
+        env:
+          COMMAND: ${{ inputs.command }}
+        run: |
+          echo "::warning::DRY RUN (skip_upload=true — no dataset/table R2 uploads)"
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            printf '### DRY RUN (`skip_upload=true` — no dataset/table R2 uploads)\n\nCommand: `%s`. No dataset/table R2 uploads will occur in this run.\n' "$COMMAND" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Resolve retained candidate artifacts for retry
         id: resume_lookup
         if: inputs.resume_mode != 'off' && (inputs.resume_run_id != '' || (!inputs.cfr_custody_qualification && github.run_attempt != '1'))
