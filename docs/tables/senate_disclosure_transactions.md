@@ -4,13 +4,13 @@
 
 **Trades reported by senators**
 
-Stock and other trades listed in reports filed electronically with the Senate. Covers a single filing year. A trade can repeat in an amended report. Trades on paper reports are missing.
+Stock and other trades listed in reports filed electronically with the Senate in 2025 and 2026. A trade can repeat in an amended report. Trades on paper reports are missing.
 
 **One row.** One trade on one report.
 
-**Technical notes.** One row per native transaction within one electronic filing; amendments remain separate report observations.
+**Technical notes.** One row per native transaction within one electronic filing; amendments remain separate report observations. Under 5 U.S.C. 13107(c), Senate disclosure data may not be used for unlawful purposes, fundraising, credit ratings, or commercial use except news media informing the public.
 
-**Coverage.** Sampled. A declared calendar filing year from the public Senate eFD PTR search. Electronic reports are qualified; listed paper reports remain unsupported observations. Annual reports are outside this selection. *(measured 2026-11-13)*
+**Coverage.** Sampled. Declared calendar filing years 2025 and 2026 from the public Senate eFD PTR search. Electronic reports are qualified; listed paper reports remain unsupported observations. Annual reports and earlier years are outside this selection. *(measured 2026-12-30)*
 
 **Data quality.** Parent matches use literal listing names and report dates and may be ambiguous. No amendment replacement semantics, person enrichment or paper/annual completeness is inferred.
 

@@ -4,13 +4,13 @@
 
 **Senators' trade reports**
 
-Reports of stock and other trades filed with the Senate. Covers a single filing year. Paper reports are listed but can't be read. Yearly financial reports aren't included.
+Reports of stock and other trades filed with the Senate in 2025 and 2026. Paper reports are listed but can't be read. Yearly financial reports aren't included.
 
 **One row.** One report. An amended report is a separate row.
 
-**Technical notes.** One row per native filing UUID, retaining original and amended observations separately.
+**Technical notes.** One row per native filing UUID, retaining original and amended observations separately. Under 5 U.S.C. 13107(c), Senate disclosure data may not be used for unlawful purposes, fundraising, credit ratings, or commercial use except news media informing the public.
 
-**Coverage.** Sampled. A declared calendar filing year from the public Senate eFD PTR search. Electronic reports are qualified; listed paper reports remain unsupported observations. Annual reports are outside this selection. *(measured 2026-11-13)*
+**Coverage.** Sampled. Declared calendar filing years 2025 and 2026 from the public Senate eFD PTR search. Electronic reports are qualified; listed paper reports remain unsupported observations. Annual reports and earlier years are outside this selection. *(measured 2026-12-30)*
 
 **Data quality.** Parent matches use literal listing names and report dates and may be ambiguous. No amendment replacement semantics, person enrichment or paper/annual completeness is inferred.
 

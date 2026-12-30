@@ -285,6 +285,12 @@ def test_reusable_workflow_persists_receipts_except_before_cfr_qualification_is_
     audit_index, audit = by_name["Retain invocation and transferred-input audit"]
     prune_index, prune = by_name["Drop already-uploaded raw source originals before audit upload"]
     assert by_name["Run rollup"][0] < outcome_index < durable_index < prune_index < audit_index
+    warn_index, warn_step = by_name["Warn on dry run (skip_upload=true)"]
+    assert warn_index < by_name["Run rollup"][0]
+    assert warn_step["if"] == "inputs.skip_upload"
+    assert warn_step["env"] == {"COMMAND": "${{ inputs.command }}"}
+    assert "::warning::DRY RUN (skip_upload=true — no dataset/table R2 uploads)" in warn_step["run"]
+    assert "GITHUB_STEP_SUMMARY" in warn_step["run"]
     assert outcome["id"] == "rollup_outcome" and outcome["if"] == "always()"
     assert "output/generations" in outcome["run"] and "changed=" in outcome["run"]
     # Skips passing unchanged runs and dry runs; runs on failures, CFR transfers, and changed live runs.
