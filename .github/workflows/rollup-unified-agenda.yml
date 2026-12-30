@@ -27,3 +27,11 @@ jobs:
       # mapping: 11 s on the workstation). A cold backfill of all 60 editions adds about 6
       # (121 s for 21 on the runner), so 30 keeps a wide margin and stops a hang 30 minutes sooner.
       timeout_minutes: 30
+
+  # The DDK catalog refuses to publish while the rulemaking tables were built from an older copy of this table, so
+  # rebuild them now instead of at the next daily sweep.
+  rulemaking:
+    needs: run
+    if: ${{ !inputs.skip_upload }}
+    uses: ./.github/workflows/materialize-rulemaking.yml
+    secrets: inherit
