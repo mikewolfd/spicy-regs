@@ -212,8 +212,8 @@ class Today(date):
 @pytest.mark.parametrize(
     "prior_rows,since,expected",
     [
-        (None, None, date(2026, 8, 26)),  # nothing published: the trailing 30 days
-        ([], None, date(2026, 8, 26)),  # a published table with no max date: still the first-run bound
+        (None, None, date(2026, 3, 29)),  # nothing published: the trailing 180 days
+        ([], None, date(2026, 3, 29)),  # a published table with no max date: still the first-run bound
         (  # the prior's max received date, less the 7-day overlap
             [filing("older", received="2026-09-18T09:00:00Z"), filing("newest", received="2026-09-20T23:59:59Z")],
             None,

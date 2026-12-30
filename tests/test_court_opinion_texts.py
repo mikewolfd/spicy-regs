@@ -1253,3 +1253,50 @@ def test_paired_footnotemarks_with_matching_bodies_emit_zero_bodyless_warnings(t
     assert resumed["footnote_markers_without_target"] == 0
     assert resumed["footnote_markers_without_target_by_kind"] == {"a": 0, "footnotemark": 0, "footnotereference": 0}
     assert resumed["diagnostics"]["annotations"] == []
+
+
+def test_write_block_splits_oversized_block_under_max_shard_bytes_and_preserves_ids(tmp_path):
+    """Oversized opinion_block splits into part-NNNNNN.parquet shards without losing IDs or Hive pruning."""
+    rng = random.Random(19)
+    # Use high-entropy text so each row group compresses to > 20 KiB, triggering rolling at max_shard_bytes=16 KiB.
+    rows = [
+        (
+            str(n),
+            str(n * 2),
+            "2026-09-01T00:00:00Z",
+            None,
+            None,
+            "".join(rng.choices("abcdefghijklmnopqrstuvwxyz0123456789 ", k=25_000)),
+        )
+        for n in range(10, 22)
+    ]
+    export = _export(tmp_path, rows)
+    out = tmp_path / "split-out"
+    run = build.build_court_opinion_texts(
+        export,
+        out,
+        dump_date=date(2026, 9, 30),
+        workers=0,
+        parse_workers=1,
+        row_group_text_bytes=30_000,
+        max_shard_bytes=16_000,
+    )
+    parts = sorted((out / build.DATASET / "opinion_block=0").glob("part-*.parquet"))
+    assert len(parts) >= 2
+    assert [p.name for p in parts] == [f"part-{i:06d}.parquet" for i in range(len(parts))]
+    assert run["members"] == len(parts)
+    assert run["max_shard_bytes"] == 16_000
+    assert run["rows_written"] == len(rows)
+
+    seen_ids: list[int] = []
+    for part in parts:
+        with pq.ParquetFile(part) as pf:
+            rg = pf.metadata.row_group(0)
+            cols = {rg.column(i).path_in_schema: rg.column(i) for i in range(rg.num_columns)}
+            assert not cols["markdown"].has_dictionary_page
+            assert cols["markdown"].has_offset_index
+            assert cols["opinion_id"].has_offset_index and cols["opinion_id"].has_column_index
+            tbl = pf.read()
+            assert set(tbl["opinion_block"].to_pylist()) == {"0"}
+            seen_ids.extend(int(v) for v in tbl["opinion_id"].to_pylist())
+    assert seen_ids == list(range(10, 22))

@@ -1341,3 +1341,163 @@ def test_buffered_parquet_writer_mid_table_byte_split_and_eager_oversized_flush(
     with pq.ParquetFile(oversized_path) as file:
         assert [file.metadata.row_group(i).num_rows for i in range(file.num_row_groups)] == [1, 1, 1]
         assert file.read()["id"].to_pylist() == [1, 2, 3]
+
+
+def test_text_content_markdown_and_prose_disable_dictionary_and_emit_page_index(tmp_path):
+    """Negative control: prose/payload columns never emit DICTIONARY_PAGE and emit page indexes."""
+    from spicy_regs.court_subjects import SUBJECT_SCHEMAS
+    from spicy_regs.pipelines import comment_attachment_recovery as recovery
+    from spicy_regs.transforms import regulations_shape, table_merge
+
+    # 1. documents layout disables dictionary on text_content, title, reason_withdrawn, URLs, and PDF JSON.
+    doc_schema = regulations_shape.subject_schema("documents")
+    doc_rows = []
+    for i in range(8):
+        row = {f.name: None for f in doc_schema}
+        row.update(
+            document_id=f"EPA-2026-{i:04d}",
+            docket_id="EPA-2026-0001",
+            agency_code="EPA",
+            title=f"Title {i}",
+            document_type="Rule",
+            file_url=f"https://example.org/{i}",
+            reason_withdrawn=f"Reason {i}",
+            text_content=f"Extracted prose body {i} " + ("x" * 256),
+            pdf_extraction_results_json=f'[{{"page":{i}}}]',
+            attachments=[{"url": f"https://example.org/a/{i}", "format": "pdf", "size": 100}],
+            attachment_records=[
+                {
+                    "attachment_id": f"att-{i}",
+                    "title": f"Attachment {i}",
+                    "file_formats": [{"url": f"https://example.org/ff/{i}", "format": "pdf", "size": 100}],
+                    "restrict_reason": None,
+                    "restrict_reason_type": None,
+                }
+            ],
+        )
+        doc_rows.append(row)
+    docs_path = tmp_path / "docs_layout.parquet"
+    parquet_layout.write_table(
+        pa.Table.from_pylist(doc_rows, schema=doc_schema),
+        docs_path,
+        compression="zstd",
+        layout=parquet_layout.table_layout("documents"),
+    )
+    doc_cols = _column_meta(docs_path)
+    for plain in (
+        "source_sha256",
+        "text_content",
+        "title",
+        "reason_withdrawn",
+        "file_url",
+        "attachments.list.element.url",
+        "attachment_records.list.element.title",
+        "attachment_records.list.element.file_formats.list.element.url",
+        "pdf_extraction_results_json",
+    ):
+        assert not doc_cols[plain].has_dictionary_page, plain
+        assert not _has_dict(doc_cols[plain]), plain
+    assert _has_dict(doc_cols["agency_code"]) and _has_dict(doc_cols["docket_id"])
+    _assert_footer_page_indexes(docs_path, expect_page_index=True)
+
+    # 2. court_opinion_clusters disables dictionary on every prose column.
+    cluster_schema = SUBJECT_SCHEMAS["court_opinion_clusters"]
+    cluster_rows = []
+    for i in range(8):
+        row = {f.name: None for f in cluster_schema}
+        row.update(
+            cluster_id=str(i),
+            court_id="ca9",
+            case_name=f"Case {i}",
+            case_name_full=f"Full Case {i}",
+            procedural_history=f"History {i}",
+            attorneys=[f"Counsel {i}"],
+            posture=f"Posture {i}",
+            syllabus=f"Syllabus {i}",
+            headnotes=f"Headnotes {i}",
+            summary=f"Summary {i}",
+            disposition=f"Disposition {i}",
+            history=f"Hist {i}",
+            other_dates=f"Dates {i}",
+            cross_reference=f"Ref {i}",
+            correction=f"Corr {i}",
+            arguments=f"Args {i}",
+            headmatter=f"Headmatter {i}",
+            judges=f"Judge {i}",
+            absolute_url=f"https://www.courtlistener.com/opinion/{i}/c/",
+            slug=f"case-{i}",
+            ingest_source="bulk",
+        )
+        cluster_rows.append(row)
+    clusters_path = tmp_path / "clusters_layout.parquet"
+    parquet_layout.write_table(
+        pa.Table.from_pylist(cluster_rows, schema=cluster_schema),
+        clusters_path,
+        compression="zstd",
+        layout=parquet_layout.table_layout("court_opinion_clusters"),
+    )
+    cluster_cols = _column_meta(clusters_path)
+    for plain in (
+        "case_name",
+        "case_name_full",
+        "absolute_url",
+        "slug",
+        "procedural_history",
+        "attorneys.list.element",
+        "posture",
+        "syllabus",
+        "headnotes",
+        "summary",
+        "disposition",
+        "history",
+        "other_dates",
+        "cross_reference",
+        "correction",
+        "arguments",
+        "headmatter",
+        "judges",
+    ):
+        assert not cluster_cols[plain].has_dictionary_page, plain
+        assert not _has_dict(cluster_cols[plain]), plain
+    assert _has_dict(cluster_cols["court_id"]) and _has_dict(cluster_cols["ingest_source"])
+    _assert_footer_page_indexes(clusters_path, expect_page_index=True)
+
+    # 3. Default schema-guided selection disables dictionary on markdown, text_content, and court prose columns.
+    prose_schema = pa.schema(
+        [
+            ("markdown", pa.string()),
+            ("text_content", pa.string()),
+            ("syllabus", pa.string()),
+            ("headnotes", pa.string()),
+            ("headmatter", pa.string()),
+            ("procedural_history", pa.string()),
+            ("ingest_source", pa.string()),
+        ]
+    )
+    assert parquet_layout._default_dictionary_columns(prose_schema) == ["ingest_source"]
+
+    # 4. comment_attachment_recovery._write_part uses parquet_layout (page index + no dict on prose).
+    part_work = tmp_path / "recovery"
+    part_work.mkdir()
+    sample = tuple(
+        "sha256:" + "0" * 64 if name == "sha256" else (1 if "int" in kind else f"val-{name}")
+        for name, kind in recovery._PART_SCHEMA_FIELDS
+    )
+    part_name = recovery._write_part(part_work, [sample])
+    part_cols = _column_meta(part_work / "text" / part_name)
+    assert all(col.has_offset_index for col in part_cols.values())
+    if "text" in part_cols:
+        assert not part_cols["text"].has_dictionary_page
+
+    # 5. table_merge._prior_file and retire_prior_rows route through write_query (page index + plain text_content).
+    p1, p2 = tmp_path / "p1.parquet", tmp_path / "p2.parquet"
+    pq.write_table(pa.table({"id": ["a"], "text_content": ["first prose"], "scope": ["keep"]}), p1)
+    pq.write_table(pa.table({"id": ["b"], "text_content": ["second prose"], "scope": ["drop"]}), p2)
+    merged = tmp_path / "merged_prior.parquet"
+    table_merge._prior_file([p1, p2], merged)
+    merged_cols = _column_meta(merged)
+    assert merged_cols["id"].has_offset_index and not merged_cols["text_content"].has_dictionary_page
+    assert table_merge.retire_prior_rows(merged, scope="drop") == 1
+    retired_cols = _column_meta(merged)
+    assert retired_cols["id"].has_offset_index and not retired_cols["text_content"].has_dictionary_page
+    assert pq.read_table(merged)["id"].to_pylist() == ["a"]
