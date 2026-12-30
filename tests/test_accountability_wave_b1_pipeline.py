@@ -14,7 +14,7 @@ from spicy_regs.generations import verify_generation
 from spicy_regs.pipelines import accountability_wave_b1 as pipeline
 from spicy_regs.schemas.accountability_wave_b1 import FAMILY, SCHEMAS
 from spicy_regs.source_evidence import INPUT_ROLE
-from spicy_regs.sources import publication, wave_b1
+from spicy_regs.sources import publication, r2, wave_b1
 from tests.test_accountability_wave_b1 import PERSON, Bucket, _zip
 
 pytestmark = pytest.mark.usefixtures("ample_disk_space")
@@ -103,11 +103,120 @@ def test_pipeline_cli_builds_verifiable_complete_family_generation(tmp_path: Pat
 
 
 def test_directory_fetcher_rejects_path_traversal(tmp_path: Path) -> None:
-    fetch = pipeline.directory_fetcher(tmp_path)
-    with pytest.raises(ValueError, match="invalid archive key"):
-        fetch("../secret")
-    with pytest.raises(ValueError, match="invalid archive key"):
-        fetch("/etc/passwd")
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    outside = tmp_path / "outside.bin"
+    outside.write_bytes(b"secret")
+    (raw_dir / "escape").symlink_to(outside)
+    fetch = pipeline.directory_fetcher(raw_dir)
+    for bad_key in ("../secret", "/etc/passwd", "", ".", "a\\..\\b", "a\x00b", "escape"):
+        with pytest.raises(ValueError, match="invalid archive key|escapes raw directory"):
+            fetch(bad_key)
+
+
+def test_build_rejects_broken_generation_symlink_before_fetching(tmp_path: Path) -> None:
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    (out_dir / "generation").symlink_to(tmp_path / "nonexistent-target")
+    called = False
+
+    def fail_fetch(key: str) -> bytes:
+        nonlocal called
+        called = True
+        raise AssertionError(f"unexpected fetch: {key}")
+
+    with pytest.raises(ValueError, match="fresh output directory"):
+        pipeline.build(fail_fetch, out_dir)
+    assert not called
+
+
+@pytest.mark.parametrize(
+    ("env", "match"),
+    [
+        ({}, "R2_ACCESS_KEY_ID"),
+        ({"R2_ACCESS_KEY_ID": "key"}, "R2_SECRET_ACCESS_KEY"),
+        ({"R2_ACCESS_KEY_ID": "key", "R2_SECRET_ACCESS_KEY": "secret"}, "R2_ENDPOINT"),
+        (
+            {
+                "R2_ACCESS_KEY_ID": "key",
+                "R2_SECRET_ACCESS_KEY": "secret",
+                "R2_ENDPOINT": "https://wrong.example.com",
+            },
+            "R2_ENDPOINT",
+        ),
+    ],
+)
+def test_from_r2_fails_closed_without_verified_r2_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, env: dict[str, str], match: str
+) -> None:
+    for var in ("R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_ENDPOINT"):
+        monkeypatch.delenv(var, raising=False)
+    for var, val in env.items():
+        monkeypatch.setenv(var, val)
+    monkeypatch.setattr(r2, "get_r2_client", lambda: (_ for _ in ()).throw(AssertionError("should not dial")))
+    with pytest.raises(RuntimeError, match=match):
+        pipeline.main(["--from-r2", "--output-dir", str(tmp_path / "out")])
+
+
+def test_from_r2_uses_verified_env_and_injected_client(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    bucket = Bucket()
+    bucket.pin(monkeypatch)
+    monkeypatch.setenv("R2_ACCESS_KEY_ID", "key")
+    monkeypatch.setenv("R2_SECRET_ACCESS_KEY", "secret")
+    monkeypatch.setenv("R2_ENDPOINT", r2.VERIFIED_ENDPOINT)
+    monkeypatch.setattr(r2, "get_r2_client", lambda: bucket)
+    out_dir = tmp_path / "r2-out"
+    pipeline.main(["--from-r2", "--output-dir", str(out_dir)])
+    summary = json.loads(capsys.readouterr().out)
+    assert verify_generation(Path(summary["directory"])).pin.artifact_digest == summary["artifactDigest"]
+
+
+def test_full_ddk_publication_before_and_after_first_wave_b1_release(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("ddk")
+    from tests.test_ddk_bridge import _LoopbackR2Server, _seed_pilot_subset_bucket
+
+    old = ("dockets", "documents", "federal-register", "fr-docket-links", "rulemaking", "unified-agenda")
+    enrolled = tuple(sorted((*old, FAMILY)))
+    monkeypatch.setattr(odcs_contracts, "FAMILY_TABLES", {f: odcs_contracts.FAMILY_TABLES[f] for f in enrolled})
+    wave_b1_tables = set(odcs_contracts.FAMILY_TABLES[FAMILY])
+    auto = ddk_bridge._parse_families_arg(["all"])
+
+    with _LoopbackR2Server() as server:
+        options: dict = dict(public_base_url=server.base_url, allow_insecure_http=True)
+        _seed_pilot_subset_bucket(server, families=old)
+        assert ddk_bridge.collect_pilot_external_tables(families=auto, **options).families == old
+        with pytest.raises(ddk_bridge.BridgeError, match="missing from"):
+            ddk_bridge.collect_pilot_external_tables(families=[FAMILY], **options)
+        with pytest.raises(ddk_bridge.BridgeError, match="Full cohort"):
+            ddk_bridge.collect_pilot_external_tables(families=enrolled, **options)
+
+        adapter = ddk_bridge.Boto3BridgeStorageAdapter(server, bucket="spicy-regs")
+        published = ddk_bridge.publish_bridge(
+            storage=adapter, expected_prior_release_id="none", purge_pointer_cache=False, families=("all",), **options
+        )
+        _seed_pilot_subset_bucket(server, families=enrolled)
+        collected = ddk_bridge.collect_pilot_external_tables(families=auto, **options)
+        assert collected.families == enrolled
+        assert wave_b1_tables <= set(collected.declared_schemas)
+
+        # Prior bridge release without Wave B-1 still verifies cleanly after publication.v2.json advances.
+        for full in (False, True):
+            read = ddk_bridge.verify_live_bridge_readback(families=("all",), verify_member_bytes=full, **options)
+            assert read["release_id"] == published["release_id"]
+            assert wave_b1_tables.isdisjoint(read["verified_schemas"])
+
+        upgraded = ddk_bridge.publish_bridge(
+            storage=adapter,
+            expected_prior_release_id=published["release_id"],
+            purge_pointer_cache=False,
+            families=("all",),
+            **options,
+        )
+        read = ddk_bridge.verify_live_bridge_readback(families=("all",), **options)
+        assert read["release_id"] == upgraded["release_id"]
+        assert wave_b1_tables <= set(read["verified_schemas"])
 
 
 def test_planted_fjc_pii_defect_leaves_no_generation_or_pii_leak(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

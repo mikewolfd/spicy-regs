@@ -121,6 +121,30 @@ def test_existing_guidance_survives_and_cannot_override_a_hold() -> None:
                 }
             ]
         )
+    with pytest.raises(ValueError, match="Conflicting publisher unknowns"):
+        publisher_terms.apply_terms(
+            [
+                {
+                    "target": {"kind": "dataset", "dataset": clean_alias},
+                    "publishers": review_without_unknowns["publishers"],
+                    "unknowns": None,
+                }
+            ]
+        )
+    review_without_terms = next(
+        r for r in json.loads((_ASSETS / _DISCOVERY).read_bytes())["records"] if "terms" not in r
+    )
+    no_terms_alias = review_without_terms["target"]["datasetId"].rsplit(":", 1)[1]
+    with pytest.raises(ValueError, match="Conflicting publisher terms"):
+        publisher_terms.apply_terms(
+            [
+                {
+                    "target": {"kind": "dataset", "dataset": no_terms_alias},
+                    "publishers": review_without_terms["publishers"],
+                    "terms": None,
+                }
+            ]
+        )
     unreviewed = {
         "target": {"kind": "dataset", "dataset": "new-unreviewed-table"},
         "publishers": [{"name": "Federal agency", "url": "https://www.example.gov/"}],

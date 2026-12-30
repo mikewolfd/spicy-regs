@@ -3962,10 +3962,12 @@ def collect_pilot_external_tables(
         if not isinstance(pub_v2, Mapping) or not isinstance(pub_v2.get("families"), Mapping):
             raise BridgeError("publication.v2.json is not a valid publication index object")
         if set(selected_families) == odcs_contracts.FAMILY_TABLES.keys():
-            # The approvals declaration can precede its first publication. Only the automatic
-            # selection can omit the family, and only if there is no entry at all.
-            if all_scope and "state-program-approvals" not in pub_v2["families"]:
-                selected_families = tuple(f for f in selected_families if f != "state-program-approvals")
+            # Pre-first-release declarations can precede their first publication. Only the automatic
+            # selection can omit them, and only if there is no entry at all.
+            if all_scope:
+                for pre_release in ("state-program-approvals", "accountability-wave-b1"):
+                    if pre_release not in pub_v2["families"]:
+                        selected_families = tuple(f for f in selected_families if f != pre_release)
                 standard_families = [f for f in selected_families if f != "rulemaking"]
             live_families = odcs_contracts.published_family_tables(pub_v2).keys() | {"rulemaking"}
             if live_families != set(selected_families):
@@ -5438,6 +5440,11 @@ def verify_live_bridge_readback(
         selection = _ReadbackSelection(active_fetcher, destination.pointer_key)
         if all_scope and "state_program_approvals" not in selection.tables:
             eff_schemas.pop("state_program_approvals", None)
+        if all_scope:
+            wave_b1_tables = odcs_contracts.FAMILY_TABLES.get("accountability-wave-b1", ())
+            if wave_b1_tables and not any(name in selection.tables for name in wave_b1_tables):
+                for name in wave_b1_tables:
+                    eff_schemas.pop(name, None)
         if all_scope and (absent := eff_schemas.keys() - selection.tables.keys() - {daily}):
             # Accept a missing table only while its live family has not published it either.
             index = json.loads(active_fetcher(pub.INDEX_V2_KEY)[0])

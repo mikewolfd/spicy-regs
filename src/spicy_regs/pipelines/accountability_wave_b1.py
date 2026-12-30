@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 
@@ -23,6 +24,8 @@ def directory_fetcher(raw_dir: Path) -> wave_b1.Fetch:
     root = Path(raw_dir).resolve()
 
     def fetch(key: str) -> bytes:
+        if not key or "\\" in key or "\x00" in key:
+            raise ValueError(f"Wave B-1: invalid archive key {key!r}")
         rel = PurePosixPath(key)
         if rel.is_absolute() or ".." in rel.parts or not rel.parts:
             raise ValueError(f"Wave B-1: invalid archive key {key!r}")
@@ -83,7 +86,8 @@ def build(
 ):
     """Verify all 11 pinned Wave B-1 originals, build the 8 Parquet tables, and seal a complete-family generation."""
     output_dir = Path(output_dir)
-    if (output_dir / "generation").exists():
+    generation_dir = output_dir / "generation"
+    if generation_dir.exists() or generation_dir.is_symlink():
         raise ValueError("Use a fresh output directory for each Wave B-1 generation")
 
     captured_manifest: dict[str, bytes] = {}
@@ -129,6 +133,16 @@ def build(
     return artifact, evidence.artifact_dir
 
 
+def _r2_archive_client():
+    r2.require_credentials("Wave B-1 archive read")
+    if not os.getenv("R2_SECRET_ACCESS_KEY"):
+        raise RuntimeError("Wave B-1 archive read requires R2 credentials (R2_SECRET_ACCESS_KEY)")
+    endpoint = os.getenv("R2_ENDPOINT")
+    if endpoint != r2.VERIFIED_ENDPOINT:
+        raise RuntimeError(f"Wave B-1 archive read requires R2_ENDPOINT={r2.VERIFIED_ENDPOINT!r}, got {endpoint!r}")
+    return r2.get_r2_client()
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
@@ -148,7 +162,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.raw_dir is not None:
         fetch = directory_fetcher(args.raw_dir)
     else:
-        fetch = wave_b1.s3_fetcher(r2.get_r2_client())
+        fetch = wave_b1.s3_fetcher(_r2_archive_client())
     artifact, evidence_dir = build(fetch, args.output_dir)
     print(
         json.dumps(
