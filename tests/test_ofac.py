@@ -341,6 +341,7 @@ def _sensitive_sections() -> list[dict[str, Any]]:
                 _el("type", ["Passport"]),
                 _el("documentNumber", ["P00000000"]),
                 _el("idFeatures", [
+                    _el("idFeature", ["Birthdate: 15 Mar 1980"], [["id", "43"], ["featureVersionId", "4196"]]),
                     _el("idFeature", [
                         _el("type", ["Issue Date"]),
                         _el("value", ["1980-03-15"]),
@@ -460,6 +461,7 @@ def test_individual_pii_scrubbed_while_entity_vessel_aircraft_stay_intact(tmp_pa
     assert '"1980"' in indiv["features_json"]
     assert '"false"' in indiv["features_json"]
     assert "C.U.R.P." in indiv["identifiers_json"] and "Unknown Future Personal Permit" in indiv["identifiers_json"]
+    assert f"Birthdate: {module.REDACTED_TEXT}" in indiv["identifiers_json"]
     assert module.REDACTED_TEXT in indiv["identifiers_json"]
     assert module.REDACTED_TEXT in indiv["addresses_json"]
     assert module.REDACTED_TEXT in indiv["raw_entity_json"]

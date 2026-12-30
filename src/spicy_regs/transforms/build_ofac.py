@@ -164,7 +164,12 @@ def _redact_all_text_leaves(node) -> None:
 
 def _scrub_id_feature(id_feature) -> None:
     """Fail closed on ``<identityDocument>/<idFeatures>/<idFeature>`` values while keeping type labels."""
-    for child in id_feature["content"]:
+    content = id_feature["content"]
+    for idx, child in enumerate(content):
+        if isinstance(child, str):
+            if child.strip():
+                content[idx] = f"{child.split(':', 1)[0].strip()}: {REDACTED_TEXT}" if ":" in child else REDACTED_TEXT
+            continue
         if not isinstance(child, dict):
             continue
         tag = _local_name(child)
