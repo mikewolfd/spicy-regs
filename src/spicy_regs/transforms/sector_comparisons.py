@@ -4,6 +4,7 @@ from collections import defaultdict
 from datetime import date
 from decimal import Decimal, localcontext
 import hashlib
+import re
 
 import pyarrow as pa
 
@@ -95,16 +96,32 @@ def classifications(mapping, *, start, end):
     return selected, list({row["record_id"]: row for row in evidence}.values())
 
 
+_ISO_DATE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
+
+
+def _validate_window(start, end):
+    if not (isinstance(start, str) and isinstance(end, str)):
+        raise ValueError("Comparison window bounds must be YYYY-MM-DD strings")
+    if not (_ISO_DATE_RE.fullmatch(start) and _ISO_DATE_RE.fullmatch(end)):
+        raise ValueError("Comparison window bounds must be strict YYYY-MM-DD dates")
+    try:
+        start_date = date.fromisoformat(start)
+        end_date = date.fromisoformat(end)
+    except ValueError as error:
+        raise ValueError("Comparison window bounds must be valid calendar dates") from error
+    if start_date > end_date:
+        raise ValueError("Comparison window period_start must not exceed period_end")
+
+
 def compare(fec, lobbying, *, mapping, scope):
-    """Compare explicitly selected 2025 observations, keeping every measure separate.
+    """Compare explicitly selected observations within the declared YYYY-MM-DD window.
 
     Financial populations need not contain the same organizations. FEC rows
     must cover the exact requested window. Each LDA quarter must lie within it;
     unresolved or absent quarters remain coverage gaps, not estimated zeros.
     """
     start, end = scope["period_start"], scope["period_end"]
-    if start != "2025-01-01" or end != "2025-12-31":
-        raise ValueError("Only the declared aligned 2025 comparison window is qualified")
+    _validate_window(start, end)
     assigned, evidence = classifications(mapping, start=start, end=end)
     for rows in (fec, lobbying):
         ids = [r["profile_id"] for r in rows]

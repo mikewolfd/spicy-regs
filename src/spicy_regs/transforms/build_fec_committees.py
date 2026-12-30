@@ -8,7 +8,10 @@ the prior R2 table and prefers fresh whole rows for matching committee IDs. With
 a prior table the daily run reads only committees whose ``last_file_date`` is
 within ``DELTA_DAYS`` of the newest one held (owner decision 53: a few pages, not
 the 897-page registry); ``full_walk`` reads the whole registry, which the weekly
-run does for committees that change without a filing. Prior-only rows remain observed coverage; the result is not a frozen
+run does for committees that change without a filing. Delta runs retain prior-only
+rows as observed coverage; a complete ``full_walk`` passing the
+``FULL_WALK_RETIRE_MIN_RATIO`` guard retires prior-only committees absent from
+the fresh registry. The result is not a frozen
 publisher snapshot. Raw capture evidence is retained separately, in a caller-chosen
 durable ``capture_dir`` (the receipt wrapper allocates it), and failures leave any
 previous output intact.
@@ -37,7 +40,7 @@ from spicy_regs.env_values import first_env
 from spicy_regs.sources import r2
 from spicy_regs.transforms.fec_master_history import write_json
 from spicy_regs.transforms.parquet_rows import write_rows
-from spicy_regs.transforms.table_merge import merge_local_prior
+from spicy_regs.transforms.table_merge import merge_local_prior, retired_rows
 
 if TYPE_CHECKING:
     import httpx
@@ -60,6 +63,11 @@ _DEADLINE_SECONDS = 25 * 60
 #: Re-read this far before the newest held ``last_file_date``: the publisher
 #: posts a filing's date a few days after receipt, and the overlap absorbs that.
 DELTA_DAYS = 7
+
+#: Minimum fraction of prior rows that a complete ``full_walk`` must return
+#: before retiring absent committees. Guards against silent server truncation
+#: wiping out the registry while still retiring real purged zombie rows.
+FULL_WALK_RETIRE_MIN_RATIO = 0.90
 
 OUTPUT = "fec_committees.parquet"
 
@@ -94,10 +102,18 @@ def _json_array(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, allow_nan=False)
 
 
+def _clean_id(value: object) -> object:
+    """Strip leading/trailing whitespace from FEC identifier strings."""
+    if isinstance(value, str):
+        cleaned = value.strip()
+        return cleaned or None
+    return value
+
+
 def _shape(doc: dict) -> dict:
     """Map one raw OpenFEC committee onto the published column shape."""
     return {
-        "committee_id": doc.get("committee_id"),
+        "committee_id": _clean_id(doc.get("committee_id")),
         "name": doc.get("name"),
         "committee_type": doc.get("committee_type"),
         "committee_type_full": doc.get("committee_type_full"),
@@ -339,7 +355,9 @@ def build_fec_committees(
     # suspended at a yield, leaving its run marked incomplete and HTTP closed.
     with closing(records) as source:
         new_file = write_fec_committee_rows(source, output_dir / "_fec_new.parquet")
-    logger.info("FEC committees: fetched {:,} committees this run", pq.ParquetFile(new_file).metadata.num_rows)
+    prior_rows = pq.ParquetFile(prior_file).metadata.num_rows if have_prior else 0
+    new_rows = pq.ParquetFile(new_file).metadata.num_rows
+    logger.info("FEC committees: fetched {:,} committees this run", new_rows)
 
     spill_dir = output_dir / ".duckdb_tmp"
     spill_dir.mkdir(exist_ok=True)
@@ -349,6 +367,29 @@ def build_fec_committees(
         con.execute("SET preserve_insertion_order=false")
         con.execute("SET threads=2")
         con.execute("SET temp_directory=?", [str(spill_dir)])
+        retire: str | None = None
+        if full_walk and since is None and have_prior and prior_rows > 0:
+            if new_rows > 0 and new_rows >= prior_rows * FULL_WALK_RETIRE_MIN_RATIO:
+                retire = "TRUE"
+                retired = retired_rows(
+                    con,
+                    identity=("committee_id",),
+                    prior_file=prior_file,
+                    new_file=new_file,
+                    retire=retire,
+                )
+                logger.info(
+                    "FEC committees: full walk retiring {:,} prior-only zombie committees",
+                    len(retired),
+                )
+            else:
+                logger.warning(
+                    "FEC committees: full walk returned {:,} rows vs {:,} prior "
+                    "(below {:.0%} guard); skipping retirement",
+                    new_rows,
+                    prior_rows,
+                    FULL_WALK_RETIRE_MIN_RATIO,
+                )
         merge_local_prior(
             con,
             columns=COLUMNS,
@@ -357,6 +398,7 @@ def build_fec_committees(
             prior_file=prior_file if have_prior else None,
             new_file=new_file,
             out_file=staged,
+            retire=retire,
         )
         staged.replace(out_file)
 

@@ -34,6 +34,10 @@ permissions:
   contents: read
   actions: read
 
+concurrency:
+  group: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_upload && format('rollup-lobbying-dryrun-{0}', github.run_id) || 'rollup-lobbying-pipeline' }}
+  cancel-in-progress: false
+
 jobs:
   run:
     uses: ./.github/workflows/_rollup.yml
@@ -76,3 +80,43 @@ jobs:
         env:
           R2_PUBLIC_URL: ${{ secrets.R2_PUBLIC_URL || format('https://data.{0}', vars.SPICYREGS_DOMAIN || 'spicy-regs.dev') }}
         run: uv run --frozen python scripts/check_rollup_freshness.py --table lobbying_filings
+  quarterly_profiles:
+    # Keep lobbying_quarterly_profiles aligned with live lobbying_filings after each published run.
+    needs: run
+    if: ${{ success() && !(github.event_name == 'workflow_dispatch' && inputs.skip_upload) && !inputs.filing_year }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - name: Refresh lobbying quarterly profiles
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_PUBLIC_URL: ${{ secrets.R2_PUBLIC_URL || format('https://data.{0}', vars.SPICYREGS_DOMAIN || 'spicy-regs.dev') }}
+        run: |
+          uv run --frozen python -m spicy_regs.pipelines.lobbying_quarterly_profiles \
+            --refresh-published \
+            --filing-year 2025 \
+            --publish \
+            --output-dir output/lobbying-quarterly-profiles
+  sector_comparisons:
+    # Chain sector_comparisons after lobbying_filings and quarterly_profiles refresh cleanly.
+    needs: [run, quarterly_profiles]
+    if: ${{ success() && !(github.event_name == 'workflow_dispatch' && inputs.skip_upload) && !inputs.filing_year }}
+    uses: ./.github/workflows/_rollup.yml
+    secrets: inherit
+    with:
+      command: run-rollup-sector-comparisons
+      skip_upload: false
+      timeout_minutes: 20

@@ -2339,9 +2339,10 @@ tables:
     measured_on: "2026-10-03"
     data_quality: >-
       These are heuristic name matches, not source-reported affiliations. `confidence`
-      grades the matching rule alone, not a measured probability: it does not
-      look at whether the committee still files or at the sponsor FEC states.
-      Links to a candidate's committee (FEC committee type `H`, `S` or `P`) or
+      grades the matching rule and degrades to `low` whenever FEC's stated
+      `connected_organization_name` contradicts the matched organization
+      (`sponsor_name_match = 'differs'`), but does not check whether the committee
+      still files. Links to a candidate's committee (FEC committee type `H`, `S` or `P`) or
       a member's leadership PAC (designation `D`) are left out, because such a
       committee is never an organization's own (25 of 25 sampled were false,
       2026-10-03). `connected_organization_name` and `sponsor_name_match` add
@@ -2395,7 +2396,7 @@ tables:
       organization_type_full: "Sponsoring organization type of the matched committee (e.g. `Trade Association`, `Labor Organization`). Often null."
       committee_state: "Two-letter state on the matched committee (`fec_committees.state`). Often null."
       match_method: "How the pair matched: `exact` (full normalized names equal), `core` (decoration-stripped cores equal), or `prefix` (committee core starts with the whole organization core on a token boundary)."
-      confidence: "`high` for `exact`/`core`; for `prefix`, `medium` when `committee_match_count` <= 5 and `low` above that. Grades the name match alone: it ignores whether the committee still files and the sponsor FEC states (`sponsor_name_match`). Filter on this to pick a precision bar."
+      confidence: "`high` for `exact`/`core` when `sponsor_name_match` is not `differs`; for `prefix`, `medium` when `committee_match_count` <= 5 and `sponsor_name_match` is not `differs`; `low` whenever `sponsor_name_match = 'differs'` or `prefix` fan-out exceeds 5. Does not check whether the committee still files. Filter on this to pick a precision bar."
       committee_match_count: "How many FEC committees this organization name matched in total, counting the candidate committees and leadership PACs whose links are left out, so it can exceed this string's rows here. A high count does not establish an affiliate network; inspect source evidence alongside the matching rule."
       comment_count: "Comments filed under this exact organization string in every agency and year the comments table holds (deduplicated on `comment_id`, newest `modify_date` wins — matching the MCP `comments` view). The same value repeats on each committee row of the string; do not sum it across rows."
       docket_count: "Distinct dockets this organization string commented on, across every agency and year. Repeats on each committee row of the string."
@@ -14646,6 +14647,8 @@ tables:
       source_sha256: SHA-256 of the retained PolOrgsFullData.zip archive.
       source_url: Official IRS Section 527 fullData download URL.
       observed_at: UTC timestamp when PolOrgsFullData.zip was captured.
+      is_latest_amendment: True for the single latest authoritative Form 8872 filing per (ein, period_begin_date, period_end_date) ordered by insert_datetime_raw, amended_report_indicator, numeric form_id_number, and line_number; False on superseded filings. Rows missing ein or parsed period bounds remain standalone (True). Filter WHERE is_latest_amendment before summing totals.
+      superseded_by_form_id: form_id_number of the latest authoritative Form 8872 filing superseding this row within the same (ein, period_begin_date, period_end_date) group; null on the latest or standalone filing.
 
   irs527_directors:
     label: "Leaders of political organizations"
@@ -14790,6 +14793,7 @@ tables:
       source_sha256: SHA-256 of the retained PolOrgsFullData.zip archive.
       source_url: Official IRS Section 527 fullData download URL.
       observed_at: UTC timestamp when PolOrgsFullData.zip was captured.
+      is_latest_amendment: Propagated from irs527_form8872 joined on trimmed form_id_number. True for Schedule A lines belonging to the latest filing in each (ein, period_begin_date, period_end_date) group; False for superseded filings (kept verbatim); null for orphan lines without a matching Form 8872 header. Filter WHERE is_latest_amendment before summing.
 
   irs527_expenditures:
     label: "Spending by political organizations"
@@ -14835,6 +14839,7 @@ tables:
       source_sha256: SHA-256 of the retained PolOrgsFullData.zip archive.
       source_url: Official IRS Section 527 fullData download URL.
       observed_at: UTC timestamp when PolOrgsFullData.zip was captured.
+      is_latest_amendment: Propagated from irs527_form8872 joined on trimmed form_id_number. True for Schedule B lines belonging to the latest filing in each (ein, period_begin_date, period_end_date) group; False for superseded filings (kept verbatim); null for orphan lines without a matching Form 8872 header. Filter WHERE is_latest_amendment before summing.
 
   house_disbursements:
     label: "House of Representatives spending, payment by payment"
@@ -19283,14 +19288,13 @@ tables:
         candidate votes. In 2024 Presidential matrix Total rows, national_total covers both grand national totals
         (candidate_name IS NULL, cols B and AE) and per-candidate national subtotals (candidate_name IS NOT NULL, cols
         C, D, and E-AD); filter candidate_name IS NULL for grand national totals.
-      candidate_id: Native FEC candidate ID where supplied; trimmed when matching an office-specific FEC ID pattern.
-      candidate_id_status: Office-matched source_id or not_resolved, including write-ins, aggregates, and 2024
-        Presidential matrix rows lacking published IDs.
+      candidate_id: Native FEC candidate ID where supplied; trimmed, with placeholder tokens (`n/a`, `none`, `na`, `null`, `-`, `--`, blank) mapped to null while literal source cells remain in fec_election_workbook_rows.
+      candidate_id_status: Office-matched source_id or not_resolved, including placeholders mapped to null, cross-office IDs, write-ins, aggregates, and 2024 Presidential matrix rows lacking published IDs.
       candidate_name: Literal source candidate label, independent of identifier resolution.
       party: Literal party ballot-line label; several party lines do not create several candidates.
       votes_raw: Literal source vote cell, retaining zero, null, asterisk, bracketed witnesses, faithless-elector notes,
         and Unopposed.
-      votes_status: Exact nonnegative integer, missing value, or nonnumeric source text.
+      votes_status: Exact nonnegative integer (`exact`), integer with trailing asterisk footnote marker(s) preserved in votes_raw (`footnoted`), missing value (`missing`), or nonnumeric source text (`source_text`).
       percentage_raw: Literal source fractional percentage; not recomputed or used to infer votes.
       footnotes: Literal source row or table footnotes, including ranked-choice, faithless-elector, and
         nomination-method qualifications.
@@ -19302,7 +19306,7 @@ tables:
         appendix overlap limits.
       source_row: One-based native worksheet row, including source totals, notes and blanks.
       source_cycle: Selected two-year FEC cycle or completed result edition.
-      votes: Exact integer votes where supplied; zero survives and missing or annotated nonnumeric text stays null.
+      votes: Exact integer votes where supplied, including footnoted integers whose trailing asterisk marker(s) remain in votes_raw; zero survives and missing or nonnumeric annotated text stays null.
   sector_financial_comparisons:
     label: "Political money and lobbying by industry"
     subject: campaign_finance

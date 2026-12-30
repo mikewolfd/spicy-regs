@@ -354,8 +354,33 @@ def test_a_different_stated_sponsor_differs(tmp_path: Path) -> None:
         [_history("C00099234", "2002", "ENGINEERS; BROTH'D OF LOCOMOTIVE"),
          _history("C00099234", "2026", "INTERNATIONAL BROTHERHOOD OF TEAMSTERS - DRIVE")],
     )
-    assert [(r["connected_organization_name"], r["sponsor_name_match"]) for r in rows] == [
-        ("INTERNATIONAL BROTHERHOOD OF TEAMSTERS - DRIVE", "differs")]
+    assert [(r["connected_organization_name"], r["sponsor_name_match"], r["confidence"]) for r in rows] == [
+        ("INTERNATIONAL BROTHERHOOD OF TEAMSTERS - DRIVE", "differs", "low")]
+
+
+def test_sponsor_contradiction_downgrades_exact_and_prefix_and_trims_committee_ids(tmp_path: Path) -> None:
+    """Contradicting FEC connected_organization_name is never graded high; trailing-space IDs join cleanly."""
+    rows = _run(
+        tmp_path,
+        [
+            _comment("C-1", "Pipeline Safety Trust"),
+            _comment("C-2", "American Physical Therapy Association"),
+        ],
+        [
+            _committee("C00410803 ", "Pipeline Safety Trust"),
+            _committee("C00000002", "AMERICAN PHYSICAL THERAPY ASSOCIATION PHYSICAL THERAPY POLITICAL ACTION COMMITTEE"),
+        ],
+        [
+            _history("C00410803", "2026", "UNRELATED HOLDING CORP"),
+            _history("C00000002 ", "2026", "COMPLETELY DIFFERENT SPONSOR"),
+        ],
+    )
+    by_id = {r["committee_id"]: r for r in rows}
+    assert set(by_id) == {"C00410803", "C00000002"}
+    assert (by_id["C00410803"]["match_method"], by_id["C00410803"]["sponsor_name_match"], by_id["C00410803"]["confidence"]) == (
+        "exact", "differs", "low")
+    assert (by_id["C00000002"]["match_method"], by_id["C00000002"]["sponsor_name_match"], by_id["C00000002"]["confidence"]) == (
+        "prefix", "differs", "low")
 
 
 def test_a_sponsor_written_as_the_pacs_own_name_agrees(tmp_path: Path) -> None:

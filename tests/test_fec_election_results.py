@@ -643,16 +643,25 @@ def test_2016_and_2018_editions_faithless_electors_blank_district_and_id_rules()
     c16 = _capture(b16, cycle=2016, url="https://www.fec.gov/documents/1890/federalelections2016.xlsx")
     r16 = interpret(workbook_rows(b16, sha256=c16["response_sha256"], cycle=2016), c16)[RESULTS]
 
-    # Table 2 faithless electors stay source_text with footnotes; ME stays exact.
+    # Table 2 faithless electors parse integer digits with status='footnoted' while preserving raw markers & notes.
     ev16 = [r for r in r16 if r["vote_basis"] == "electoral_vote"]
     ev_by_state = {(r["state"], r["source_column"]): r for r in ev16}
-    assert ev_by_state[("ME", "B")]["votes"] == 1 and ev_by_state[("ME", "C")]["votes"] == 3
-    assert ev_by_state[("TX", "B")]["votes"] is None and ev_by_state[("TX", "B")]["votes_status"] == "source_text"
+    assert ev_by_state[("ME", "B")]["votes"] == 1 and ev_by_state[("ME", "B")]["votes_status"] == "exact"
+    assert ev_by_state[("ME", "C")]["votes"] == 3 and ev_by_state[("ME", "C")]["votes_status"] == "exact"
+    assert ev_by_state[("TX", "B")]["votes"] == 36 and ev_by_state[("TX", "B")]["votes_status"] == "footnoted"
+    assert ev_by_state[("TX", "B")]["votes_raw"] == "36*"
     assert "Kasich" in (ev_by_state[("TX", "B")]["footnotes"] or "")
-    assert ev_by_state[("HI", "C")]["votes_raw"] == "3**" and ev_by_state[("WA", "C")]["votes_raw"] == "8**"
-    assert ev_by_state[("US", "B")]["row_kind"] == "national_total" and ev_by_state[("US", "B")]["votes_raw"] == "304*"
+    assert ev_by_state[("HI", "C")]["votes"] == 3 and ev_by_state[("HI", "C")]["votes_status"] == "footnoted"
+    assert ev_by_state[("HI", "C")]["votes_raw"] == "3**"
+    assert ev_by_state[("WA", "C")]["votes"] == 8 and ev_by_state[("WA", "C")]["votes_status"] == "footnoted"
+    assert ev_by_state[("WA", "C")]["votes_raw"] == "8**"
+    assert ev_by_state[("US", "B")]["row_kind"] == "national_total"
+    assert ev_by_state[("US", "B")]["votes"] == 304 and ev_by_state[("US", "B")]["votes_status"] == "footnoted"
+    assert ev_by_state[("US", "B")]["votes_raw"] == "304*"
+    assert ev_by_state[("US", "C")]["votes"] == 227 and ev_by_state[("US", "C")]["votes_status"] == "footnoted"
+    assert ev_by_state[("US", "C")]["votes_raw"] == "227**"
 
-    # Senate candidate_id trim vs cross-office ID refusal & blank-D term inheritance.
+    # Senate candidate_id trim vs cross-office ID refusal, placeholder mapping & blank-D term inheritance.
     ut_gen = {
         r["candidate_name"]: r
         for r in r16
@@ -663,6 +672,8 @@ def test_2016_and_2018_editions_faithless_electors_blank_district_and_id_rules()
     assert ut_gen["Lee, Mike"]["candidate_id_status"] == "source_id"
     assert ut_gen["Hill, Tom"]["candidate_id"] == "H4NC11086"
     assert ut_gen["Hill, Tom"]["candidate_id_status"] == "not_resolved"
+    assert ut_gen["Traceski, John M."]["candidate_id"] is None
+    assert ut_gen["Traceski, John M."]["candidate_id_status"] == "not_resolved"
     assert ut_gen["Traceski, John M."]["district"] == "S" and ut_gen["Traceski, John M."]["seat_term"] == "full"
 
     # House single-digit unexpired district normalization + blank-D District Votes inheritance.
@@ -832,3 +843,31 @@ def test_single_capture_backward_compat_and_normalize_editions_errors(tmp_path, 
         _normalize_editions({"editions": [{**good_a, "response_sha256": "md5:1234"}]})
     with pytest.raises(ValueError, match="Duplicate workbook digest"):
         _normalize_editions({"editions": [good_a, {**good_b, "response_sha256": good_a["response_sha256"]}]})
+
+
+@pytest.mark.parametrize("token", ["n/a", "N/A", " n/a ", "none", "NONE", "NA", "null", "n.a.", "-", "--", "", "   ", None])
+def test_candidate_id_placeholders_map_to_none(token):
+    from spicy_regs.transforms.fec_election_results import _candidate_id_fields
+
+    assert _candidate_id_fields(token, "senate") == (None, "not_resolved")
+
+
+def test_candidate_id_valid_trimmed_and_cross_office_preserved():
+    from spicy_regs.transforms.fec_election_results import _candidate_id_fields
+
+    assert _candidate_id_fields(" S0UT00165 ", "senate") == ("S0UT00165", "source_id")
+    assert _candidate_id_fields("H4NC11086 ", "senate") == ("H4NC11086", "not_resolved")
+
+
+def test_parse_vote_handles_footnoted_integers_and_keeps_nonnumeric_text():
+    from spicy_regs.transforms.fec_election_results import _parse_vote
+
+    assert _parse_vote("304*") == (304, "footnoted")
+    assert _parse_vote("227**") == (227, "footnoted")
+    assert _parse_vote(" 36* ") == (36, "footnoted")
+    assert _parse_vote("0") == (0, "exact")
+    assert _parse_vote("[29]") == (None, "source_text")
+    assert _parse_vote("Unopposed") == (None, "source_text")
+    assert _parse_vote(None) == (None, "missing")
+    with pytest.raises(ValueError, match="exact output range"):
+        _parse_vote(f"{2**63}*")

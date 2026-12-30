@@ -430,6 +430,19 @@
             }
           ],
           "description": "UTC timestamp when PolOrgsFullData.zip was captured."
+        },
+        {
+          "name": "is_latest_amendment",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Propagated from irs527_form8872 joined on trimmed form_id_number. True for Schedule A lines belonging to the latest filing in each (ein, period_begin_date, period_end_date) group; False for superseded filings (kept verbatim); null for orphan lines without a matching Form 8872 header. Filter WHERE is_latest_amendment before summing."
         }
       ],
       "dataGranularityDescription": "One contribution on one report.",
@@ -601,7 +614,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "02eff6f3a4098ceb05d912f31bae5cfdae5c889a6827f091f79ae1836142160e"
+          "value": "c718fb216919a1b0e8333c48c555a39e9e0a2d3630c87a1e28e165c6e0e5023b"
         },
         {
           "vendor": "spicy-regs",
@@ -1628,6 +1641,19 @@
             }
           ],
           "description": "UTC timestamp when PolOrgsFullData.zip was captured."
+        },
+        {
+          "name": "is_latest_amendment",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Propagated from irs527_form8872 joined on trimmed form_id_number. True for Schedule B lines belonging to the latest filing in each (ein, period_begin_date, period_end_date) group; False for superseded filings (kept verbatim); null for orphan lines without a matching Form 8872 header. Filter WHERE is_latest_amendment before summing."
         }
       ],
       "dataGranularityDescription": "One payment on one report.",
@@ -1689,7 +1715,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "1039fd2bb74f1324ed484b79bad9d9f8739570cccf2e61536cd01a47e92eee89"
+          "value": "0c397d8741a784467eef345f203a017ec9830a11e004d43170dc3e8575666102"
         },
         {
           "vendor": "spicy-regs",
@@ -3692,6 +3718,32 @@
             }
           ],
           "description": "UTC timestamp when PolOrgsFullData.zip was captured."
+        },
+        {
+          "name": "is_latest_amendment",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True for the single latest authoritative Form 8872 filing per (ein, period_begin_date, period_end_date) ordered by insert_datetime_raw, amended_report_indicator, numeric form_id_number, and line_number; False on superseded filings. Rows missing ein or parsed period bounds remain standalone (True). Filter WHERE is_latest_amendment before summing totals."
+        },
+        {
+          "name": "superseded_by_form_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "form_id_number of the latest authoritative Form 8872 filing superseding this row within the same (ein, period_begin_date, period_end_date) group; null on the latest or standalone filing."
         }
       ],
       "dataGranularityDescription": "One report for one period.",
@@ -3820,7 +3872,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "95941832f82c57c07c15f3d81aaea7a0b7604b6074db856f086598607c829b38"
+          "value": "31865a4caa2a81a0451e3b48f0b5716235e70db7e21af2552a9b071754dc4afd"
         },
         {
           "vendor": "spicy-regs",
@@ -4464,7 +4516,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "a59522d27a6bb87c308f2387d07cc08491c53ce0217b1e51e6a62f7e91c47a62"
+      "value": "d3a7ceff05dceb2a277b0629b623a9f537efca014885ba25390b74e98113d628"
     },
     {
       "vendor": "spicy-regs",

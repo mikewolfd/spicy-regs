@@ -232,3 +232,39 @@ def test_pipeline_streams_activities_beyond_64mib_cap_and_documents_explorer_tab
     from spicy_regs import local_publication
 
     assert "sector-comparisons" not in local_publication.LOCAL_FAMILIES
+
+
+@pytest.mark.parametrize(("start", "end"), [("2026-01-01", "2026-12-31"), ("2025-01-01", "2026-12-31")])
+def test_compare_supports_arbitrary_valid_windows_including_2026_and_full_cycle(start, end):
+    data = deepcopy(FIXTURE)
+    data["scope"]["period_start"] = start
+    data["scope"]["period_end"] = end
+    for entry in data["mapping"]["assignments"]:
+        entry["applicable_start"] = start
+        entry["applicable_end"] = end
+    for row in data["fec"]:
+        row["period_start"] = start
+        row["period_end"] = end
+    if start.startswith("2026"):
+        for row in data["lda"]:
+            row["period_start"] = "2026-01-01"
+            row["period_end"] = "2026-03-31"
+    rows = run(data)["sector_financial_comparisons"]
+    assert rows and all(r["period_start"] == start and r["period_end"] == end for r in rows)
+
+
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [
+        ("2026-12-31", "2026-01-01"),
+        ("2026-02-30", "2026-12-31"),
+        ("2026-1-1", "2026-12-31"),
+        (20260101, "2026-12-31"),
+    ],
+)
+def test_compare_rejects_invalid_or_inverted_windows(start, end):
+    data = deepcopy(FIXTURE)
+    data["scope"]["period_start"] = start
+    data["scope"]["period_end"] = end
+    with pytest.raises(ValueError, match="window"):
+        run(data)

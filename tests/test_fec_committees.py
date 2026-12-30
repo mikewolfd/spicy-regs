@@ -726,3 +726,42 @@ def test_rollup_wrapper_keeps_committee_raw_outside_staging(tmp_path, monkeypatc
     for path in tmp_path.rglob("*"):
         if path.is_file():
             assert _KEY.encode() not in path.read_bytes()
+
+
+def test_shape_strips_committee_id_whitespace():
+    assert _shape({**_RAW_COMMITTEE, "committee_id": " C00410803 "})["committee_id"] == "C00410803"
+    assert _shape({**_RAW_COMMITTEE, "committee_id": "   "})["committee_id"] is None
+
+
+def test_full_walk_retires_zombie_committees_and_guards_against_truncated_or_failed_walk(tmp_path, monkeypatch):
+    module = importlib.import_module("spicy_regs.transforms.build_fec_committees")
+    monkeypatch.setattr(module.r2, "download", lambda *args: False)
+    prior_rows = [{**_RAW_COMMITTEE, "committee_id": f"C000000{i:02d}"} for i in range(10)]
+    prior_file = tmp_path / "_fec_prior.parquet"
+    write_fec_committee_rows(prior_rows, prior_file)
+
+    # Complete full walk (9 of 10 = 90% >= guard) retires the single absent zombie committee.
+    live_nine = [{**_RAW_COMMITTEE, "committee_id": f"C000000{i:02d}"} for i in range(9)]
+    monkeypatch.setattr(module, "iter_fec_committee_records", lambda **kwargs: (row for row in live_nine))
+    result = module.build_fec_committees(tmp_path, capture_dir=tmp_path / "raw", full_walk=True)
+    assert [r["committee_id"] for r in pq.read_table(result).to_pylist()] == [f"C000000{i:02d}" for i in range(9)]
+
+    # Negative control 1: truncated full walk (4 of 10 = 40% < guard) MUST NOT retire prior rows.
+    write_fec_committee_rows(prior_rows, prior_file)
+    partial_four = [{**_RAW_COMMITTEE, "committee_id": f"C000000{i:02d}"} for i in range(4)]
+    monkeypatch.setattr(module, "iter_fec_committee_records", lambda **kwargs: (row for row in partial_four))
+    result = module.build_fec_committees(tmp_path, capture_dir=tmp_path / "raw", full_walk=True)
+    assert len(pq.read_table(result).to_pylist()) == 10
+
+    # Negative control 2: errored full walk leaves previous output completely untouched.
+    before_bytes = result.read_bytes()
+    write_fec_committee_rows(prior_rows, prior_file)
+
+    def failing_walk(**kwargs):
+        yield prior_rows[0]
+        raise RuntimeError("mid-walk network failure")
+
+    monkeypatch.setattr(module, "iter_fec_committee_records", failing_walk)
+    with pytest.raises(RuntimeError, match="mid-walk network failure"):
+        module.build_fec_committees(tmp_path, capture_dir=tmp_path / "raw", full_walk=True)
+    assert result.read_bytes() == before_bytes

@@ -573,7 +573,24 @@ def test_streaming_builder_matches_repaired_oracle_arrow_for_arrow(tmp_path):
 
             assert sorted(projected.to_pylist(), key=_ev_key) == sorted(oracle_arrow.to_pylist(), key=_ev_key)
         else:
-            assert projected.equals(oracle_arrow), f"Arrow data mismatch on {table_name}"
+            from spicy_regs.transforms.fec_query import clean_fec_id, normalize_memo_indicator
+            from spicy_regs.transforms.fec_query_builder import _FEC_ID_COLUMNS
+
+            expected_oracle = oracle_arrow
+            for col in oracle_arrow.schema.names:
+                if col == "memo_indicator":
+                    idx = expected_oracle.schema.get_field_index(col)
+                    vals = [normalize_memo_indicator(v) for v in expected_oracle.column(col).to_pylist()]
+                    expected_oracle = expected_oracle.set_column(
+                        idx, expected_oracle.schema.field(idx), pa.array(vals, type=expected_oracle.schema.field(idx).type)
+                    )
+                elif col in _FEC_ID_COLUMNS or col.endswith(("_committee_id", "_candidate_id")):
+                    idx = expected_oracle.schema.get_field_index(col)
+                    vals = [clean_fec_id(v) for v in expected_oracle.column(col).to_pylist()]
+                    expected_oracle = expected_oracle.set_column(
+                        idx, expected_oracle.schema.field(idx), pa.array(vals, type=expected_oracle.schema.field(idx).type)
+                    )
+            assert projected.equals(expected_oracle), f"Arrow data mismatch on {table_name}"
 
     # 5. Receipt and ID-mapping proof.
     receipt = json.loads(result.receipt_path.read_text(encoding="utf-8"))
@@ -1407,3 +1424,83 @@ def test_build_fec_query_generation_fails_closed_on_cm24_inner_member_mismatch(t
             include_rebuilt_tables=False,
             c1_threads=2,
         )
+
+
+@pytest.mark.parametrize(
+    ("table", "namespace", "mapping_version"),
+    [
+        ("fec_intercommittee_transactions", "fec-bulk-other-committee-transactions", "fec-bulk-other-committee-transactions/1"),
+        ("fec_disbursements", "fec-bulk-operating-expense-ordered-header", "fec-bulk-operating-expense-ordered-header/1"),
+    ],
+)
+def test_padded_reporting_committee_id_resolves_filing_key_before_association(table, namespace, mapping_version):
+    """Padded reporting_committee_id must trim in _align_to_schema BEFORE filing association runs."""
+    from spicy_regs.transforms.fec_identity_observations import filing_key
+    from spicy_regs.transforms.fec_query_builder import _align_to_schema, _stream_with_filing_associations
+
+    schemas = load_fec_typed_schemas(verify_processing_parity=False)
+    schema = schemas[table]
+    filing_row = {
+        "record_id": "sha256:" + "1" * 64,
+        "identity_version": IDENTITY_VERSION,
+        "mapping_version": "fec-identity-observations/2",
+        "filing_key": filing_key("123456"),
+        "report_number": "123456",
+        "source_authority": "official-fec",
+        "source_namespace": "fec-openfec-file-number",
+        "native_filer_id": "C00410803",
+        "form_type": "F3X",
+        "fec_url": "https://docquery.fec.gov/dcdev/posted/123456.fec",
+    }
+    raw_row = {
+        "record_id": "sha256:" + "2" * 64,
+        "collection_id": "c-1",
+        "source_record_id": "row-1",
+        "source_sha256": "sha256:" + "3" * 64,
+        "source_locator_json": json.dumps({"collection_id": "c-1", "source_record_id": "row-1", "ordinal": 1}),
+        "source_authority": "official-fec",
+        "selection_evidence_sha256": EVIDENCE,
+        "source_namespace": namespace,
+        "mapping_version": mapping_version,
+        "report_number": "123456",
+        "reporting_committee_id": "C00410803 ",
+        "memo_indicator": " ",
+        **({"other_native_id": " C00999999 "} if "other_native_id" in schema.names else {}),
+    }
+    # Negative control: bypassing _align_to_schema causes unresolved_filer_identity_conflict.
+    untrimmed = {name: raw_row.get(name) for name in schema.names}
+    (conflict,) = list(
+        _stream_with_filing_associations(
+            [untrimmed],
+            table=table,
+            schema=schema,
+            filings=[filing_row],
+            headers=[],
+            source_generation_pin=GEN,
+            namespace_evidence={namespace: EVIDENCE},
+            check_resources=lambda: None,
+        )
+    )
+    assert conflict["filing_key"] is None
+    assert conflict["filing_link_status"] == "unresolved_filer_identity_conflict"
+
+    aligned = _align_to_schema(raw_row, schema)
+    assert aligned["reporting_committee_id"] == "C00410803"
+    assert aligned["memo_indicator"] is None
+    if "other_native_id" in schema.names:
+        assert aligned["other_native_id"] == "C00999999"
+
+    (associated,) = list(
+        _stream_with_filing_associations(
+            [aligned],
+            table=table,
+            schema=schema,
+            filings=[filing_row],
+            headers=[],
+            source_generation_pin=GEN,
+            namespace_evidence={namespace: EVIDENCE},
+            check_resources=lambda: None,
+        )
+    )
+    assert associated["filing_key"] == filing_key("123456")
+    assert associated["filing_link_status"] != "unresolved_filer_identity_conflict"

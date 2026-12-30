@@ -268,3 +268,106 @@ def test_irs_527_acquire_uses_evidence_transport_custody_and_records_403_refusal
     assert len(refused_journals) == 1
     refused_events = [json.loads(line) for line in refused_journals[0].read_text().splitlines()]
     assert any(e.get("event") == "capture-incomplete" for e in refused_events)
+
+
+def test_irs_527_amendment_flags_preserve_originals_and_propagate_to_schedules(tmp_path):
+    from spicy_regs.transforms.build_irs_527 import build_irs_527
+
+    def form8872(form_id: str, ein: str, begin: str, end: str, amended: str, inserted: str, tot_a: str, tot_b: str) -> str:
+        return _pipe(
+            "2", "8872", form_id, begin, end, "0", amended, "0", "0",
+            "Test PAC", ein,
+            "100 Main St", "", "Dover", "DE", "19901", "", "pac@example.org", "20200115",
+            "Jane Custodian", "100 Main St", "", "Dover", "DE", "19901", "",
+            "John Contact", "100 Main St", "", "Dover", "DE", "19901", "",
+            "100 Main St", "", "Dover", "DE", "19901", "",
+            "Q1", "", "", "", "", "1", tot_a, "1", tot_b, inserted,
+        )
+
+    def sched_a(form_id: str, row_id: str, ein: str, amount: str) -> str:
+        return _pipe(
+            "A", form_id, row_id, "Test PAC", ein, "Donor Name",
+            "1 St", "", "Dover", "DE", "19901", "", "Self", amount, "Eng", amount, "20240201",
+        )
+
+    def sched_b(form_id: str, row_id: str, ein: str, amount: str) -> str:
+        return _pipe(
+            "B", form_id, row_id, "Test PAC", ein, "Vendor Name",
+            "2 St", "", "Dover", "DE", "19901", "", "", amount, "", "20240202", "Ads",
+        )
+
+    lines = [
+        _pipe("H", "20261124", "0830", "F"),
+        # Group 1 (EIN 111111111, Q1 2024): original + 2 amendments (Rule 1 keeps all 3).
+        form8872("5001", "111111111", "20240101", "20240331", "0", "2024-04-15 09:00:00", "1000.00", "200.00"),
+        form8872("5002", "111111111", "20240101", "20240331", "1", "2024-05-01 09:00:00", "1200.00", "250.00"),
+        form8872("5003", "111111111", "20240101", "20240331", "1", "2024-06-01 09:00:00", "1500.00", "300.00"),
+        # Different period, same EIN -> independent latest.
+        form8872("5004", "111111111", "20240401", "20240630", "0", "2024-07-15 09:00:00", "400.00", "50.00"),
+        # Different EIN, same Q1 period -> independent latest.
+        form8872("5005", "222222222", "20240101", "20240331", "0", "2024-04-15 09:00:00", "600.00", "100.00"),
+        # Numeric form_id tie-break at identical insert_datetime ('10000000' > '9999999').
+        form8872("9999999", "333333333", "20240101", "20240331", "1", "2024-05-10 12:00:00", "100.00", "10.00"),
+        form8872("10000000", "333333333", "20240101", "20240331", "1", "2024-05-10 12:00:00", "250.00", "25.00"),
+        # Same insert_datetime & lower form_id: amended='1' beats amended='0'.
+        form8872("6002", "444444444", "20240101", "20240331", "0", "2024-05-10 12:00:00", "10.00", "1.00"),
+        form8872("6001", "444444444", "20240101", "20240331", "1", "2024-05-10 12:00:00", "20.00", "2.00"),
+        # Missing EIN / unparsed period rows must stay standalone (never collapse together).
+        form8872("7001", "", "20240101", "20240331", "0", "2024-04-15 09:00:00", "5.00", "0.00"),
+        form8872("7002", "", "20240101", "20240331", "0", "2024-04-16 09:00:00", "6.00", "0.00"),
+        form8872("7003", "555555555", "20240101", "badend", "0", "2024-04-15 09:00:00", "7.00", "0.00"),
+        form8872("7004", "555555555", "20240101", "badend", "0", "2024-04-16 09:00:00", "8.00", "0.00"),
+        # Schedule A & B rows for group 1 + orphan row.
+        sched_a("5001", "1", "111111111", "1000.00"),
+        sched_a("5002", "2", "111111111", "1200.00"),
+        sched_a("5003", "3", "111111111", "1500.00"),
+        sched_a("99999999", "4", "999999999", "77.00"),
+        sched_b("5001", "1", "111111111", "200.00"),
+        sched_b("5002", "2", "111111111", "250.00"),
+        sched_b("5003", "3", "111111111", "300.00"),
+        _pipe("F", "20261124", "0830", "20"),
+        "(return status = 0)",
+    ]
+    buf = BytesIO()
+    with ZipFile(buf, "w", compression=ZIP_DEFLATED) as zf:
+        zf.writestr(FULL_DATA_MEMBER, ("\n".join(lines) + "\n").encode("latin-1"))
+
+    out = tmp_path / "irs527-amend"
+    build_irs_527(
+        buf.getvalue(),
+        out,
+        source_sha256="sha256:" + "0" * 64,
+        source_url=FULL_DATA_URL,
+        observed_at="2026-11-24T08:30:00+00:00",
+    )
+
+    for name, schema in SCHEMAS.items():
+        assert pq.read_schema(out / f"{name}.parquet").equals(schema)
+
+    f2_by_id = {r["form_id_number"]: r for r in pq.read_table(out / f"{FORM8872}.parquet").to_pylist()}
+    assert len(f2_by_id) == 13  # Rule 1: nothing deleted
+
+    assert (f2_by_id["5001"]["is_latest_amendment"], f2_by_id["5001"]["superseded_by_form_id"]) == (False, "5003")
+    assert (f2_by_id["5002"]["is_latest_amendment"], f2_by_id["5002"]["superseded_by_form_id"]) == (False, "5003")
+    assert (f2_by_id["5003"]["is_latest_amendment"], f2_by_id["5003"]["superseded_by_form_id"]) == (True, None)
+    assert (f2_by_id["5004"]["is_latest_amendment"], f2_by_id["5004"]["superseded_by_form_id"]) == (True, None)
+    assert (f2_by_id["5005"]["is_latest_amendment"], f2_by_id["5005"]["superseded_by_form_id"]) == (True, None)
+    assert (f2_by_id["9999999"]["is_latest_amendment"], f2_by_id["9999999"]["superseded_by_form_id"]) == (False, "10000000")
+    assert (f2_by_id["10000000"]["is_latest_amendment"], f2_by_id["10000000"]["superseded_by_form_id"]) == (True, None)
+    assert (f2_by_id["6002"]["is_latest_amendment"], f2_by_id["6002"]["superseded_by_form_id"]) == (False, "6001")
+    assert (f2_by_id["6001"]["is_latest_amendment"], f2_by_id["6001"]["superseded_by_form_id"]) == (True, None)
+    for standalone_id in ("7001", "7002", "7003", "7004"):
+        assert (f2_by_id[standalone_id]["is_latest_amendment"], f2_by_id[standalone_id]["superseded_by_form_id"]) == (True, None)
+
+    contribs = pq.read_table(out / f"{CONTRIBUTIONS}.parquet").to_pylist()
+    assert len(contribs) == 4  # Rule 1: all kept
+    c_by_id = {r["sched_a_id"]: r for r in contribs}
+    assert c_by_id["1"]["is_latest_amendment"] is False
+    assert c_by_id["2"]["is_latest_amendment"] is False
+    assert c_by_id["3"]["is_latest_amendment"] is True
+    assert c_by_id["4"]["is_latest_amendment"] is None
+    assert sum(r["contribution_amount"] for r in contribs if r["is_latest_amendment"] is True) == Decimal("1500.00")
+
+    exps = pq.read_table(out / f"{EXPENDITURES}.parquet").to_pylist()
+    assert len(exps) == 3  # Rule 1: all kept
+    assert sum(r["expenditure_amount"] for r in exps if r["is_latest_amendment"] is True) == Decimal("300.00")
