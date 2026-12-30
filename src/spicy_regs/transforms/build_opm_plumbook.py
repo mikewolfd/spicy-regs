@@ -110,7 +110,7 @@ def _edition(record: Mapping[str, Any], publication_date: str) -> tuple[int | No
 def with_departures(records: Iterable[Mapping[str, Any]], body: bytes, source_format: str) -> list[dict[str, Any]]:
     """Add OPM's position status and vacate date, which the spicy_docs reader leaves out, from the same source row."""
     if source_format == "opm_spa_csv":
-        source = list(csv.DictReader(io.StringIO(body.decode("utf-8-sig")), strict=True))
+        source = list(csv.DictReader(io.StringIO(body.decode("utf-8-sig"), newline=""), strict=True))
     elif source_format == "opm_spa_json":
         decoded = json.loads(body)
         source = decoded if isinstance(decoded, list) else (

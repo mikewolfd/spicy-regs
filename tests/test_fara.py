@@ -313,3 +313,45 @@ def test_capture_bulk_journals_hash_only_without_raw_archive_copy(tmp_path):
     captures = [e for e in events if e["event"] == "capture" and e["stage"] == fara.STAGE]
     assert len(captures) == 4
     assert all(c["evidence_policy"] == "hash_only" and c["body_retained"] is False and "blob_member" not in c for c in captures)
+
+
+def test_short_forms_scrub_residential_street_lines_and_keep_links(tmp_path):
+    from spicy_docs.sources.fara import export_url, fara_scope
+
+    raw_exports = originals()
+    sf_rows = [{
+        "Registration_number": "0012",
+        "Registration_date": "01/08/2016",
+        "Registrant_name": "Agent",
+        "Short_form_date": "01/08/2016",
+        "Short_form_last_name": "Example",
+        "Short_form_first_name": "Pat",
+        "Address_1": "123 Main St Apt 4B",
+        "Address_2": "Home Office",
+        "City": "Washington",
+        "State": "DC",
+        "Zip": " 20001",
+    }]
+    raw_exports["ShortForms"] = export("ShortForms", sf_rows)
+    releases = []
+    with acquisition_evidence("fara", output_dir=tmp_path / "inputs") as evidence:
+        for kind, raw in raw_exports.items():
+            url = export_url(kind)
+            evidence.retain_bytes(raw, stage="fara-export", raw_source=True, original_location=url)
+            releases.append(fara_scope({
+                "request_url": url,
+                "response_sha256": "sha256:" + hashlib.sha256(raw).hexdigest(),
+                "byte_size": len(raw),
+                "observed_at": "2026-11-13T10:00:00Z",
+            }, kind, ("0012",)))
+
+    fara.build({"releases": releases, "documents": {}}, tmp_path / "build")
+    [sf] = pq.read_table(tmp_path / "build/generation/fara_short_forms.parquet").to_pylist()
+    assert sf["address_1"] is None and sf["address_2"] is None
+    raw_sf = json.loads(sf["raw_fields_json"])
+    assert raw_sf["Address_1"] is None and raw_sf["Address_2"] is None
+    assert "123 Main St Apt 4B" not in sf["raw_fields_json"]
+    assert "Home Office" not in sf["raw_fields_json"]
+    assert (sf["registration_number"], sf["registrant_name"], sf["city"], sf["state"], sf["zip"]) == (
+        "0012", "Agent", "Washington", "DC", " 20001",
+    )
