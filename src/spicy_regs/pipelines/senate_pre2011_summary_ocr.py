@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -99,6 +100,7 @@ ALLOWED_PAGE_STATUSES: frozenset[str] = frozenset(
         "ocr_quarantined_jbig2",
         "ocr_quarantined_illegible_source",
         "ocr_quarantined_imbalanced",
+        "ocr_quarantined_incomplete",
     }
 )
 QUARANTINED_PAGE_STATUSES: frozenset[str] = frozenset(
@@ -106,6 +108,7 @@ QUARANTINED_PAGE_STATUSES: frozenset[str] = frozenset(
         "ocr_quarantined_jbig2",
         "ocr_quarantined_illegible_source",
         "ocr_quarantined_imbalanced",
+        "ocr_quarantined_incomplete",
     }
 )
 ALLOWED_SCAN_CLASSES: frozenset[str] = frozenset(
@@ -592,6 +595,51 @@ class ParsedWitnessRow:
         return tuple((role, self.values[role]) for role in APPROPRIATION_MONEY_ROLES)
 
 
+def _reject_non_finite_json_constant(token: str) -> Any:
+    raise ValueError(f"Refusing non-finite JSON numeric constant: {token!r}")
+
+
+def _finite_logprob(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    numeric = float(value)
+    return numeric if math.isfinite(numeric) else None
+
+
+def _extract_ocr_completion_state(payload: Mapping[str, Any]) -> tuple[str | None, bool | None, bool, tuple[str, ...]]:
+    """Verify OCR capture completion metadata: strict ``finish_reason == 'stop'`` and ``complete is True`` if present."""
+    meta = payload.get("metadata")
+    meta_dict = meta if isinstance(meta, Mapping) else {}
+    issues: list[str] = []
+
+    top_finish = payload.get("finish_reason")
+    meta_finish = meta_dict.get("finish_reason")
+    if top_finish is not None and meta_finish is not None and str(top_finish) != str(meta_finish):
+        finish_str: str | None = str(top_finish)
+        issues.append("ocr_finish_reason_conflict")
+    else:
+        raw_finish = top_finish if top_finish is not None else meta_finish
+        finish_str = str(raw_finish) if raw_finish is not None else None
+        if finish_str is None:
+            issues.append("ocr_finish_reason_missing")
+        elif finish_str != "stop":
+            issues.append(f"ocr_finish_reason_{finish_str}")
+
+    has_top_complete = "complete" in payload
+    has_meta_complete = "complete" in meta_dict
+    complete_out: bool | None = None
+    if has_top_complete or has_meta_complete:
+        top_complete = payload.get("complete") if has_top_complete else meta_dict.get("complete")
+        meta_complete = meta_dict.get("complete") if has_meta_complete else top_complete
+        if top_complete is not True or meta_complete is not True:
+            issues.append("ocr_incomplete_capture")
+            complete_out = False if (top_complete is False or meta_complete is False) else None
+        else:
+            complete_out = True
+
+    return finish_str, complete_out, not issues, tuple(issues)
+
+
 @dataclass(frozen=True)
 class ParsedWitnessPage:
     """Complete parsed appropriation-summary witness extracted from one OCR capture."""
@@ -614,6 +662,9 @@ class ParsedWitnessPage:
     min_window_logprob: float | None
     low_conf_frac: float | None
     parse_issues: tuple[str, ...] = ()
+    finish_reason: str | None = None
+    complete: bool | None = None
+    capture_complete: bool = False
 
 
 def parse_witness_capture(
@@ -636,25 +687,28 @@ def parse_witness_capture(
     low_conf_frac: float | None = None
     printed_from_meta: str | None = None
 
+    finish_reason: str | None = None
+    complete_flag: bool | None = None
+    capture_complete = False
+    completion_issues: tuple[str, ...] = ("ocr_finish_reason_missing",)
+
     decoded = capture_bytes.decode("utf-8")
     stripped = decoded.lstrip()
     if stripped.startswith("{"):
-        payload = json.loads(decoded)
+        payload = json.loads(decoded, parse_constant=_reject_non_finite_json_constant)
         if not isinstance(payload, dict) or not isinstance(payload.get("text"), str):
             raise ValueError(f"Witness {label!r} JSON payload requires a string 'text' field")
         text = payload["text"]
+        finish_reason, complete_flag, capture_complete, completion_issues = _extract_ocr_completion_state(payload)
         if isinstance(payload.get("printed_label"), str) and payload["printed_label"].strip():
             printed_from_meta = payload["printed_label"].strip()
         meta = payload.get("metadata")
         if isinstance(meta, dict):
             conf = meta.get("logprob_confidence")
             if isinstance(conf, dict):
-                if isinstance(conf.get("p05_logprob"), (int, float)):
-                    p05_logprob = float(conf["p05_logprob"])
-                if isinstance(conf.get("min_window_logprob"), (int, float)):
-                    min_window_logprob = float(conf["min_window_logprob"])
-                if isinstance(conf.get("low_conf_frac"), (int, float)):
-                    low_conf_frac = float(conf["low_conf_frac"])
+                p05_logprob = _finite_logprob(conf.get("p05_logprob"))
+                min_window_logprob = _finite_logprob(conf.get("min_window_logprob"))
+                low_conf_frac = _finite_logprob(conf.get("low_conf_frac"))
     else:
         text = decoded
 
@@ -669,7 +723,7 @@ def parse_witness_capture(
         if _PRINTED_LABEL_RE.fullmatch(line.strip()):
             printed_from_text = line.strip()
 
-    parse_issues: list[str] = []
+    parse_issues: list[str] = list(completion_issues)
     if duplicate_detected:
         parse_issues.append("duplicate_table_detected")
     if detached_monetary:
@@ -890,6 +944,9 @@ def parse_witness_capture(
         min_window_logprob=min_window_logprob,
         low_conf_frac=low_conf_frac,
         parse_issues=tuple(parse_issues),
+        finish_reason=finish_reason,
+        complete=complete_flag,
+        capture_complete=capture_complete,
     )
 
 
@@ -1148,7 +1205,7 @@ def verify_gpo_print_blank_attestation(
 
 
 def _passes_confidence(witness: ParsedWitnessPage, thresholds: LocalOcrQaThresholds) -> bool:
-    if witness.duplicate_table_detected:
+    if witness.duplicate_table_detected or not witness.capture_complete:
         return False
     if witness.p05_logprob is None:
         return True
@@ -1172,6 +1229,10 @@ def _select_context_metadata(
         for w, r in witness_rows
         if r.row_kind == "appropriation_funding_period" and _passes_confidence(w, thresholds)
     ]
+    if not pool:
+        pool = [
+            (w, r) for w, r in witness_rows if r.row_kind == "appropriation_funding_period" and w.capture_complete
+        ]
     if not pool:
         pool = [(w, r) for w, r in witness_rows if r.row_kind == "appropriation_funding_period"]
     if not pool:
@@ -1335,7 +1396,8 @@ def reconcile_senate_summary_page(
         )
 
     witness_digests = {w.label: w.capture_sha256 for w in parsed_witnesses}
-    n_rows = max((len(w.rows) for w in parsed_witnesses), default=0)
+    complete_witnesses = [w for w in parsed_witnesses if w.capture_complete]
+    n_rows = max((len(w.rows) for w in (complete_witnesses if complete_witnesses else parsed_witnesses)), default=0)
 
     # Validate ALL declared overrides and GPO print-blank attestations up front (refuse unused/tampered).
     verified_overrides: dict[int, dict[str, Any]] = {}
@@ -1384,6 +1446,12 @@ def reconcile_senate_summary_page(
 
     page_issues: list[str] = list(header_issues)
     for w in parsed_witnesses:
+        if not w.capture_complete:
+            if "incomplete_ocr_witness_excluded" not in page_issues:
+                page_issues.append("incomplete_ocr_witness_excluded")
+            for issue in w.parse_issues:
+                if (issue.startswith("ocr_finish_reason_") or issue == "ocr_incomplete_capture") and issue not in page_issues:
+                    page_issues.append(issue)
         if w.duplicate_table_detected and "duplicate_table_witness_excluded" not in page_issues:
             page_issues.append("duplicate_table_witness_excluded")
         if w.detached_monetary_lines and "detached_monetary_overflow_in_witness" not in page_issues:
@@ -1463,8 +1531,8 @@ def reconcile_senate_summary_page(
             )
             continue
 
-        # Collect balanced witnesses.
-        balanced_candidates = [(w, r) for w, r in available if r.balanced]
+        # Collect balanced witnesses (strictly excluding incomplete/non-stop OCR captures).
+        balanced_candidates = [(w, r) for w, r in available if w.capture_complete and r.balanced]
         if balanced_candidates:
             by_vt: dict[tuple[tuple[str, str | None], ...], list[tuple[ParsedWitnessPage, ParsedWitnessRow]]] = {}
             for w, r in balanced_candidates:
@@ -1612,12 +1680,43 @@ def reconcile_senate_summary_page(
             )
             continue
 
-        # Check verified GPO print-blank attestation.
+        # Check verified GPO print-blank attestation (strictly over complete witnesses).
         if ordinal in verified_print_blanks:
             pb = verified_print_blanks[ordinal]
-            # Pick highest-confidence witness for the 5-6 non-blank columns, flagging any disagreement.
+            complete_available = [(w, r) for w, r in available if w.capture_complete]
+            if not complete_available:
+                status_counts["quarantined_incomplete_print_blank"] += 1
+                quarantined_rows.append(
+                    {
+                        "row_ordinal": ordinal,
+                        "status": "quarantined_incomplete_print_blank",
+                        "reason": "No complete OCR witness available to confirm GPO print-blank row",
+                        "appropriation_title": primary_r.appropriation_title,
+                        "appropriation_number": primary_r.appropriation_number,
+                        "funding_year_literal": primary_r.funding_year_literal,
+                        "witnesses": {
+                            w.label: {
+                                "values": dict(r.values),
+                                "raw_fields": dict(r.raw_fields),
+                                "capture_complete": w.capture_complete,
+                            }
+                            for w, r in available
+                        },
+                    }
+                )
+                row_outcomes.append(
+                    {
+                        "row_ordinal": ordinal,
+                        "status": "quarantined_incomplete_print_blank",
+                        "appropriation_number": primary_r.appropriation_number,
+                        "funding_year_literal": primary_r.funding_year_literal,
+                        "balanced": False,
+                    }
+                )
+                continue
+            # Pick highest-confidence complete witness for the 5-6 non-blank columns, flagging any disagreement.
             ranked_w = sorted(
-                available,
+                complete_available,
                 key=lambda wr: (
                     wr[0].p05_logprob if wr[0].p05_logprob is not None else -1.0,
                     1 if wr[0].capture_kind == "full_page" else 0,
@@ -1626,16 +1725,16 @@ def reconcile_senate_summary_page(
                 reverse=True,
             )
             best_w, best_r = ranked_w[0]
-            distinct_nonblank = {r.value_tuple() for _, r in available}
+            distinct_nonblank = {r.value_tuple() for _, r in complete_available}
             row_issues = ["gpo_print_blank"]
             disagreement_detail = None
             if len(distinct_nonblank) > 1:
                 row_issues.append("gpo_print_blank_witness_disagreement")
                 disagreement_detail = {
-                    w.label: {"p05_logprob": w.p05_logprob, "values": dict(r.values)} for w, r in available
+                    w.label: {"p05_logprob": w.p05_logprob, "values": dict(r.values)} for w, r in complete_available
                 }
             title, number, fy, label_out, row_kind, meta_diffs = _select_context_metadata(
-                available, preferred_witness=best_w, preferred_row=best_r, thresholds=thresholds
+                complete_available, preferred_witness=best_w, preferred_row=best_r, thresholds=thresholds
             )
             if meta_diffs:
                 row_issues.append("witness_metadata_disagreement_resolved")
@@ -1664,7 +1763,7 @@ def reconcile_senate_summary_page(
                     "row": canonical_row,
                     "witness_row_indices": witness_row_indices,
                     "primary_witness": best_w.label,
-                    "selected_witnesses": [w.label for w, _ in available],
+                    "selected_witnesses": [w.label for w, _ in complete_available],
                     "gpo_print_blank_attestation": pb,
                     "witness_disagreement": disagreement_detail,
                     "metadata_disagreement": meta_diffs or None,
@@ -1729,17 +1828,26 @@ def reconcile_senate_summary_page(
         )
 
     # Determine honest page-level disposition.
+    any_complete_witness = any(w.capture_complete for w in parsed_witnesses)
     any_high_conf_witness = any(_passes_confidence(w, thresholds) for w in parsed_witnesses)
     has_reviewed_adjustments = bool(verified_overrides or verified_print_blanks)
 
-    if n_rows == 0:
+    if not any_complete_witness:
+        page_status = "ocr_quarantined_incomplete"
+        page_issues.append("ocr_quarantined_incomplete")
+        if n_rows == 0:
+            page_issues.append("zero_parsed_tables_or_rows")
+        emitted_records: list[dict[str, Any]] = []
+        retained_quarantined_rows = quarantined_rows
+        retained_candidate_rows: list[dict[str, Any]] = []
+    elif n_rows == 0:
         page_status = "ocr_quarantined_illegible_source"
         page_issues.extend(["ocr_quarantined_illegible_source", "zero_parsed_tables_or_rows"])
         if not any_high_conf_witness:
             page_issues.append("ocr_low_confidence")
-        emitted_records: list[dict[str, Any]] = []
+        emitted_records = []
         retained_quarantined_rows = quarantined_rows
-        retained_candidate_rows: list[dict[str, Any]] = []
+        retained_candidate_rows = []
     elif scan_class == "source_overinked_1bit_jbig2" and (
         quarantined_rows or not any_high_conf_witness or status_counts["dual_witness_exact"] == 0
     ):
@@ -1781,8 +1889,9 @@ def reconcile_senate_summary_page(
 
     page_issues = list(dict.fromkeys(page_issues))
 
-    # Build canonical grids metadata (aligned with senate_disbursement_summaries.py shape).
-    primary_headers = next((w.headers for w in parsed_witnesses if w.headers), ())
+    # Build canonical grids metadata (prefer complete witnesses for headers).
+    header_pool = complete_witnesses if complete_witnesses else parsed_witnesses
+    primary_headers = next((w.headers for w in header_pool if w.headers), ())
     grids = (
         [
             {
@@ -1847,6 +1956,9 @@ def reconcile_senate_summary_page(
                 "heading_unit": w.heading_unit,
                 "header_period_start": w.header_period_start,
                 "header_period_end": w.header_period_end,
+                "finish_reason": w.finish_reason,
+                "complete": w.complete,
+                "capture_complete": w.capture_complete,
                 "parse_issues": list(w.parse_issues),
             }
             for w in parsed_witnesses
@@ -1957,6 +2069,20 @@ def validate_local_ocr_senate_summary_page(page: Mapping[str, Any]) -> None:
         raise ValueError("Qualified local-OCR Senate summary page must contain at least one financial record")
 
     reconciliation = page["ocr_reconciliation"]
+    witness_meta = reconciliation.get("witnesses")
+    if not isinstance(witness_meta, list) or not witness_meta:
+        raise ValueError("Qualified local-OCR Senate summary page requires non-empty ocr_reconciliation.witnesses")
+    complete_labels = {
+        str(w["label"])
+        for w in witness_meta
+        if isinstance(w, Mapping)
+        and w.get("capture_complete") is True
+        and w.get("finish_reason") == "stop"
+    }
+    if not complete_labels:
+        raise ValueError(
+            "Qualified local-OCR Senate summary page requires at least one complete witness with finish_reason='stop'"
+        )
     attested_blank_ordinals = {item["row_ordinal"] for item in reconciliation.get("verified_gpo_print_blanks", [])} | {
         item["row_ordinal"] for item in reconciliation.get("verified_overrides", []) if item.get("gpo_print_blank")
     }
@@ -1997,6 +2123,15 @@ def validate_local_ocr_senate_summary_page(page: Mapping[str, Any]) -> None:
                     )
 
         origin = rec.get("source_origin") or {}
+        if origin.get("reconciliation_status") != "visually_verified_override":
+            selected = origin.get("selected_witnesses")
+            if not isinstance(selected, list) or not selected:
+                raise ValueError("Non-override local-OCR Senate summary record requires non-empty selected_witnesses")
+            bad_selected = [str(lbl) for lbl in selected if str(lbl) not in complete_labels]
+            if bad_selected:
+                raise ValueError(
+                    f"Non-override local-OCR Senate summary record references incomplete witness(es): {bad_selected}"
+                )
         row_ordinal = origin.get("row_ordinal")
         is_print_blank = "gpo_print_blank" in rec.get("issues", [])
         if is_print_blank and row_ordinal not in attested_blank_ordinals:

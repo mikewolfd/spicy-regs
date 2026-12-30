@@ -89,6 +89,9 @@ _LEDGER_HEADER = (
 )
 
 
+_UNSET: Any = object()
+
+
 def _ocr_json_bytes(
     text: str,
     *,
@@ -96,11 +99,20 @@ def _ocr_json_bytes(
     min_window_logprob: float = -0.05,
     low_conf_frac: float = 0.0002,
     finish_reason: str | None = "stop",
+    meta_finish_reason: str | None = None,
+    complete: Any = _UNSET,
+    meta_complete: Any = _UNSET,
     omit_confidence: bool = False,
 ) -> bytes:
     payload: dict[str, Any] = {"text": text, "metadata": {}}
     if finish_reason is not None:
         payload["finish_reason"] = finish_reason
+    if meta_finish_reason is not None:
+        payload["metadata"]["finish_reason"] = meta_finish_reason
+    if complete is not _UNSET:
+        payload["complete"] = complete
+    if meta_complete is not _UNSET:
+        payload["metadata"]["complete"] = meta_complete
     if not omit_confidence:
         payload["metadata"]["logprob_confidence"] = {
             "p05_logprob": p05_logprob,
@@ -1734,3 +1746,96 @@ def test_local_real_senate_ocr_controls_verify_summary_exclusion_vouchers_and_fa
     validate_local_ocr_senate_ledger_page(p_unk)
     assert p_unk["status"] == STATUS_QUARANTINED and p_unk["records"] == []
     assert "unexpected_or_unclassified_table_kind" in p_unk["issues"]
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "expected_issue"),
+    [
+        ({"finish_reason": None}, "ocr_finish_reason_missing"),
+        ({"finish_reason": "length"}, "ocr_finish_reason_length"),
+        ({"finish_reason": "STOP"}, "ocr_finish_reason_STOP"),
+        ({"finish_reason": " stop "}, "ocr_finish_reason_ stop "),
+        ({"finish_reason": ""}, "ocr_finish_reason_"),
+        ({"finish_reason": "stop", "meta_finish_reason": "length"}, "ocr_finish_reason_conflict"),
+        ({"finish_reason": "stop", "complete": False}, "ocr_incomplete_capture"),
+        ({"finish_reason": "stop", "complete": None}, "ocr_incomplete_capture"),
+        ({"finish_reason": "stop", "complete": 1}, "ocr_incomplete_capture"),
+        ({"finish_reason": "stop", "complete": 0}, "ocr_incomplete_capture"),
+        ({"finish_reason": "stop", "complete": "true"}, "ocr_incomplete_capture"),
+        ({"finish_reason": "stop", "meta_complete": False}, "ocr_incomplete_capture"),
+    ],
+)
+def test_ledger_ocr_rejects_missing_conflicting_non_stop_or_incomplete_captures(
+    kwargs: dict[str, Any], expected_issue: str
+):
+    clean_ledger_html = (
+        f"<table>{_LEDGER_HEADER}"
+        "<tr><td>D1</td><td>05/01/2008</td><td>ACME</td><td>04/01/2008</td><td>04/30/2008</td>"
+        "<td>SUPPLIES</td><td>50.00</td></tr></tbody></table>\n\nB-30\n"
+    )
+    quarantined = interpret_local_ocr_senate_ledger_page(
+        source=_source_desc(),
+        source_page=7,
+        printed_page="B-30",
+        capture_bytes=_ocr_json_bytes(clean_ledger_html, **kwargs),
+    )
+    validate_local_ocr_senate_ledger_page(quarantined)
+    assert quarantined["status"] == STATUS_QUARANTINED
+    assert quarantined["records"] == []
+    assert expected_issue in quarantined["issues"]
+
+    # Control: finish_reason="stop" with complete=True passes cleanly.
+    accepted = interpret_local_ocr_senate_ledger_page(
+        source=_source_desc(),
+        source_page=7,
+        printed_page="B-30",
+        capture_bytes=_ocr_json_bytes(clean_ledger_html, finish_reason="stop", complete=True),
+    )
+    validate_local_ocr_senate_ledger_page(accepted)
+    assert accepted["status"] == STATUS_LEDGER_READ and len(accepted["records"]) == 1
+
+    # Tampering finish_reason to None on an accepted page must fail independent validation.
+    import copy
+    import hashlib
+
+    tampered = copy.deepcopy(accepted)
+    tampered["ocr_audit"]["finish_reason"] = None
+    canonical = json.dumps(
+        {
+            "source_sha256": tampered["source_sha256"],
+            "source_page": tampered["source_page"],
+            "printed_page": tampered["printed_page"],
+            "status": tampered["status"],
+            "context": tampered["context"],
+            "context_basis": tampered["context_basis"],
+            "context_origin": tampered["context_origin"],
+            "records": tampered["records"],
+            "issues": tampered["issues"],
+            "ocr_audit": tampered["ocr_audit"],
+        },
+        sort_keys=True,
+        ensure_ascii=False,
+        allow_nan=False,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    tampered["reconciliation_sha256"] = "sha256:" + hashlib.sha256(canonical).hexdigest()
+    with pytest.raises(ValueError, match="inconsistent with local_fast_ocr"):
+        validate_local_ocr_senate_ledger_page(tampered)
+
+    # Section D incomplete capture surfaces quarantine reason without emitting rows.
+    sec_d_html = (
+        "OFFICIAL MAIL ALLOCATIONS FOR QUARTER ENDING 06/30/2008\n"
+        "<table><tr><th>OFFICE</th><th>ALLOCATION ($)</th><th>TOTAL PIECES</th>"
+        "<th>PIECES PER CAPITA</th><th>TOTAL COSTS ($)</th><th>COST PER CAPITA</th></tr>"
+        "<tr><td>SEN TEST</td><td>1,000.00</td><td>500</td><td>0.01</td><td>200.00</td><td>0.01</td></tr></table>\n"
+    )
+    sec_d = interpret_local_ocr_senate_ledger_page(
+        source=_source_desc(),
+        source_page=9,
+        printed_page="D-1",
+        section="D",
+        capture_bytes=_ocr_json_bytes(sec_d_html, finish_reason="stop", complete=False),
+    )
+    validate_local_ocr_senate_ledger_page(sec_d)
+    assert sec_d["records"] == []
+    assert "ocr_incomplete_capture" in sec_d["ocr_audit"]["quarantine_reasons"]

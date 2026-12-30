@@ -10,6 +10,7 @@ from pathlib import Path
 import socket
 
 import httpx
+from pypdf.errors import FileNotDecryptedError
 import pytest
 
 from spicy_regs.pipelines import appropriations_deadlines as ad
@@ -540,3 +541,127 @@ def test_deterministic_cli_json_and_csv_outputs(
     assert len(rows) == len(parsed["records"])
     assert any(r["status"] == "hearing_relative" and r["hearing_link"] for r in rows)
     assert any(r["status"] == "captcha_gated" for r in rows)
+
+
+def test_extract_pdf_text_fails_closed_on_malformed_pdf_and_page_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 1. Corrupt PDF bytes raise PdfExtractionError instead of silently returning "".
+    with pytest.raises(ad.PdfExtractionError, match="Failed to open PDF stream"):
+        ad.extract_pdf_text(b"%PDF-1.4 corrupted garbage bytes")
+
+    # 2. Valid blank/textless PDF still returns "" cleanly (no exception).
+    blank_pdf = _make_pdf([])
+    assert ad.extract_pdf_text(blank_pdf) == ""
+
+    # 3. Per-page extraction error raises PdfExtractionError naming the failing page.
+    class _BrokenPage:
+        def extract_text(self) -> str:
+            raise RuntimeError("bad font cmap")
+
+    class _FakeReader:
+        pages = [_BrokenPage()]
+
+        def __init__(self, _stream: object) -> None:
+            pass
+
+    monkeypatch.setattr(ad.pypdf, "PdfReader", _FakeReader)
+    with pytest.raises(ad.PdfExtractionError, match="page 1.*bad font cmap"):
+        ad.extract_pdf_text(b"%PDF-1.4 fake")
+
+    # 4. Encrypted PDF (FileNotDecryptedError raised on reader.pages access) -> PdfExtractionError.
+    class _EncryptedReader:
+        def __init__(self, _stream: object) -> None:
+            pass
+
+        @property
+        def pages(self) -> list[object]:
+            raise FileNotDecryptedError("File has not been decrypted")
+
+    monkeypatch.setattr(ad.pypdf, "PdfReader", _EncryptedReader)
+    with pytest.raises(ad.PdfExtractionError, match="Failed to open PDF stream.*FileNotDecryptedError"):
+        ad.extract_pdf_text(b"%PDF-1.4 encrypted")
+
+    # 5. Corrupt PDF catalog missing /Pages (AttributeError on reader.pages access) -> PdfExtractionError.
+    class _MissingPagesCatalogReader:
+        def __init__(self, _stream: object) -> None:
+            pass
+
+        @property
+        def pages(self) -> list[object]:
+            raise AttributeError("'NullObject' object has no attribute 'get'")
+
+    monkeypatch.setattr(ad.pypdf, "PdfReader", _MissingPagesCatalogReader)
+    with pytest.raises(ad.PdfExtractionError, match="Failed to open PDF stream.*AttributeError"):
+        ad.extract_pdf_text(b"%PDF-1.4 missing pages catalog")
+
+
+def test_malformed_pdfs_surface_extraction_error_across_all_three_call_sites() -> None:
+    corrupt_pdf = b"%PDF-1.4 broken xref"
+
+    house_guidance_html = """
+    <html><body><main>
+      <h2>Subcommittee-Specific Guidance</h2>
+      <h3>Agriculture</h3>
+      <ul>
+        <li>Community Project Funding Request Guidance (<a href="/docs/bad-cpf.pdf">link</a>)</li>
+      </ul>
+    </main></body></html>
+    """
+    house_sub_html = """
+    <html><body><main>
+      <a href="/docs/bad-owt.pdf">FY27 Outside Witness Testimony Instructions</a>
+    </main></body></html>
+    """
+    senate_guidance_html = """
+    <html><body><main>
+      <a href="/imo/media/doc/fy_2027_full_committee_general_guidance.pdf">Guidance</a>
+    </main></body></html>
+    """
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        routes: dict[str, httpx.Response] = {
+            ad.HOUSE_GUIDANCE_URL: httpx.Response(200, headers={"Content-Type": "text/html"}, text=house_guidance_html),
+            "https://appropriations.house.gov/docs/bad-cpf.pdf": httpx.Response(
+                200, headers={"Content-Type": "application/pdf"}, content=corrupt_pdf
+            ),
+            "https://appropriations.house.gov/subcommittees/ag": httpx.Response(
+                200, headers={"Content-Type": "text/html"}, text=house_sub_html
+            ),
+            "https://appropriations.house.gov/docs/bad-owt.pdf": httpx.Response(
+                200, headers={"Content-Type": "application/pdf"}, content=corrupt_pdf
+            ),
+            ad.SENATE_GUIDANCE_URL: httpx.Response(
+                200, headers={"Content-Type": "text/html"}, text=senate_guidance_html
+            ),
+            "https://www.appropriations.senate.gov/imo/media/doc/fy_2027_full_committee_general_guidance.pdf": httpx.Response(
+                200, headers={"Content-Type": "application/pdf"}, content=corrupt_pdf
+            ),
+        }
+        return routes.get(url, httpx.Response(404, text="missing"))
+
+    probes: list[ad.PageProbe] = []
+    cache: dict[str, ad.ResolvedDocument] = {}
+    ag_spec = ad._SPEC_BY_SLUG["agriculture"]
+    with ad.build_http_client(transport=httpx.MockTransport(handler)) as client:
+        house_guidance = ad.parse_house_guidance_records(
+            client, house_guidance_html, ad.HOUSE_GUIDANCE_URL, as_of=date(2026, 5, 1), fiscal_year=2027, pdf_cache=cache, probes=probes
+        )
+        house_sub = ad.scrape_house_subcommittee_page(
+            client, ag_spec, "https://appropriations.house.gov/subcommittees/ag", as_of=date(2026, 5, 1), fiscal_year=2027, pdf_cache=cache, probes=probes
+        )
+        senate_guidance = ad.scrape_senate_guidance_records(
+            client, senate_guidance_html, ad.SENATE_GUIDANCE_URL, as_of=date(2026, 5, 1), fiscal_year=2027, pdf_cache=cache, probes=probes
+        )
+
+    for recs in (house_guidance, house_sub, senate_guidance):
+        assert len(recs) == 1
+        assert recs[0].status == "extraction_error"
+        assert recs[0].deadline_kind == "extraction_error"
+        assert recs[0].deadline_text.startswith("Failed to open PDF stream:")
+    assert sum(1 for p in probes if p.error.startswith("Failed to open PDF stream:")) == 3
+    summary = ad.summarize_records([*house_guidance, *house_sub, *senate_guidance], probes)
+    assert summary["by_status"] == {
+        status: (3 if status == "extraction_error" else 0) for status in ad.VALID_STATUSES
+    }

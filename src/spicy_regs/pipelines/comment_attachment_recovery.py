@@ -69,7 +69,16 @@ DISK_FLOOR_DECISION = "ss-wap6-disk-floor-2026-12-13"
 PUBLISHER = "regulations.gov-downloads"
 
 #: Ticket vocabulary, best first: a position takes the best outcome among its formats.
-OUTCOMES = ("usable_text", "valid_empty", "failed_extraction", "unreadable", "version_mismatch", "restricted", "missing")
+OUTCOMES = (
+    "usable_text",
+    "partial_text",
+    "valid_empty",
+    "failed_extraction",
+    "unreadable",
+    "version_mismatch",
+    "restricted",
+    "missing",
+)
 #: Fewer non-space characters than this is an empty document, not evidence.
 MIN_USABLE_CHARS = 20
 #: Content types this host has served for a declared pdf, doc or docx; anything else is kept and flagged.
@@ -115,7 +124,8 @@ SELECT f.*, x.state AS fetch_state, x.http_status, x.sha256, x.byte_size, x.cont
        CASE WHEN x.state='ok' AND x.sha256 IS NOT NULL
             THEN coalesce(x.receipt_key, (SELECT min(r.receipt_key) FROM fetches r WHERE r.sha256=x.sha256 AND r.state='ok' AND r.retained=1))
             ELSE x.receipt_key END AS receipt_key,
-       o.state AS object_state, o.kind, o.pages, o.pages_native, o.pages_ocr,
+       o.state AS object_state, o.kind, o.pages, o.pages AS pages_total,
+       (o.pages_native + o.pages_ocr) AS pages_extracted, o.pages_native, o.pages_ocr,
        o.pages_ocr_skipped, o.pages_failed, o.chars, o.extractor, o.part,
   CASE WHEN x.state='ok' AND coalesce(f.declared_size,0)<=0 THEN 'undeclared'
        WHEN x.state='ok' AND x.byte_size=f.declared_size THEN 'matched'
@@ -127,12 +137,15 @@ SELECT f.*, x.state AS fetch_state, x.http_status, x.sha256, x.byte_size, x.cont
        WHEN x.state<>'ok' THEN 'missing'
        WHEN coalesce(f.declared_size,0)>0 AND x.byte_size<>f.declared_size THEN 'version_mismatch'
        WHEN o.state IS NULL THEN 'failed_extraction'
+       WHEN o.state='usable_text' AND (coalesce(o.pages_failed,0)>0 OR coalesce(o.pages_ocr_skipped,0)>0) THEN 'partial_text'
        ELSE o.state END AS outcome,
   CASE WHEN f.listing_check<>'match' THEN 'listing_'||f.listing_check
        WHEN x.state IS NULL THEN 'not_attempted'
        WHEN x.state<>'ok' THEN coalesce(x.cause, x.state)
        WHEN coalesce(f.declared_size,0)>0 AND x.byte_size<>f.declared_size THEN 'served_size_differs_from_declared'
        WHEN o.state IS NULL THEN 'extraction_not_attempted'
+       WHEN o.state='usable_text' AND coalesce(o.pages_failed,0)>0 THEN coalesce(o.cause, 'page_errors')
+       WHEN o.state='usable_text' AND coalesce(o.pages_ocr_skipped,0)>0 THEN coalesce(o.cause, 'pages_outside_recognition_bound')
        ELSE coalesce(o.cause, CASE WHEN o.pages_ocr>0 AND o.pages_native=0 THEN 'ocr'
                                    WHEN o.pages_ocr>0 THEN 'native_and_ocr'
                                    WHEN o.state='usable_text' THEN 'native' ELSE o.state END) END AS cause
@@ -891,6 +904,14 @@ class ObjectText:
         return sum(1 for _, used, _ in self.pages if used == method)
 
     @property
+    def pages_total(self) -> int:
+        return len(self.pages)
+
+    @property
+    def pages_extracted(self) -> int:
+        return sum(1 for _, used, _ in self.pages if used in ("native", "ocr", "word", "text"))
+
+    @property
     def chars(self) -> int:
         return sum(len("".join(text.split())) for _, _, text in self.pages)
 
@@ -1049,6 +1070,9 @@ def extract_bytes(data: bytes, declared: str, settings: ExtractSettings | None =
                 "page_errors" if result.count("error") else "pages_outside_recognition_bound" if incomplete
                 else "no_text_after_recognition" if result.count("ocr") else "no_text_in_document"
             )
+        elif incomplete:
+            result.state = "partial_text"
+            result.cause = "page_errors" if result.count("error") else "pages_outside_recognition_bound"
     return result
 
 

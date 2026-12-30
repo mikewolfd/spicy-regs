@@ -67,7 +67,7 @@ $RUN report
 | `work.sqlite` | Stage state: `formats`, `fetches` (one row per URL), `objects` (one row per distinct file). |
 | `text/part-*.parquet` | One row per page of each distinct file: `sha256`, `page`, `page_count`, `method`, `chars`, `text`, `render_dpi` (set on OCR pages, null otherwise). Word and plain-text files are unpaginated and use page `0`. |
 | `text-quarantine/` | Superseded page rows quarantined by `report` before rewriting a part file, never deleted outright. |
-| `formats.parquet`, `positions.parquet`, `posts.parquet` | One outcome per format, position and post, with the cause, digest, sizes and receipt key. |
+| `formats.parquet`, `positions.parquet`, `posts.parquet` | One outcome per format, position and post, with the cause, digest, sizes and receipt key. `formats.parquet` also includes `pages_total` and `pages_extracted` (`pages_native + pages_ocr`). |
 | `summary.json`, `gap-by-agency.csv` | Reconciled counts, and what is still missing by agency and cause. |
 | `resources.jsonl` | One line per batch: free disk, load, counts, rejected requests. |
 | `source-evidence/` | The run-local evidence journals. Original bytes and their receipts live in the raw archive. |
@@ -77,7 +77,8 @@ outcome among its formats, in this order.
 
 | Outcome | Meaning |
 |---|---|
-| `usable_text` | The file was fetched and yielded text, with either a matching declared size (`size_check = 'matched'`) or no declared size (`size_check = 'undeclared'`, which cannot be size-verified). Original bytes are held in the archive when `retained = 1`, or recorded digest-only when fetched below the disk floor (`retained = 0`). `cause` says whether it was the native layer, recognition or both. |
+| `usable_text` | The file was fetched and yielded text on every page (`pages_failed = 0` and `pages_ocr_skipped = 0`), with either a matching declared size (`size_check = 'matched'`) or no declared size (`size_check = 'undeclared'`, which cannot be size-verified). Original bytes are held in the archive when `retained = 1`, or recorded digest-only when fetched below the disk floor (`retained = 0`). `cause` says whether it was the native layer, recognition or both. |
+| `partial_text` | The file yielded at least 20 non-whitespace characters, but one or more pages failed (`cause = 'page_errors'`) or fell past the `--ocr-head`/`--ocr-tail` recognition bound (`cause = 'pages_outside_recognition_bound'`). Legacy `work.sqlite` rows recorded as `usable_text` with `pages_failed > 0` or `pages_ocr_skipped > 0` are reclassified to `partial_text` by `report`. |
 | `valid_empty` | The file opened and has no text, even after recognition, or is zero bytes. |
 | `failed_extraction` | The file opened but reading did not finish: a timeout, page errors, or no text on the pages inside the recognition bound. |
 | `unreadable` | The bytes are not a document a reader can open: encrypted, corrupt, or another kind of file under the declared name. |

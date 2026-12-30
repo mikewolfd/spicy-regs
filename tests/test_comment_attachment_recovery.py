@@ -806,7 +806,10 @@ def test_scanned_pages_are_recognized_within_the_page_bound() -> None:
     assert [method for _, method, _ in result.pages] == ["ocr", "ocr", *["ocr_skipped"] * 4, "ocr"]
     assert result.page_dpi == {1: 200, 2: 200, 7: 200}
     assert "@200dpi" in (result.extractor or "")
-    assert result.state == "usable_text" and result.count("ocr_skipped") == 4
+    assert result.state == "partial_text"
+    assert result.cause == "pages_outside_recognition_bound"
+    assert result.count("ocr_skipped") == 4
+    assert result.pages_extracted == 3 and result.pages_total == 7
 
     # A typed page keeps its own text and never reaches the recognizer.
     backend = Typist()
@@ -881,3 +884,106 @@ def test_mixed_retention_across_sibling_urls_marks_all_urls_retained(inputs: dic
     db = recovery.connect(inputs["work"])
     assert [row[0] for row in db.execute("SELECT retained FROM fetches WHERE sha256=?", [letter_sha])] == [1] * len(urls)
     db.close()
+
+
+def test_head_tail_capped_and_page_error_pdfs_are_partial_text_not_usable_text(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 1. Default head=6/tail=4 cap on a 12-page scanned PDF skips middle pages 7 & 8 -> partial_text, NOT usable_text.
+    twelve_pages = scanned_pdf(*[f"Scanned page {number}" for number in range(1, 13)])
+    backend = Typist()
+    capped = recovery.extract_bytes(twelve_pages, "pdf", recovery.ExtractSettings(ocr_head=6, ocr_tail=4), backend)
+    assert backend.calls == 10
+    assert capped.state == "partial_text"
+    assert capped.cause == "pages_outside_recognition_bound"
+    assert capped.count("ocr") == 10 and capped.count("ocr_skipped") == 2
+    assert capped.pages_extracted == 10 and capped.pages_total == 12
+
+    # 2. A PDF with 1 readable native page and 1 failing page -> partial_text (page_errors), NOT usable_text.
+    two_page = typed_pdf("Readable first page with ample text content for extraction.", "Second page triggers error.")
+    from spicy_docs.extraction.api import NativeOrOcr
+    from spicy_docs.extraction.model import ExtractionError
+
+    original_extract = NativeOrOcr.extract
+
+    def fail_page_two(self, page):
+        if page.number == 2:
+            raise ExtractionError("synthetic page error")
+        return original_extract(self, page)
+
+    monkeypatch.setattr(NativeOrOcr, "extract", fail_page_two)
+    errored = recovery.extract_bytes(two_page, "pdf", recovery.ExtractSettings(ocr=False))
+    monkeypatch.setattr(NativeOrOcr, "extract", original_extract)
+    assert errored.state == "partial_text"
+    assert errored.cause == "page_errors"
+    assert errored.pages_extracted == 1 and errored.pages_total == 2
+
+    # 3. End-to-end report() preserves partial_text across formats/positions/posts and gap_by_agency_and_cause.
+    con = duckdb.connect()
+    formats_type = "STRUCT(url VARCHAR, format VARCHAR, size BIGINT)[]"
+    con.execute(
+        f"""CREATE TABLE comments(comment_id VARCHAR, modify_date VARCHAR, text_extraction_status VARCHAR,
+            attachments STRUCT(title VARCHAR, formats {formats_type}, attachment_id VARCHAR, restrict_reason VARCHAR,
+                               restrict_reason_type VARCHAR, modify_date VARCHAR)[])"""
+    )
+    doc_url = f"{HOST}/X-2020-0099-0001/attachment_1.pdf"
+    con.execute(
+        "INSERT INTO comments VALUES (?, '2020-01-03T00:00:00Z', NULL, ?)",
+        ["X-2020-0099-0001", [{"title": "Long scan", "formats": [{"url": doc_url, "format": "pdf", "size": len(twelve_pages)}], "attachment_id": "A1", "restrict_reason": None, "restrict_reason_type": None, "modify_date": "2020-01-02T00:00:00Z"}]],
+    )
+    comments_p = tmp_path / "comments.parquet"
+    inv_p = tmp_path / "inventory.parquet"
+    con.execute(f"COPY comments TO '{comments_p}' (FORMAT parquet)")
+    con.execute(
+        f"""COPY (
+            SELECT 1 AS priority, 0::BIGINT AS row_no, 'X-2020-0099-0001' AS comment_id,
+                   '2020-01-03T00:00:00Z' AS modify_date, 'X' AS agency_code, 'X-2020-0099' AS docket_id,
+                   0::BIGINT AS slot, 0::BIGINT AS rendition, 'A1' AS attachment_id,
+                   '2020-01-02T00:00:00Z' AS attachment_modified, 'pdf' AS fmt, {len(twelve_pages)}::BIGINT AS declared_size
+        ) TO '{inv_p}' (FORMAT parquet)"""
+    )
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    work = tmp_path / "work"
+    recovery.build_inventory(work, inventory=inv_p, inventory_sha256=recovery.file_sha256(inv_p), comments=comments_p, comments_sha256=recovery.file_sha256(comments_p), raw_root=raw)
+    recovery.fetch(work, raw_root=raw, transport=Source({doc_url: (200, twelve_pages)}), workers=1, batch=1, retain_floor=0, stop_floor=0, sleep=lambda _: None)
+    # Persist the mocked partial_text object result directly to exercise report()'s SQL view and aggregations offline.
+    sha = hashlib.sha256(twelve_pages).hexdigest()
+    db = recovery.connect(work)
+    with db:
+        db.execute(
+            "INSERT INTO objects VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            [sha, capped.state, capped.cause, capped.kind, len(twelve_pages), capped.pages_total,
+             capped.count("native"), capped.count("ocr"), capped.count("ocr_skipped"), capped.count("error"),
+             capped.chars, capped.extractor, None, 0.1, 1],
+        )
+    db.close()
+    summary = recovery.report(work)
+    for table in ("formats", "positions", "posts"):
+        row = duckdb.sql(f"FROM '{work / (table + '.parquet')}'").fetchall()
+        cols = [c[0] for c in duckdb.sql(f"DESCRIBE FROM '{work / (table + '.parquet')}'").fetchall()]
+        rec = dict(zip(cols, row[0], strict=True))
+        assert rec["outcome"] == "partial_text"
+        if table == "formats":
+            assert rec["cause"] == "pages_outside_recognition_bound"
+            assert rec["pages_extracted"] == 10 and rec["pages_total"] == 12
+    assert summary["gap_by_agency_and_cause"] == [
+        {"agency_code": "X", "outcome": "partial_text", "cause": "pages_outside_recognition_bound", "formats": 1, "positions": 1, "posts": 1}
+    ]
+
+    # 4. Pre-PR legacy work.sqlite rows recorded as usable_text with skipped/failed pages are reclassified by report().
+    for legacy_skipped, legacy_failed, expected_cause in ((3, 0, "pages_outside_recognition_bound"), (0, 2, "page_errors"), (3, 2, "page_errors")):
+        db = recovery.connect(work)
+        with db:
+            db.execute(
+                "UPDATE objects SET state='usable_text', cause=NULL, pages_ocr_skipped=?, pages_failed=? WHERE sha256=?",
+                [legacy_skipped, legacy_failed, sha],
+            )
+        db.close()
+        legacy_summary = recovery.report(work)
+        row = duckdb.sql(f"FROM '{work / 'formats.parquet'}'").fetchall()
+        cols = [c[0] for c in duckdb.sql(f"DESCRIBE FROM '{work / 'formats.parquet'}'").fetchall()]
+        rec = dict(zip(cols, row[0], strict=True))
+        assert rec["outcome"] == "partial_text"
+        assert rec["cause"] == expected_cause
+        assert legacy_summary["gap_by_agency_and_cause"] == [
+            {"agency_code": "X", "outcome": "partial_text", "cause": expected_cause, "formats": 1, "positions": 1, "posts": 1}
+        ]

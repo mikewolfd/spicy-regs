@@ -53,29 +53,45 @@ _HEADER_HTML = (
 )
 
 
+_UNSET: Any = object()
+
+
 def _html_capture(
     body_rows: list[str],
     *,
     printed_label: str = "A-1",
     p05_logprob: float = -0.0007,
     extra_after: str = "",
+    finish_reason: str | None = "stop",
+    meta_finish_reason: str | None = None,
+    complete: Any = _UNSET,
+    meta_complete: Any = _UNSET,
 ) -> bytes:
     html = (
         f"SUMMARY OF TRANSACTIONS BY APPROPRIATIONS ($)\n\n"
         f"<table>{_HEADER_HTML}{''.join(body_rows)}</tbody></table>\n\n"
         f"{extra_after}{printed_label}\n"
     )
-    payload = {
+    meta: dict[str, Any] = {
+        "logprob_confidence": {
+            "p05_logprob": p05_logprob,
+            "min_window_logprob": -0.08,
+            "low_conf_frac": 0.0005,
+        }
+    }
+    if meta_finish_reason is not None:
+        meta["finish_reason"] = meta_finish_reason
+    if meta_complete is not _UNSET:
+        meta["complete"] = meta_complete
+    payload: dict[str, Any] = {
         "printed_label": printed_label,
         "text": html,
-        "metadata": {
-            "logprob_confidence": {
-                "p05_logprob": p05_logprob,
-                "min_window_logprob": -0.08,
-                "low_conf_frac": 0.0005,
-            }
-        },
+        "metadata": meta,
     }
+    if finish_reason is not None:
+        payload["finish_reason"] = finish_reason
+    if complete is not _UNSET:
+        payload["complete"] = complete
     return (json.dumps(payload, indent=2) + "\n").encode("utf-8")
 
 
@@ -610,6 +626,7 @@ def test_jbig2_quarantine_and_externally_blocked_period_contract():
     illegible_capture = json.dumps(
         {
             "printed_label": "A-2",
+            "finish_reason": "stop",
             "text": (
                 "<table><thead><tr><th>APPROPRIATION STYLE</th><th>NO.</th>"
                 "<th>PURCHASE AVAILABLE AS OF April 1, 2000</th></tr></thead>"
@@ -867,6 +884,7 @@ def test_end_to_end_pipeline_parquet_generation_and_mcp_duckdb_readback(tmp_path
         json.dumps(
             {
                 "printed_label": "A-2",
+                "finish_reason": "stop",
                 "text": "<table><tr><th>APPROPRIATION STYLE</th><th>PURCHASE AVAILABLE</th></tr></table>",
                 "metadata": {"logprob_confidence": {"p05_logprob": -0.25}},
             }
@@ -1185,3 +1203,198 @@ def test_local_68pg_receipt_reconciles_exact_311_crisp_rows_and_honest_jbig2_qua
     assert (jbig2_pages, jbig2_illegible) == (12, 1)
     # Stricter leading-zero-grouped rejection catches 66 JBIG2 quarantined rows (>= 62 in receipt).
     assert jbig2_quarantined_rows >= 62
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "expected_issue"),
+    [
+        ({"finish_reason": "length"}, "ocr_finish_reason_length"),
+        ({"finish_reason": "STOP"}, "ocr_finish_reason_STOP"),
+        ({"finish_reason": " stop "}, "ocr_finish_reason_ stop "),
+        ({"finish_reason": ""}, "ocr_finish_reason_"),
+        ({"finish_reason": None}, "ocr_finish_reason_missing"),
+        ({"finish_reason": "stop", "meta_finish_reason": "length"}, "ocr_finish_reason_conflict"),
+        ({"finish_reason": "stop", "complete": False}, "ocr_incomplete_capture"),
+        ({"finish_reason": "stop", "complete": None}, "ocr_incomplete_capture"),
+        ({"finish_reason": "stop", "complete": 1}, "ocr_incomplete_capture"),
+        ({"finish_reason": "stop", "complete": 0}, "ocr_incomplete_capture"),
+        ({"finish_reason": "stop", "complete": "true"}, "ocr_incomplete_capture"),
+        ({"finish_reason": "stop", "meta_complete": False}, "ocr_incomplete_capture"),
+    ],
+)
+def test_incomplete_and_non_stop_ocr_summary_captures_quarantine(kwargs: dict[str, Any], expected_issue: str):
+    clean_rows = [
+        "<tr><td>COMPENSATION OF MEMBERS, SENATE 2010</td><td>0100</td>"
+        "<td>1,000.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>-250.00</td><td></td><td>750.00</td></tr>"
+    ]
+    page = reconcile_senate_summary_page(
+        source=_source_descriptor(),
+        source_page=14,
+        printed_page="A-1",
+        witnesses=[{"label": "P1_full", "part_number": 1, "capture_bytes": _html_capture(clean_rows, **kwargs)}],
+    )
+    validate_local_ocr_senate_summary_page(page)
+    assert page["status"] == "ocr_quarantined_incomplete"
+    assert page["records"] == []
+    assert "incomplete_ocr_witness_excluded" in page["issues"]
+    assert expected_issue in page["issues"]
+    assert page["ocr_reconciliation"]["witnesses"][0]["capture_complete"] is False
+
+
+def test_summary_mixed_complete_and_incomplete_witness_and_nan_rejection():
+    good_rows = [
+        "<tr><td>COMPENSATION OF MEMBERS, SENATE 2010</td><td>0100</td>"
+        "<td>1,000.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>-250.00</td><td></td><td>750.00</td></tr>"
+    ]
+    truncated_wrong_rows = [
+        "<tr><td>COMPENSATION OF MEMBERS, SENATE 2010</td><td>0100</td>"
+        "<td>900.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>-250.00</td><td></td><td>650.00</td></tr>"
+    ]
+    page = reconcile_senate_summary_page(
+        source=_source_descriptor(),
+        source_page=14,
+        printed_page="A-1",
+        witnesses=[
+            {
+                "label": "P1_truncated",
+                "part_number": 1,
+                "capture_bytes": _html_capture(truncated_wrong_rows, finish_reason="length", p05_logprob=-0.0001),
+            },
+            {
+                "label": "P2_complete",
+                "part_number": 2,
+                "capture_bytes": _html_capture(good_rows, finish_reason="stop", complete=True, p05_logprob=-0.0009),
+            },
+        ],
+    )
+    validate_local_ocr_senate_summary_page(page)
+    assert page["status"] == "summary_read_from_local_ocr"
+    assert "incomplete_ocr_witness_excluded" in page["issues"]
+    assert "ocr_finish_reason_length" in page["issues"]
+    assert len(page["records"]) == 1
+    assert page["records"][0]["values"]["unexpended_balance"] == "750.00"
+    assert page["records"][0]["source_origin"]["selected_witnesses"] == ["P2_complete"]
+
+    nan_bytes = (
+        _html_capture(good_rows).decode("utf-8").replace("-0.0007", "NaN").encode("utf-8")
+    )
+    with pytest.raises(ValueError, match="non-finite JSON"):
+        parse_witness_capture("P1_nan", nan_bytes)
+
+
+def test_summary_print_blank_and_header_count_exclude_incomplete_witnesses_and_validator_blocks_tampering(
+    tmp_path: Path,
+):
+    import hashlib
+
+    def _resign(doc: dict[str, Any]) -> dict[str, Any]:
+        canonical = json.dumps(
+            {
+                "source_sha256": doc["source_sha256"],
+                "source_page": doc["source_page"],
+                "printed_page": doc["printed_page"],
+                "status": doc["status"],
+                "records": doc["records"],
+                "quarantined_rows": doc["quarantined_rows"],
+                "ocr_reconciliation": doc["ocr_reconciliation"],
+            },
+            sort_keys=True,
+            ensure_ascii=False,
+            allow_nan=False,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        doc["reconciliation_sha256"] = "sha256:" + hashlib.sha256(canonical).hexdigest()
+        return doc
+
+    # 1. Print-blank ordinal with truncated P1 (higher p05, wrong funds_available=999.00) + complete P2 (100.00).
+    p1_trunc_bytes = _html_capture(
+        [
+            "<tr><td>COMPENSATION OF MEMBERS, SENATE 2010</td><td>0100</td>"
+            "<td>999.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>-25.00</td><td></td><td></td></tr>",
+            "<tr><td>BOGUS LOOP ROW 2010</td><td>0101</td>"
+            "<td>50.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>-10.00</td><td></td><td>40.00</td></tr>",
+        ],
+        printed_label="A-4",
+        p05_logprob=-0.0001,
+        finish_reason="length",
+    ).replace(b"FUNDS AVAILABLE AS OF April 1, 2010", b"FUNDS AVAILABLE AS OF April 1, 1999")
+    p2_good_bytes = _html_capture(
+        [
+            "<tr><td>COMPENSATION OF MEMBERS, SENATE 2010</td><td>0100</td>"
+            "<td>100.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>-25.00</td><td></td><td></td></tr>"
+        ],
+        printed_label="A-4",
+        p05_logprob=-0.0009,
+        finish_reason="stop",
+        complete=True,
+    )
+    img_pin = _write_pin(tmp_path / "a4.png", b"png-bytes")
+    rev_pin = _write_pin(tmp_path / "review.json", b"{}")
+    src = _source_descriptor()
+    att = {
+        "schema": PRINT_BLANK_SCHEMA,
+        "method": "visual_source_print_verification",
+        "source_sha256": src["source_sha256"],
+        "source_page": 17,
+        "printed_page": "A-4",
+        "row_ordinal": 0,
+        "blank_column": "unexpended_balance",
+        "page_image_pin": img_pin,
+        "independent_review_sha256": rev_pin["sha256"],
+        "independent_review_pin": rev_pin,
+        "witness_sha256s": {
+            "P1_trunc": "sha256:" + hashlib.sha256(p1_trunc_bytes).hexdigest(),
+            "P2_good": "sha256:" + hashlib.sha256(p2_good_bytes).hexdigest(),
+        },
+    }
+    page = reconcile_senate_summary_page(
+        source=src,
+        source_page=17,
+        printed_page="A-4",
+        witnesses=[
+            {"label": "P1_trunc", "part_number": 1, "capture_bytes": p1_trunc_bytes},
+            {"label": "P2_good", "part_number": 2, "capture_bytes": p2_good_bytes},
+        ],
+        gpo_print_blanks=[att],
+    )
+    validate_local_ocr_senate_summary_page(page)
+    assert page["status"] == "summary_read_from_local_ocr_with_reviewed_overrides"
+    # P2 #2: repetition-looping truncated P1 did not inflate n_rows or pollute grid header.
+    assert page["ocr_reconciliation"]["parsed_row_count"] == 1
+    assert "2010" in page["grids"][0]["headers"]["funds_available"]["label"]
+    # P1 #2a: incomplete P1 did not leak 999.00, trigger witness disagreement, or enter selected_witnesses.
+    rec = page["records"][0]
+    assert rec["values"]["funds_available"] == "100.00"
+    assert rec["source_origin"]["primary_witness"] == "P2_good"
+    assert rec["source_origin"]["selected_witnesses"] == ["P2_good"]
+    assert "gpo_print_blank_witness_disagreement" not in rec["issues"]
+
+    # P1 #2b: Validator rejects tampered finish_reason / capture_complete / selected_witnesses on accepted page.
+    tampered_finish = copy.deepcopy(page)
+    tampered_finish["ocr_reconciliation"]["witnesses"][1]["finish_reason"] = None
+    _resign(tampered_finish)
+    with pytest.raises(ValueError, match="at least one complete witness"):
+        validate_local_ocr_senate_summary_page(tampered_finish)
+
+    tampered_selected = copy.deepcopy(page)
+    tampered_selected["records"][0]["source_origin"]["selected_witnesses"] = ["P1_trunc"]
+    _resign(tampered_selected)
+    with pytest.raises(ValueError, match="incomplete witness"):
+        validate_local_ocr_senate_summary_page(tampered_selected)
+
+    # P2 #1: Boolean and overflow-float logprobs yield None instead of bool/inf values.
+    weird_lp_bytes = (
+        json.dumps(
+            {
+                "printed_label": "A-1",
+                "finish_reason": "stop",
+                "text": "<table></table>",
+                "metadata": {"logprob_confidence": {"p05_logprob": True, "min_window_logprob": False}},
+            }
+        )
+        .replace("false", "1e309")
+        .encode("utf-8")
+    )
+    weird_parsed = parse_witness_capture("P1_weird", weird_lp_bytes)
+    assert weird_parsed.p05_logprob is None
+    assert weird_parsed.min_window_logprob is None

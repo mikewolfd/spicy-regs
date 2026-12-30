@@ -790,6 +790,32 @@ def extract_senate_ocr_page_context(
     }
 
 
+def _ocr_completion_quarantine_reasons(finish_reason: str | None, payload: Mapping[str, Any]) -> list[str]:
+    """Fail closed unless OCR capture has ``finish_reason == 'stop'`` and ``complete is True`` (if present)."""
+    meta = payload.get("metadata")
+    meta_dict = meta if isinstance(meta, Mapping) else {}
+    reasons: list[str] = []
+
+    top_finish = payload.get("finish_reason")
+    meta_finish = meta_dict.get("finish_reason")
+    if top_finish is not None and meta_finish is not None and str(top_finish) != str(meta_finish):
+        reasons.append("ocr_finish_reason_conflict")
+    elif finish_reason is None:
+        reasons.append("ocr_finish_reason_missing")
+    elif finish_reason != "stop":
+        reasons.append(f"ocr_finish_reason_{finish_reason}")
+
+    has_top_complete = "complete" in payload
+    has_meta_complete = "complete" in meta_dict
+    if has_top_complete or has_meta_complete:
+        top_complete = payload.get("complete") if has_top_complete else meta_dict.get("complete")
+        meta_complete = meta_dict.get("complete") if has_meta_complete else top_complete
+        if top_complete is not True or meta_complete is not True:
+            reasons.append("ocr_incomplete_capture")
+
+    return reasons
+
+
 def _decode_ocr_capture(capture_bytes: bytes) -> tuple[str, dict[str, Any] | None, str | None, dict[str, Any]]:
     """Decode one retained local ``fast-ocr`` JSON capture, refusing non-finite JSON constants."""
     payload = _loads_strict_json(capture_bytes.decode("utf-8"))
@@ -1658,7 +1684,8 @@ def interpret_local_ocr_senate_ledger_page(
             sec_d_capture_kind = CAPTURE_KIND_LOCAL_FAST_OCR
             witness_sha = _sha256_bytes(capture_bytes)
             witness_len = len(capture_bytes)
-            text, conf, finish_reason, _ = _decode_ocr_capture(capture_bytes)
+            text, conf, finish_reason, payload = _decode_ocr_capture(capture_bytes)
+            sec_d_q_reasons.extend(_ocr_completion_quarantine_reasons(finish_reason, payload))
             qa_d = evaluate_disbursement_ocr_page(
                 f"p{source_page:04d}",
                 text,
@@ -1794,9 +1821,8 @@ def interpret_local_ocr_senate_ledger_page(
         capture_kind = CAPTURE_KIND_LOCAL_FAST_OCR
         witness_sha = _sha256_bytes(capture_bytes)
         witness_len = len(capture_bytes)
-        text, conf, finish_reason, _ = _decode_ocr_capture(capture_bytes)
-        if finish_reason is not None and finish_reason != "stop":
-            extra_quarantine.append(f"ocr_finish_reason_{finish_reason}")
+        text, conf, finish_reason, payload = _decode_ocr_capture(capture_bytes)
+        extra_quarantine.extend(_ocr_completion_quarantine_reasons(finish_reason, payload))
         conf_valid = _has_valid_confidence(conf)
         if not conf_valid:
             extra_quarantine.append("missing_ocr_confidence_metadata")
@@ -2159,7 +2185,7 @@ def validate_local_ocr_senate_ledger_page(page: Mapping[str, Any]) -> None:
                     require_no_disqualifying_uncertainties=True,
                 )
             else:
-                if audit.get("finish_reason") not in {"stop", None} or audit.get("flex_audit") is not None:
+                if audit.get("finish_reason") != "stop" or audit.get("flex_audit") is not None:
                     raise ValueError("Local-OCR Senate page ocr_audit is inconsistent with local_fast_ocr")
         elif audit.get("capture_kind") == CAPTURE_KIND_RETAINED_FLEX and audit.get("flex_audit") is not None:
             validate_flex_audit_mapping(
@@ -2185,7 +2211,7 @@ def validate_local_ocr_senate_ledger_page(page: Mapping[str, Any]) -> None:
             require_no_disqualifying_uncertainties=True,
         )
     else:
-        if audit.get("finish_reason") not in {"stop", None} or audit.get("flex_audit") is not None:
+        if audit.get("finish_reason") != "stop" or audit.get("flex_audit") is not None:
             raise ValueError("Local-OCR Senate ledger page ocr_audit is inconsistent with local_fast_ocr")
 
     if not records:
@@ -2735,10 +2761,10 @@ def build_local_pre2011_senate_ledger_proof(
                     probe_conf: dict[str, Any] | None = None
                     probe_ready = False
                     if capture_bytes is not None:
-                        probe_text, probe_conf, probe_finish, _ = _decode_ocr_capture(capture_bytes)
-                        probe_ready = (probe_finish is None or probe_finish == "stop") and _has_valid_confidence(
-                            probe_conf
-                        )
+                        probe_text, probe_conf, probe_finish, probe_payload = _decode_ocr_capture(capture_bytes)
+                        probe_ready = not _ocr_completion_quarantine_reasons(
+                            probe_finish, probe_payload
+                        ) and _has_valid_confidence(probe_conf)
                     elif flex_bytes is not None:
                         probe_bundle = verify_and_decode_retained_flex_bundle(
                             observation_bytes=flex_bytes["observation"],
