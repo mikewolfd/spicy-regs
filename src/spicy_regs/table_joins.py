@@ -69,6 +69,13 @@ REMOVED_JOINS = {
         "Led a special election's result to the next Congress's member. The link on contest_year and contest_term replaces it.",
     "house_district_members.bioguide_id+term_index -> member_vote_terms.bioguide_id+term_index":
         "Gave votes of Puerto Rico's four-year terms to two Congresses. The link that also matches congress replaces it.",
+    "usaspending_subawards.parent_award_key+awarding_agency_code+fiscal_year -> "
+    "usaspending_awards.award_key+awarding_agency_code+fiscal_year":
+        "Constraining on fiscal_year dropped subawards whose prime award had activity only in a prior fiscal year. "
+        "Replaced by the cross-year (parent_award_key, awarding_agency_code) join with many cardinality.",
+    "sam_entities.state+congressional_district -> fec_election_results.state+district":
+        "District-to-district join fanned out across every SAM entity and every FEC election row in the same "
+        "district (205.1x average, 664x max; ~153M rows). Aggregate each table to district grain before comparing.",
 }
 
 #: Joins the catalog leaves out, by ``Join.name``. A catalog link compares values as published, and these find their
@@ -772,7 +779,8 @@ JOINS: tuple[Join, ...] = (
           "recipient more often has no public active registration: the top 10,000 resolved 87.8%, all funded "
           "recipients 85.5%, with 120,432 UEIs resolving against 6,390 before. Of a 40-UEI sample of the orphans, "
           "the entity API held no public record for 38. Receipts join-map-2026-09-26/sam-entities-after-backfill.json "
-          "and usaspending-unresolved-uei-sample-2026-09-26.txt."),
+          "and usaspending-unresolved-uei-sample-2026-09-26.txt.",
+          expected_cardinality="many"),
     # Lobbying disclosure: the activity tables joined the family at run 36264742453 (added_tables). Receipt
     # join-map-2026-09-26/lobbying-activities-after-migration.json. Those first-migration populations (247, 522)
     # were served as baselines until join_measurements.json measured both in full (2026-10-03). A static count is a
@@ -1498,11 +1506,16 @@ JOINS += (
           expected_cardinality="one", child_transforms="nonempty", parent_transforms="nonempty"),
     _join("cms_open_payments_summaries", "native_id", "hospital_cost_reports", "ccn",
           1_432, 928, "scope",
-          "Teaching hospital rows in CMS Open Payments (scoped via child_filter recipient_type='Covered Recipient Teaching "
-          "Hospital') carry the 6-digit CMS Certification Number (CCN) in native_id, matching 504 of 1,432 teaching hospitals "
-          "in the published hospital_cost_reports cohort without colliding with physician Profile IDs. " + _SS1Z3L,
+          "Teaching hospital rows in CMS Open Payments (scoped via child_filter aggregation_level='hospitals' and "
+          "recipient_type='Covered Recipient Teaching Hospital', excluding the 124 state-aggregate rows) carry the "
+          "6-digit CMS Certification Number (CCN) in native_id, matching teaching hospitals in the published "
+          "hospital_cost_reports cohort without colliding with physician Profile IDs or state summaries. "
+          "Retains the prior pre-filter baseline (504 of 1,432) pending live re-baseline. " + _SS1Z3L,
           expected_cardinality="many",
-          child_filter=(("recipient_type", "Covered Recipient Teaching Hospital"),)),
+          child_filter=(
+              ("aggregation_level", "hospitals"),
+              ("recipient_type", "Covered Recipient Teaching Hospital"),
+          )),
     _join("hospital_cost_report_measures", "report_id", "hospital_cost_reports", "report_id",
           2_325, 0, "complete",
           f"Each derived HCRIS hospital cost measure belongs to its parent cost report (2,325 of 2,325 reports, 1:1). {_SS1Z3L}",
@@ -1726,12 +1739,6 @@ JOINS += (
           f"members unpadded district integers without mutating raw columns. {_SS1Z3L}",
           expected_cardinality="many",
           child_transforms=("upper", "geoid_district_unpadded"), parent_transforms=("upper", "district_unpadded")),
-    _join("sam_entities", ("state", "congressional_district"), "fec_election_results", ("state", "district"),
-          485, 43, "scope",
-          "SAM entity (state, congressional_district) pairs matched to FEC election results (442 of 485 = 91.13%; "
-          f"military APO AE AP and non-voting or unknown 99 district codes stay unjoined). {_SS1Z3L}",
-          expected_cardinality="many",
-          child_transforms=("upper", "nonempty"), parent_transforms=("upper", "nonempty")),
 
     # Cluster 6: Lobbying & foreign influence (lobbying-filings, lobbying-quarterly-profiles, sector-comparisons, fara).
     _join("lobbying_quarterly_profiles", "selected_filing_uuid", "lobbying_filings", "filing_uuid",
@@ -1995,11 +2002,23 @@ JOINS += (
           "Each prime action belongs to one award summary in the same fiscal-year archive "
           f"(227 of 227 = 100%). {_SS1Z3L}",
           expected_cardinality="one"),
-    _join("usaspending_subawards", ("parent_award_key", "awarding_agency_code", "fiscal_year"),
-          "usaspending_awards", ("award_key", "awarding_agency_code", "fiscal_year"), 0, 0, "unmeasured",
-          "A first-tier report can link to a prime with activity in the same fiscal year. "
-          "The prime may have activity only in other years. Never sum prime amounts after a detail join.",
-          expected_cardinality="one"),
+    _join("usaspending_subawards", ("parent_award_key", "awarding_agency_code"),
+          "usaspending_awards", ("award_key", "awarding_agency_code"), 0, 0, "unmeasured",
+          "Link first-tier subawards to prime award summaries across fiscal years on "
+          "(parent_award_key, awarding_agency_code) so subawards reach primes whose activity occurred in "
+          "an earlier year. A prime award can appear in multiple fiscal-year archives, so this join can "
+          "fan out; never sum prime amounts after a detail join.",
+          expected_cardinality="many"),
+    _join("usaspending_awards", "recipient_uei", "sam_entities", "uei", 0, 0, "unmeasured",
+          "USAspending award summaries matched to active SAM entity registrations by recipient_uei. "
+          "Multiple award or SAM rows can share a UEI, and blank UEIs are treated as missing. "
+          "Unmeasured until recorded against the live published tables.",
+          expected_cardinality="many", child_transforms="nonempty", parent_transforms="nonempty"),
+    _join("usaspending_subawards", "subawardee_uei", "sam_entities", "uei", 0, 0, "unmeasured",
+          "USAspending first-tier subawards matched to active SAM entity registrations by subawardee_uei. "
+          "Multiple subaward or SAM rows can share a UEI, and blank UEIs are treated as missing. "
+          "Unmeasured until recorded against the live published tables.",
+          expected_cardinality="many", child_transforms="nonempty", parent_transforms="nonempty"),
     _join("usaspending_awards", "archive_sha256", "usaspending_archive_members", "archive_sha256",
           1, 0, "complete",
           f"The first selected archive had one CSV member. An archive can contain several members. {_SS1Z3L}",

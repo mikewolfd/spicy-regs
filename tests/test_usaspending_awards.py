@@ -459,8 +459,10 @@ def test_directory_walk_preserves_all_cells_without_fetching_archives(monkeypatc
         filters = plan["custom_export_request"]["body"]["filters"]
         assert filters["date_range"] == {"start_date": "2020-10-01", "end_date": "2021-09-30"}
         assert filters["sub_award_types"] == ["procurement"]
+        from spicy_regs.transforms.build_usaspending_awards import MIN_FISCAL_YEAR, max_fiscal_year
+
         assert len(list(discover(reader, agency_codes=["097"], fiscal_years=[2017]))) == 4
-        for year in (2016, 2027):
+        for year in (MIN_FISCAL_YEAR - 1, max_fiscal_year() + 1):
             with pytest.raises(ValueError, match="fiscal years"):
                 list(discover(reader, fiscal_years=[year]))
 
@@ -860,7 +862,7 @@ def test_aggregate_assistance_keeps_uri_separate_from_fain_and_conflicting_joins
     other = {**first, "assistance_transaction_unique_key": "T2", "funding_agency_code": "097"}
     tx, awards, *_ = tables([first, other], tmp_path)
     (award,) = pq.read_table(awards).to_pylist()
-    assert (award["record_type_code"], award["award_id_uri"], award["award_id_fain"]) == ("1", "AGGREGATE-01", "")
+    assert (award["record_type_code"], award["award_id_uri"], award["award_id_fain"]) == ("1", "AGGREGATE-01", None)
     assert award["funding_agency_code"] is None
     assert pq.read_table(tx)["funding_agency_code"].to_pylist() == ["513", "097"]
 

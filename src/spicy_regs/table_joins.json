@@ -3680,7 +3680,7 @@
       "baseline_keys": 140849,
       "baseline_missing": 20417,
       "floor_pct": 85.5043,
-      "expected_cardinality": "unspecified",
+      "expected_cardinality": "many",
       "measurement": null
     },
     {
@@ -8061,7 +8061,7 @@
         "ccn"
       ],
       "kind": "scope",
-      "reason": "Teaching hospital rows in CMS Open Payments (scoped via child_filter recipient_type='Covered Recipient Teaching Hospital') carry the 6-digit CMS Certification Number (CCN) in native_id, matching 504 of 1,432 teaching hospitals in the published hospital_cost_reports cohort without colliding with physician Profile IDs. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "reason": "Teaching hospital rows in CMS Open Payments (scoped via child_filter aggregation_level='hospitals' and recipient_type='Covered Recipient Teaching Hospital', excluding the 124 state-aggregate rows) carry the 6-digit CMS Certification Number (CCN) in native_id, matching teaching hospitals in the published hospital_cost_reports cohort without colliding with physician Profile IDs or state summaries. Retains the prior pre-filter baseline (504 of 1,432) pending live re-baseline. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
       "measured_via": null,
       "baseline_keys": 1432,
       "baseline_missing": 928,
@@ -8069,6 +8069,7 @@
       "expected_cardinality": "many",
       "measurement": null,
       "child_filter": {
+        "aggregation_level": "hospitals",
         "recipient_type": "Covered Recipient Teaching Hospital"
       }
     },
@@ -9093,36 +9094,6 @@
         "parent_transforms": [
           "upper",
           "district_unpadded"
-        ]
-      }
-    },
-    {
-      "child": "sam_entities",
-      "child_columns": [
-        "state",
-        "congressional_district"
-      ],
-      "parent": "fec_election_results",
-      "parent_columns": [
-        "state",
-        "district"
-      ],
-      "kind": "scope",
-      "reason": "SAM entity (state, congressional_district) pairs matched to FEC election results (442 of 485 = 91.13%; military APO AE AP and non-voting or unknown 99 district codes stay unjoined). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
-      "measured_via": null,
-      "baseline_keys": 485,
-      "baseline_missing": 43,
-      "floor_pct": 91.134,
-      "expected_cardinality": "many",
-      "measurement": null,
-      "normalization": {
-        "child_transforms": [
-          "upper",
-          "nonempty"
-        ],
-        "parent_transforms": [
-          "upper",
-          "nonempty"
         ]
       }
     },
@@ -10627,23 +10598,73 @@
       "child": "usaspending_subawards",
       "child_columns": [
         "parent_award_key",
-        "awarding_agency_code",
-        "fiscal_year"
+        "awarding_agency_code"
       ],
       "parent": "usaspending_awards",
       "parent_columns": [
         "award_key",
-        "awarding_agency_code",
-        "fiscal_year"
+        "awarding_agency_code"
       ],
       "kind": "unmeasured",
-      "reason": "A first-tier report can link to a prime with activity in the same fiscal year. The prime may have activity only in other years. Never sum prime amounts after a detail join.",
+      "reason": "Link first-tier subawards to prime award summaries across fiscal years on (parent_award_key, awarding_agency_code) so subawards reach primes whose activity occurred in an earlier year. A prime award can appear in multiple fiscal-year archives, so this join can fan out; never sum prime amounts after a detail join.",
       "measured_via": null,
       "baseline_keys": 0,
       "baseline_missing": 0,
       "floor_pct": null,
-      "expected_cardinality": "one",
+      "expected_cardinality": "many",
       "measurement": null
+    },
+    {
+      "child": "usaspending_awards",
+      "child_columns": [
+        "recipient_uei"
+      ],
+      "parent": "sam_entities",
+      "parent_columns": [
+        "uei"
+      ],
+      "kind": "unmeasured",
+      "reason": "USAspending award summaries matched to active SAM entity registrations by recipient_uei. Multiple award or SAM rows can share a UEI, and blank UEIs are treated as missing. Unmeasured until recorded against the live published tables.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "usaspending_subawards",
+      "child_columns": [
+        "subawardee_uei"
+      ],
+      "parent": "sam_entities",
+      "parent_columns": [
+        "uei"
+      ],
+      "kind": "unmeasured",
+      "reason": "USAspending first-tier subawards matched to active SAM entity registrations by subawardee_uei. Multiple subaward or SAM rows can share a UEI, and blank UEIs are treated as missing. Unmeasured until recorded against the live published tables.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
     },
     {
       "child": "usaspending_awards",
@@ -23227,55 +23248,6 @@
         ]
       }
     ],
-    "sam_entities": [
-      {
-        "child_columns": [
-          "state",
-          "congressional_district"
-        ],
-        "parent_table": "fec_election_results",
-        "parent_columns": [
-          "state",
-          "district"
-        ]
-      },
-      {
-        "child_columns": [
-          "zip_code"
-        ],
-        "parent_table": "geo_zip_cd119",
-        "parent_columns": [
-          "zip5"
-        ]
-      },
-      {
-        "child_columns": [
-          "zip_code"
-        ],
-        "parent_table": "geo_zip_county",
-        "parent_columns": [
-          "zip5"
-        ]
-      },
-      {
-        "child_columns": [
-          "zip_code"
-        ],
-        "parent_table": "geo_zip_cbsa",
-        "parent_columns": [
-          "zip5"
-        ]
-      },
-      {
-        "child_columns": [
-          "zip_code"
-        ],
-        "parent_table": "geo_zip_congressional_districts",
-        "parent_columns": [
-          "zip5"
-        ]
-      }
-    ],
     "lobbying_quarterly_profiles": [
       {
         "child_columns": [
@@ -23838,18 +23810,34 @@
       {
         "child_columns": [
           "parent_award_key",
-          "awarding_agency_code",
-          "fiscal_year"
+          "awarding_agency_code"
         ],
         "parent_table": "usaspending_awards",
         "parent_columns": [
           "award_key",
-          "awarding_agency_code",
-          "fiscal_year"
+          "awarding_agency_code"
+        ]
+      },
+      {
+        "child_columns": [
+          "subawardee_uei"
+        ],
+        "parent_table": "sam_entities",
+        "parent_columns": [
+          "uei"
         ]
       }
     ],
     "usaspending_awards": [
+      {
+        "child_columns": [
+          "recipient_uei"
+        ],
+        "parent_table": "sam_entities",
+        "parent_columns": [
+          "uei"
+        ]
+      },
       {
         "child_columns": [
           "archive_sha256"
@@ -24535,6 +24523,44 @@
         "parent_table": "fec_committees",
         "parent_columns": [
           "committee_id"
+        ]
+      }
+    ],
+    "sam_entities": [
+      {
+        "child_columns": [
+          "zip_code"
+        ],
+        "parent_table": "geo_zip_cd119",
+        "parent_columns": [
+          "zip5"
+        ]
+      },
+      {
+        "child_columns": [
+          "zip_code"
+        ],
+        "parent_table": "geo_zip_county",
+        "parent_columns": [
+          "zip5"
+        ]
+      },
+      {
+        "child_columns": [
+          "zip_code"
+        ],
+        "parent_table": "geo_zip_cbsa",
+        "parent_columns": [
+          "zip5"
+        ]
+      },
+      {
+        "child_columns": [
+          "zip_code"
+        ],
+        "parent_table": "geo_zip_congressional_districts",
+        "parent_columns": [
+          "zip5"
         ]
       }
     ],

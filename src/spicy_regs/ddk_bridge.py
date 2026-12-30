@@ -829,8 +829,9 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
     "usaspending_awards": {
         "usage": "Sum selected fiscal-year obligations. A lifetime award total can repeat across years.",
         "limitations": (
-            "The first sample covers the Denali Commission in fiscal year 2025. Check the selected files "
-            "for the agencies and years in this release."
+            "Covers only the selected awarding agencies, fiscal years, and award families in this release, "
+            "not the entire federal government. Check usaspending_archive_members for the agencies and "
+            "fiscal years included."
         ),
     },
     "usaspending_transactions": {

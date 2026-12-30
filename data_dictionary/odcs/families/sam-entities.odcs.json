@@ -323,69 +323,6 @@
       ],
       "relationships": [
         {
-          "id": "fk-sam_entities-state_congressional_district-to-fec_election_results-state_district",
-          "type": "foreignKey",
-          "from": [
-            "sam_entities.state",
-            "sam_entities.congressional_district"
-          ],
-          "to": [
-            "fec_election_results.state",
-            "fec_election_results.district"
-          ],
-          "customProperties": [
-            {
-              "vendor": "spicy-regs",
-              "property": "joinKind",
-              "value": "scope"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "expectedCardinality",
-              "value": "many"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "baselineKeys",
-              "value": 485
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "baselineMissing",
-              "value": 43
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "floorPct",
-              "value": 91.134
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "targetFamily",
-              "value": "fec-election-results"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "keyNormalization",
-              "value": {
-                "child_transforms": [
-                  "upper",
-                  "nonempty"
-                ],
-                "parent_transforms": [
-                  "upper",
-                  "nonempty"
-                ]
-              }
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "reason",
-              "value": "SAM entity (state, congressional_district) pairs matched to FEC election results (442 of 485 = 91.13%; military APO AE AP and non-voting or unknown 99 district codes stay unjoined). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
-            }
-          ]
-        },
-        {
           "id": "fk-sam_entities-zip_code-to-geo_zip_cbsa-zip5",
           "type": "foreignKey",
           "from": "sam_entities.zip_code",
@@ -674,7 +611,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "59ab7c3f204ed4cfec99ff5ed632d4ec0e088ad33344b474b82972a6fe2ccc37"
+      "value": "dbea434b7da25e98a6e163a0175bebefeb9673076afc69e8c93106fc78ae3ab3"
     }
   ]
 }
