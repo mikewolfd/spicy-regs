@@ -325,7 +325,7 @@ requires-dist = [
     { name = "duckdb", marker = "extra == 'conformance'", specifier = ">=2.0" },
     { name = "duckdb", marker = "extra == 'federation'", specifier = ">=2.0" },
     { name = "duckdb", marker = "extra == 'quality-cli'", specifier = ">=2.0" },
-    { name = "ibis-framework", marker = "extra == 'quality-cli'", specifier = ">=9.0" },
+    { name = "ibis-framework", extras = ["duckdb"], marker = "extra == 'quality-cli'", specifier = ">=9.0" },
     { name = "jsonschema", specifier = ">=4.23" },
     { name = "mcp", marker = "extra == 'all'", specifier = ">=1.2" },
     { name = "mcp", marker = "extra == 'conformance'", specifier = ">=1.2" },
