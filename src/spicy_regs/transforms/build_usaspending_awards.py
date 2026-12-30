@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import date
 from decimal import Context, Decimal, DecimalException, Inexact, InvalidOperation, Overflow, Rounded
+from itertools import islice
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import BinaryIO
@@ -17,12 +18,19 @@ import duckdb
 import pyarrow as pa
 
 from spicy_regs.enclave_sidecar import EnclaveParquetWriter, validate_enclave_dir
-from spicy_regs.parquet_layout import BufferedParquetWriter, TableLayoutPolicy
+from spicy_regs.parquet_layout import ROW_GROUP_BYTES, BufferedParquetWriter, ParquetWriter, TableLayoutPolicy
 from spicy_regs.parquet_rows import write_rows
 from spicy_regs.transforms.government_source_shapes import write_duckdb_native
 
 MONEY = pa.decimal128(38, 2)
 TEXT = pa.string()
+DEFAULT_MAX_PART_BYTES = 300 * 1024**2
+_AGENCY_CODE_RE = re.compile(r"[0-9]{3,4}")
+_TRANSACTIONS_LAYOUT = TableLayoutPolicy(
+    32_768,
+    ("raw_cells_json", "transaction_key", "award_key"),
+    omit_statistics=("raw_cells_json", "transaction_key", "award_key"),
+)
 TRANSACTIONS = "usaspending_transactions"
 AWARDS = "usaspending_awards"
 MEMBERS = "usaspending_archive_members"
@@ -345,18 +353,30 @@ _REQUIRED = {
 }
 
 
+def is_all_agency(value: object) -> bool:
+    """Return True when ``value`` denotes an all-agency USAspending archive selection."""
+    return isinstance(value, str) and value.strip().lower() == "all"
+
+
+def _valid_agency_code(value: object) -> str:
+    code = value.strip() if isinstance(value, str) else ""
+    if not code or code.lower() == "all" or not _AGENCY_CODE_RE.fullmatch(code):
+        raise ValueError("All-agency record lacks a valid awarding agency code")
+    return code
+
+
 def _action(raw, base, *, sub):
     field = "subaward_action_date" if sub else "action_date"
     action = date.fromisoformat(raw[field])
     year = base["fiscal_year"]
     agency = raw["prime_award_awarding_agency_code" if sub else "awarding_agency_code"]
-    if (
-        action.year + (action.month >= 10) != year
-        or raw.get(field + "_fiscal_year", str(year)) != str(year)
-        or agency != base["awarding_agency_code"]
-    ):
+    if action.year + (action.month >= 10) != year or raw.get(field + "_fiscal_year", str(year)) != str(year):
         raise ValueError("Record lies outside the declared awarding agency/fiscal year")
-    return action
+    if is_all_agency(base["awarding_agency_code"]):
+        return action, _valid_agency_code(agency)
+    if agency != base["awarding_agency_code"]:
+        raise ValueError("Record lies outside the declared awarding agency/fiscal year")
+    return action, agency
 
 
 def _contract_type(raw):
@@ -396,7 +416,7 @@ def _transaction(raw, base, *, enclave_writer: EnclaveParquetWriter | None = Non
         raise ValueError("Unknown assistance record type")
     elif not raw["award_id_fain" if assistance else "award_id_piid"].strip():
         raise ValueError("Missing PIID or FAIN identity")
-    action_date = _action(raw, base, sub=False)
+    action_date, awarding_agency_code = _action(raw, base, sub=False)
     obligation = money(raw["federal_action_obligation"], required=obligation_required)
     is_individual = _is_individual_recipient(raw, assistance=assistance)
     raw_zip = raw.get("recipient_zip_code" if assistance else "recipient_zip_4_code")
@@ -412,7 +432,7 @@ def _transaction(raw, base, *, enclave_writer: EnclaveParquetWriter | None = Non
                     "subaward_number": None,
                     "award_key": award,
                     "fiscal_year": base["fiscal_year"],
-                    "awarding_agency_code": base["awarding_agency_code"],
+                    "awarding_agency_code": awarding_agency_code,
                     "award_family": base["award_family"],
                     "action_date": action_date,
                     "federal_action_obligation": obligation,
@@ -437,6 +457,7 @@ def _transaction(raw, base, *, enclave_writer: EnclaveParquetWriter | None = Non
         raw_cells = {k: v for k, v in raw_cells.items() if not _is_raw_pii_key(k)}
     return {
         **base,
+        "awarding_agency_code": awarding_agency_code,
         "transaction_key": key,
         "award_key": award,
         "action_date": action_date,
@@ -466,7 +487,7 @@ def _transaction(raw, base, *, enclave_writer: EnclaveParquetWriter | None = Non
 def _subaward(raw, base, *, enclave_writer: EnclaveParquetWriter | None = None):
     if not raw["prime_award_unique_key"].strip():
         raise ValueError("Missing parent award key")
-    action_date = _action(raw, base, sub=True)
+    action_date, awarding_agency_code = _action(raw, base, sub=True)
     amount = money(raw["subaward_amount"])
     is_individual = _is_individual_subawardee(raw)
     if enclave_writer is not None and is_individual:
@@ -477,7 +498,7 @@ def _subaward(raw, base, *, enclave_writer: EnclaveParquetWriter | None = None):
                 "subaward_number": raw.get("subaward_number"),
                 "award_key": raw["prime_award_unique_key"],
                 "fiscal_year": base["fiscal_year"],
-                "awarding_agency_code": base["awarding_agency_code"],
+                "awarding_agency_code": awarding_agency_code,
                 "award_family": base["award_family"],
                 "action_date": action_date,
                 "federal_action_obligation": amount,
@@ -496,6 +517,7 @@ def _subaward(raw, base, *, enclave_writer: EnclaveParquetWriter | None = None):
         )
     return {
         **base,
+        "awarding_agency_code": awarding_agency_code,
         "parent_award_key": raw["prime_award_unique_key"],
         "prime_award_piid": raw.get("prime_award_piid"),
         "prime_award_fain": raw.get("prime_award_fain"),
@@ -547,26 +569,106 @@ def _records(archive, base, members, *, enclave_writer: EnclaveParquetWriter | N
         }
 
 
-def _summarize(transactions: Path, awards: Path):
+def _write_sharded_tables(
+    tables: Iterable[pa.Table],
+    out_dir: Path,
+    schema: pa.Schema,
+    *,
+    max_part_bytes: int = DEFAULT_MAX_PART_BYTES,
+    layout: TableLayoutPolicy | None = None,
+) -> tuple[Path, ...]:
+    """Emit deterministic ``part-NNNNNN.parquet`` shards capped near ``max_part_bytes`` compressed."""
+    if type(max_part_bytes) is not int or max_part_bytes <= 0:
+        raise ValueError("max_part_bytes must be a positive integer")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    rg_max_bytes = min(ROW_GROUP_BYTES, max(1, max_part_bytes))
+    writer_cls = BufferedParquetWriter if layout else ParquetWriter
+    paths: list[Path] = []
+    part_index = 0
+    part_rows = 0
+
+    def open_part(idx: int):
+        path = out_dir / f"part-{idx:06d}.parquet"
+        handle = path.open("wb")
+        writer = writer_cls(handle, schema, compression="zstd", max_bytes=rg_max_bytes, layout=layout)
+        return path, handle, writer
+
+    path, handle, writer = open_part(part_index)
+    try:
+        for table in tables:
+            if not table.num_rows:
+                continue
+            writer.write_table(table)
+            part_rows += table.num_rows
+            handle.flush()
+            if part_rows and handle.tell() >= max_part_bytes:
+                writer.close()
+                handle.close()
+                paths.append(path)
+                part_index += 1
+                path, handle, writer = open_part(part_index)
+                part_rows = 0
+        if part_rows or not paths:
+            if not part_rows:
+                writer.write_table(schema.empty_table())
+            writer.close()
+            handle.close()
+            paths.append(path)
+        else:
+            writer.close()
+            handle.close()
+            path.unlink(missing_ok=True)
+    except BaseException:
+        for obj in (writer, handle):
+            try:
+                obj.close()
+            except Exception:
+                pass
+        for created in (*paths, path):
+            created.unlink(missing_ok=True)
+        raise
+    return tuple(paths)
+
+
+def _record_tables(records: Iterable[dict], schema: pa.Schema, *, batch_size: int = 512) -> Iterable[pa.Table]:
+    from spicy_regs.native_types import extra_field_checker
+
+    rows = iter(records)
+    check_fields = extra_field_checker(schema)
+    while batch := list(islice(rows, batch_size)):
+        for row in batch:
+            check_fields(row)
+        yield pa.Table.from_pylist(batch, schema=schema)
+
+
+def _summarize(
+    transactions: Path | Sequence[Path],
+    awards: Path,
+    *,
+    sharded: bool = False,
+    max_part_bytes: int = DEFAULT_MAX_PART_BYTES,
+):
     """Group only the narrow prime columns. Spill under the system temp directory when needed."""
+    tx_paths = [str(transactions)] if isinstance(transactions, Path) else [str(p) for p in transactions]
     with (
         TemporaryDirectory() as spill,
         duckdb.connect(config={"memory_limit": "384MB", "threads": 2, "temp_directory": spill}) as db,
     ):
-        db.read_parquet(str(transactions), hive_partitioning=False).create_view("actions")
+        db.read_parquet(tx_paths, hive_partitioning=False).create_view("actions")
         if db.execute(
             "SELECT 1 FROM actions GROUP BY archive_sha256, transaction_key HAVING count(*) > 1 LIMIT 1"
         ).fetchone():
             raise ValueError("Repeated transaction identity. Do not combine archive revisions")
         # A blank and a known value disagree, including blank versus known zero.
         # In FPDS contract CSVs, total_dollars_obligated is a per-modification cumulative snapshot that
-        # legitimately changes across modifications; keep strict award-wide constancy for assistance totals,
-        # overall outlays, and prime award identifiers, and leave conflicting contract snapshots NULL on the
-        # award summary while preserving every reported value on usaspending_transactions.
-        strict_columns = [("publisher_overall_award_outlayed_amount", MONEY)] + PRIME_IDS
-        strict_checks = [
-            f"min({c}) <> max({c}) OR count({c}) NOT IN (0, count(*))" for c, _ in strict_columns
-        ]
+        # legitimately changes across modifications; keep strict award-wide constancy for awarding agency,
+        # assistance totals, overall outlays, and prime award identifiers, and leave conflicting contract
+        # snapshots NULL on the award summary while preserving every reported value on usaspending_transactions.
+        strict_columns = [
+            ("awarding_agency_code", TEXT),
+            ("publisher_overall_award_outlayed_amount", MONEY),
+        ] + PRIME_IDS
+        strict_checks = [f"min({c}) <> max({c}) OR count({c}) NOT IN (0, count(*))" for c, _ in strict_columns]
         strict_checks.append(
             "(min(award_family) = 'assistance' AND ("
             "min(publisher_overall_award_obligated_amount) <> max(publisher_overall_award_obligated_amount) "
@@ -583,7 +685,8 @@ def _summarize(transactions: Path, awards: Path):
             f"CASE WHEN count({c}) = count(*) AND min({c}) = max({c}) THEN min({c}) END AS {c}"
             for c, _ in stable_columns
         )
-        constants = ", ".join(f"min({c}) AS {c}" for c, _ in COMMON + strict_columns)
+        common_constants = [item for item in COMMON if item[0] != "awarding_agency_code"]
+        constants = ", ".join(f"min({c}) AS {c}" for c, _ in common_constants + strict_columns)
         # Count every action. SUM includes reported zeros and stays NULL when no action reports an amount.
         query = f"""
             SELECT {constants}, award_key, count(*) AS selected_transaction_count,
@@ -592,7 +695,21 @@ def _summarize(transactions: Path, awards: Path):
             FROM actions GROUP BY archive_sha256, award_key ORDER BY archive_sha256, award_key
         """
         columns = ", ".join(SCHEMAS[AWARDS].names)
-        write_duckdb_native(db, f"SELECT {columns} FROM ({query})", awards, SCHEMAS[AWARDS])
+        full_query = f"SELECT {columns} FROM ({query})"
+        if not sharded:
+            write_duckdb_native(db, full_query, awards, SCHEMAS[AWARDS])
+            return
+        awards_batch = 512 if max_part_bytes < 1024 * 1024 else 50_000
+        reader = db.execute(full_query).to_arrow_reader(awards_batch)
+        try:
+            _write_sharded_tables(
+                (pa.Table.from_batches([batch]).cast(SCHEMAS[AWARDS]) for batch in reader if batch.num_rows),
+                awards,
+                SCHEMAS[AWARDS],
+                max_part_bytes=max_part_bytes,
+            )
+        finally:
+            reader.close()
 
 
 def _base(archive, selection):
@@ -603,24 +720,27 @@ def _base(archive, selection):
     year = selection["fiscal_year"]
     if type(year) is not int or not 2017 <= year <= 2026:
         raise ValueError("Select a fiscal year from 2017 through 2026")
+    code = "all" if is_all_agency(selection["agency_code"]) else selection["agency_code"]
+    if (selection["agency_id"] == "all") != (code == "all"):
+        raise ValueError("All-agency ID and code must agree")
     return {
         "archive_sha256": archive.sha256,
         "archive_url": selection["archive"]["url"],
         "archive_version": selection["archive"]["updated_date"],
         "award_family": archive.award_family,
         "fiscal_year": year,
-        "awarding_agency_code": selection["agency_code"],
+        "awarding_agency_code": code,
     }
 
 
-def _detail_rows(selections, open_archive, member_writer, *, enclave_writer: EnclaveParquetWriter | None = None):
+def _detail_rows(selections, open_archive, member_rows, *, enclave_writer: EnclaveParquetWriter | None = None):
     for selection in selections:
         with open_archive(selection) as archive:
             members = []
             yield from _records(archive, _base(archive, selection), members, enclave_writer=enclave_writer)
             if not members:
                 raise ValueError("Expected at least one CSV member")
-            member_writer.write_table(pa.Table.from_pylist(members, schema=SCHEMAS[MEMBERS]))
+            member_rows.extend(members)
 
 
 def build_year(
@@ -630,10 +750,14 @@ def build_year(
     open_archive,
     enclave_dir: Path | None = None,
     enclave_writer: EnclaveParquetWriter | None = None,
+    sharded: bool = False,
+    max_part_bytes: int = DEFAULT_MAX_PART_BYTES,
 ) -> tuple[Path, ...]:
-    """Write one part per table for the year, opening one ZIP at a time. Discard all tables on error."""
+    """Write one file or sharded directory per table for the year, opening one ZIP at a time. Discard all on error."""
     if enclave_dir is not None and enclave_writer is not None:
         raise ValueError("Pass either enclave_dir or enclave_writer, not both")
+    if type(max_part_bytes) is not int or max_part_bytes <= 0:
+        raise ValueError("max_part_bytes must be a positive integer")
     selections = tuple(selections)
     if len({s["fiscal_year"] for s in selections}) != 1:
         raise ValueError("A partition needs exactly one fiscal year")
@@ -641,7 +765,7 @@ def build_year(
     if enclave_dir is not None:
         validate_enclave_dir(enclave_dir, (output,))
     output.mkdir(parents=True, exist_ok=True)
-    paths = tuple(output / f"{name}.parquet" for name in SCHEMAS)
+    paths = tuple(output / (name if sharded else f"{name}.parquet") for name in SCHEMAS)
     if any(path.exists() for path in paths):
         raise ValueError("Use a fresh candidate directory")
     enclave_ctx = (
@@ -650,25 +774,35 @@ def build_year(
         else nullcontext(enclave_writer)
     )
     with TemporaryDirectory(dir=output) as scratch, enclave_ctx as active_enclave:
-        staged = {name: Path(scratch) / f"{name}.parquet" for name in SCHEMAS}
-        with BufferedParquetWriter(staged[MEMBERS], SCHEMAS[MEMBERS], compression="zstd") as member_writer:
-            for detail in (TRANSACTIONS, SUBAWARDS):
-                group = [s for s in selections if s["award_family"].startswith("sub_") == (detail == SUBAWARDS)]
-                layout = (
-                    TableLayoutPolicy(32_768, ("raw_cells_json", "transaction_key", "award_key"))
-                    if detail == TRANSACTIONS
-                    else None
-                )
-                write_rows(
-                    _detail_rows(group, open_archive, member_writer, enclave_writer=active_enclave),
+        staged = {name: Path(scratch) / (name if sharded else f"{name}.parquet") for name in SCHEMAS}
+        member_rows: list[dict] = []
+        tx_parts: tuple[Path, ...] = ()
+        for detail in (TRANSACTIONS, SUBAWARDS):
+            group = [s for s in selections if s["award_family"].startswith("sub_") == (detail == SUBAWARDS)]
+            layout = _TRANSACTIONS_LAYOUT if detail == TRANSACTIONS else None
+            records = _detail_rows(group, open_archive, member_rows, enclave_writer=active_enclave)
+            if sharded:
+                written = _write_sharded_tables(
+                    _record_tables(records, SCHEMAS[detail]),
                     staged[detail],
                     SCHEMAS[detail],
-                    batch_size=512,
+                    max_part_bytes=max_part_bytes,
                     layout=layout,
                 )
-        _summarize(staged[TRANSACTIONS], staged[AWARDS])
+                if detail == TRANSACTIONS:
+                    tx_parts = written
+            else:
+                write_rows(records, staged[detail], SCHEMAS[detail], batch_size=512, layout=layout)
+        member_table = pa.Table.from_pylist(member_rows, schema=SCHEMAS[MEMBERS])
+        if sharded:
+            _write_sharded_tables([member_table], staged[MEMBERS], SCHEMAS[MEMBERS], max_part_bytes=max_part_bytes)
+            _summarize(tx_parts, staged[AWARDS], sharded=True, max_part_bytes=max_part_bytes)
+        else:
+            with BufferedParquetWriter(staged[MEMBERS], SCHEMAS[MEMBERS], compression="zstd") as member_writer:
+                member_writer.write_table(member_table)
+            _summarize(staged[TRANSACTIONS], staged[AWARDS])
         for path in paths:
-            staged[path.stem].rename(path)
+            staged[path.name.removesuffix(".parquet")].rename(path)
     return paths
 
 
