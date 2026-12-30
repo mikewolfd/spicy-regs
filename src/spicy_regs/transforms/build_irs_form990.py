@@ -297,6 +297,20 @@ _PF_BIZ_INDIVIDUAL_CUE_RE = re.compile(
     r"(?:,\s*|\s+)(?:JR|SR|II|III|IV|M\.?D|D\.?O|D\.?D\.?S|PH\.?D|ESQ)\.?$)",
     re.IGNORECASE,
 )
+_PF_BIZ_PERSONAL_RELATIONSHIP_RE = re.compile(
+    r"(?:\(\s*(?:SELF|EMPLOYEE|SON|DAUGHTER|SPOUSE|HUSBAND|WIFE|MOTHER|FATHER|BROTHER|SISTER|"
+    r"RELATIVE|FAMILY|CHILD|PARENT|FRIEND|INDIVIDUAL|TRUSTEE|DIRECTOR|OFFICER|FOUNDER|DONOR|"
+    r"GRANTOR|MANAGER|GRANDCHILD|GRANDSON|GRANDDAUGHTER|NIECE|NEPHEW|AUNT|UNCLE|COUSIN|"
+    r"IN-LAW)\b[^)]*\)|"
+    r"\b(?:EMPLOYEE|INDIVIDUAL|HARDSHIP)\s+(?:ASSISTANCE|HARDSHIP|RELIEF|AID)\b)",
+    re.IGNORECASE,
+)
+_PF_HONORIFIC_RE = re.compile(r"^(?:MR|MRS|MS|MISS|DR|REV|PROF)\.?\s+", re.IGNORECASE)
+_PF_INVERTED_NAME_RE = re.compile(r"^[A-Za-z'’-]+,\s+[A-Za-z'’-]+(?:\s+[A-Za-z]\.?)?$")
+_PF_COUPLE_NAME_RE = re.compile(
+    r"^[A-Za-z'’-]+\s+(?:&|AND)\s+[A-Za-z'’-]+(?:\s+[A-Za-z'’-]+)?$",
+    re.IGNORECASE,
+)
 _PF_INDIVIDUAL_PURPOSE_RE = re.compile(
     r"(?:\b(?:individual|employee|hardship)\s+(?:assistance|hardship|relief|grant|aid|support|recipient|scholarships?)\b|"
     r"\b(?:tuition|scholarship|fellowship|medical\s+expenses|rent|mortgage|funeral)\s+for\s+[A-Za-z])",
@@ -326,14 +340,21 @@ _PF_STRONG_ORG_NAME_RE = re.compile(
     r"ALLIANCE|NETWORK|PROJECT|PARTNERSHIP|INITIATIVE|CONSERVANCY|SANCTUARY|ZOO|COMMITTEE|"
     r"COMMISSION|AUTHORITY|DEPARTMENT|CITY\s+OF|COUNTY\s+OF|STATE\s+OF|TOWN\s+OF|VILLAGE\s+OF|"
     r"BOARD\s+OF|REGENTS|CLUB|LEAGUE|SERVICES|RESCUE|SHELTER|YMCA|YWCA|RED\s+CROSS|"
-    r"UNITED\s+WAY|SALVATION\s+ARMY|COMMUNITY|PLANNED\s+PARENTHOOD|ORGANIZATION)\b",
+    r"UNITED\s+WAY|SALVATION\s+ARMY|COMMUNITY|PLANNED\s+PARENTHOOD|ORGANIZATION|"
+    r"AMERICA|AMERICAN|NATIONAL|HUMANITY|FEEDING|HABITAT|GOODWILL|AUDUBON|GREENPEACE|"
+    r"OXFAM|UNICEF|AMNESTY|SCOUTS|HUMANE|WILDLIFE|NATURE|PLANNED|PARENTHOOD|SALVATION|"
+    r"ARMY|SIERRA\s+CLUB|MAYO\s+CLINIC|DOCTORS\s+WITHOUT\s+BORDERS|INDUSTRIES|"
+    r"SAVE\s+THE\s+CHILDREN|NAACP|ACLU|PBS|NPR)\b",
     re.IGNORECASE,
 )
 _PF_CONTEXT_ORG_NAME_RE = re.compile(
     r"\b(?:CHURCH|TEMPLE|PARISH|UNION|GARDEN|CHAMBER|MISSION|TRUST|FUND)\b",
     re.IGNORECASE,
 )
-_PF_PERSON_TOKEN_RE = re.compile(r"^(?:[A-Z]\.?|[A-Z][a-z]+(?:['’-][A-Z]?[a-z]+)*)$")
+_PF_ORG_PREP_RE = re.compile(r"\b(?:OF|FOR|THE|WITHOUT|IN|ON|TO)\b", re.IGNORECASE)
+_PF_PERSON_TOKEN_RE = re.compile(
+    r"^(?:[A-Z]\.?|[A-Z][a-z]+(?:['’-][A-Z]?[a-z]+)*|[A-Z]{2,}(?:['’-][A-Z]{2,})*)$"
+)
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 _PHONE_RE = re.compile(r"(?<!\d)(?:\+?1[-.\s]?)?(?:\(\d{3}\)|\d{3})[-.\s]\d{3}[-.\s]\d{4}(?!\d)")
 
@@ -364,10 +385,12 @@ def _has_org_name_indicator(business_name: str, *, require_multiword_context: bo
 
 
 def _is_bare_person_shaped_name(business_name: str) -> bool:
-    tokens = business_name.split()
-    if not 2 <= len(tokens) <= 3:
+    if _has_org_name_indicator(business_name, require_multiword_context=True):
         return False
-    if _has_org_name_indicator(business_name, require_multiword_context=False):
+    if _PF_ORG_PREP_RE.search(business_name):
+        return False
+    tokens = business_name.split()
+    if not 2 <= len(tokens) <= 4:
         return False
     return all(_PF_PERSON_TOKEN_RE.fullmatch(tok) for tok in tokens)
 
@@ -407,10 +430,19 @@ def _classify_pf_grant(node: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
         return "unknown_withheld", raw
     if _PF_PLACEHOLDER_NAME_RE.search(business_name):
         return "unknown_withheld", raw
+    has_org_indicator = _has_org_name_indicator(business_name, require_multiword_context=True)
     if (
         _PF_INDIVIDUAL_NAME_RE.fullmatch(business_name)
         or _PF_BIZ_INDIVIDUAL_CUE_RE.search(business_name)
-        or _PF_PERSONAL_RELATIONSHIP_RE.search(business_name)
+        or _PF_BIZ_PERSONAL_RELATIONSHIP_RE.search(business_name)
+        or (
+            not has_org_indicator
+            and (
+                _PF_HONORIFIC_RE.search(business_name)
+                or _PF_INVERTED_NAME_RE.fullmatch(business_name)
+                or _PF_COUPLE_NAME_RE.fullmatch(business_name)
+            )
+        )
     ):
         return "individual_recipient_withheld", raw
     if purpose is not None and _PF_INDIVIDUAL_PURPOSE_RE.search(purpose):
