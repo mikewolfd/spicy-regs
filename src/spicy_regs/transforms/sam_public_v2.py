@@ -1,12 +1,14 @@
 """Keyless SAM.gov Entity Management Public V2 monthly ZIP downloader and parser.
 
 Uses the public ``fileextractservices`` endpoint (no ``SAM_API_KEY`` required),
-handles both single-ZIP and nested double-ZIP archives, validates optional
-``BOF PUBLIC V2`` / ``EOF PUBLIC V2`` record counts, and emits v4-shaped entity
+handles both single-ZIP and nested double-ZIP archives with true decompressed-byte
+enforcement, requires valid ``BOF PUBLIC V2`` / ``EOF PUBLIC V2`` control records,
+enforces consistent column width across the stream, and emits v4-shaped entity
 dicts matching :func:`spicy_regs.transforms.build_sam_entities._shape`.
 
-Column indices follow GSA's official *SAM Entity Management Public V2 Extract
-Layout* (Version 1.5+, 1-based column order, pipe-delimited, trailing ``!end``).
+Column indices and code tables follow GSA's official *SAM Entity Management
+Public V2 Extract Layout* (Version 1.5+, 1-based column order, pipe-delimited,
+trailing ``!end``) and the *SAM.gov Functional Data Dictionary*.
 """
 
 from __future__ import annotations
@@ -26,8 +28,13 @@ import httpx
 PUBLIC_V2_DOMAIN = "Entity Registration/Public V2"
 PUBLIC_V2_BASE_URL = "https://sam.gov/api/prod/fileextractservices/v1/api"
 PUBLIC_V2_LIST_URL = f"{PUBLIC_V2_BASE_URL}/listfiles?domain=Entity%20Registration/Public%20V2&privacy=Public"
-PUBLIC_V2_HEADERS = {
+PUBLIC_V2_LIST_HEADERS = {
     "Accept": "application/hal+json",
+    "User-Agent": "spicy-regs/1.0",
+}
+# Advertise HAL+JSON while accepting binary ZIP media types to avoid HTTP 406.
+PUBLIC_V2_DOWNLOAD_HEADERS = {
+    "Accept": "application/hal+json, */*;q=0.8",
     "User-Agent": "spicy-regs/1.0",
 }
 PUBLIC_V2_FILENAME_RE = re.compile(r"^SAM_PUBLIC_UTF-8_MONTHLY_V2_([0-9]{8})\.ZIP$")
@@ -36,7 +43,8 @@ PUBLIC_V2_MAX_DECODED_BYTES = 8 * 1024**3
 PUBLIC_V2_MAX_RECORD_BYTES = 1024 * 1024
 PUBLIC_V2_TIMEOUT = httpx.Timeout(300.0, connect=30.0)
 _STREAM_CHUNK = 1024 * 1024
-_MIN_COLUMNS = 116  # 1-based column 116 is EXCLUSION STATUS FLAG
+# GSA Public V2 v1.5 carries 141 data columns before the trailing "|!end" (col 142).
+_MIN_COLUMNS = 141
 
 # Purpose of registration codes from GSA Entity Management Public V2 layout (col 7).
 PURPOSE_CODES = {
@@ -45,6 +53,17 @@ PURPOSE_CODES = {
     "Z3": "Intergovernmental Transactions Only",
     "Z4": "Federal Assistance Awards & IGT",
     "Z5": "All Awards & IGT",
+}
+# Official SAM.gov Functional Data Dictionary Entity Structure codes (col 28).
+ENTITY_STRUCTURE_CODES = {
+    "2A": "U.S. Government Entity",
+    "2J": "Sole Proprietorship",
+    "2K": "Partnership or Limited Liability Partnership",
+    "2L": "Corporate Entity (Not Tax Exempt)",
+    "8H": "Corporate Entity (Tax Exempt)",
+    "CY": "Country - Foreign Government",
+    "X6": "International Organization",
+    "ZZ": "Other",
 }
 _EXTRACT_STATUS = {"A": "Active", "E": "Expired"}
 
@@ -70,6 +89,16 @@ _COL_PRIMARY_NAICS = 32  # col 33: PRIMARY NAICS
 _COL_EXCLUSION_FLAG = 115  # col 116: EXCLUSION STATUS FLAG
 
 
+def _validate_calendar_token(token: str, *, context: str) -> str:
+    from spicy_docs.sources.sam_extract import SamExtractError
+
+    try:
+        datetime.strptime(token, "%Y%m%d")
+    except ValueError as error:
+        raise SamExtractError(f"Invalid calendar date in {context}: {token!r}") from error
+    return token
+
+
 def public_v2_filename(as_of: date) -> str:
     """Monthly Public V2 UTF-8 ZIP filename for ``as_of``."""
     return f"SAM_PUBLIC_UTF-8_MONTHLY_V2_{as_of.strftime('%Y%m%d')}.ZIP"
@@ -82,10 +111,7 @@ def public_v2_download_url(filename: str) -> str:
     match = PUBLIC_V2_FILENAME_RE.fullmatch(filename)
     if match is None:
         raise SamExtractError(f"Unsupported SAM Public V2 filename: {filename!r}")
-    try:
-        datetime.strptime(match.group(1), "%Y%m%d")
-    except ValueError as error:
-        raise SamExtractError(f"Invalid calendar date in SAM Public V2 filename: {filename!r}") from error
+    _validate_calendar_token(match.group(1), context=f"SAM Public V2 filename {filename!r}")
     return f"{PUBLIC_V2_BASE_URL}/download/Entity%20Registration/Public%20V2/{filename}?privacy=Public"
 
 
@@ -107,7 +133,8 @@ def select_latest_public_v2(payload: Mapping[str, Any]) -> dict[str, Any]:
         match = PUBLIC_V2_FILENAME_RE.fullmatch(name)
         if match is None:
             continue
-        candidates.append(((match.group(1), str(row.get("dateModified") or ""), name), dict(row)))
+        token = _validate_calendar_token(match.group(1), context=f"SAM Public V2 listing entry {name!r}")
+        candidates.append(((token, str(row.get("dateModified") or ""), name), dict(row)))
     if not candidates:
         raise SamExtractError("SAM Public V2 listing returned no monthly UTF-8 archives")
     return max(candidates, key=lambda item: item[0])[1]
@@ -137,7 +164,7 @@ def _stream_download(
     size = 0
     staged = dest_path.with_name(f".{dest_path.name}.partial")
     try:
-        with client.stream("GET", url, headers=PUBLIC_V2_HEADERS) as response:
+        with client.stream("GET", url, headers=PUBLIC_V2_DOWNLOAD_HEADERS) as response:
             if response.status_code == 404:
                 return -1
             _check_auth_status(response.status_code, context=context)
@@ -197,7 +224,7 @@ def download_public_v2_archive(
                 f"SAM Public V2 archive not found within {probe_days + 1} day(s) ending {as_of_date.isoformat()}"
             )
 
-        listing_resp = client.get(PUBLIC_V2_LIST_URL, headers=PUBLIC_V2_HEADERS)
+        listing_resp = client.get(PUBLIC_V2_LIST_URL, headers=PUBLIC_V2_LIST_HEADERS)
         _check_auth_status(listing_resp.status_code, context="Public V2 listing")
         try:
             payload = listing_resp.json()
@@ -237,6 +264,37 @@ def _copy_bounded(src: IO[bytes], dst: IO[bytes], *, max_bytes: int, label: str)
     return copied
 
 
+class _BoundedByteReader(io.RawIOBase):
+    """Count actual decompressed bytes read, guarding against spoofed ZIP ``file_size`` headers."""
+
+    def __init__(self, stream: IO[bytes], *, max_bytes: int, label: str) -> None:
+        self._stream = stream
+        self._max_bytes = max_bytes
+        self._label = label
+        self._read_bytes = 0
+
+    def readable(self) -> bool:
+        return True
+
+    def _charge(self, data: bytes) -> bytes:
+        from spicy_docs.sources.sam_extract import SamExtractError
+
+        self._read_bytes += len(data)
+        if self._read_bytes > self._max_bytes:
+            raise SamExtractError(f"{self._label} exceeds max_decoded_bytes ({self._max_bytes:,})")
+        return data
+
+    def read(self, size: int = -1) -> bytes:
+        chunk = self._stream.read(size if size is not None and size >= 0 else _STREAM_CHUNK)
+        return self._charge(chunk)
+
+    def readinto(self, buffer: Any) -> int:
+        data = self.read(len(buffer))
+        length = len(data)
+        buffer[:length] = data
+        return length
+
+
 @contextmanager
 def open_public_v2_data_stream(
     archive_path: Path,
@@ -270,7 +328,14 @@ def open_public_v2_data_stream(
                                     f"SAM Public V2 data file exceeds max_decoded_bytes ({max_decoded_bytes:,})"
                                 )
                             with inner.open(inner_member) as data_stream:
-                                yield data_stream, inner_name
+                                wrapped = io.BufferedReader(
+                                    _BoundedByteReader(
+                                        data_stream,
+                                        max_bytes=max_decoded_bytes,
+                                        label="SAM Public V2 data file",
+                                    )
+                                )
+                                yield wrapped, inner_name
                     except zipfile.BadZipFile as error:
                         raise SamExtractError("SAM Public V2 inner ZIP is malformed") from error
                 return
@@ -280,7 +345,14 @@ def open_public_v2_data_stream(
             if outer_member.file_size > max_decoded_bytes:
                 raise SamExtractError(f"SAM Public V2 data file exceeds max_decoded_bytes ({max_decoded_bytes:,})")
             with outer.open(outer_member) as data_stream:
-                yield data_stream, outer_name
+                wrapped = io.BufferedReader(
+                    _BoundedByteReader(
+                        data_stream,
+                        max_bytes=max_decoded_bytes,
+                        label="SAM Public V2 data file",
+                    )
+                )
+                yield wrapped, outer_name
     except zipfile.BadZipFile as error:
         raise SamExtractError("SAM Public V2 archive is malformed") from error
 
@@ -317,21 +389,31 @@ def _blank_to_none(value: str) -> str | None:
     return text or None
 
 
-def _parse_record_line(line: str) -> dict[str, Any]:
+def _parse_record_line(line: str, *, expected_columns: int | None) -> tuple[dict[str, Any], int]:
     from spicy_docs.sources.sam_extract import SamExtractError
 
     if not line.endswith("|!end"):
         raise SamExtractError("SAM Public V2 record is missing its |!end terminator")
     body = line[:-5]
     fields = body.split("|")
-    if len(fields) < _MIN_COLUMNS:
-        raise SamExtractError(f"SAM Public V2 record has {len(fields)} columns, expected at least {_MIN_COLUMNS}")
+    width = len(fields)
+    if width < _MIN_COLUMNS:
+        raise SamExtractError(f"SAM Public V2 record has {width} columns, expected at least {_MIN_COLUMNS}")
+    if expected_columns is not None and width != expected_columns:
+        raise SamExtractError(
+            f"SAM Public V2 record column width drifted from {expected_columns} to {width} "
+            "(possible embedded pipe delimiter)"
+        )
     uei = fields[_COL_UEI].strip()
     if not uei:
         raise SamExtractError("SAM Public V2 record lacks a nonempty UEI")
     extract_code = fields[_COL_EXTRACT_CODE].strip()
     purpose_code = fields[_COL_PURPOSE].strip()
-    return {
+    structure_code = fields[_COL_ENTITY_STRUCTURE].strip()
+    raw_exclusion = fields[_COL_EXCLUSION_FLAG].strip().upper()
+    # Public V2 uses 'D' for excluded and blank otherwise; API v4 publishes 'Y'/'N'.
+    exclusion_flag = "Y" if raw_exclusion == "D" else ("N" if raw_exclusion == "" else raw_exclusion)
+    entity = {
         "entityRegistration": {
             "ueiSAM": uei,
             "entityEFTIndicator": _blank_to_none(fields[_COL_EFT]),
@@ -343,7 +425,7 @@ def _parse_record_line(line: str) -> dict[str, Any]:
             "registrationExpirationDate": _yyyymmdd_to_iso(fields[_COL_EXPIRATION_DATE]),
             "lastUpdateDate": _yyyymmdd_to_iso(fields[_COL_LAST_UPDATE_DATE]),
             "activationDate": _yyyymmdd_to_iso(fields[_COL_ACTIVATION_DATE]),
-            "exclusionStatusFlag": _blank_to_none(fields[_COL_EXCLUSION_FLAG]),
+            "exclusionStatusFlag": exclusion_flag,
             "purposeOfRegistrationDesc": PURPOSE_CODES.get(purpose_code, _blank_to_none(purpose_code)),
         },
         "coreData": {
@@ -355,7 +437,7 @@ def _parse_record_line(line: str) -> dict[str, Any]:
             },
             "congressionalDistrict": _blank_to_none(fields[_COL_CONGRESSIONAL_DISTRICT]),
             "generalInformation": {
-                "entityStructureDesc": _blank_to_none(fields[_COL_ENTITY_STRUCTURE]),
+                "entityStructureDesc": ENTITY_STRUCTURE_CODES.get(structure_code, _blank_to_none(structure_code)),
                 "entityTypeDesc": None,
                 "profitStructureDesc": None,
             },
@@ -367,6 +449,7 @@ def _parse_record_line(line: str) -> dict[str, Any]:
         },
         "_extract_code": extract_code,
     }
+    return entity, width
 
 
 def iter_public_v2_entities(
@@ -384,11 +467,16 @@ def iter_public_v2_entities(
     text_stream = io.TextIOWrapper(stream, encoding="utf-8", errors="strict", newline="")
     bof_count: int | None = None
     eof_count: int | None = None
+    expected_columns: int | None = None
     total_records = 0
     buffer = ""
     try:
         for raw_line in text_stream:
             stripped = raw_line.rstrip("\r\n")
+            if eof_count is not None:
+                if stripped.strip():
+                    raise SamExtractError("SAM Public V2 contains unexpected trailing content after EOF control line")
+                continue
             if not buffer:
                 if not stripped:
                     continue
@@ -399,7 +487,9 @@ def iter_public_v2_entities(
                     continue
                 if stripped.startswith("EOF PUBLIC V2"):
                     eof_count = _parse_control_count(stripped, "EOF")
-                    break
+                    continue
+                if bof_count is None:
+                    raise SamExtractError("SAM Public V2 is missing its BOF PUBLIC V2 control header")
             candidate = f"{buffer}\n{stripped}" if buffer else stripped
             if not candidate.endswith("|!end"):
                 if len(candidate.encode("utf-8")) > PUBLIC_V2_MAX_RECORD_BYTES:
@@ -407,8 +497,8 @@ def iter_public_v2_entities(
                 buffer = candidate
                 continue
             buffer = ""
+            entity, expected_columns = _parse_record_line(candidate, expected_columns=expected_columns)
             total_records += 1
-            entity = _parse_record_line(candidate)
             extract_code = entity.pop("_extract_code")
             if registration_status is not None and extract_code != registration_status:
                 continue
@@ -429,12 +519,13 @@ def iter_public_v2_entities(
 
     if buffer:
         raise SamExtractError("SAM Public V2 ended with an incomplete record missing |!end")
-    if bof_count is not None and eof_count is None:
-        raise SamExtractError("SAM Public V2 is missing its EOF control trailer")
-    if eof_count is not None and bof_count is not None and eof_count != bof_count:
+    if bof_count is None:
+        raise SamExtractError("SAM Public V2 is empty or missing its BOF PUBLIC V2 control header")
+    if eof_count is None:
+        raise SamExtractError("SAM Public V2 is missing its EOF PUBLIC V2 control trailer")
+    if eof_count != bof_count:
         raise SamExtractError(f"SAM Public V2 BOF count ({bof_count:,}) disagrees with EOF count ({eof_count:,})")
-    expected = bof_count if bof_count is not None else eof_count
-    if expected is not None and total_records != expected:
+    if total_records != bof_count:
         raise SamExtractError(
-            f"SAM Public V2 record count ({total_records:,}) disagrees with control count ({expected:,})"
+            f"SAM Public V2 record count ({total_records:,}) disagrees with control count ({bof_count:,})"
         )

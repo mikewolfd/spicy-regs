@@ -360,9 +360,9 @@ def test_sam_public_v2_keyless_double_zip_discovery_and_dedup(tmp_path, monkeypa
     seen_headers: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        assert request.headers.get("accept") == "application/hal+json"
         seen_headers.append(str(request.url))
         if "listfiles" in str(request.url):
+            assert request.headers.get("accept") == "application/hal+json"
             return httpx.Response(
                 200,
                 json={
@@ -387,6 +387,7 @@ def test_sam_public_v2_keyless_double_zip_discovery_and_dedup(tmp_path, monkeypa
                     }
                 },
             )
+        assert request.headers.get("accept") == "application/hal+json, */*;q=0.8"
         assert str(request.url) == v2.public_v2_download_url(filename)
         return httpx.Response(200, content=archive_bytes)
 
@@ -394,25 +395,28 @@ def test_sam_public_v2_keyless_double_zip_discovery_and_dedup(tmp_path, monkeypa
     orig_transport = evidence.transport
     monkeypatch.setattr(evidence, "transport", lambda *a, **kw: orig_transport(httpx.MockTransport(handler), **kw))
 
-    # Full keyless run with NO SAM_API_KEY set!
-    rows = list(
-        sam_build._iter_sam_entities(
-            evidence=evidence,
-            mode="public_v2",
-            registration_status="A",
-            since_year=None,
-            until_year=None,
-            year_windows=True,
-            max_records=None,
-        )
+    # Full keyless run with NO SAM_API_KEY set, streamed directly into build_sam_entities!
+    monkeypatch.setattr(sam_build.r2, "download", lambda *_: False)
+    out = sam_build.build_sam_entities(
+        tmp_path / "out",
+        evidence=evidence,
+        mode="public_v2",
+        registration_status="A",
+        since_year=None,
+        until_year=None,
+        year_windows=True,
+        max_records=None,
     )
+    rows = pq.read_table(out).to_pylist()
     assert len(rows) == 2
-    by_uei = {r["entityRegistration"]["ueiSAM"]: sam_build._shape(r) for r in rows}
+    by_uei = {r["uei"]: r for r in rows}
     assert by_uei["U4A5NN4HRAC5"]["legal_business_name"] == "SECOND FULLER"
     assert by_uei["U4A5NN4HRAC5"]["cage_code"] == "1XY99"
     assert by_uei["U4A5NN4HRAC5"]["purpose_of_registration_desc"] == "All Awards"
-    assert by_uei["U4A5NN4HRAC5"]["registration_date"] == "2026-01-15"
-    assert by_uei["OLDYEAR00001"]["exclusion_status_flag"] == "D"
+    assert by_uei["U4A5NN4HRAC5"]["entity_structure_desc"] == "Corporate Entity (Not Tax Exempt)"
+    assert by_uei["U4A5NN4HRAC5"]["exclusion_status_flag"] == "N"
+    assert by_uei["U4A5NN4HRAC5"]["registration_date"].isoformat() == "2026-01-15"
+    assert by_uei["OLDYEAR00001"]["exclusion_status_flag"] == "Y"
     assert "EXPIRED00001" not in by_uei
     assert len(seen_headers) == 2
 
@@ -459,8 +463,204 @@ def test_sam_public_v2_probe_and_negative_controls(tmp_path):
         list(v2.iter_public_v2_entities(io.BytesIO(bad_count)))
 
     # Missing |!end terminator fails closed.
-    with pytest.raises(sam_extract.SamExtractError, match="missing \\|!end"):
+    with pytest.raises(sam_extract.SamExtractError, match="missing its BOF|missing \\|!end"):
         list(v2.iter_public_v2_entities(io.BytesIO(b"BROKEN|LINE|WITHOUT|END\n")))
+
+    # Empty / headerless .dat fails closed.
+    with pytest.raises(sam_extract.SamExtractError, match="empty or missing its BOF"):
+        list(v2.iter_public_v2_entities(io.BytesIO(b"")))
+
+    # Trailing non-blank garbage after EOF fails closed.
+    trailing = (
+        "BOF PUBLIC V2 00000000 20261205 0000001 0000001\n"
+        + _v2_line(uei="PROBE0000001")
+        + "\nEOF PUBLIC V2 00000000 20261205 0000001 0000001\nUNEXPECTED_TRAILING\n"
+    ).encode("utf-8")
+    with pytest.raises(sam_extract.SamExtractError, match="trailing content after EOF"):
+        list(v2.iter_public_v2_entities(io.BytesIO(trailing)))
+
+    # Embedded pipe shifting column width fails closed.
+    shifted = (
+        "BOF PUBLIC V2 00000000 20261205 0000002 0000002\n"
+        + _v2_line(uei="GOOD00000001")
+        + "\n"
+        + _v2_line(uei="BAD000000002", legal_name="ACME|INC")
+        + "\nEOF PUBLIC V2 00000000 20261205 0000002 0000002\n"
+    ).encode("utf-8")
+    with pytest.raises(sam_extract.SamExtractError, match="column width drifted"):
+        list(v2.iter_public_v2_entities(io.BytesIO(shifted)))
+
+    # Invalid calendar date in listfiles entry fails closed.
+    with pytest.raises(sam_extract.SamExtractError, match="Invalid calendar date"):
+        v2.select_latest_public_v2(
+            {
+                "_embedded": {
+                    "customS3ObjectSummaryList": [
+                        {"displayKey": "SAM_PUBLIC_UTF-8_MONTHLY_V2_20269999.ZIP", "privacy": "Public"}
+                    ]
+                }
+            }
+        )
+
+    # Spoofed/mismatched stream sizes still fail closed: zipfile catches CRC-32 mismatch when
+    # header file_size is truncated, and _BoundedByteReader enforces the true byte cap even
+    # if an underlying stream emits more bytes than declared.
+    spoof_path = tmp_path / "spoofed.zip"
+    big_payload = (
+        "BOF PUBLIC V2 00000000 20261205 0000001 0000001\n"
+        + _v2_line(uei="SPOOF0000001", legal_name="X" * 512)
+        + "\nEOF PUBLIC V2 00000000 20261205 0000001 0000001\n"
+    ).encode("utf-8")
+    raw_zip = bytearray(_make_double_zip("SAM_PUBLIC_UTF-8_MONTHLY_V2_20261205.dat", big_payload, double=False))
+    import struct
+
+    local_sig = raw_zip.find(b"PK\x03\x04")
+    central_sig = raw_zip.find(b"PK\x01\x02")
+    raw_zip[local_sig + 22 : local_sig + 26] = struct.pack("<I", 10)
+    raw_zip[central_sig + 24 : central_sig + 28] = struct.pack("<I", 10)
+    spoof_path.write_bytes(bytes(raw_zip))
+    with (
+        pytest.raises(sam_extract.SamExtractError, match="malformed|exceeds max_decoded_bytes"),
+        v2.open_public_v2_data_stream(spoof_path, max_decoded_bytes=128) as (stream, _),
+    ):
+        stream.read()
+
+    bounded = io.BufferedReader(
+        v2._BoundedByteReader(io.BytesIO(big_payload), max_bytes=128, label="SAM Public V2 data file")
+    )
+    with pytest.raises(sam_extract.SamExtractError, match="exceeds max_decoded_bytes"):
+        bounded.read()
+
+
+def test_sam_eft_normalization_cutoff_credit_coalesce_and_early_stop(tmp_path, monkeypatch):
+    # 1. entity_eft_indicator="" vs None collapse to ONE row on both dedup and DuckDB merge.
+    eft_none = _sam_doc("EFTKEY000001", eft=None, updated="2026-12-01", name="NONE COPY")
+    eft_blank = _sam_doc("EFTKEY000001", eft="", updated="2026-12-01", name="BLANK FULLER", cage="2ZZ99")
+    kept, _, dups = sam_build.dedup_sam_records([eft_none, eft_blank], trigger_day=date(2026, 12, 30))
+    assert len(kept) == 1 and kept[0]["entityRegistration"]["legalBusinessName"] == "BLANK FULLER"
+    assert sam_build._shape(kept[0])["entity_eft_indicator"] is None
+    assert len(dups) == 1 and dups[0]["credited"] is True
+
+    # 2. Missing lastUpdateDate or on-trigger-day duplicates MUST NOT earn credit toward totalRecords!
+    missing_a = _sam_doc("MISS00000001", updated="", name="ONE")
+    missing_b = _sam_doc("MISS00000001", updated="", name="TWO", cage="99999")
+    _, _, missing_dups = sam_build.dedup_sam_records([missing_a, missing_b], trigger_day=date(2026, 12, 30))
+    assert missing_dups[0]["credited"] is False
+
+    today_a = _sam_doc("TODAY0000001", updated="2026-12-30", name="ONE")
+    today_b = _sam_doc("TODAY0000001", updated="2026-12-30", name="TWO", cage="88888")
+    _, _, today_dups = sam_build.dedup_sam_records([today_a, today_b], trigger_day=date(2026, 12, 30))
+    assert today_dups[0]["credited"] is False
+
+    # End-to-end anti-skip refusal: totalRecords=2 with missing-date duplicate masks dropped UEI -> fails closed!
+    body = json.dumps({"totalRecords": 2, "entityData": [missing_a, missing_b]}).encode("utf-8")
+    monkeypatch.setenv("SAM_API_KEY", "fixture-key-secret")
+    ev_masked = CaptureEvidence(tmp_path / "ev_masked", "sam-entities")
+    orig_masked_t = ev_masked.transport
+    monkeypatch.setattr(
+        ev_masked,
+        "transport",
+        lambda *a, **kw: orig_masked_t(httpx.MockTransport(lambda r: httpx.Response(200, content=body)), **kw),
+    )
+    with pytest.raises(sam_extract.SamExtractError, match="fewer than its totalRecords 2"):
+        list(
+            sam_build._iter_sam_entities(
+                evidence=ev_masked,
+                mode="extract",
+                registration_status="A",
+                since_year=2026,
+                until_year=2026,
+                year_windows=True,
+                max_records=None,
+            )
+        )
+
+    # 3. public_v2 401/403 through CaptureEvidence raises SamExtractError cleanly.
+    for var in sam_build.SAM_API_KEY_ENV_VARS:
+        monkeypatch.delenv(var, raising=False)
+    ev_401 = CaptureEvidence(tmp_path / "ev401", "sam-entities")
+    orig_t = ev_401.transport
+    monkeypatch.setattr(
+        ev_401, "transport", lambda *a, **kw: orig_t(httpx.MockTransport(lambda r: httpx.Response(401)), **kw)
+    )
+    with pytest.raises(sam_extract.SamExtractError, match="refused"):
+        list(
+            sam_build._iter_sam_entities(
+                evidence=ev_401,
+                mode="public_v2",
+                registration_status="A",
+                since_year=None,
+                until_year=None,
+                year_windows=True,
+                max_records=None,
+            )
+        )
+
+    # 4. public_v2 merge COALESCE preserves prior API v4 entity_type_desc & profit_structure_desc
+    #    and collapses prior entity_eft_indicator="" with fresh None, while max_records stops early!
+    from spicy_regs.transforms.government_source_shapes import SUBJECT_SCHEMAS
+
+    prior_dir = tmp_path / "coalesce"
+    prior_dir.mkdir()
+    prior_row = {col: None for col in SUBJECT_SCHEMAS["sam_entities"].names}
+    prior_row.update(
+        {
+            "uei": "COAL00000001",
+            "entity_eft_indicator": "",
+            "legal_business_name": "OLD NAME",
+            "entity_type_desc": "Business or Organization",
+            "profit_structure_desc": "For Profit Organization",
+            "registration_date": date(2026, 1, 15),
+            "registration_expiration_date": date(2027, 1, 15),
+        }
+    )
+    pq.write_table(
+        pa.Table.from_pylist([prior_row], schema=SUBJECT_SCHEMAS["sam_entities"]),
+        prior_dir / "_sam_prior.parquet",
+    )
+    # Put 3 records in the stream but set max_records=1 and verify the generator stops after 1 record!
+    yielded_count = 0
+
+    def _streaming_v2_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal yielded_count
+        dat = (
+            "BOF PUBLIC V2 00000000 20261206 0000003 0000003\n"
+            + _v2_line(uei="COAL00000001", legal_name="NEW NAME", structure="2L")
+            + "\n"
+            + _v2_line(uei="EXTRA0000002", legal_name="SECOND")
+            + "\n"
+            + _v2_line(uei="EXTRA0000003", legal_name="THIRD")
+            + "\nEOF PUBLIC V2 00000000 20261206 0000003 0000003\n"
+        ).encode("utf-8")
+        return httpx.Response(200, content=_make_double_zip("SAM_PUBLIC_UTF-8_MONTHLY_V2_20261206.dat", dat))
+
+    orig_iter = v2.iter_public_v2_entities
+
+    def _counting_iter(*args, **kwargs):
+        nonlocal yielded_count
+        for item in orig_iter(*args, **kwargs):
+            yielded_count += 1
+            yield item
+
+    monkeypatch.setattr(v2, "iter_public_v2_entities", _counting_iter)
+    ev_v2 = CaptureEvidence(tmp_path / "ev_v2", "sam-entities")
+    orig_t2 = ev_v2.transport
+    monkeypatch.setattr(ev_v2, "transport", lambda *a, **kw: orig_t2(httpx.MockTransport(_streaming_v2_handler), **kw))
+    out = sam_build.build_sam_entities(
+        prior_dir,
+        evidence=ev_v2,
+        mode="public_v2",
+        public_v2_filename="SAM_PUBLIC_UTF-8_MONTHLY_V2_20261206.ZIP",
+        max_records=1,
+    )
+    assert yielded_count == 1  # Stopped early without consuming all 3 rows!
+    merged = pq.read_table(out).to_pylist()
+    assert len(merged) == 1
+    assert merged[0]["entity_eft_indicator"] is None
+    assert merged[0]["legal_business_name"] == "NEW NAME"
+    assert merged[0]["entity_structure_desc"] == "Corporate Entity (Not Tax Exempt)"
+    assert merged[0]["entity_type_desc"] == "Business or Organization"
+    assert merged[0]["profit_structure_desc"] == "For Profit Organization"
 
 
 def test_sam_rollup_public_v2_requests_full_snapshot(monkeypatch, tmp_path):
@@ -623,14 +823,35 @@ def test_hospital_cost_reports_url_helpers_and_multi_fy_cohorts(tmp_path, monkey
             return httpx.Response(200, content=archives[url])
         return httpx.Response(404)
 
+    # Re-run cleanly with 2024 present, 2025 explicitly allowlisted, and 2026 (current/unreleased FY) -> unavailable_years.
     selection = hcr_pipeline.acquire_cohorts(
         tmp_path / "downloads",
         start_year=2024,
-        end_year=2025,
+        end_year=2026,
+        allow_missing_years=(2025,),
+        current_fiscal_year=2026,
         transport=httpx.MockTransport(hcris_handler),
     )
     assert [c["year"] for c in selection["cohorts"]] == [2024]
-    assert selection["unavailable_years"] == [2025]
+    assert selection["unavailable_years"] == [2025, 2026]
+
+    # Historical fiscal-year 404 (year < current_fiscal_year) fails closed!
+    with pytest.raises(ValueError, match="historical archive missing.*FY2023"):
+        hcr_pipeline.acquire_cohorts(
+            tmp_path / "hist404",
+            start_year=2023,
+            end_year=2024,
+            current_fiscal_year=2026,
+            transport=httpx.MockTransport(hcris_handler),
+        )
+
+    # --acquire refuses an existing build/ directory BEFORE downloading any ZIP!
+    existing_out = tmp_path / "existing-cli"
+    (existing_out / "build").mkdir(parents=True)
+    with pytest.raises(ValueError, match="fresh hospital build output directory"):
+        hcr_pipeline.main(
+            ["--acquire", "--start-year", "2024", "--end-year", "2024", "--output-dir", str(existing_out)]
+        )
 
     with pytest.raises(httpx.HTTPStatusError):
         hcr_pipeline.acquire_cohorts(
@@ -660,9 +881,13 @@ def test_hospital_cost_reports_url_helpers_and_multi_fy_cohorts(tmp_path, monkey
                 "source_url": hcr.hcris_archive_url(2024),
             },
         ],
+        "unavailable_years": [2026],
         "measures": list(hcr.MEASURES),
     }
     (tmp_path / "y2010.zip").write_bytes(body_2010)
     (tmp_path / "y2024.zip").write_bytes(body_2024)
     built = hcr_pipeline.build(multi_selection, tmp_path / "multi-gen")
     assert built["row_counts"]["hospital_cost_reports"] == 2
+    events = [json.loads(line) for line in (Path(built["evidence"]) / "journal.jsonl").read_text().splitlines()]
+    [sel_event] = [e for e in events if e["event"] == "hospital-selection"]
+    assert sel_event["unavailable_years"] == [2026]

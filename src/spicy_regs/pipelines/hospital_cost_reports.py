@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Collection
 from contextlib import ExitStack
+from datetime import date
 import hashlib
 import json
 from pathlib import Path
@@ -25,6 +27,11 @@ DEFAULT_USER_AGENT = "spicy-regs/1.0"
 _DOWNLOAD_CHUNK = 1024 * 1024
 
 
+def _current_federal_fy(today: date | None = None) -> int:
+    current = date.today() if today is None else today
+    return current.year + (1 if current.month >= 10 else 0)
+
+
 def acquire_cohorts(
     output_dir: Path,
     *,
@@ -35,16 +42,21 @@ def acquire_cohorts(
     transport=None,
     max_archive_bytes: int | None = None,
     user_agent: str = DEFAULT_USER_AGENT,
+    allow_missing_years: Collection[int] = (),
+    current_fiscal_year: int | None = None,
 ) -> dict:
     """Download CMS-2552-10 ``HOSP10FY{year}.ZIP`` archives for ``start_year..end_year``.
 
-    HTTP 404 (e.g. an unreleased future fiscal year) is recorded explicitly in
-    ``unavailable_years``. HTTP 401/403/5xx fail closed immediately.
+    HTTP 404 is allowed only for unreleased current/future fiscal years (or
+    explicitly allowlisted ``allow_missing_years``) and recorded in
+    ``unavailable_years``. Historical 404s and HTTP 401/403/5xx fail closed.
     """
     import httpx
     from spicy_docs.sources.hospital_cost_reports import MAX_ARCHIVE_BYTES
 
     years = fiscal_year_range(start_year, end_year)
+    effective_current_fy = _current_federal_fy() if current_fiscal_year is None else current_fiscal_year
+    allowed_missing = frozenset(allow_missing_years)
     limit = MAX_ARCHIVE_BYTES if max_archive_bytes is None else max_archive_bytes
     if type(limit) is not int or limit <= 0:
         raise ValueError("max_archive_bytes must be a positive integer")
@@ -61,6 +73,8 @@ def acquire_cohorts(
             try:
                 with client.stream("GET", url) as response:
                     if response.status_code == 404:
+                        if year < effective_current_fy and year not in allowed_missing:
+                            raise ValueError(f"HCRIS historical archive missing (HTTP 404) for FY{year}: {url}")
                         unavailable_years.append(year)
                         continue
                     response.raise_for_status()
@@ -93,7 +107,13 @@ def acquire_cohorts(
     return {"cohorts": cohorts, "unavailable_years": unavailable_years, "measures": list(measures)}
 
 
-def build_cohorts(selections, output_dir: Path, *, measures=tuple(MEASURES)):
+def build_cohorts(
+    selections,
+    output_dir: Path,
+    *,
+    measures=tuple(MEASURES),
+    unavailable_years: Collection[int] = (),
+):
     """Build one local generation across one or more pinned CMS-2552-10 annual ZIP selections."""
     from spicy_docs.sources.hospital_cost_reports import PARSER_REVISION, open_hospital_archive
 
@@ -110,7 +130,8 @@ def build_cohorts(selections, output_dir: Path, *, measures=tuple(MEASURES)):
             {key: item[key] for key in ("sha256", "byte_size", "form", "year", "source_url")}
             for item in selections
         ]
-        if len(scopes) == 1:
+        missing = sorted(unavailable_years)
+        if len(scopes) == 1 and not missing:
             evidence.event(
                 "hospital-selection",
                 selection=scopes[0],
@@ -122,6 +143,7 @@ def build_cohorts(selections, output_dir: Path, *, measures=tuple(MEASURES)):
             evidence.event(
                 "hospital-selection",
                 cohorts=scopes,
+                unavailable_years=missing,
                 parser_revision=PARSER_REVISION,
                 measures=list(measures),
                 coverage=f"All rows of {len(scopes)} pinned CMS highest-status annual extracts",
@@ -169,24 +191,28 @@ def build_cohorts(selections, output_dir: Path, *, measures=tuple(MEASURES)):
 def build(selection, output_dir: Path):
     """Build from either a single-cohort selection dict or a multi-cohort dict carrying ``cohorts``."""
     measures = selection.get("measures", list(MEASURES))
+    unavailable_years = selection.get("unavailable_years", ())
     if "cohorts" in selection:
-        return build_cohorts(selection["cohorts"], output_dir, measures=measures)
-    return build_cohorts((selection,), output_dir, measures=measures)
+        return build_cohorts(selection["cohorts"], output_dir, measures=measures, unavailable_years=unavailable_years)
+    return build_cohorts((selection,), output_dir, measures=measures, unavailable_years=unavailable_years)
 
 
-def main():
+def main(argv: list[str] | None = None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--selection", type=Path, help="Single- or multi-cohort selection JSON")
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--acquire", action="store_true", help="Download HOSP10FY{year}.ZIP files before building")
     parser.add_argument("--start-year", type=int, default=MIN_FISCAL_YEAR)
     parser.add_argument("--end-year", type=int, default=DEFAULT_MAX_FISCAL_YEAR)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.acquire:
+        build_dir = args.output_dir / "build"
+        if build_dir.exists():
+            raise ValueError("Use a fresh hospital build output directory")
         selection = acquire_cohorts(args.output_dir / "downloads", start_year=args.start_year, end_year=args.end_year)
         selection_path = args.output_dir / "selection.json"
         selection_path.write_text(json.dumps(selection, indent=2) + "\n")
-        print(json.dumps(build(selection, args.output_dir / "build"), indent=2))
+        print(json.dumps(build(selection, build_dir), indent=2))
         return
     if args.selection is None:
         parser.error("Specify --selection or --acquire")

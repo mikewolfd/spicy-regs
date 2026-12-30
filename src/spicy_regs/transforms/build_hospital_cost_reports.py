@@ -8,7 +8,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from spicy_regs.parquet_layout import table_layout
+from spicy_regs.parquet_layout import ROW_GROUP_ROWS, TableLayoutPolicy, table_layout
 from spicy_regs.parquet_rows import write_rows
 from spicy_regs.transforms.cms_drug_spending import measurement
 
@@ -68,6 +68,20 @@ MEASURE_SCHEMA = pa.schema([
 ])
 SCHEMAS = {REPORTS: REPORT_SCHEMA, CELLS: CELL_SCHEMA, MEASUREMENTS: MEASURE_SCHEMA}
 POLICY = "all_filings_in_pinned_CMS_highest_status_extract; no_additional_revision_selection"
+
+
+_REPORTS_LAYOUT = TableLayoutPolicy(
+    ROW_GROUP_ROWS,
+    ("raw_report_json", "source_archive_sha256", "source_member_sha256"),
+)
+_MEASURES_LAYOUT = TableLayoutPolicy(
+    ROW_GROUP_ROWS,
+    ("value_raw", "source_archive_sha256", "source_member_sha256"),
+)
+
+
+def _table_layout_for(name: str) -> TableLayoutPolicy:
+    return table_layout(name) or (_REPORTS_LAYOUT if name == REPORTS else _MEASURES_LAYOUT)
 
 
 def locator(item):
@@ -151,7 +165,14 @@ def build_hospital_cost_report_cohorts(readers, output_dir: Path, *, measures=tu
             if row["report_id"] in reports:
                 raise ValueError("Repeated hospital report identity")
             reports[row["report_id"]] = row
-    files = [write_rows(reports.values(), output_dir / f"{REPORTS}.parquet", REPORT_SCHEMA)]
+    files = [
+        write_rows(
+            reports.values(),
+            output_dir / f"{REPORTS}.parquet",
+            REPORT_SCHEMA,
+            layout=_table_layout_for(REPORTS),
+        )
+    ]
     by_coordinate = {value[:3]: name for name, value in definitions.items()}
     chosen = {}
 
@@ -195,7 +216,14 @@ def build_hospital_cost_report_cohorts(readers, output_dir: Path, *, measures=tu
                     **({field: None for field, _ in LOCATOR_FIELDS} if cell is None else {field: cell[field] for field, _ in LOCATOR_FIELDS}),
                     "source_archive_sha256": parent["source_archive_sha256"],
                 }
-    files.append(write_rows(measurements(), output_dir / f"{MEASUREMENTS}.parquet", MEASURE_SCHEMA))
+    files.append(
+        write_rows(
+            measurements(),
+            output_dir / f"{MEASUREMENTS}.parquet",
+            MEASURE_SCHEMA,
+            layout=_table_layout_for(MEASUREMENTS),
+        )
+    )
     # Verify that the writing path consumed the complete cell iterator.
     return files, {path.stem: pq.ParquetFile(path).metadata.num_rows for path in files}
 

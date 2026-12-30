@@ -38,7 +38,7 @@ import hashlib
 import json
 import time
 from collections.abc import Mapping, Sequence
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any
@@ -47,7 +47,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from loguru import logger
 
-from spicy_regs.parquet_layout import write_table
+from spicy_regs.parquet_layout import BufferedParquetWriter
 from spicy_regs.transforms.parquet_rows import str_or_none
 from spicy_regs.env_values import first_env
 from spicy_regs.sources import r2
@@ -57,7 +57,6 @@ from spicy_regs.transforms.government_source_shapes import (
     map_subject,
     write_duckdb_native,
 )
-from spicy_regs.transforms.table_merge import retired_rows
 
 if TYPE_CHECKING:
     from spicy_regs.source_evidence import CaptureEvidence
@@ -122,6 +121,37 @@ def _extract_years(since_year: int | None, until_year: int | None, year_windows:
     return list(range(first, (until_year if until_year is not None else date.today().year) + 1))
 
 
+# Bounded batch size for streaming transformed rows into ``_sam_new.parquet``.
+_WRITE_BATCH_ROWS = 5_000
+# API v4-only columns absent from Public V2 monthly flat files; preserved via COALESCE on merge.
+_PUBLIC_V2_PRESERVE_PRIOR_COLS = ("entity_type_desc", "profit_structure_desc")
+# Internal ranking columns stored only in ``_sam_new.parquet`` for out-of-core DuckDB dedup.
+_RANK_FIELDS = (
+    ("_last_update_date", pa.string()),
+    ("_activation_date", pa.string()),
+    ("_completeness", pa.int32()),
+    ("_row_sha256", pa.string()),
+)
+# Anti-skip cap: refuse >1% same-day duplicate credit on large extracts (>100 credited rows).
+_MAX_SAME_DAY_CREDIT_MIN = 100
+
+
+def _normalize_eft(value: object) -> str | None:
+    """Normalize blank/whitespace EFT indicators to ``None`` so keys never split on ``''`` vs ``NULL``."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+def _normalized_registration_key(record: Mapping[str, Any]) -> tuple[str, str | None]:
+    from spicy_docs.sources.sam_extract import validate_entity
+
+    uei = validate_entity(record)
+    reg = record["entityRegistration"]
+    return uei, _normalize_eft(reg.get("entityEFTIndicator"))
+
+
 def _populated_field_count(value: Any) -> int:
     """Count populated scalar leaves so tie-breaks deterministically prefer fuller records."""
     if value is None or value == "":
@@ -149,12 +179,22 @@ def _record_sha256(record: Mapping[str, Any]) -> str:
     return "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+def _is_pre_cutoff_date(value: str, cutoff: str | None) -> bool:
+    if not value or cutoff is None:
+        return False
+    try:
+        parsed = date.fromisoformat(value[:10])
+    except ValueError:
+        return False
+    return parsed.isoformat() < cutoff
+
+
 def dedup_sam_records(
     records: Sequence[dict],
     *,
     trigger_day: date | None = None,
 ) -> tuple[list[dict], list[dict], list[dict]]:
-    """Deduplicate SAM records by ``(uei, entity_eft_indicator)``, resolving same-day ties cleanly.
+    """Deduplicate SAM records by ``(uei, normalized_eft)``, resolving same-day ties cleanly.
 
     Returns ``(kept_records, superseded_credits, same_day_deduped)``. Identical
     repeats collapse silently; differing versions at distinct ``lastUpdateDate``
@@ -162,13 +202,17 @@ def dedup_sam_records(
     ``spicy_docs.sources.sam_extract._concurrent_superseded``); differing
     versions sharing the same ``lastUpdateDate`` keep the deterministically
     highest-ranked record (activation, expiration, completeness, SHA-256) and
-    record the collapsed conflict in ``same_day_deduped`` instead of crashing.
+    record the collapsed conflict in ``same_day_deduped``. Each entry sets
+    ``credited=True`` only when its ``lastUpdateDate`` is non-empty and strictly
+    before ``trigger_day - 1 day`` (so missing/in-flight rows can never mask a
+    dropped UEI against ``totalRecords``).
     """
-    from spicy_docs.sources.sam_extract import _concurrent_superseded, registration_key
+    from spicy_docs.sources.sam_extract import _concurrent_superseded
 
+    cutoff = (trigger_day - timedelta(days=1)).isoformat() if trigger_day is not None else None
     grouped: dict[tuple[str, str | None], list[dict]] = {}
     for record in records:
-        key = registration_key(record)
+        key = _normalized_registration_key(record)
         held = grouped.setdefault(key, [])
         if record not in held:
             held.append(record)
@@ -189,14 +233,18 @@ def dedup_sam_records(
             bucket.sort(key=_version_rank)
             winner = bucket[-1]
             winners_by_date.append(winner)
+            winner_sha = _record_sha256(winner)
             for loser in bucket[:-1]:
+                loser_sha = _record_sha256(loser)
+                credited = winner_sha != loser_sha and _is_pre_cutoff_date(updated, cutoff)
                 same_day_deduped.append(
                     {
                         "uei": key[0],
                         "eft_indicator": key[1],
                         "last_update": updated or None,
-                        "winner_sha256": _record_sha256(winner),
-                        "dropped_sha256": _record_sha256(loser),
+                        "winner_sha256": winner_sha,
+                        "dropped_sha256": loser_sha,
+                        "credited": credited,
                         "reason": "deterministic_same_day_tie_break",
                     }
                 )
@@ -259,11 +307,20 @@ def _make_extract_iterator(extractor_cls, **kwargs):
                 kept, superseded, same_day = dedup_sam_records(records, trigger_day=trigger_day)
                 self.superseded = superseded
                 self.same_day_deduped = same_day
-                held = len(kept) + len(self.superseded) + len(self.same_day_deduped)
+                credited_same_day = [item for item in same_day if item["credited"]]
+                if (
+                    len(credited_same_day) > _MAX_SAME_DAY_CREDIT_MIN
+                    and len(credited_same_day) * 100 > total
+                ):
+                    raise sam_extract.SamExtractError(
+                        f"SAM extract contains {len(credited_same_day):,} credited same-day duplicates "
+                        f"(>1% of totalRecords {total:,}); refusing suspicious population"
+                    )
+                held = len(kept) + len(self.superseded) + len(credited_same_day)
                 if held < total:
                     raise sam_extract.SamExtractError(
                         f"SAM extract holds {len(kept):,} registrations, {len(self.superseded):,} concurrent "
-                        f"superseded records, and {len(self.same_day_deduped):,} same-day duplicates, "
+                        f"superseded records, and {len(credited_same_day):,} credited pre-cutoff same-day duplicates, "
                         f"fewer than its totalRecords {total:,}"
                     )
                 if self.same_day_deduped:
@@ -339,78 +396,77 @@ def _iter_sam_entities(
 
     def emit(records: Iterator[dict]):
         nonlocal emitted
+        if not budget_left():
+            return
         for record in records:
-            if not budget_left():
-                return
             emitted += 1
             yield record
-
-    if mode == "public_v2":
-        from spicy_regs.transforms import sam_public_v2
-
-        if evidence is not None:
-            evidence.event(
-                "selection",
-                stage="sam",
-                mode=mode,
-                registration_status=registration_status,
-                since_year=since_year,
-                until_year=until_year,
-                year_windows=year_windows,
-                max_records=max_records,
-                public_v2_filename=public_v2_filename,
-            )
-        transport = (
-            None
-            if evidence is None
-            else evidence.transport(stage="sam-public-v2", max_bytes=EXTRACT_RETENTION_BYTES)
-        )
-        with TemporaryDirectory(prefix="sam-public-v2-") as scratch:
-            archive_path, chosen_name, download_url = sam_public_v2.download_public_v2_archive(
-                Path(scratch) / "public_v2.zip",
-                filename=public_v2_filename,
-                transport=transport,
-            )
-            if evidence is not None:
-                evidence.event(
-                    "sam-public-v2-archive",
-                    stage="sam-public-v2",
-                    filename=chosen_name,
-                    download_url=download_url,
-                    byte_size=archive_path.stat().st_size,
-                )
-            with sam_public_v2.open_public_v2_data_stream(archive_path) as (data_stream, member_name):
-                raw_records = list(
-                    sam_public_v2.iter_public_v2_entities(
-                        data_stream,
-                        registration_status=registration_status,
-                        since_year=since_year,
-                        until_year=until_year,
-                    )
-                )
-            kept, _, same_day = dedup_sam_records(raw_records)
-            if evidence is not None:
-                evidence.event(
-                    "sam-public-v2-member",
-                    stage="sam-public-v2",
-                    member_name=member_name,
-                    parsed_records=len(raw_records),
-                    deduped_records=len(kept),
-                    same_day_deduped=len(same_day),
-                )
-                for dup in same_day:
-                    evidence.event("sam-same-day-deduped", stage="sam-public-v2", **dup)
-            yield from emit(iter(kept))
-        return
-
-    api_key = _resolve_sam_api_key()
-    if evidence is not None:
-        evidence.credential = api_key
-        evidence.event("selection", stage="sam", mode=mode, registration_status=registration_status,
-                       since_year=since_year, until_year=until_year, year_windows=year_windows,
-                       max_records=max_records)
+            if not budget_left():
+                return
 
     try:
+        if mode == "public_v2":
+            from spicy_regs.transforms import sam_public_v2
+
+            if evidence is not None:
+                evidence.event(
+                    "selection",
+                    stage="sam",
+                    mode=mode,
+                    registration_status=registration_status,
+                    since_year=since_year,
+                    until_year=until_year,
+                    year_windows=year_windows,
+                    max_records=max_records,
+                    public_v2_filename=public_v2_filename,
+                )
+            transport = (
+                None
+                if evidence is None
+                else evidence.transport(stage="sam-public-v2", max_bytes=EXTRACT_RETENTION_BYTES)
+            )
+            with TemporaryDirectory(prefix="sam-public-v2-") as scratch:
+                archive_path, chosen_name, download_url = sam_public_v2.download_public_v2_archive(
+                    Path(scratch) / "public_v2.zip",
+                    filename=public_v2_filename,
+                    transport=transport,
+                )
+                if evidence is not None:
+                    evidence.event(
+                        "sam-public-v2-archive",
+                        stage="sam-public-v2",
+                        filename=chosen_name,
+                        download_url=download_url,
+                        byte_size=archive_path.stat().st_size,
+                    )
+                with sam_public_v2.open_public_v2_data_stream(archive_path) as (data_stream, member_name):
+                    emitted_start = emitted
+                    try:
+                        yield from emit(
+                            sam_public_v2.iter_public_v2_entities(
+                                data_stream,
+                                registration_status=registration_status,
+                                since_year=since_year,
+                                until_year=until_year,
+                            )
+                        )
+                    finally:
+                        if evidence is not None:
+                            evidence.event(
+                                "sam-public-v2-member",
+                                stage="sam-public-v2",
+                                member_name=member_name,
+                                emitted_records=emitted - emitted_start,
+                            )
+            return
+
+        api_key = _resolve_sam_api_key()
+        if evidence is not None:
+            evidence.credential = api_key
+            evidence.event("selection", stage="sam", mode=mode, registration_status=registration_status,
+                           since_year=since_year, until_year=until_year, year_windows=year_windows,
+                           max_records=max_records)
+
         if mode == "extract":
             years = _extract_years(since_year, until_year, year_windows)
             deadline = time.monotonic() + EXTRACT_MAX_WAIT
@@ -543,7 +599,7 @@ def _shape(doc: dict) -> dict:
     goods = (doc.get("assertions") or {}).get("goodsAndServices") or {}
     return {
         "uei": reg.get("ueiSAM"),
-        "entity_eft_indicator": reg.get("entityEFTIndicator"),
+        "entity_eft_indicator": _normalize_eft(reg.get("entityEFTIndicator")),
         "cage_code": reg.get("cageCode"),
         "legal_business_name": reg.get("legalBusinessName"),
         "dba_name": reg.get("dbaName"),
@@ -587,6 +643,8 @@ def build_sam_entities(
     import duckdb
 
     schema = SUBJECT_SCHEMAS["sam_entities"]
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
     out_file = output_dir / OUTPUT
     prior_file = output_dir / "_sam_prior.parquet"
     prior_native = output_dir / "_sam_prior_native.parquet"
@@ -601,7 +659,10 @@ def build_sam_entities(
         else:
             logger.info("SAM entities: no prior table found — seeding a new table")
 
-        # 2. Fetch + shape + map into a native "new rows" parquet.
+        # 2. Stream + shape + map in bounded batches into a native "new rows" parquet.
+        staging_schema = schema
+        for field_name, field_type in _RANK_FIELDS:
+            staging_schema = staging_schema.append(pa.field(field_name, field_type))
         iter_kwargs: dict[str, Any] = {
             "evidence": evidence,
             "mode": mode,
@@ -613,15 +674,30 @@ def build_sam_entities(
         }
         if public_v2_filename is not None:
             iter_kwargs["public_v2_filename"] = public_v2_filename
-        rows = [
-            map_subject("sam_entities", _shape(doc))
-            for doc in _iter_sam_entities(**iter_kwargs)
-        ]
-        table = pa.Table.from_pylist(rows, schema=schema) if rows else schema.empty_table()
-        write_table(table, new_file, compression="zstd")
-        logger.info("SAM entities: fetched {:,} entities this run", len(rows))
 
-        # 3. Merge prior + new, dedup on the registration key preferring the new row.
+        fetched = 0
+        batch: list[dict[str, Any]] = []
+        with BufferedParquetWriter(new_file, staging_schema, compression="zstd") as writer:
+            for doc in _iter_sam_entities(**iter_kwargs):
+                reg = doc.get("entityRegistration") or {}
+                mapped = map_subject("sam_entities", _shape(doc))
+                mapped["_last_update_date"] = str(reg.get("lastUpdateDate") or "")
+                mapped["_activation_date"] = str(reg.get("activationDate") or "")
+                mapped["_completeness"] = _populated_field_count(doc)
+                mapped["_row_sha256"] = _record_sha256(doc)
+                batch.append(mapped)
+                fetched += 1
+                if len(batch) >= _WRITE_BATCH_ROWS:
+                    writer.write_table(pa.Table.from_pylist(batch, schema=staging_schema))
+                    batch.clear()
+            if batch:
+                writer.write_table(pa.Table.from_pylist(batch, schema=staging_schema))
+                batch.clear()
+            elif fetched == 0:
+                writer.write_table(staging_schema.empty_table())
+        logger.info("SAM entities: fetched {:,} entities this run", fetched)
+
+        # 3. Out-of-core merge of prior + new, normalizing blank EFT indicators to NULL.
         spill_dir = output_dir / ".duckdb_tmp"
         spill_dir.mkdir(exist_ok=True)
         con = duckdb.connect()
@@ -630,6 +706,8 @@ def build_sam_entities(
             con.execute("SET preserve_insertion_order=false")
             con.execute("SET threads=2")
             con.execute(f"SET temp_directory='{spill_dir}'")
+
+            new_path = str(new_file).replace("'", "''")
 
             # An unbounded extract year is SAM's whole active set for that year: it replaces the year's rows.
             retire = None
@@ -641,7 +719,18 @@ def build_sam_entities(
                     + ")"
                 )
                 if selected_prior is not None:
-                    retired = retired_rows(con, identity=IDENTITY, prior_file=selected_prior, new_file=new_file, retire=retire)
+                    prior_path = str(selected_prior).replace("'", "''")
+                    retired = [
+                        list(row)
+                        for row in con.execute(
+                            f'SELECT p."uei", NULLIF(TRIM(p."entity_eft_indicator"), \'\') '
+                            f"FROM read_parquet('{prior_path}') p WHERE ({retire}) "
+                            f"AND NOT EXISTS (SELECT 1 FROM read_parquet('{new_path}') n "
+                            f'WHERE n."uei" IS NOT DISTINCT FROM p."uei" '
+                            f"AND NULLIF(TRIM(n.\"entity_eft_indicator\"), '') IS NOT DISTINCT FROM "
+                            f"NULLIF(TRIM(p.\"entity_eft_indicator\"), '')) ORDER BY 1, 2"
+                        ).fetchall()
+                    ]
                     logger.info("SAM entities: retiring {:,} registrations the completed years no longer hold", len(retired))
                     if evidence is not None:
                         evidence.event(
@@ -650,24 +739,63 @@ def build_sam_entities(
                             scope={"registration_date_years": years},
                         )
 
+            def _select_cols(alias: str | None = None) -> str:
+                prefix = f"{alias}." if alias else ""
+                parts = []
+                for col in schema.names:
+                    if col == "entity_eft_indicator":
+                        parts.append(f"NULLIF(TRIM({prefix}\"entity_eft_indicator\"), '') AS \"entity_eft_indicator\"")
+                    else:
+                        parts.append(f'{prefix}"{col}"')
+                return ", ".join(parts)
+
             cols = ", ".join(f'"{c}"' for c in schema.names)
-            new_path = str(new_file).replace("'", "''")
+            new_rank = '"_last_update_date", "_activation_date", "_completeness", "_row_sha256"'
+            prior_rank = "'' AS \"_last_update_date\", '' AS \"_activation_date\", 0 AS \"_completeness\", '' AS \"_row_sha256\""
             if selected_prior is not None:
                 prior_path = str(selected_prior).replace("'", "''")
+                if mode == "public_v2":
+                    # Preserve API v4-only columns absent from Public V2 monthly flat files.
+                    merged_new_parts = []
+                    for col in schema.names:
+                        if col == "entity_eft_indicator":
+                            merged_new_parts.append("NULLIF(TRIM(n.\"entity_eft_indicator\"), '') AS \"entity_eft_indicator\"")
+                        elif col in _PUBLIC_V2_PRESERVE_PRIOR_COLS:
+                            merged_new_parts.append(f'COALESCE(n."{col}", p."{col}") AS "{col}"')
+                        else:
+                            merged_new_parts.append(f'n."{col}"')
+                    new_select = (
+                        f"SELECT {', '.join(merged_new_parts)}, "
+                        f"n.\"_last_update_date\", n.\"_activation_date\", n.\"_completeness\", n.\"_row_sha256\", 1 AS _src "
+                        f"FROM read_parquet('{new_path}') n "
+                        f"LEFT JOIN ("
+                        f"SELECT *, ROW_NUMBER() OVER ("
+                        f"PARTITION BY \"uei\", \"entity_eft_indicator\" "
+                        f"ORDER BY \"registration_expiration_date\" DESC NULLS LAST"
+                        f") AS _prn FROM (SELECT {_select_cols()} FROM read_parquet('{prior_path}'))"
+                        f") p ON p._prn = 1 AND n.\"uei\" = p.\"uei\" "
+                        f"AND NULLIF(TRIM(n.\"entity_eft_indicator\"), '') IS NOT DISTINCT FROM p.\"entity_eft_indicator\""
+                    )
+                else:
+                    new_select = f"SELECT {_select_cols()}, {new_rank}, 1 AS _src FROM read_parquet('{new_path}')"
                 union = (
-                    f"SELECT {cols}, 0 AS _src FROM read_parquet('{prior_path}') "
+                    f"SELECT {_select_cols()}, {prior_rank}, 0 AS _src FROM read_parquet('{prior_path}') "
                     + (f"WHERE ({retire}) IS NOT TRUE " if retire else "")
-                    + f"UNION ALL BY NAME SELECT {cols}, 1 AS _src FROM read_parquet('{new_path}')"
+                    + f"UNION ALL BY NAME {new_select}"
                 )
             else:
-                union = f"SELECT {cols}, 1 AS _src FROM read_parquet('{new_path}')"
+                union = f"SELECT {_select_cols()}, {new_rank}, 1 AS _src FROM read_parquet('{new_path}')"
             query = f"""
                 SELECT {cols} FROM (
                     SELECT {cols}, ROW_NUMBER() OVER (
                         PARTITION BY "uei", "entity_eft_indicator"
                         ORDER BY _src DESC,
+                            "_last_update_date" DESC,
+                            "_activation_date" DESC,
                             registration_expiration_date DESC NULLS LAST,
                             registration_date DESC NULLS LAST,
+                            "_completeness" DESC,
+                            "_row_sha256" DESC,
                             cage_code DESC NULLS LAST,
                             legal_business_name DESC NULLS LAST
                     ) AS _rn
