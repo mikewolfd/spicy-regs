@@ -1449,17 +1449,25 @@ def test_list_laws_pools_unstable_page_boundaries_and_keeps_public_and_private_d
         assert {"113-public-187", "113-public-251"} <= set(law_ids)
         assert (237, 0) in seen_limits
 
-    # Public Law 115-1 and Private Law 115-1 keep distinct law_ids and deterministic ordering.
+    # Public Law 115-1 and Private Law 115-1 keep distinct law_ids through CongressListingReader.pooled.
     both_115 = [
         _law_record(115, 1, law_type="Public Law", bill_number=39),
         _law_record(115, 1, law_type="Private Law", bill_number=4641),
     ]
-    listed_115 = _list_laws(StubListingReader({115: both_115}), (115,))
+
+    def answer_115(request: httpx.Request) -> httpx.Response:
+        payload = json.dumps({"bills": both_115, "pagination": {"count": len(both_115)}}).encode()
+        return httpx.Response(200, headers={"Content-Type": "application/json"}, stream=httpx.ByteStream(payload))
+
+    budget_115 = PagedJsonBudget(max_requests=2, max_page_bytes=8 * 1024 * 1024, timeout_seconds=10.0, min_request_interval_seconds=0.0)
+    with CongressListingReader(budget=budget_115, api_key="test-key", transport=httpx.MockTransport(answer_115)) as reader_115:
+        listed_115 = _list_laws(reader_115, (115,))
     assert [plain["law_id"] for _, _, plain in listed_115] == ["115-public-1", "115-private-1"]
 
 
 def test_list_laws_journals_contract_refusal_and_fails_closed_on_incomplete_pool(tmp_path):
-    from spicy_docs.reading.paged_json import IncompleteWalkError
+    from spicy_docs.reading.paged_json import IncompleteWalkError, PagedJsonBudget
+    from spicy_docs.sources.congress.listing import CongressListingReader
 
     from spicy_regs.source_evidence import CaptureEvidence
     from spicy_regs.transforms.build_laws import _list_laws
@@ -1468,12 +1476,27 @@ def test_list_laws_journals_contract_refusal_and_fails_closed_on_incomplete_pool
         **_law_record(119, 10),
         "laws": [{"type": "Public Law", "number": "118-99"}],
     }
+    decimal_law = {
+        **_law_record(119, 11),
+        "laws": [{"type": "Public Law", "number": 119.5}],
+    }
+    page = [LAW_119_1, bad_congress_law, decimal_law]
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        payload = json.dumps({"bills": page, "pagination": {"count": len(page)}}).encode()
+        return httpx.Response(200, headers={"Content-Type": "application/json"}, stream=httpx.ByteStream(payload))
+
     evidence = CaptureEvidence(tmp_path, "laws")
-    listed = _list_laws(StubListingReader({119: [LAW_119_1, bad_congress_law]}), (119,), evidence=evidence)
+    budget = PagedJsonBudget(max_requests=2, max_page_bytes=8 * 1024 * 1024, timeout_seconds=10.0, min_request_interval_seconds=0.0)
+    with CongressListingReader(budget=budget, api_key="test-key", transport=httpx.MockTransport(answer)) as reader:
+        listed = _list_laws(reader, (119,), evidence=evidence)
     assert [plain["law_id"] for _, _, plain in listed] == ["119-public-1"]
-    (refused,) = [event for event in _journal(evidence) if event["event"] == "law-list-refused"]
-    assert (refused["congress"], refused["bill_type"], refused["bill_number"]) == (119, "hr", "10")
-    assert refused["law"] == {"type": "Public Law", "number": "118-99"}
+    refused = [event for event in _journal(evidence) if event["event"] == "law-list-refused"]
+    assert len(refused) == 2
+    assert (refused[0]["congress"], refused[0]["bill_type"], refused[0]["bill_number"]) == (119, "hr", "10")
+    assert refused[0]["law"] == {"type": "Public Law", "number": "118-99"}
+    assert (refused[1]["congress"], refused[1]["bill_type"], refused[1]["bill_number"]) == (119, "hr", "11")
+    assert refused[1]["law"] == {"type": "Public Law", "number": "119.5"}
 
     class UnsettledReader:
         def records(self, route, url, *, max_pages=100):
@@ -1517,6 +1540,18 @@ def test_table3_normalizes_legacy_page_spellings_and_preserves_nonmatching(tmp_p
                 "usc_title": "33", "usc_section": "1",
             },
             {
+                "act_key": "103-1", "stated_key": "103\u20131", "seq": "0",
+                "congress": "103d Cong.", "act_date": "Feb. 5, 1993",
+                "statutes_at_large_volume": "107 Stat.", "record_volume": "107",
+                "usc_title": "29", "usc_section": "2601",
+            },
+            {
+                "act_key": "2-1", "stated_key": "2\u20131", "seq": "0",
+                "congress": "2d Cong.", "act_date": "Jan. 1, 1792",
+                "statutes_at_large_volume": "1 Stat.", "record_volume": "1",
+                "usc_title": "1", "usc_section": "1",
+            },
+            {
                 "act_key": "119-1", "stated_key": "119-1", "seq": "0",
                 "congress": "119", "act_date": "2025-01-29",
                 "statutes_at_large_volume": "139", "record_volume": "139",
@@ -1537,6 +1572,12 @@ def test_table3_normalizes_legacy_page_spellings_and_preserves_nonmatching(tmp_p
     assert by_act["113-3"]["act_date"] == "Feb. 30, 2014"
     assert (by_act["1789-08-07:9"]["stated_key"], by_act["1789-08-07:9"]["congress"], by_act["1789-08-07:9"]["act_date"], by_act["1789-08-07:9"]["statutes_at_large_volume"]) == (
         "1789-08-07:9", "1", "1789-08-07", "1",
+    )
+    assert (by_act["103-1"]["stated_key"], by_act["103-1"]["congress"], by_act["103-1"]["act_date"], by_act["103-1"]["statutes_at_large_volume"]) == (
+        "103-1", "103", "1993-02-05", "107",
+    )
+    assert (by_act["2-1"]["stated_key"], by_act["2-1"]["congress"], by_act["2-1"]["act_date"], by_act["2-1"]["statutes_at_large_volume"]) == (
+        "2-1", "2", "1792-01-01", "1",
     )
     assert (by_act["119-1"]["stated_key"], by_act["119-1"]["congress"], by_act["119-1"]["act_date"], by_act["119-1"]["statutes_at_large_volume"]) == (
         "119-1", "119", "2025-01-29", "139",

@@ -259,7 +259,7 @@ def table3_rule() -> str:
 
 #: A public-law key as Table III states it: ``119-4`` in the bulk, ``119–4`` on a page.
 _PUBLIC_LAW_KEY = re.compile(r"(\d+)[-\u2013](\d+)")
-_TABLE3_CONGRESS_PROSE = re.compile(r"^\s*(\d+)(?:st|nd|rd|th)\s+Cong\.?\s*$", re.IGNORECASE)
+_TABLE3_CONGRESS_PROSE = re.compile(r"^\s*(\d+)(?:st|nd|rd|th|d)\s+Cong\.?\s*$", re.IGNORECASE)
 _TABLE3_VOLUME_PROSE = re.compile(r"^\s*(\d+[A-Za-z]?)\s+Stat\.?\s*$", re.IGNORECASE)
 _TABLE3_DATE_PROSE = re.compile(r"^\s*([A-Za-z]+)\.?\s+(\d{1,2}),\s+(\d{4})\s*$")
 _TABLE3_STATED_KEY = re.compile(r"^\s*(\d+)[-\u2013\u2014](\d+)\s*$")
@@ -463,6 +463,17 @@ def _newest_release_point(points: Iterable[object]) -> str | None:
     return max(parsed)[1] if parsed else None
 
 
+def _json_safe(value: Any) -> Any:
+    """Coerce decoded JSON values (including ``Decimal`` from ``load_decimal_json``) into canonical JSON types."""
+    if value is None or isinstance(value, (bool, int, str)):
+        return value
+    if isinstance(value, Mapping):
+        return {str(k): _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v) for v in value]
+    return str(value)
+
+
 def _list_laws(
     reader: ListingSource,
     congresses: tuple[int, ...],
@@ -524,7 +535,7 @@ def _list_laws(
                             congress=congress,
                             bill_type=str(record.get("type") or "").lower() or None,
                             bill_number=None if record.get("number") is None else str(record.get("number")),
-                            law=dict(law),
+                            law=_json_safe(law),
                             reason=_transport_error(error)[:500],
                         )
                     continue

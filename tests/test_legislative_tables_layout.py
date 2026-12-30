@@ -181,5 +181,6 @@ def test_as_builder_input_coalesces_batches_and_avoids_arrow_schema_duplication(
         assert pf.metadata.num_row_groups == 1
         meta = pf.metadata.metadata or {}
         assert meta[_CHECKPOINT_KEY] == encoded
-        assert len(meta[b"ARROW:schema"]) < 4_096
+        assert b"ARROW:schema" not in meta
+    assert pq.read_schema(restored).metadata == {_CHECKPOINT_KEY: encoded}
     assert custom_metadata(restored) == {_CHECKPOINT_KEY: encoded}

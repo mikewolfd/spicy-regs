@@ -927,7 +927,7 @@ def as_builder_input(
     destination.parent.mkdir(parents=True, exist_ok=True)
     staged = destination.with_name(f".{destination.name}.partial")
     try:
-        with BufferedParquetWriter(staged, schema, compression="zstd") as writer:
+        with BufferedParquetWriter(staged, schema, compression="zstd", store_schema=False) as writer:
             if metadata:
                 writer.add_key_value_metadata(metadata)
             if bill_columns := _bill_checkpoint_columns(dataset):
