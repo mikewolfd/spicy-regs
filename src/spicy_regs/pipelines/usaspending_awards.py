@@ -43,6 +43,7 @@ from spicy_regs.transforms.build_usaspending_awards import (
     ENCLAVE_FILENAME,
     ENCLAVE_SCHEMA,
     MEMBERS,
+    MIN_FISCAL_YEAR,
     SCHEMAS,
     SUBAWARDS,
     TRANSACTIONS,
@@ -50,6 +51,7 @@ from spicy_regs.transforms.build_usaspending_awards import (
     build_tables,
     build_year,
     is_all_agency,
+    max_fiscal_year,
 )
 
 FAMILY = "usaspending-awards"
@@ -91,8 +93,11 @@ def discover(
 ):
     """Walk the directory once. Preserve requested-empty cells and the literal all-year scope of deltas."""
     years, families = tuple(fiscal_years), tuple(award_families)
-    if not years or any(type(y) is not int or not 2017 <= y <= 2026 for y in years):
-        raise ValueError("Select fiscal years from 2017 through 2026")
+    upper = max_fiscal_year()
+    # Note: vendored spicy_docs.sources.usaspending_bulk._check_year currently still enforces 2017..2026;
+    # callers hitting a real UsaspendingBulkReader for FY2008-FY2016 or FY2027+ require a spicy-docs bump.
+    if not years or any(type(y) is not int or not MIN_FISCAL_YEAR <= y <= upper for y in years):
+        raise ValueError(f"Select fiscal years from {MIN_FISCAL_YEAR} through {upper}")
     if not families or not set(families) <= set(MONTHLY_AWARD_TYPES):
         raise ValueError("Select a supported USAspending award family")
     requested = None if agency_codes is None else tuple(agency_codes)

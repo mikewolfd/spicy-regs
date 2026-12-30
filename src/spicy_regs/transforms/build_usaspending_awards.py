@@ -25,7 +25,131 @@ from spicy_regs.transforms.government_source_shapes import write_duckdb_native
 MONEY = pa.decimal128(38, 2)
 TEXT = pa.string()
 DEFAULT_MAX_PART_BYTES = 300 * 1024**2
+MIN_FISCAL_YEAR = 2008
 _AGENCY_CODE_RE = re.compile(r"[0-9]{3,4}")
+_ASCII_DIGITS_RE = re.compile(r"[0-9]+")
+_US_ZIP_COUNTRIES = frozenset(
+    {"USA", "US", "UNITED STATES", "PRI", "PR", "VIR", "VI", "GUM", "GU", "ASM", "AS", "MNP", "MP"}
+)
+_US_ZIP_STATES = frozenset(
+    {
+        "AL",
+        "AK",
+        "AZ",
+        "AR",
+        "CA",
+        "CO",
+        "CT",
+        "DE",
+        "DC",
+        "FL",
+        "GA",
+        "HI",
+        "ID",
+        "IL",
+        "IN",
+        "IA",
+        "KS",
+        "KY",
+        "LA",
+        "ME",
+        "MD",
+        "MA",
+        "MI",
+        "MN",
+        "MS",
+        "MO",
+        "MT",
+        "NE",
+        "NV",
+        "NH",
+        "NJ",
+        "NM",
+        "NY",
+        "NC",
+        "ND",
+        "OH",
+        "OK",
+        "OR",
+        "PA",
+        "RI",
+        "SC",
+        "SD",
+        "TN",
+        "TX",
+        "UT",
+        "VT",
+        "VA",
+        "WA",
+        "WV",
+        "WI",
+        "WY",
+        "PR",
+        "VI",
+        "GU",
+        "AS",
+        "MP",
+        "AE",
+        "AA",
+        "AP",
+    }
+)
+
+
+def max_fiscal_year(today: date | None = None) -> int:
+    """Return the upper supported USAspending fiscal year (at least FY2027)."""
+    current = date.today() if today is None else today
+    return max(2027, current.year + 1)
+
+
+def _blank_to_none(value: str | None) -> str | None:
+    """Convert missing, empty, or whitespace-only CSV values to SQL NULL while preserving non-blank text."""
+    if value is None:
+        return None
+    return value if value.strip() else None
+
+
+def _normalize_postal_code(
+    raw_zip: str | None,
+    *,
+    country: str | None = None,
+    state: str | None = None,
+) -> str | None:
+    """Convert blank postal codes to NULL and restore stripped leading zeros for US ZIP / ZIP+4 values."""
+    value = _blank_to_none(raw_zip)
+    if value is None:
+        return None
+    stripped = value.strip()
+    country_code = (country or "").strip().upper()
+    state_code = (state or "").strip().upper()
+    if country_code:
+        is_us = country_code in _US_ZIP_COUNTRIES
+    else:
+        is_us = state_code in _US_ZIP_STATES
+    if not is_us:
+        return stripped
+    if _ASCII_DIGITS_RE.fullmatch(stripped) and not stripped.startswith("0"):
+        if len(stripped) == 4:
+            return stripped.zfill(5)
+        if len(stripped) == 3 and 501 <= int(stripped) <= 999:
+            return stripped.zfill(5)
+        if len(stripped) == 8:
+            return stripped.zfill(9)
+        if len(stripped) == 7 and 501 <= int(stripped[:3]) <= 999:
+            return stripped.zfill(9)
+    elif "-" in stripped:
+        left, sep, right = stripped.partition("-")
+        if (
+            _ASCII_DIGITS_RE.fullmatch(left)
+            and _ASCII_DIGITS_RE.fullmatch(right)
+            and not left.startswith("0")
+            and len(right) == 4
+            and (len(left) == 4 or (len(left) == 3 and 501 <= int(left) <= 999))
+        ):
+            return f"{left.zfill(5)}{sep}{right}"
+    return stripped
+
+
 _TRANSACTIONS_LAYOUT = TableLayoutPolicy(
     32_768,
     ("raw_cells_json", "transaction_key", "award_key"),
@@ -236,8 +360,7 @@ def _prefer_unredacted_name(raw: Mapping[str, str]) -> str | None:
 def _is_individual_recipient(raw: Mapping[str, str], *, assistance: bool) -> bool:
     """Fail-closed screen identifying individual-person recipients and publisher PII redactions."""
     if any(
-        REDACTED_RECIPIENT_NAME in (raw.get(field) or "").upper()
-        for field in ("recipient_name", "recipient_name_raw")
+        REDACTED_RECIPIENT_NAME in (raw.get(field) or "").upper() for field in ("recipient_name", "recipient_name_raw")
     ):
         return True
     if not assistance:
@@ -406,7 +529,8 @@ def _transaction(raw, base, *, enclave_writer: EnclaveParquetWriter | None = Non
     else:
         code = _contract_type(raw)
         obligation_required = raw["award_or_idv_flag"] == "AWARD"
-    if raw.get("correction_delete_indicator_code", "") not in {"", "C"}:
+    correction_code = _blank_to_none(raw.get("correction_delete_indicator_code"))
+    if correction_code not in {None, "C"}:
         raise ValueError("A deleted or unknown correction code requires reconciliation before full-snapshot use")
     if assistance and raw["record_type_code"] == "1":
         # Aggregate assistance has a URI instead of a FAIN. Never present it as an individual award.
@@ -466,19 +590,28 @@ def _transaction(raw, base, *, enclave_writer: EnclaveParquetWriter | None = Non
             raw["total_obligated_amount" if assistance else "total_dollars_obligated"]
         ),
         "publisher_overall_award_outlayed_amount": money(raw["total_outlayed_amount_for_overall_award"]),
-        **{column: raw.get(column) for column, _ in PRIME_IDS},
-        "recipient_uei": raw["recipient_uei"],
-        "recipient_name": REDACTED_RECIPIENT_NAME if is_individual else raw["recipient_name"],
-        "recipient_state_code": raw["recipient_state_code"],
-        "recipient_zip": None if is_individual else raw_zip,
-        "place_of_performance_state_name": raw["primary_place_of_performance_state_name"],
-        "place_of_performance_cd": raw.get("prime_award_transaction_place_of_performance_cd_current"),
-        "funding_agency_code": raw["funding_agency_code"],
-        "naics_code": raw.get("naics_code"),
+        **{column: _blank_to_none(raw.get(column)) for column, _ in PRIME_IDS},
+        "recipient_uei": _blank_to_none(raw["recipient_uei"]),
+        "recipient_name": REDACTED_RECIPIENT_NAME if is_individual else _blank_to_none(raw["recipient_name"]),
+        "recipient_state_code": _blank_to_none(raw["recipient_state_code"]),
+        "recipient_zip": (
+            None
+            if is_individual
+            else _normalize_postal_code(
+                raw_zip,
+                country=_blank_to_none(raw.get("recipient_country_code"))
+                or _blank_to_none(raw.get("recipient_country_name")),
+                state=raw.get("recipient_state_code"),
+            )
+        ),
+        "place_of_performance_state_name": _blank_to_none(raw["primary_place_of_performance_state_name"]),
+        "place_of_performance_cd": _blank_to_none(raw.get("prime_award_transaction_place_of_performance_cd_current")),
+        "funding_agency_code": _blank_to_none(raw["funding_agency_code"]),
+        "naics_code": _blank_to_none(raw.get("naics_code")),
         "award_type_code": code,
-        "modification_number": raw["modification_number"],
-        "last_modified_date": raw["last_modified_date"],
-        "correction_delete_indicator_code": raw.get("correction_delete_indicator_code"),
+        "modification_number": _blank_to_none(raw["modification_number"]),
+        "last_modified_date": _blank_to_none(raw["last_modified_date"]),
+        "correction_delete_indicator_code": correction_code,
         # Avoid copying unreviewed fields (including personal details) into every query row.
         "raw_cells_json": json.dumps(raw_cells, ensure_ascii=False, separators=(",", ":")),
     }
@@ -519,18 +652,27 @@ def _subaward(raw, base, *, enclave_writer: EnclaveParquetWriter | None = None):
         **base,
         "awarding_agency_code": awarding_agency_code,
         "parent_award_key": raw["prime_award_unique_key"],
-        "prime_award_piid": raw.get("prime_award_piid"),
-        "prime_award_fain": raw.get("prime_award_fain"),
-        "prime_awardee_uei": raw.get("prime_awardee_uei"),
-        "funding_agency_code": raw.get("prime_award_funding_agency_code"),
-        "prime_award_naics_code": raw.get("prime_award_naics_code"),
-        "subaward_sam_report_id": raw["subaward_sam_report_id"],
-        "subaward_number": raw["subaward_number"],
+        "prime_award_piid": _blank_to_none(raw.get("prime_award_piid")),
+        "prime_award_fain": _blank_to_none(raw.get("prime_award_fain")),
+        "prime_awardee_uei": _blank_to_none(raw.get("prime_awardee_uei")),
+        "funding_agency_code": _blank_to_none(raw.get("prime_award_funding_agency_code")),
+        "prime_award_naics_code": _blank_to_none(raw.get("prime_award_naics_code")),
+        "subaward_sam_report_id": _blank_to_none(raw["subaward_sam_report_id"]),
+        "subaward_number": _blank_to_none(raw["subaward_number"]),
         "subaward_action_date": action_date,
         "subaward_amount": amount,
-        "subawardee_uei": raw.get("subawardee_uei"),
-        "subawardee_zip": None if is_individual else raw.get("subawardee_zip_code"),
-        "place_of_performance_cd": raw.get("subaward_place_of_performance_cd_current"),
+        "subawardee_uei": _blank_to_none(raw.get("subawardee_uei")),
+        "subawardee_zip": (
+            None
+            if is_individual
+            else _normalize_postal_code(
+                raw.get("subawardee_zip_code"),
+                country=_blank_to_none(raw.get("subawardee_country_code"))
+                or _blank_to_none(raw.get("subawardee_country_name")),
+                state=raw.get("subawardee_state_code"),
+            )
+        ),
+        "place_of_performance_cd": _blank_to_none(raw.get("subaward_place_of_performance_cd_current")),
     }
 
 
@@ -678,12 +820,26 @@ def _summarize(
             f"SELECT 1 FROM actions GROUP BY archive_sha256, award_key HAVING {conflicts} LIMIT 1"
         ).fetchone():
             raise ValueError("Award-wide totals or identifiers disagree across transactions")
-        # Never attribute the whole award to one of several funding agencies, districts, or contract snapshots.
-        stable_columns = [("publisher_overall_award_obligated_amount", MONEY)] + JOINS
-        stable = ", ".join(
-            f"CASE WHEN count({c}) = count(*) AND min({c}) = max({c}) THEN min({c}) END AS {c}"
-            for c, _ in stable_columns
-        )
+        # Never attribute the whole award to one of several conflicting funding agencies, districts, or contract snapshots.
+        # Missing join attributes (NULL) do not conflict with a single distinct reported value across sibling rows;
+        # keep strict full-presence agreement on publisher_overall_award_obligated_amount and keep recipient_zip NULL
+        # whenever any sibling transaction was redacted as an individual recipient (fail-closed PII guard).
+        stable_exprs = [
+            (
+                "CASE WHEN count(publisher_overall_award_obligated_amount) = count(*) "
+                "AND min(publisher_overall_award_obligated_amount) = max(publisher_overall_award_obligated_amount) "
+                "THEN min(publisher_overall_award_obligated_amount) END AS publisher_overall_award_obligated_amount"
+            )
+        ]
+        for c, _ in JOINS:
+            if c == "recipient_zip":
+                stable_exprs.append(
+                    f"CASE WHEN coalesce(bool_or(recipient_name = '{REDACTED_RECIPIENT_NAME}'), FALSE) THEN NULL "
+                    f"WHEN count({c}) > 0 AND min({c}) = max({c}) THEN min({c}) END AS {c}"
+                )
+            else:
+                stable_exprs.append(f"CASE WHEN count({c}) > 0 AND min({c}) = max({c}) THEN min({c}) END AS {c}")
+        stable = ", ".join(stable_exprs)
         common_constants = [item for item in COMMON if item[0] != "awarding_agency_code"]
         constants = ", ".join(f"min({c}) AS {c}" for c, _ in common_constants + strict_columns)
         # Count every action. SUM includes reported zeros and stays NULL when no action reports an amount.
@@ -717,8 +873,9 @@ def _base(archive, selection):
     if archive.sha256 != selection["archive"]["sha256"] or archive.award_family != selection["award_family"]:
         raise ValueError("Archive differs from the selected identity or award family")
     year = selection["fiscal_year"]
-    if type(year) is not int or not 2017 <= year <= 2026:
-        raise ValueError("Select a fiscal year from 2017 through 2026")
+    upper = max_fiscal_year()
+    if type(year) is not int or not MIN_FISCAL_YEAR <= year <= upper:
+        raise ValueError(f"Select a fiscal year from {MIN_FISCAL_YEAR} through {upper}")
     code = "all" if is_all_agency(selection["agency_code"]) else selection["agency_code"]
     if (selection["agency_id"] == "all") != (code == "all"):
         raise ValueError("All-agency ID and code must agree")

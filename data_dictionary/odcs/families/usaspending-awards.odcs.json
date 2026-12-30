@@ -577,6 +577,61 @@
       ],
       "relationships": [
         {
+          "id": "fk-usaspending_awards-recipient_uei-to-sam_entities-uei",
+          "type": "foreignKey",
+          "from": "usaspending_awards.recipient_uei",
+          "to": "sam_entities.uei",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 52989
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 5948
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 88.775
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "sam-entities"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "nonempty"
+                ],
+                "parent_transforms": [
+                  "nonempty"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "USAspending award summaries matched to active SAM entity registrations by recipient_uei. Multiple award or SAM rows can share a UEI (max multiplicity 82 on 2026-12-30), and blank UEIs are treated as missing. Measured 2026-12-30: 47,041 of 52,989 (88.7750%); receipt docs/evidence/join-usaspending-open-payments-2026-12-30.json."
+            }
+          ]
+        },
+        {
           "id": "fk-usaspending_awards-archive_sha256-to-usaspending_archive_members-archive_sha256",
           "type": "foreignKey",
           "from": "usaspending_awards.archive_sha256",
@@ -1001,38 +1056,96 @@
       ],
       "relationships": [
         {
-          "id": "fk-usaspending_subawards-parent_award_key_awarding_agency_code_fiscal_year-to-usaspending_awards-award_key_awarding_agency_code_fiscal_year",
+          "id": "fk-usaspending_subawards-subawardee_uei-to-sam_entities-uei",
+          "type": "foreignKey",
+          "from": "usaspending_subawards.subawardee_uei",
+          "to": "sam_entities.uei",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 7120
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 895
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 87.4297
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "sam-entities"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "nonempty"
+                ],
+                "parent_transforms": [
+                  "nonempty"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "USAspending first-tier subawards matched to active SAM entity registrations by subawardee_uei. Multiple subaward or SAM rows can share a UEI (max multiplicity 82 on 2026-12-30), and blank UEIs are treated as missing. Measured 2026-12-30: 6,225 of 7,120 (87.4298%); receipt docs/evidence/join-usaspending-open-payments-2026-12-30.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-usaspending_subawards-parent_award_key_awarding_agency_code-to-usaspending_awards-award_key_awarding_agency_code",
           "type": "foreignKey",
           "from": [
             "usaspending_subawards.parent_award_key",
-            "usaspending_subawards.awarding_agency_code",
-            "usaspending_subawards.fiscal_year"
+            "usaspending_subawards.awarding_agency_code"
           ],
           "to": [
             "usaspending_awards.award_key",
-            "usaspending_awards.awarding_agency_code",
-            "usaspending_awards.fiscal_year"
+            "usaspending_awards.awarding_agency_code"
           ],
           "customProperties": [
             {
               "vendor": "spicy-regs",
               "property": "joinKind",
-              "value": "unmeasured"
+              "value": "scope"
             },
             {
               "vendor": "spicy-regs",
               "property": "expectedCardinality",
-              "value": "one"
+              "value": "many"
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineKeys",
-              "value": 0
+              "value": 938
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineMissing",
-              "value": 0
+              "value": 146
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 84.4349
             },
             {
               "vendor": "spicy-regs",
@@ -1042,7 +1155,7 @@
             {
               "vendor": "spicy-regs",
               "property": "reason",
-              "value": "A first-tier report can link to a prime with activity in the same fiscal year. The prime may have activity only in other years. Never sum prime amounts after a detail join."
+              "value": "Link first-tier subawards to prime award summaries across fiscal years on (parent_award_key, awarding_agency_code) so subawards reach primes whose activity occurred in an earlier year. A prime award can appear in multiple fiscal-year archives, so this join can fan out (max multiplicity 2 on 2026-12-30); never sum prime amounts after a detail join. Measured 2026-12-30: 792 of 938 (84.4350%); receipt docs/evidence/join-usaspending-open-payments-2026-12-30.json."
             }
           ]
         }
@@ -1821,7 +1934,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "59ab7c3f204ed4cfec99ff5ed632d4ec0e088ad33344b474b82972a6fe2ccc37"
+      "value": "5e046580bb7208ed3d67da0d19a76534a98dfeffe93348bcdbda97a577d6164e"
     }
   ]
 }

@@ -1,0 +1,179 @@
+{
+ "base": "https://data.spicygov.ai",
+ "changed_since": null,
+ "mode": "full",
+ "bounded_rows": 0,
+ "workers": 1,
+ "elapsed_seconds": 8.64,
+ "bounded_joins": 0,
+ "full_joins": 4,
+ "selected": [
+  "usaspending_subawards.parent_award_key+awarding_agency_code -> usaspending_awards.award_key+awarding_agency_code",
+  "usaspending_awards.recipient_uei -> sam_entities.uei",
+  "usaspending_subawards.subawardee_uei -> sam_entities.uei",
+  "cms_open_payments_summaries.native_id -> hospital_cost_reports.ccn"
+ ],
+ "removed": [],
+ "results": [
+  {
+   "join": "usaspending_subawards.parent_award_key+awarding_agency_code -> usaspending_awards.award_key+awarding_agency_code",
+   "kind": "unmeasured",
+   "floor_pct": null,
+   "baseline_keys": 0,
+   "baseline_missing": 0,
+   "status": "UNBASELINED",
+   "keys": 938,
+   "missing": 146,
+   "resolved_pct": 84.435,
+   "examples": [
+    "ASST_NON_4240DRCA00000001_070|070",
+    "ASST_NON_4241DRSCP00000001_070|070",
+    "ASST_NON_4241DRSCP00000005_070|070"
+   ],
+   "child_input_rows": 17194,
+   "child_nonnull_rows": 17194,
+   "parent_input_rows": 1429862,
+   "parent_distinct_keys": 1340749,
+   "parent_duplicate_keys": 89113,
+   "max_parent_multiplicity": 2,
+   "max_matched_parent_multiplicity": 2,
+   "inner_join_rows": 28687,
+   "left_join_nonnull_rows": 29745,
+   "child_urls": [
+    "https://data.spicygov.ai/generations/usaspending-awards/d39b1d82b0ebf98ad6c4996cb6398c9cd87dc19eda4a68331a5ce8ec05ef45e7/usaspending_subawards/fiscal_year=2025/part-000000.parquet",
+    "https://data.spicygov.ai/generations/usaspending-awards/d39b1d82b0ebf98ad6c4996cb6398c9cd87dc19eda4a68331a5ce8ec05ef45e7/usaspending_subawards/fiscal_year=2026/part-000000.parquet"
+   ],
+   "parent_urls": [
+    "https://data.spicygov.ai/generations/usaspending-awards/d39b1d82b0ebf98ad6c4996cb6398c9cd87dc19eda4a68331a5ce8ec05ef45e7/usaspending_awards/fiscal_year=2025/part-000000.parquet",
+    "https://data.spicygov.ai/generations/usaspending-awards/d39b1d82b0ebf98ad6c4996cb6398c9cd87dc19eda4a68331a5ce8ec05ef45e7/usaspending_awards/fiscal_year=2026/part-000000.parquet"
+   ],
+   "expected_cardinality": "many",
+   "scope": "full_selected_inputs",
+   "sql": "\n        WITH c0 AS (SELECT \"parent_award_key\" AS k0, \"awarding_agency_code\" AS k1, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/usaspending-awards/d39b1d82b0ebf98ad6c4996cb6398c9cd87dc19eda4a68331a5ce8ec05ef45e7/usaspending_subawards/fiscal_year=2025/part-000000.parquet', 'https://data.spicygov.ai/generations/usaspending-awards/d39b1d82b0ebf98ad6c4996cb6398c9cd87dc19eda4a68331a5ce8ec05ef45e7/usaspending_subawards/fiscal_year=2026/part-000000.parquet'], hive_partitioning = false) GROUP BY 1, 2), p0 AS (SELECT \"award_key\" AS k0, \"awarding_agency_code\" AS k1, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/usaspending-awards/d39b1d82b0ebf98ad6c4996cb6398c9cd87dc19eda4a68331a5ce8ec05ef45e7/usaspending_awards/fiscal_year=2025/part-000000.parquet', 'https://data.spicygov.ai/generations/usaspending-awards/d39b1d82b0ebf98ad6c4996cb6398c9cd87dc19eda4a68331a5ce8ec05ef45e7/usaspending_awards/fiscal_year=2026/part-000000.parquet'], hive_partitioning = false) GROUP BY 1, 2),\n             c AS (SELECT k0, k1, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL AND k1 IS NOT NULL),\n             p AS (SELECT k0, k1, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL AND k1 IS NOT NULL),\n             j AS (SELECT k0, k1, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0, k1))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0, k1), row(k0, k1), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j"
+  },
+  {
+   "join": "usaspending_awards.recipient_uei -> sam_entities.uei",
+   "kind": "unmeasured",
+   "floor_pct": null,
+   "baseline_keys": 0,
+   "baseline_missing": 0,
+   "status": "UNBASELINED",
+   "keys": 52989,
+   "missing": 5948,
+   "resolved_pct": 88.775,
+   "examples": [
+    "C113JMW3WGS7",
+    "C114HTL5ADV7",
+    "C117W2NX6Y85"
+   ],
+   "child_input_rows": 1429862,
+   "child_nonnull_rows": 570176,
+   "parent_input_rows": 796614,
+   "parent_distinct_keys": 790912,
+   "parent_duplicate_keys": 4702,
+   "max_parent_multiplicity": 82,
+   "max_matched_parent_multiplicity": 82,
+   "inner_join_rows": 572800,
+   "left_join_nonnull_rows": 606739,
+   "child_urls": [
+    "https://data.spicygov.ai/generations/usaspending-awards/d39b1d82b0ebf98ad6c4996cb6398c9cd87dc19eda4a68331a5ce8ec05ef45e7/usaspending_awards/fiscal_year=2025/part-000000.parquet",
+    "https://data.spicygov.ai/generations/usaspending-awards/d39b1d82b0ebf98ad6c4996cb6398c9cd87dc19eda4a68331a5ce8ec05ef45e7/usaspending_awards/fiscal_year=2026/part-000000.parquet"
+   ],
+   "parent_urls": [
+    "https://data.spicygov.ai/generations/sam-entities/cefabb0dcf8dcc2b3b8ba929a3d3bb7dac0b18fd62a3c4bcd5552cdce18b9b82/sam_entities.parquet"
+   ],
+   "expected_cardinality": "many",
+   "normalization": {
+    "child_transforms": [
+     "nonempty"
+    ],
+    "parent_transforms": [
+     "nonempty"
+    ]
+   },
+   "scope": "full_selected_inputs",
+   "sql": "\n        WITH c0 AS (SELECT NULLIF(TRIM(CAST(\"recipient_uei\" AS VARCHAR), E' \\t\\r\\n'), '') AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/usaspending-awards/d39b1d82b0ebf98ad6c4996cb6398c9cd87dc19eda4a68331a5ce8ec05ef45e7/usaspending_awards/fiscal_year=2025/part-000000.parquet', 'https://data.spicygov.ai/generations/usaspending-awards/d39b1d82b0ebf98ad6c4996cb6398c9cd87dc19eda4a68331a5ce8ec05ef45e7/usaspending_awards/fiscal_year=2026/part-000000.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT NULLIF(TRIM(CAST(\"uei\" AS VARCHAR), E' \\t\\r\\n'), '') AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/sam-entities/cefabb0dcf8dcc2b3b8ba929a3d3bb7dac0b18fd62a3c4bcd5552cdce18b9b82/sam_entities.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j"
+  },
+  {
+   "join": "usaspending_subawards.subawardee_uei -> sam_entities.uei",
+   "kind": "unmeasured",
+   "floor_pct": null,
+   "baseline_keys": 0,
+   "baseline_missing": 0,
+   "status": "UNBASELINED",
+   "keys": 7120,
+   "missing": 895,
+   "resolved_pct": 87.4298,
+   "examples": [
+    "C19JUK77WS23",
+    "C1E3N8PAJ3Q3",
+    "C2C6UM9HEAL1"
+   ],
+   "child_input_rows": 17194,
+   "child_nonnull_rows": 17194,
+   "parent_input_rows": 796614,
+   "parent_distinct_keys": 790912,
+   "parent_duplicate_keys": 4702,
+   "max_parent_multiplicity": 82,
+   "max_matched_parent_multiplicity": 73,
+   "inner_join_rows": 17697,
+   "left_join_nonnull_rows": 19153,
+   "child_urls": [
+    "https://data.spicygov.ai/generations/usaspending-awards/d39b1d82b0ebf98ad6c4996cb6398c9cd87dc19eda4a68331a5ce8ec05ef45e7/usaspending_subawards/fiscal_year=2025/part-000000.parquet",
+    "https://data.spicygov.ai/generations/usaspending-awards/d39b1d82b0ebf98ad6c4996cb6398c9cd87dc19eda4a68331a5ce8ec05ef45e7/usaspending_subawards/fiscal_year=2026/part-000000.parquet"
+   ],
+   "parent_urls": [
+    "https://data.spicygov.ai/generations/sam-entities/cefabb0dcf8dcc2b3b8ba929a3d3bb7dac0b18fd62a3c4bcd5552cdce18b9b82/sam_entities.parquet"
+   ],
+   "expected_cardinality": "many",
+   "normalization": {
+    "child_transforms": [
+     "nonempty"
+    ],
+    "parent_transforms": [
+     "nonempty"
+    ]
+   },
+   "scope": "full_selected_inputs",
+   "sql": "\n        WITH c0 AS (SELECT NULLIF(TRIM(CAST(\"subawardee_uei\" AS VARCHAR), E' \\t\\r\\n'), '') AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/usaspending-awards/d39b1d82b0ebf98ad6c4996cb6398c9cd87dc19eda4a68331a5ce8ec05ef45e7/usaspending_subawards/fiscal_year=2025/part-000000.parquet', 'https://data.spicygov.ai/generations/usaspending-awards/d39b1d82b0ebf98ad6c4996cb6398c9cd87dc19eda4a68331a5ce8ec05ef45e7/usaspending_subawards/fiscal_year=2026/part-000000.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT NULLIF(TRIM(CAST(\"uei\" AS VARCHAR), E' \\t\\r\\n'), '') AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/sam-entities/cefabb0dcf8dcc2b3b8ba929a3d3bb7dac0b18fd62a3c4bcd5552cdce18b9b82/sam_entities.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j"
+  },
+  {
+   "join": "cms_open_payments_summaries.native_id -> hospital_cost_reports.ccn",
+   "kind": "scope",
+   "floor_pct": 35.1955,
+   "baseline_keys": 1432,
+   "baseline_missing": 928,
+   "status": "OK",
+   "keys": 1308,
+   "missing": 804,
+   "resolved_pct": 38.5321,
+   "examples": [
+    "010001",
+    "010018",
+    "010029"
+   ],
+   "child_input_rows": 1308,
+   "child_nonnull_rows": 1308,
+   "parent_input_rows": 2325,
+   "parent_distinct_keys": 2324,
+   "parent_duplicate_keys": 1,
+   "max_parent_multiplicity": 2,
+   "max_matched_parent_multiplicity": 1,
+   "inner_join_rows": 504,
+   "left_join_nonnull_rows": 1308,
+   "child_urls": [
+    "https://data.spicygov.ai/generations/cms-open-payments/a9a5d672209dce0cdd30758d269849afcbb91b8e3234caf3d562c9a4bae65c14/cms_open_payments_summaries.parquet"
+   ],
+   "parent_urls": [
+    "https://data.spicygov.ai/generations/hospital-cost-reports/9eb2e6052297f787879b2f770aa00935656e444f5ce49d8a35a92e44bf41a2da/hospital_cost_reports.parquet"
+   ],
+   "expected_cardinality": "many",
+   "child_filter": {
+    "aggregation_level": "hospitals",
+    "recipient_type": "Covered Recipient Teaching Hospital"
+   },
+   "scope": "full_selected_inputs",
+   "sql": "\n        WITH c0 AS (SELECT \"native_id\" AS k0, count(*) FILTER (WHERE \"aggregation_level\" = 'hospitals' AND \"recipient_type\" = 'Covered Recipient Teaching Hospital') AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/cms-open-payments/a9a5d672209dce0cdd30758d269849afcbb91b8e3234caf3d562c9a4bae65c14/cms_open_payments_summaries.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"ccn\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/hospital-cost-reports/9eb2e6052297f787879b2f770aa00935656e444f5ce49d8a35a92e44bf41a2da/hospital_cost_reports.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j"
+  }
+ ]
+}

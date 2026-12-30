@@ -6,7 +6,7 @@
   "scope": "all",
   "source_digests": {
     "table_metadata_sha256": "a59522d27a6bb87c308f2387d07cc08491c53ce0217b1e51e6a62f7e91c47a62",
-    "table_joins_sha256": "59ab7c3f204ed4cfec99ff5ed632d4ec0e088ad33344b474b82972a6fe2ccc37"
+    "table_joins_sha256": "5e046580bb7208ed3d67da0d19a76534a98dfeffe93348bcdbda97a577d6164e"
   },
   "pilot_families": [
     "amendments",
@@ -155,7 +155,7 @@
     "accountability-wave-b1": {
       "family": "accountability-wave-b1",
       "path": "families/accountability-wave-b1.odcs.json",
-      "sha256": "a1efa9cb3df434f4f2f31ef52e59bd537fe748092e797fd432bcc287f948044a",
+      "sha256": "7e29f6cd0a087217d2a9e18fbaf3d69aa9c175eabcf7bf97ca5747eef76b7cdf",
       "contract_id": "urn:spicy-regs:odcs:family:accountability-wave-b1",
       "domain": "spicygov",
       "secondary_domains": [
@@ -182,7 +182,7 @@
     "administration-policy": {
       "family": "administration-policy",
       "path": "families/administration-policy.odcs.json",
-      "sha256": "ba9ec9f88c64c21e7b9749b0b52ef3f6a29e13a9b40e9a12689397e204c0d042",
+      "sha256": "37b5005c490fccb28c52a2876cb36ca973841721d98b7bfd0b063a2ddef2b648",
       "contract_id": "urn:spicy-regs:odcs:family:administration-policy",
       "domain": "spicygov",
       "secondary_domains": [
@@ -201,7 +201,7 @@
     "agency-monthly-volume": {
       "family": "agency-monthly-volume",
       "path": "families/agency-monthly-volume.odcs.json",
-      "sha256": "ae6abbaaceb2341e58f33b39bdc848b9c730b97d1b73288f0d03abe5cdb88119",
+      "sha256": "8f612b4e330b2fd7adf4a8ac95fc96a869b8fda44c44999c4dd8c4ad0a6e341b",
       "contract_id": "urn:spicy-regs:odcs:family:agency-monthly-volume",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -217,7 +217,7 @@
     "agency-stats": {
       "family": "agency-stats",
       "path": "families/agency-stats.odcs.json",
-      "sha256": "dc7c7f59154da6ca7abc0914a2d669f3b6c92bef5ec22409f699c0894d047792",
+      "sha256": "7a8d0899164ae9ccc7dab0945bd2cf5b4883a03a3d888e80007df7f1142aa349",
       "contract_id": "urn:spicy-regs:odcs:family:agency-stats",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -233,7 +233,7 @@
     "amendment-cosponsors": {
       "family": "amendment-cosponsors",
       "path": "families/amendment-cosponsors.odcs.json",
-      "sha256": "2b0130db5887903238379c1e89fa511fa5fca81c4b236f608e16b95522a8b4c5",
+      "sha256": "df789e1b2d12b0f465c88601bd959a1b16854c5ed6109bf9aa38fc0e631f9724",
       "contract_id": "urn:spicy-regs:odcs:family:amendment-cosponsors",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -251,7 +251,7 @@
     "amendments": {
       "family": "amendments",
       "path": "families/amendments.odcs.json",
-      "sha256": "29ed95c44372989a5552eec9a9f8f59609890f497c1df3cd6cf4764aeaa2c6a3",
+      "sha256": "ff959fe3bc407149a06a1d17d3187d765684d249fc94a55ff24fc05c1a1d7d4e",
       "contract_id": "urn:spicy-regs:odcs:family:amendments",
       "domain": "spicycongress",
       "secondary_domains": [],
@@ -267,7 +267,7 @@
     "bill-family": {
       "family": "bill-family",
       "path": "families/bill-family.odcs.json",
-      "sha256": "9523a62322e66596333c557017f42504ed7532f6d40ce1fc82a142378cd77baf",
+      "sha256": "637c512a88e98b0f55673d903b9069533856f13af9c673078446037327cd1c05",
       "contract_id": "urn:spicy-regs:odcs:family:bill-family",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -304,7 +304,7 @@
     "bill-subjects": {
       "family": "bill-subjects",
       "path": "families/bill-subjects.odcs.json",
-      "sha256": "be4564b3045650c0f3dc91c929461f6f7407e28fc6b4398aa1b92482a8c2540e",
+      "sha256": "f517d1dda77aa126fe2d9c908529f6da5239f9ea120e4a77500574ec29871b01",
       "contract_id": "urn:spicy-regs:odcs:family:bill-subjects",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -322,7 +322,7 @@
     "cbo-data": {
       "family": "cbo-data",
       "path": "families/cbo-data.odcs.json",
-      "sha256": "2c7deae2e422d75eaf49b018d581073bbc6f296963e3c9a9bcd51fe081c8142e",
+      "sha256": "a02efd2b6bab6f4f9628f8f987216ad22b1c74fd76d481ce1ae313a4fdd4d3e8",
       "contract_id": "urn:spicy-regs:odcs:family:cbo-data",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -353,7 +353,7 @@
     "cbo-eval-projections": {
       "family": "cbo-eval-projections",
       "path": "families/cbo-eval-projections.odcs.json",
-      "sha256": "782c05d6f1c48001ed2dc0a32aed30fa565ce82dea20cc64b873c08195784ba2",
+      "sha256": "3936623fd5bb69d349700fa423d3c13006628a0ef4723a6a0543695236915bbb",
       "contract_id": "urn:spicy-regs:odcs:family:cbo-eval-projections",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -375,7 +375,7 @@
     "census-acs": {
       "family": "census-acs",
       "path": "families/census-acs.odcs.json",
-      "sha256": "ac1733a8439b68b229b2257274510f44b83fd3be0f220a11e8227f1af4874835",
+      "sha256": "30557065c1097dfa7067df39991c350a1422cfa3bf92cf65274977946e349902",
       "contract_id": "urn:spicy-regs:odcs:family:census-acs",
       "domain": "RefSpec",
       "secondary_domains": [
@@ -394,7 +394,7 @@
     "cfr-sections": {
       "family": "cfr-sections",
       "path": "families/cfr-sections.odcs.json",
-      "sha256": "3b8231fcac95ab874e8e6ae58307577c210802673632ef54fc50e7b1dfbfb51a",
+      "sha256": "4477892518a6b7a86d1286188f8e4d6667fdf1e633338ec51db094dee8c20f60",
       "contract_id": "urn:spicy-regs:odcs:family:cfr-sections",
       "domain": "RefSpec",
       "secondary_domains": [
@@ -412,7 +412,7 @@
     "cisa-dotgov": {
       "family": "cisa-dotgov",
       "path": "families/cisa-dotgov.odcs.json",
-      "sha256": "11e396ee3e43a91df3ecf9d5122b55a8402135753683ee8bc8fbf090301503d6",
+      "sha256": "ec754d57fbf8e1defeeb061f8b7ff5c12f86b9ed3a42c210bfecfa3baef7cbb1",
       "contract_id": "urn:spicy-regs:odcs:family:cisa-dotgov",
       "domain": "SpicyEntities",
       "secondary_domains": [
@@ -430,7 +430,7 @@
     "cms-medicaid": {
       "family": "cms-medicaid",
       "path": "families/cms-medicaid.odcs.json",
-      "sha256": "9755ebf3b2175fbc014da4a5029bc09003de7e61fd0449a885900b366b89778a",
+      "sha256": "82044ff7e118db4640a76cf1c53baaf58ca2bb279e2220609db138633bf202ee",
       "contract_id": "urn:spicy-regs:odcs:family:cms-medicaid",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -446,7 +446,7 @@
     "cms-medicare-provider": {
       "family": "cms-medicare-provider",
       "path": "families/cms-medicare-provider.odcs.json",
-      "sha256": "2ee844baf4aa9b4deb9a403f3759964a7d456df1fe5ca0d18a57c6e2ef1ba291",
+      "sha256": "57fedac265e6d6119bd1b5bd0518221316c383b1f2e9ce64ee496b10d81cc668",
       "contract_id": "urn:spicy-regs:odcs:family:cms-medicare-provider",
       "domain": "spicygov",
       "secondary_domains": [
@@ -464,7 +464,7 @@
     "cms-open-payments": {
       "family": "cms-open-payments",
       "path": "families/cms-open-payments.odcs.json",
-      "sha256": "870033b7ba00fb4bee831ddde44c45802b8fb79fca8b97189dedf04a1103e1ff",
+      "sha256": "b476852936d26067168b2a0069cdd17151fa063e06433b9f01de980ccaf91f2e",
       "contract_id": "urn:spicy-regs:odcs:family:cms-open-payments",
       "domain": "spicygov",
       "secondary_domains": [
@@ -482,7 +482,7 @@
     "cms-ownership": {
       "family": "cms-ownership",
       "path": "families/cms-ownership.odcs.json",
-      "sha256": "5474198697d49e8ed635a5339b54ca5838342614c4b77b73262f7447e6946375",
+      "sha256": "80a2c73ebbd855bbc4e382928dc3c7ca019bac9797a0d6cd3d08cda9b5755222",
       "contract_id": "urn:spicy-regs:odcs:family:cms-ownership",
       "domain": "spicygov",
       "secondary_domains": [
@@ -503,7 +503,7 @@
     "cms-part-b": {
       "family": "cms-part-b",
       "path": "families/cms-part-b.odcs.json",
-      "sha256": "f29f7895b552b51195c1b3f56f24637317af8998ddc3be160f688f3119b398ba",
+      "sha256": "2c912276c9d0353d1ee942516bdf53b8f733ebe30cddeb4a8d8a70c9dc59a63f",
       "contract_id": "urn:spicy-regs:odcs:family:cms-part-b",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -519,7 +519,7 @@
     "cms-part-b-associations": {
       "family": "cms-part-b-associations",
       "path": "families/cms-part-b-associations.odcs.json",
-      "sha256": "7208cf4fcd32e200208a1abe7762407908efea40fef8a8af85198b8b592473dc",
+      "sha256": "dc5ccca0c9e4ab056b6464fdafd8f9f5d8bbeae2fc2f3815f7c0a1ae32632f73",
       "contract_id": "urn:spicy-regs:odcs:family:cms-part-b-associations",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -536,7 +536,7 @@
     "cms-part-d": {
       "family": "cms-part-d",
       "path": "families/cms-part-d.odcs.json",
-      "sha256": "6f3020faeed6bb42f6f369bef52946b1a46dca92632403960cdd6f62ec12aee2",
+      "sha256": "251a868e797fb656c133554547fb87d22d3cd213bb10b2e08f9d52088eb66a71",
       "contract_id": "urn:spicy-regs:odcs:family:cms-part-d",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -552,7 +552,7 @@
     "comment-attributes": {
       "family": "comment-attributes",
       "path": "families/comment-attributes.odcs.json",
-      "sha256": "ad4f233846a7c5e795917401af22eb2d23e5f940d14e965252683969e9682b0f",
+      "sha256": "6da66109d1f9810b4d1a2eef8bddfee27001c53a114cdaae01c2d35d4e886b35",
       "contract_id": "urn:spicy-regs:odcs:family:comment-attributes",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -568,7 +568,7 @@
     "comments": {
       "family": "comments",
       "path": "families/comments.odcs.json",
-      "sha256": "5a2e95c0dbc0c55807cf0c07c0d697760d692c1354d9f322838029db345bd9b7",
+      "sha256": "bf321cb337f90583c97595691d5d8ccd6f5b6b62a610982385cb01341ec5b9d8",
       "contract_id": "urn:spicy-regs:odcs:family:comments",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -586,7 +586,7 @@
     "committee-meetings": {
       "family": "committee-meetings",
       "path": "families/committee-meetings.odcs.json",
-      "sha256": "744a9eec065ff6c508a90d9016d6a733e6d6d1402814548ada99cf3485290946",
+      "sha256": "e0921d4d83a622b051633e16bb9be12f2bcda6a0e276c5e18a95d29939df022b",
       "contract_id": "urn:spicy-regs:odcs:family:committee-meetings",
       "domain": "spicycongress",
       "secondary_domains": [],
@@ -603,7 +603,7 @@
     "committee-reports": {
       "family": "committee-reports",
       "path": "families/committee-reports.odcs.json",
-      "sha256": "b3c0d46def66f0001612972b88d855a17fdf9b728e9e34c819402417b006fbd4",
+      "sha256": "e01bd615bd735b755fb43da4e00f0152565300d2465b9e2c02bb95b592311546",
       "contract_id": "urn:spicy-regs:odcs:family:committee-reports",
       "domain": "spicycongress",
       "secondary_domains": [],
@@ -625,7 +625,7 @@
     "committee-rosters": {
       "family": "committee-rosters",
       "path": "families/committee-rosters.odcs.json",
-      "sha256": "459da703fff952d924de23954b41a3a9b8d604cc60b0689c21587debfca77eac",
+      "sha256": "e5a9bcd0cf426a9c6c18f0df75bdf2b82bb48f2817471b58b29de1f53270812b",
       "contract_id": "urn:spicy-regs:odcs:family:committee-rosters",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -645,7 +645,7 @@
     "congress-sessions": {
       "family": "congress-sessions",
       "path": "families/congress-sessions.odcs.json",
-      "sha256": "6b67e7f69c2cc505c31a2d9d4373b7903ddb2a3705e64fae318d9cf3f27e834a",
+      "sha256": "2d7f579b968c4655c1be5d220e54471a437de44e83d692d486db19c5104bac2e",
       "contract_id": "urn:spicy-regs:odcs:family:congress-sessions",
       "domain": "spicycongress",
       "secondary_domains": [],
@@ -662,7 +662,7 @@
     "court-citations": {
       "family": "court-citations",
       "path": "families/court-citations.odcs.json",
-      "sha256": "0449fef07f5872d74ba4b17367ec7e6806c3fdbcaf353ef4924cca9751c8214c",
+      "sha256": "fa4eb1b1132e2e42d0950bba40add5205e193da35c89706037ed2beac60c59b9",
       "contract_id": "urn:spicy-regs:odcs:family:court-citations",
       "domain": "spicygov",
       "secondary_domains": [
@@ -682,7 +682,7 @@
     "court-docket-groups": {
       "family": "court-docket-groups",
       "path": "families/court-docket-groups.odcs.json",
-      "sha256": "073339f4726f8ffb62ca5d9bb1d6ba6e0c47eaff7fd95feb46f8315f3600e17e",
+      "sha256": "26d5e672c194525335486befaa0517c41c7de7c240ad72ef5e8514a0dfc149f4",
       "contract_id": "urn:spicy-regs:odcs:family:court-docket-groups",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -698,7 +698,7 @@
     "court-opinion-clusters": {
       "family": "court-opinion-clusters",
       "path": "families/court-opinion-clusters.odcs.json",
-      "sha256": "dc722a4cbeb2a9d6cce171b9542e6d664ff31f72eecdddb70cc465467f4d4bf8",
+      "sha256": "b86ad19b3c5e50e4b630777002970b3ec676a42c0b48ccc647861f8b6777d22c",
       "contract_id": "urn:spicy-regs:odcs:family:court-opinion-clusters",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -714,7 +714,7 @@
     "court-opinion-texts": {
       "family": "court-opinion-texts",
       "path": "families/court-opinion-texts.odcs.json",
-      "sha256": "d5767f762b9d797da45f1d0ecfe80d831f46b9603a6c543a203a17945b710621",
+      "sha256": "c7583f47126ffede68c7b0c56f0f066367a43b93de106cfb7ec1c4ab5029e6f1",
       "contract_id": "urn:spicy-regs:odcs:family:court-opinion-texts",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -730,7 +730,7 @@
     "court-opinions": {
       "family": "court-opinions",
       "path": "families/court-opinions.odcs.json",
-      "sha256": "81c517d2ea88a6444c92b2e6028f96932613edad5185122ef1524600caecef67",
+      "sha256": "8393ab7726a94af33f1950e8c9652a82efdaa1a6812af827b355f1d327217f97",
       "contract_id": "urn:spicy-regs:odcs:family:court-opinions",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -746,7 +746,7 @@
     "courtlistener": {
       "family": "courtlistener",
       "path": "families/courtlistener.odcs.json",
-      "sha256": "fdd0d9b8bf79caadf3f874408d34508dec04049fbbc5e1efb4433cee2d7178fc",
+      "sha256": "fc9d2eae25e95b194f60ec9094b25f72c3b749ed9d30017323372872f167f90e",
       "contract_id": "urn:spicy-regs:odcs:family:courtlistener",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -762,7 +762,7 @@
     "courtlistener-bankruptcy-dockets": {
       "family": "courtlistener-bankruptcy-dockets",
       "path": "families/courtlistener-bankruptcy-dockets.odcs.json",
-      "sha256": "662c1cd92680ee3754020725c74737a9ca6a2daaead9d1728fe38900246f43bb",
+      "sha256": "ad6dcc3ee8c01218bdf8b7f8f597f83b7af55a496cd9b998ddb3190ddff6d3e2",
       "contract_id": "urn:spicy-regs:odcs:family:courtlistener-bankruptcy-dockets",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -778,7 +778,7 @@
     "courtlistener-reference": {
       "family": "courtlistener-reference",
       "path": "families/courtlistener-reference.odcs.json",
-      "sha256": "e729bb9ce4a7ea036ae8ab16cb35a4a95c94eaa292600bf7c6cef2e1e014492b",
+      "sha256": "995a734b829bdf6a65c94d6e0efe3f9506461eab4db3bd6b656e033049ff5490",
       "contract_id": "urn:spicy-regs:odcs:family:courtlistener-reference",
       "domain": "spicygov",
       "secondary_domains": [
@@ -814,7 +814,7 @@
     "crs-report-files": {
       "family": "crs-report-files",
       "path": "families/crs-report-files.odcs.json",
-      "sha256": "a5a4138bff739b391f0818cbde23bd8db1a0f8e4cbf9155dbf2b2b6cbbd4150c",
+      "sha256": "d6ac148f798d59e7b6a7dc91d2722353e470166ac2c195242cddddcf2b7be208",
       "contract_id": "urn:spicy-regs:odcs:family:crs-report-files",
       "domain": "spicygov",
       "secondary_domains": [
@@ -832,7 +832,7 @@
     "crs-reports": {
       "family": "crs-reports",
       "path": "families/crs-reports.odcs.json",
-      "sha256": "a2f04c5d0187fcf4697b5661d2f646c91ddae86f596ea7613dddfab3caf88f1e",
+      "sha256": "d3a6ffcc11c730b4154cbbaaf4f9d771ec077b88de13b17ebdebd23a19d1f00f",
       "contract_id": "urn:spicy-regs:odcs:family:crs-reports",
       "domain": "spicygov",
       "secondary_domains": [
@@ -850,7 +850,7 @@
     "discovery-signals": {
       "family": "discovery-signals",
       "path": "families/discovery-signals.odcs.json",
-      "sha256": "685f30b1464b627d7077e61ff7b9de0f0e4e1bca1ff4cb9c48dadb9e7c661be3",
+      "sha256": "12188eea71a901d2f7ae934a5d569af7e2299af9cade26f9693c0b0495414d4f",
       "contract_id": "urn:spicy-regs:odcs:family:discovery-signals",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -866,7 +866,7 @@
     "docket-attributes": {
       "family": "docket-attributes",
       "path": "families/docket-attributes.odcs.json",
-      "sha256": "83a2f4fb1d11b0fb566b3c9fd10af8dd48159b43a6a6385c28ea30490c639919",
+      "sha256": "e9f52cff359bc87d49ed3f69d7cc64be47a8c8e14da329a152bb9d8809ef91cd",
       "contract_id": "urn:spicy-regs:odcs:family:docket-attributes",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -882,7 +882,7 @@
     "dockets": {
       "family": "dockets",
       "path": "families/dockets.odcs.json",
-      "sha256": "d2d0b0e26c26aecd73195665e56f0cf003d55a4da8b40c97b1df9f165be19662",
+      "sha256": "31c4d30be351f230dc58b7215a6a09079a996585f8c6a561d5c93304a3a63c1d",
       "contract_id": "urn:spicy-regs:odcs:family:dockets",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -898,7 +898,7 @@
     "document-attributes": {
       "family": "document-attributes",
       "path": "families/document-attributes.odcs.json",
-      "sha256": "e01b8950677725d9fe657242ae6b7ff8e68ea0a1265859cd8b03c90d16079c1a",
+      "sha256": "c33c02eefe24b9b1d2053e549d154a831f79ef97b48c4a690d7da7ff80171a03",
       "contract_id": "urn:spicy-regs:odcs:family:document-attributes",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -914,7 +914,7 @@
     "documents": {
       "family": "documents",
       "path": "families/documents.odcs.json",
-      "sha256": "7c514c891dce455523a5bee069c61521771561b0be31ee61f52f4b9450ca0611",
+      "sha256": "3747b6975e5e76bd3ab06cdff9e4b12dcf2d94244893e7d8a6d40f14dc4427fc",
       "contract_id": "urn:spicy-regs:odcs:family:documents",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -930,7 +930,7 @@
     "epa-tri": {
       "family": "epa-tri",
       "path": "families/epa-tri.odcs.json",
-      "sha256": "dfe635cf1cb7d873b5788f9e1e8a1db6165c4bccd7f800405b6e7ffa9791c808",
+      "sha256": "30f2b3855665630df34b1b84253d41043f5a7ed1f617f6408e3497fa54fa1b99",
       "contract_id": "urn:spicy-regs:odcs:family:epa-tri",
       "domain": "spicygov",
       "secondary_domains": [
@@ -949,7 +949,7 @@
     "executive-disclosures": {
       "family": "executive-disclosures",
       "path": "families/executive-disclosures.odcs.json",
-      "sha256": "dfea03bcdd83dfcccd9146bd4a44220f2c0bfebe678bba1d98749888c8e00cbb",
+      "sha256": "50128bf2ac33b79af40b89ae1d138f73235159f3461b8e7771005b0c4f0bd180",
       "contract_id": "urn:spicy-regs:odcs:family:executive-disclosures",
       "domain": "spicygov",
       "secondary_domains": [
@@ -970,7 +970,7 @@
     "executive-orders": {
       "family": "executive-orders",
       "path": "families/executive-orders.odcs.json",
-      "sha256": "3df7d3fa61ca8534de33c6b79240018c9e554d7fbf222a1fe199a34b7a4872c2",
+      "sha256": "f14dbe0cb6177b71747340bd8e9a49eda243148551c5f92c8d0e490823e02c03",
       "contract_id": "urn:spicy-regs:odcs:family:executive-orders",
       "domain": "spicygov",
       "secondary_domains": [
@@ -988,7 +988,7 @@
     "fara": {
       "family": "fara",
       "path": "families/fara.odcs.json",
-      "sha256": "10906f2ffc60974795df45e4b6b238215cb7505b707244a520e72016c861d48d",
+      "sha256": "d738da7a3a4774f6bde4378657089e5b8e829b77e2f68992b77192725c567909",
       "contract_id": "urn:spicy-regs:odcs:family:fara",
       "domain": "SpicyEntities",
       "secondary_domains": [
@@ -1010,7 +1010,7 @@
     "fcc-filings": {
       "family": "fcc-filings",
       "path": "families/fcc-filings.odcs.json",
-      "sha256": "b9fa1324e43ba78aec3df9c8ac170378226ceb281ca3caa20c9a024aafcb0cb7",
+      "sha256": "4d9c537e958395d64739621cf28560dccfb2f7664c3c9d04da42ec701e1862c8",
       "contract_id": "urn:spicy-regs:odcs:family:fcc-filings",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -1026,7 +1026,7 @@
     "fcc-proceedings": {
       "family": "fcc-proceedings",
       "path": "families/fcc-proceedings.odcs.json",
-      "sha256": "cd0f434174cb5f64baded096aa01dd07b25367cddc3790019280b4eb0113ec5a",
+      "sha256": "38f11cf2cf62a9662096e56fe3f7802db403c06c4a29f5c808c66676962ed4f1",
       "contract_id": "urn:spicy-regs:odcs:family:fcc-proceedings",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -1042,7 +1042,7 @@
     "fec-candidate-history": {
       "family": "fec-candidate-history",
       "path": "families/fec-candidate-history.odcs.json",
-      "sha256": "90baea0fcce2b53bfc43569fc72c3ac1f9eaabba582cf4341d89cc3dd839cbef",
+      "sha256": "b52afab3faf8677d286a611e15d095450f59ccd879806406cd19f0ca49c3e8fe",
       "contract_id": "urn:spicy-regs:odcs:family:fec-candidate-history",
       "domain": "spicygov",
       "secondary_domains": [
@@ -1060,7 +1060,7 @@
     "fec-committee-history": {
       "family": "fec-committee-history",
       "path": "families/fec-committee-history.odcs.json",
-      "sha256": "5ba819c9646812005295a61d9d0532a8bc8729110f74a156aba74f178ee9bd86",
+      "sha256": "32cb28cd71313e031cbe984afab827e38fa904bf0719c1a14474489f62dedece",
       "contract_id": "urn:spicy-regs:odcs:family:fec-committee-history",
       "domain": "spicygov",
       "secondary_domains": [
@@ -1078,7 +1078,7 @@
     "fec-committees": {
       "family": "fec-committees",
       "path": "families/fec-committees.odcs.json",
-      "sha256": "b96a69240e1014877a9c025bf77d10f613b98fc34e53b3bf3b8866c0eab75e40",
+      "sha256": "95a2b4fcbab4debe88f06de66efbe9fd6738d6fb7376abdc7620159b97efe83c",
       "contract_id": "urn:spicy-regs:odcs:family:fec-committees",
       "domain": "spicygov",
       "secondary_domains": [
@@ -1096,7 +1096,7 @@
     "fec-election-results": {
       "family": "fec-election-results",
       "path": "families/fec-election-results.odcs.json",
-      "sha256": "5c9e7e400c1fbbfff5536d35363a15d79646622233f42689ee5a897ce76c8939",
+      "sha256": "014152f664332ee82f083849235479211306f39f601732a973bd9c16927cec1b",
       "contract_id": "urn:spicy-regs:odcs:family:fec-election-results",
       "domain": "spicygov",
       "secondary_domains": [
@@ -1115,7 +1115,7 @@
     "fec-financial-profiles": {
       "family": "fec-financial-profiles",
       "path": "families/fec-financial-profiles.odcs.json",
-      "sha256": "4ec0414b135a343ea8a92a13374784fe50914db2ac4db2c2395588f93245d111",
+      "sha256": "a18e9e3714aca599fd08b0070290d8a74f26e0a248f7e307212d7491220b2690",
       "contract_id": "urn:spicy-regs:odcs:family:fec-financial-profiles",
       "domain": "spicygov",
       "secondary_domains": [
@@ -1133,7 +1133,7 @@
     "fec-observations": {
       "family": "fec-observations",
       "path": "families/fec-observations.odcs.json",
-      "sha256": "044a7ef95cbffbad11d62dfa4b9e887339ace4eb359f401dbf228a45aee9697c",
+      "sha256": "7608084b1bf8405c9413f966fc2cde81ec96fccf4a673a0a4ed590957721ca25",
       "contract_id": "urn:spicy-regs:odcs:family:fec-observations",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -1151,7 +1151,7 @@
     "fec-query": {
       "family": "fec-query",
       "path": "families/fec-query.odcs.json",
-      "sha256": "e2acf31ed8b392bbf62ac53f0802accde0a011c557564948151c7366bd5f17d0",
+      "sha256": "61a7d5fbeb227ec793510548952329951bce4a6f35265352dc4dcd106bb458de",
       "contract_id": "urn:spicy-regs:odcs:family:fec-query",
       "domain": "spicygov",
       "secondary_domains": [
@@ -1218,7 +1218,7 @@
     "fec-research-profiles": {
       "family": "fec-research-profiles",
       "path": "families/fec-research-profiles.odcs.json",
-      "sha256": "159856c67740c673ad61295341286cd3f93449c2baddcd48a4498d858df87716",
+      "sha256": "b558ad12d9b03891a0f7d90c00730bac5eabf060830bbf686f5b913f9ac5c613",
       "contract_id": "urn:spicy-regs:odcs:family:fec-research-profiles",
       "domain": "spicygov",
       "secondary_domains": [
@@ -1240,7 +1240,7 @@
     "fec-source-catalog": {
       "family": "fec-source-catalog",
       "path": "families/fec-source-catalog.odcs.json",
-      "sha256": "f45e3a5564e010314afb7d0af6d97079ce40002ad13db921b0a08b0d28ca00bd",
+      "sha256": "17e4014fb6727a10b842be910194b9694e72609b993ef0eded94accbfadf0078",
       "contract_id": "urn:spicy-regs:odcs:family:fec-source-catalog",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -1256,7 +1256,7 @@
     "federal-register": {
       "family": "federal-register",
       "path": "families/federal-register.odcs.json",
-      "sha256": "f2fdaad7b5f689c0f39d1fe19f8ecac8394e1935aaae78da7db3b9aa70fc4f9f",
+      "sha256": "376c7db407ca1f345e41c9fd6493962f9058d0580e9fe7d121a0101a01ed7002",
       "contract_id": "urn:spicy-regs:odcs:family:federal-register",
       "domain": "spicygov",
       "secondary_domains": [
@@ -1274,7 +1274,7 @@
     "federal-register-bodies": {
       "family": "federal-register-bodies",
       "path": "families/federal-register-bodies.odcs.json",
-      "sha256": "2832ac5d1cbd3a821b4462096fc3aee05c496f1c07f336b46f94357b04d89301",
+      "sha256": "1f0a54cfa11fbb27998e28f92bcc9cd41dd808a8b95aab578d67cffedeccdff3",
       "contract_id": "urn:spicy-regs:odcs:family:federal-register-bodies",
       "domain": "spicygov",
       "secondary_domains": [
@@ -1292,7 +1292,7 @@
     "federal-register-typed": {
       "family": "federal-register-typed",
       "path": "families/federal-register-typed.odcs.json",
-      "sha256": "82ae3a1bafb5d23be817f22d7cd027f8271ca0c3542df0105eb54c851af51093",
+      "sha256": "a2703b6f18a68d500728aea234cc0cbd47e9cde556a4f9bdc4395cec20be6ee7",
       "contract_id": "urn:spicy-regs:odcs:family:federal-register-typed",
       "domain": "spicygov",
       "secondary_domains": [
@@ -1313,7 +1313,7 @@
     "feed-summary": {
       "family": "feed-summary",
       "path": "families/feed-summary.odcs.json",
-      "sha256": "4e37d0bdf24a608e7474944a6ab3c5423eb31c3216b84006ee2c961219d91fa9",
+      "sha256": "7c1523654068496018c8c37eb7b9b1e8f2c0bd6491d4ac978b94661f7ada14f9",
       "contract_id": "urn:spicy-regs:odcs:family:feed-summary",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -1329,7 +1329,7 @@
     "fjc-judicial-careers": {
       "family": "fjc-judicial-careers",
       "path": "families/fjc-judicial-careers.odcs.json",
-      "sha256": "2dd76f55f14b750db9a5d5cb3908b30ee89d7514ffd942c6d190bdb4363080e3",
+      "sha256": "bc43bbff91773f5a08ba18d9a24fa999648b4331e0e4b52e0f6f398512f43143",
       "contract_id": "urn:spicy-regs:odcs:family:fjc-judicial-careers",
       "domain": "spicygov",
       "secondary_domains": [
@@ -1351,7 +1351,7 @@
     "foreign-assistance": {
       "family": "foreign-assistance",
       "path": "families/foreign-assistance.odcs.json",
-      "sha256": "a6d6d52ba7d8099a843c398808db98e38b6cd54f217081133137d463478fa669",
+      "sha256": "37ec87809b623fbc8c46c44f95bf11eb536196f0457d929f3d9d0fd625f47033",
       "contract_id": "urn:spicy-regs:odcs:family:foreign-assistance",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -1368,7 +1368,7 @@
     "fr-docket-links": {
       "family": "fr-docket-links",
       "path": "families/fr-docket-links.odcs.json",
-      "sha256": "8812c8061a30a356f3bfd95aad832af536fea24eb0af848b01c01de07e102bee",
+      "sha256": "bb47acf32e98fb8f47efb145b090b208b652243fb5f20f7de1e596b94eddb3aa",
       "contract_id": "urn:spicy-regs:odcs:family:fr-docket-links",
       "domain": "spicygov",
       "secondary_domains": [
@@ -1386,7 +1386,7 @@
     "gao-recommendations": {
       "family": "gao-recommendations",
       "path": "families/gao-recommendations.odcs.json",
-      "sha256": "f019cd5ff05527b20d4c0caccc6f9271e9b3ce660a242b2a770603cc3bc54ac9",
+      "sha256": "f4b6611091c94ad9dd9ad72f49ec83aeb2d3835015ec8ab4a3ac989bc0ca27ab",
       "contract_id": "urn:spicy-regs:odcs:family:gao-recommendations",
       "domain": "spicygov",
       "secondary_domains": [
@@ -1404,7 +1404,7 @@
     "gao-reports": {
       "family": "gao-reports",
       "path": "families/gao-reports.odcs.json",
-      "sha256": "3dedcabdc96dfed0ba260a54605f05a17789c0047a24caf36dd0070db3d5d0c3",
+      "sha256": "0e7b78f148538a9e1b6775f8b68cda91fabc6775945a59042a883a39535c16a8",
       "contract_id": "urn:spicy-regs:odcs:family:gao-reports",
       "domain": "spicygov",
       "secondary_domains": [
@@ -1423,7 +1423,7 @@
     "geo-crosswalks": {
       "family": "geo-crosswalks",
       "path": "families/geo-crosswalks.odcs.json",
-      "sha256": "8a4b04859a3744b72865899ac0322d2d7e9ba648b617d5510775a5715165a15a",
+      "sha256": "ee95123df7954382d648133833f6962902caa9dc47ed53a7203a9e2b6a11ec99",
       "contract_id": "urn:spicy-regs:odcs:family:geo-crosswalks",
       "domain": "RefSpec",
       "secondary_domains": [
@@ -1446,7 +1446,7 @@
     "gleif-goldencopy": {
       "family": "gleif-goldencopy",
       "path": "families/gleif-goldencopy.odcs.json",
-      "sha256": "88a10f43c0a0ca3d68ebbe88a60ab74ce94a462a78e158c5f7ecd4753e6ab5ee",
+      "sha256": "58d44177d03b7448be59b8d79b66d651d8296524e06723aec9e8d3b3357878f0",
       "contract_id": "urn:spicy-regs:odcs:family:gleif-goldencopy",
       "domain": "SpicyEntities",
       "secondary_domains": [
@@ -1471,7 +1471,7 @@
     "grants-opportunities": {
       "family": "grants-opportunities",
       "path": "families/grants-opportunities.odcs.json",
-      "sha256": "9c8b32ecd9714b7d93e8264efcacb8ef3d48e10d1671b43e9f9da0ecf8bdf9dc",
+      "sha256": "24b12f39ea7e9a09296179afd93e5f3eada573809f31216ddbef703f1c8b5a04",
       "contract_id": "urn:spicy-regs:odcs:family:grants-opportunities",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -1487,7 +1487,7 @@
     "gsa-iolp": {
       "family": "gsa-iolp",
       "path": "families/gsa-iolp.odcs.json",
-      "sha256": "e3ccfdec49871a897d58b46f16054eec14e63c9ee2f035166ae970d868c17c4f",
+      "sha256": "7ed2a7c4b037dfff78d59db5dbab7fbf0da2b970dc94285450b259184c081f12",
       "contract_id": "urn:spicy-regs:odcs:family:gsa-iolp",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -1505,7 +1505,7 @@
     "historical-vetoes": {
       "family": "historical-vetoes",
       "path": "families/historical-vetoes.odcs.json",
-      "sha256": "f72eec6a3b0e9b7f33789782d0aa96538d700dba82ee68547eb39bb73ee3fd0c",
+      "sha256": "2f283b1dca966dec0fe83b2adb174b73ee12788cf30b27b46a36f905712654de",
       "contract_id": "urn:spicy-regs:odcs:family:historical-vetoes",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -1524,7 +1524,7 @@
     "hospital-cost-reports": {
       "family": "hospital-cost-reports",
       "path": "families/hospital-cost-reports.odcs.json",
-      "sha256": "e737d64b064beca5cc3b90fc3c3f6333eb9ff3016d109950e7b7b75969418fd8",
+      "sha256": "9cf96d64d424ba51d1c0d170d20bd0217da0386ac6142f17667fb33cb31a0631",
       "contract_id": "urn:spicy-regs:odcs:family:hospital-cost-reports",
       "domain": "spicygov",
       "secondary_domains": [
@@ -1544,7 +1544,7 @@
     "house-allowance-formula": {
       "family": "house-allowance-formula",
       "path": "families/house-allowance-formula.odcs.json",
-      "sha256": "bd7319877b8ec70ca406b2becd3dae46c6bfb488e34a0f758447841db19a2657",
+      "sha256": "f61ae8a80f49a7d6284bfc8cc6f3537de08bf77270357e03677da4b28cd808e0",
       "contract_id": "urn:spicy-regs:odcs:family:house-allowance-formula",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -1564,7 +1564,7 @@
     "house-allowance-summary": {
       "family": "house-allowance-summary",
       "path": "families/house-allowance-summary.odcs.json",
-      "sha256": "e2a6a0108951ddb41ef15e04993d1844815cd791f812994d813e950cf628391d",
+      "sha256": "a4933dee61532ef21d2dd1d55acfc7229520ebe752a6bfc926f1f09b61ea77a5",
       "contract_id": "urn:spicy-regs:odcs:family:house-allowance-summary",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -1584,7 +1584,7 @@
     "house-communications": {
       "family": "house-communications",
       "path": "families/house-communications.odcs.json",
-      "sha256": "0b8c319e54ae61a6f3f3431118c4bf3a263dfd46a60090c33ca8991ad45a122a",
+      "sha256": "6717a6e925c50414995500e758d460848add7009ccb8c59a2416851619a62c53",
       "contract_id": "urn:spicy-regs:odcs:family:house-communications",
       "domain": "spicycongress",
       "secondary_domains": [],
@@ -1602,7 +1602,7 @@
     "house-disbursement-pages": {
       "family": "house-disbursement-pages",
       "path": "families/house-disbursement-pages.odcs.json",
-      "sha256": "c9e2526f344da166a642192ab4f4aaaec7443fb6f1fb0d4455df60030dfa9752",
+      "sha256": "4d5fd93f56a20432026f6d2f9f63c2417263179170af08fc07fd44fd59b3ef42",
       "contract_id": "urn:spicy-regs:odcs:family:house-disbursement-pages",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -1621,7 +1621,7 @@
     "house-disbursements": {
       "family": "house-disbursements",
       "path": "families/house-disbursements.odcs.json",
-      "sha256": "2a486ad666b80e44b1bad4724480218282da46ebb8f89a76fcbc7edfb590d331",
+      "sha256": "f095e8f0f4cba77cf76daac8a04c373d667946c71cdc3970d255032112e045b2",
       "contract_id": "urn:spicy-regs:odcs:family:house-disbursements",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -1640,7 +1640,7 @@
     "house-disclosures": {
       "family": "house-disclosures",
       "path": "families/house-disclosures.odcs.json",
-      "sha256": "c0776c5c14f676cab13fd6182743720806df832bf358ed50d819d14e577c4e93",
+      "sha256": "5eadc55917f4f432300d5e99f34063ae4995bbf3f8ccd7af3edfa3e2e519bc59",
       "contract_id": "urn:spicy-regs:odcs:family:house-disclosures",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -1662,7 +1662,7 @@
     "house-financial-summary": {
       "family": "house-financial-summary",
       "path": "families/house-financial-summary.odcs.json",
-      "sha256": "1f4170056a4a8da46a58478ba563ef31866741b5bf662314f350494ed2b292c2",
+      "sha256": "6e7584851c21b2f851929f28413338bc822b4f4f63710b05f8ca42afa496df39",
       "contract_id": "urn:spicy-regs:odcs:family:house-financial-summary",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -1682,7 +1682,7 @@
     "house-mailing-summary": {
       "family": "house-mailing-summary",
       "path": "families/house-mailing-summary.odcs.json",
-      "sha256": "33f2ebbc34f2da5fd0b19b35cfe987794ce760d54d6ec04fd2caaf97e79fdca2",
+      "sha256": "d60b76ebf645842e36a048f45de332f925e2b5bd831eb6d41932b20cae83b522",
       "contract_id": "urn:spicy-regs:odcs:family:house-mailing-summary",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -1702,7 +1702,7 @@
     "irs-527": {
       "family": "irs-527",
       "path": "families/irs-527.odcs.json",
-      "sha256": "4512667184b7c08c76c4dba5ebe19d61b6c5be007537277ea1c9796583638ea6",
+      "sha256": "62dd3483ab5bcc6a5e9a178955bf952beb2e4f7d2633f55113b016c6f097cc55",
       "contract_id": "urn:spicy-regs:odcs:family:irs-527",
       "domain": "spicygov",
       "secondary_domains": [
@@ -1727,7 +1727,7 @@
     "irs-eo-bmf": {
       "family": "irs-eo-bmf",
       "path": "families/irs-eo-bmf.odcs.json",
-      "sha256": "2ba1dc6200120254e350149e6a6ebaa65ee0b56fac8eac2b13939cfe9cb6ebba",
+      "sha256": "f8728c1413186754d6036ae41d5d16d311bcfd819751d93e47e80775bdc26278",
       "contract_id": "urn:spicy-regs:odcs:family:irs-eo-bmf",
       "domain": "spicygov",
       "secondary_domains": [
@@ -1746,7 +1746,7 @@
     "irs-form990": {
       "family": "irs-form990",
       "path": "families/irs-form990.odcs.json",
-      "sha256": "e1414ed1e758181929fabdcfca0cca5c02f077f66464681d8a4ed6187395eb48",
+      "sha256": "f0ad94beb89c3ebbcc70824f4cb343a98e54b33020eaa83dd647d841048ecff5",
       "contract_id": "urn:spicy-regs:odcs:family:irs-form990",
       "domain": "spicygov",
       "secondary_domains": [
@@ -1771,7 +1771,7 @@
     "laws": {
       "family": "laws",
       "path": "families/laws.odcs.json",
-      "sha256": "f01597be71e2a240bbe2e408e6d2116b8b31babf5a78bf219a2fbb26012092fb",
+      "sha256": "be3e7751d3c806486d0926c0bad5dd6f7bf8e32f56f2babbc3b796bcb9bdcd94",
       "contract_id": "urn:spicy-regs:odcs:family:laws",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -1793,7 +1793,7 @@
     "lobbying-filings": {
       "family": "lobbying-filings",
       "path": "families/lobbying-filings.odcs.json",
-      "sha256": "d4e4e45f9b7d0ddeb33ffa5887485d5226a6174c972662566a7b16fe331d66f2",
+      "sha256": "3f09fac0140c01d64329c39a9ca84915451a2a82c3d22eed7a7a20cf0d70c6b1",
       "contract_id": "urn:spicy-regs:odcs:family:lobbying-filings",
       "domain": "spicygov",
       "secondary_domains": [
@@ -1818,7 +1818,7 @@
     "lobbying-quarterly-profiles": {
       "family": "lobbying-quarterly-profiles",
       "path": "families/lobbying-quarterly-profiles.odcs.json",
-      "sha256": "2b1efe5ac63cd8b9ddb5a75010bfd7eedc660c67ebfae2d7adfd073eae09c3c4",
+      "sha256": "b3b4171a67539ebce192b1b0c7a6a53b39f7c96ac5b65442a0bd4e71c1c92d80",
       "contract_id": "urn:spicy-regs:odcs:family:lobbying-quarterly-profiles",
       "domain": "spicygov",
       "secondary_domains": [
@@ -1836,7 +1836,7 @@
     "member-vote-terms": {
       "family": "member-vote-terms",
       "path": "families/member-vote-terms.odcs.json",
-      "sha256": "7fb90ed32f19ed4e3bdfe6a8c485be03e7e91f54d3dfc04d3b723dfc347a5b07",
+      "sha256": "5dab1cf8cdcc8e460a5ec1b965f10d9f4767bafdee108270b819143d66db7d1d",
       "contract_id": "urn:spicy-regs:odcs:family:member-vote-terms",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -1854,7 +1854,7 @@
     "members": {
       "family": "members",
       "path": "families/members.odcs.json",
-      "sha256": "8e7070fb71c1cb05a7ef291e7300fc7a623676c40f60d40eb30bb95345276b97",
+      "sha256": "1b2206aa2ec257b45beaca5e784801c96b80cff32098f40b9163989f96c2dfe7",
       "contract_id": "urn:spicy-regs:odcs:family:members",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -1875,7 +1875,7 @@
     "native-legal-references": {
       "family": "native-legal-references",
       "path": "families/native-legal-references.odcs.json",
-      "sha256": "dbe82cfb67043992980c76cea2416797b82b794bd47410c44696241ec4351db2",
+      "sha256": "cc329b7cedd62450dbfbbfe8798296048ac472190fa3cf366898978b60747532",
       "contract_id": "urn:spicy-regs:odcs:family:native-legal-references",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -1895,7 +1895,7 @@
     "nominations": {
       "family": "nominations",
       "path": "families/nominations.odcs.json",
-      "sha256": "61a276b169ccbe94e40406b4bdbdf51218bdf17e7e41a7464c44a77cee31903d",
+      "sha256": "da99c77e9764b1969e0dfb3eb905523493fae6fc101c619afaa065ffe298592d",
       "contract_id": "urn:spicy-regs:odcs:family:nominations",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -1914,7 +1914,7 @@
     "ofac-sanctions": {
       "family": "ofac-sanctions",
       "path": "families/ofac-sanctions.odcs.json",
-      "sha256": "dbf537f111c57dddc51384475164b628956a98aaf90450047ae3a25acd9fb46c",
+      "sha256": "b1f971da1567b9c6b1641f77da08f4b434ae03fcd01a321b1d6311da79d55685",
       "contract_id": "urn:spicy-regs:odcs:family:ofac-sanctions",
       "domain": "SpicyEntities",
       "secondary_domains": [
@@ -1933,7 +1933,7 @@
     "oira-meetings": {
       "family": "oira-meetings",
       "path": "families/oira-meetings.odcs.json",
-      "sha256": "4f3cfbc1846861a4ee0083acecbd5d259220d0c41e7226cbc538cfef88412ae2",
+      "sha256": "8697a19d38a3816fcf068a4a07f6fc94adaa5e873307f6b75e36beeaebcfb6da",
       "contract_id": "urn:spicy-regs:odcs:family:oira-meetings",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -1949,7 +1949,7 @@
     "oira-reviews": {
       "family": "oira-reviews",
       "path": "families/oira-reviews.odcs.json",
-      "sha256": "4b738fab4e51fc9a6d70f5a1742cd1b824ab102de0f88c89b0f28f19bffc6919",
+      "sha256": "f3be2ff549ef056441d28b9246ae48d5fcfaa5c4f86e122ac5642bf64901ecf5",
       "contract_id": "urn:spicy-regs:odcs:family:oira-reviews",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -1965,7 +1965,7 @@
     "openstates-people": {
       "family": "openstates-people",
       "path": "families/openstates-people.odcs.json",
-      "sha256": "024253d9d394d3cf21385a2acdfd1d89961981110418566ade6db4a77d345a57",
+      "sha256": "0fe7c707f34143630e9cfc2f384fd8c46a11d880e64177f17a30034892851350",
       "contract_id": "urn:spicy-regs:odcs:family:openstates-people",
       "domain": "SpicyEntities",
       "secondary_domains": [
@@ -1986,7 +1986,7 @@
     "opm-plumbook": {
       "family": "opm-plumbook",
       "path": "families/opm-plumbook.odcs.json",
-      "sha256": "22be9772a9dc73060703db6a9f64e6ef0fd02d991002bb860a94664596628f48",
+      "sha256": "9761c46cc068475c3fef3117df3a4c5cdf2af9cdab6b23a75b5b122ed18f9795",
       "contract_id": "urn:spicy-regs:odcs:family:opm-plumbook",
       "domain": "SpicyEntities",
       "secondary_domains": [
@@ -2004,7 +2004,7 @@
     "org-committee-links": {
       "family": "org-committee-links",
       "path": "families/org-committee-links.odcs.json",
-      "sha256": "4e1faae7a9f38cadf7bc4f3070145c32b16a06bbfd6817efd775c154ff520dde",
+      "sha256": "ae239d3800b2a302f8b0773b4ad202d44fd13f417d51c89fc4eec484b903619c",
       "contract_id": "urn:spicy-regs:odcs:family:org-committee-links",
       "domain": "SpicyEntities",
       "secondary_domains": [
@@ -2022,7 +2022,7 @@
     "person-identity-decisions": {
       "family": "person-identity-decisions",
       "path": "families/person-identity-decisions.odcs.json",
-      "sha256": "4d34556ec054c42d66f66b00843b681e53b80745dde1c3a0f32a84eb916017ef",
+      "sha256": "38abae904561abe74c89c4d042b5b03cd1e1035ad61f8e4d78b2cf50846e385e",
       "contract_id": "urn:spicy-regs:odcs:family:person-identity-decisions",
       "domain": "SpicyEntities",
       "secondary_domains": [
@@ -2040,7 +2040,7 @@
     "press-releases": {
       "family": "press-releases",
       "path": "families/press-releases.odcs.json",
-      "sha256": "707ef6f0b2c005ea7df7caf39726b649c8d71899c5fe581d6da1aa8a84d1ebb5",
+      "sha256": "a23a28a279b08fc2eef43a275dab2eb83c57d8293ee2e564cb962348c08116bf",
       "contract_id": "urn:spicy-regs:odcs:family:press-releases",
       "domain": "spicycongress",
       "secondary_domains": [],
@@ -2056,7 +2056,7 @@
     "print-citations": {
       "family": "print-citations",
       "path": "families/print-citations.odcs.json",
-      "sha256": "d33b6d3d3745d2f87e1ef04798c1acd801c9b0cb44beb0164179592b5be32c4f",
+      "sha256": "4751e761a22c148dc6ddb7523655b6321f30b135b8cdf3014f7076dcbd6910a5",
       "contract_id": "urn:spicy-regs:odcs:family:print-citations",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -2079,7 +2079,7 @@
     "pudl-sec-ex21": {
       "family": "pudl-sec-ex21",
       "path": "families/pudl-sec-ex21.odcs.json",
-      "sha256": "d4590a836dc7981a129e04fbcc32dc8009dc90b78c93e3fb82be05636794e080",
+      "sha256": "34d7fe825f8020cf15b1d4428b1dcad6d15215da59a1062101ebd9f9aa5164f4",
       "contract_id": "urn:spicy-regs:odcs:family:pudl-sec-ex21",
       "domain": "SpicyEntities",
       "secondary_domains": [
@@ -2097,7 +2097,7 @@
     "record-issues": {
       "family": "record-issues",
       "path": "families/record-issues.odcs.json",
-      "sha256": "eeded15927a76a1e53edf0cc509ed7eaab550b96dec27c5056b6587d4b359c00",
+      "sha256": "e10c9727df682753422ee0369e7e56c155c251c957b93822dcb60e0c0a93514a",
       "contract_id": "urn:spicy-regs:odcs:family:record-issues",
       "domain": "spicycongress",
       "secondary_domains": [],
@@ -2113,7 +2113,7 @@
     "regulatory-checkpoints": {
       "family": "regulatory-checkpoints",
       "path": "families/regulatory-checkpoints.odcs.json",
-      "sha256": "fb5aa1ca334bbf06af8b1baec998cc5ed947d1991c03d41f020b1e67c5bd7c7b",
+      "sha256": "b86fb30ca8b083c0e064ef0a14eb4595411fc5bc28aac571dd9f285fef4c77bf",
       "contract_id": "urn:spicy-regs:odcs:family:regulatory-checkpoints",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -2130,7 +2130,7 @@
     "roll-call-votes": {
       "family": "roll-call-votes",
       "path": "families/roll-call-votes.odcs.json",
-      "sha256": "4c66faf99c9b080372e1f3309abb4d35c50b9a5340371079c8dee7a38c3306ee",
+      "sha256": "ae777605ca2ec5398eb15ed60c16d90ca97576abf33c6b8476abee87ae86b1b0",
       "contract_id": "urn:spicy-regs:odcs:family:roll-call-votes",
       "domain": "spicycongress",
       "secondary_domains": [],
@@ -2147,7 +2147,7 @@
     "rulemaking": {
       "family": "rulemaking",
       "path": "families/rulemaking.odcs.json",
-      "sha256": "7ed82e3f68939ba3b300faac9b63e9414c662c4585ad57d42e521e1fde417db1",
+      "sha256": "867fd450554f316422cb3ecdc7cce2651ea6b68bbd715f675ac53aec67c9199c",
       "contract_id": "urn:spicy-regs:odcs:family:rulemaking",
       "domain": "spicygov",
       "secondary_domains": [
@@ -2172,7 +2172,7 @@
     "sam-entities": {
       "family": "sam-entities",
       "path": "families/sam-entities.odcs.json",
-      "sha256": "7decfb2f3dd46bbd00eb0cab97a22730d32b74cea6f5092fae9ed6e2ce484a52",
+      "sha256": "063ae690c5b3b34d3e7ae4a2f71a445e71e7c689291bb024e0e52ae0402339bb",
       "contract_id": "urn:spicy-regs:odcs:family:sam-entities",
       "domain": "SpicyEntities",
       "secondary_domains": [
@@ -2183,14 +2183,14 @@
         "sam_entities"
       ],
       "table_count": 1,
-      "relationship_count": 5,
+      "relationship_count": 4,
       "refspec_urn_columns": 1,
       "refspec_mapped_columns": 1
     },
     "sam-exclusions": {
       "family": "sam-exclusions",
       "path": "families/sam-exclusions.odcs.json",
-      "sha256": "39688c4c8ac5164b59adabb75af959bac248b899c335f5a4a83b53a707896307",
+      "sha256": "a8fb028b38f290699e7cf32a03856887dd8173ed95bc03a34e9b9b80af5257fa",
       "contract_id": "urn:spicy-regs:odcs:family:sam-exclusions",
       "domain": "SpicyEntities",
       "secondary_domains": [
@@ -2209,7 +2209,7 @@
     "sam-opportunities": {
       "family": "sam-opportunities",
       "path": "families/sam-opportunities.odcs.json",
-      "sha256": "71ca11ec170d50e7a0c660ee061d723f2bdbbcf083636eca9ce030f9eaab028c",
+      "sha256": "19e757f12f6782e7ec458c920ba48c3d201348577221e52d39e2bfec96201d0f",
       "contract_id": "urn:spicy-regs:odcs:family:sam-opportunities",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -2226,7 +2226,7 @@
     "scdb-supreme-court": {
       "family": "scdb-supreme-court",
       "path": "families/scdb-supreme-court.odcs.json",
-      "sha256": "c9cd9b1ae8cf1ccfad4ad42a7f83ed3a8151b871e4d0a030edb784103a5f03f3",
+      "sha256": "00dcb686588694333cf47d8a8e26b0e68e3bdae55261a813cf556529ff8e224d",
       "contract_id": "urn:spicy-regs:odcs:family:scdb-supreme-court",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -2243,7 +2243,7 @@
     "scorecard-analysis": {
       "family": "scorecard-analysis",
       "path": "families/scorecard-analysis.odcs.json",
-      "sha256": "dec7013d60db9a0b3437c4e67be7ebe0789a7df96db5dad62a9a3f81acaab706",
+      "sha256": "9153776abf69692cc2a0cf48f040f84121f66ca4d45fcb0b7817e94cfc595819",
       "contract_id": "urn:spicy-regs:odcs:family:scorecard-analysis",
       "domain": "spicycongress",
       "secondary_domains": [],
@@ -2261,7 +2261,7 @@
     "scorecards": {
       "family": "scorecards",
       "path": "families/scorecards.odcs.json",
-      "sha256": "7e620c3715f6d038b5a0adb0e5a10249d1bb8945872a3e4b573dfccc325aff21",
+      "sha256": "ed9bfff90ab77148c6b882565d7d5980b8133853cd4436f5697e30f51d607197",
       "contract_id": "urn:spicy-regs:odcs:family:scorecards",
       "domain": "spicycongress",
       "secondary_domains": [],
@@ -2287,7 +2287,7 @@
     "sec-dera-bulk": {
       "family": "sec-dera-bulk",
       "path": "families/sec-dera-bulk.odcs.json",
-      "sha256": "a279dc096ab6096c89b17607f91c19e0e4cd6a923e019e06d5dcd33c7f091763",
+      "sha256": "6ba084b80b97ac49b9b0fba160c7e510141c0e645662b882b046f7e875f8073d",
       "contract_id": "urn:spicy-regs:odcs:family:sec-dera-bulk",
       "domain": "spicygov",
       "secondary_domains": [
@@ -2308,7 +2308,7 @@
     "sec-edgar": {
       "family": "sec-edgar",
       "path": "families/sec-edgar.odcs.json",
-      "sha256": "a3dc603f719b190938ab359bd0b3300a6e9e2e7d21b8ec2ef921ad0d6380b89a",
+      "sha256": "d62e85ac7bb673108140c22fbcfd139d2bca1cd14408d635b9775ede5777efdd",
       "contract_id": "urn:spicy-regs:odcs:family:sec-edgar",
       "domain": "spicygov",
       "secondary_domains": [
@@ -2329,7 +2329,7 @@
     "sec-enforcement-actions": {
       "family": "sec-enforcement-actions",
       "path": "families/sec-enforcement-actions.odcs.json",
-      "sha256": "4b798edd7d7bf0e77d443e856b14f8c9f2445cf967aa4b61d25cfa48e04e0e8c",
+      "sha256": "249191a1c4c7580e67256d4f58fdd8adac485bf90e9946fc6806230dae072e5e",
       "contract_id": "urn:spicy-regs:odcs:family:sec-enforcement-actions",
       "domain": "spicygov",
       "secondary_domains": [
@@ -2347,7 +2347,7 @@
     "sec-foia-adv": {
       "family": "sec-foia-adv",
       "path": "families/sec-foia-adv.odcs.json",
-      "sha256": "e10b66a7356eb0d1150664343242f6c6b3a50591ffc8cbb5bb18f7e3675dc017",
+      "sha256": "3c956173883135e3b4558228f0b91fca4609dc538e011b2b0201dcf4a0d7aa84",
       "contract_id": "urn:spicy-regs:odcs:family:sec-foia-adv",
       "domain": "spicygov",
       "secondary_domains": [
@@ -2367,7 +2367,7 @@
     "sec-insider-trades": {
       "family": "sec-insider-trades",
       "path": "families/sec-insider-trades.odcs.json",
-      "sha256": "816412524150ed10a269faa16abc14570d4746d351a03802864de5c96e8ecce2",
+      "sha256": "6aa95d6e8f47839946f62e23a3043415b9c8f63cb6c762088e9113540cb5f9c1",
       "contract_id": "urn:spicy-regs:odcs:family:sec-insider-trades",
       "domain": "spicygov",
       "secondary_domains": [
@@ -2385,7 +2385,7 @@
     "sector-comparisons": {
       "family": "sector-comparisons",
       "path": "families/sector-comparisons.odcs.json",
-      "sha256": "042d1e1c6f2e7b2520f5370d158bf7bcbbe227f7cb62d6714e0cb92989486b1e",
+      "sha256": "e299cb1f396f9e322d957ef28998e690dfb8cb830b954498d06b6a4016cf80c6",
       "contract_id": "urn:spicy-regs:odcs:family:sector-comparisons",
       "domain": "spicygov",
       "secondary_domains": [
@@ -2405,7 +2405,7 @@
     "senate-disbursements": {
       "family": "senate-disbursements",
       "path": "families/senate-disbursements.odcs.json",
-      "sha256": "9789d475d865d623e18a49d23cd135c7083719ebc53f021391e4602b5bcc314c",
+      "sha256": "45b3b7060aade6b22724ba0f4b5f33bacefe09d548199ab3422df6080827ed70",
       "contract_id": "urn:spicy-regs:odcs:family:senate-disbursements",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -2424,7 +2424,7 @@
     "senate-disclosures": {
       "family": "senate-disclosures",
       "path": "families/senate-disclosures.odcs.json",
-      "sha256": "f35817a09ecedfdef6edee6dc02d0bd6ca7fa04ca0256fa3c8004ef3a47c1104",
+      "sha256": "e70a727a34912abc9e40a5082bc41e70d08431b94f3f5e122794e3a08dbf1308",
       "contract_id": "urn:spicy-regs:odcs:family:senate-disclosures",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -2443,7 +2443,7 @@
     "senate-expenditures": {
       "family": "senate-expenditures",
       "path": "families/senate-expenditures.odcs.json",
-      "sha256": "fa5b7685570d2a014e957eaf209d75ef86586ec65b53f81086a797b16e6296a9",
+      "sha256": "e612692cc824abd0dc9664d5e4adbe4365e8d6334ee329add1109834e2142b4e",
       "contract_id": "urn:spicy-regs:odcs:family:senate-expenditures",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -2462,7 +2462,7 @@
     "senate-financial-summary": {
       "family": "senate-financial-summary",
       "path": "families/senate-financial-summary.odcs.json",
-      "sha256": "c06e8eceff5af6cfa328b8d1c27343af61ff6a9b6e764f3e3d95e1d511f1c926",
+      "sha256": "9669f64d5aff1d13bcf1ac1bd5a9a66ee0701954fd5a15767436f30b3696bc8d",
       "contract_id": "urn:spicy-regs:odcs:family:senate-financial-summary",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -2482,7 +2482,7 @@
     "state-charters": {
       "family": "state-charters",
       "path": "families/state-charters.odcs.json",
-      "sha256": "06bc32e45aa8cc15ec604543b3df2d21e8911f59ae44f15e9f2d5dfac82b5b59",
+      "sha256": "fc7a77dee03d1813d8d79aeae0435b5039eea722cc66b982002631b369a8f38f",
       "contract_id": "urn:spicy-regs:odcs:family:state-charters",
       "domain": "SpicyEntities",
       "secondary_domains": [
@@ -2502,7 +2502,7 @@
     "state-program-approvals": {
       "family": "state-program-approvals",
       "path": "families/state-program-approvals.odcs.json",
-      "sha256": "5f6f68ef7bd9e64a73ace3fc4e7cf0a69abc7f285cd09ea27dbf590ce0521328",
+      "sha256": "77b47f50c94d49c6e873e8207527fa9fc3f4e37392b06c5cb80c45492b219438",
       "contract_id": "urn:spicy-regs:odcs:family:state-program-approvals",
       "domain": "spicygov",
       "secondary_domains": [
@@ -2520,7 +2520,7 @@
     "statute-compilations": {
       "family": "statute-compilations",
       "path": "families/statute-compilations.odcs.json",
-      "sha256": "6b61d3dc90d6f77e2a6afd23bbf0ae66461eb335b799ab9ed9df08aaf0d013bc",
+      "sha256": "da32315e4d111c3cee0191cc0239fdc40cb9e730ca6c70cd570d8f3fdc5b1074",
       "contract_id": "urn:spicy-regs:odcs:family:statute-compilations",
       "domain": "RefSpec",
       "secondary_domains": [
@@ -2539,7 +2539,7 @@
     "table3-history": {
       "family": "table3-history",
       "path": "families/table3-history.odcs.json",
-      "sha256": "5bee3a77f1d440595006ad9f73ee6353f75df3a10674205185b4cb87621547ff",
+      "sha256": "d0878244188275d86ceda2a82b32732ef1cfa2c895f671249cb420972f0d7738",
       "contract_id": "urn:spicy-regs:odcs:family:table3-history",
       "domain": "RefSpec",
       "secondary_domains": [
@@ -2557,7 +2557,7 @@
     "treasury-fiscal": {
       "family": "treasury-fiscal",
       "path": "families/treasury-fiscal.odcs.json",
-      "sha256": "bc863072831e09bf51182e24b84e5677fbbde47d59c2d5ecc69d37b15bf6f886",
+      "sha256": "2792c747392494dd72e116a0b868c4398b00dae348b51760873931a4186fce9c",
       "contract_id": "urn:spicy-regs:odcs:family:treasury-fiscal",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -2575,7 +2575,7 @@
     "treaties": {
       "family": "treaties",
       "path": "families/treaties.odcs.json",
-      "sha256": "34b21592e02b60713c102acb1d853f748925b93b6acba7873e3b7b2384f53b70",
+      "sha256": "d034c284c59d6fff0fb61cb4a93231662a603c0b4c670e93e107aead4ebf088d",
       "contract_id": "urn:spicy-regs:odcs:family:treaties",
       "domain": "spicycongress",
       "secondary_domains": [],
@@ -2591,7 +2591,7 @@
     "unified-agenda": {
       "family": "unified-agenda",
       "path": "families/unified-agenda.odcs.json",
-      "sha256": "cd7d803092abe6ba070ddb2a6c405d505e4a5fb0c567eebff45d8d65e1105ed6",
+      "sha256": "5152e2a6011c4aaa21568bd13065e1d7323d4acf465f329ee1abe50525faae52",
       "contract_id": "urn:spicy-regs:odcs:family:unified-agenda",
       "domain": "spicygov",
       "secondary_domains": [
@@ -2609,7 +2609,7 @@
     "usac-erate": {
       "family": "usac-erate",
       "path": "families/usac-erate.odcs.json",
-      "sha256": "6edfae1dbeaa5da9f987d94f9f6dad093b1433ccc4ec1f58218dc3f1a3d26b70",
+      "sha256": "52e4352060c913f745a29b940d7f24b42cb6184bb779bd8bafdc92fa52f68690",
       "contract_id": "urn:spicy-regs:odcs:family:usac-erate",
       "domain": "SpicyEntities",
       "secondary_domains": [
@@ -2628,7 +2628,7 @@
     "usaspending-awards": {
       "family": "usaspending-awards",
       "path": "families/usaspending-awards.odcs.json",
-      "sha256": "c47346dcc179760b613ee57b650a74590bc3e5dd158446bf4a6936ac0d246178",
+      "sha256": "d3a45a8553f6788c3a64da63bea1a69f15d84482f7b248f227d18e16e0aa8834",
       "contract_id": "urn:spicy-regs:odcs:family:usaspending-awards",
       "domain": "spicygov",
       "secondary_domains": [
@@ -2642,14 +2642,14 @@
         "usaspending_transactions"
       ],
       "table_count": 4,
-      "relationship_count": 5,
+      "relationship_count": 7,
       "refspec_urn_columns": 2,
       "refspec_mapped_columns": 3
     },
     "usaspending-recipients": {
       "family": "usaspending-recipients",
       "path": "families/usaspending-recipients.odcs.json",
-      "sha256": "f372a984f72c8c9348cee45f9a0ed340ac2708536c9582af03350137b5020d6a",
+      "sha256": "87d56c7aebd52e23c352211ca372851ab6cf1707c4e50a0943cc97a8455b1316",
       "contract_id": "urn:spicy-regs:odcs:family:usaspending-recipients",
       "domain": "SpicyEntities",
       "secondary_domains": [
@@ -2667,7 +2667,7 @@
     "uscode-editions": {
       "family": "uscode-editions",
       "path": "families/uscode-editions.odcs.json",
-      "sha256": "f3dab6f0702a180abe14e537a34dc5ea9a55aa3a727283b4610c98312c58ba03",
+      "sha256": "1ff7738b8a6d4a760ee77255c8de62fc097f74b7ae976f68f81118a68b3ac9c1",
       "contract_id": "urn:spicy-regs:odcs:family:uscode-editions",
       "domain": "RefSpec",
       "secondary_domains": [
@@ -2687,7 +2687,7 @@
     "white-house-actions": {
       "family": "white-house-actions",
       "path": "families/white-house-actions.odcs.json",
-      "sha256": "1c8b2032a9eb1a9b9ac90a6319e02b4709286df6d67654d8e763f3f51fdd1139",
+      "sha256": "ff170dc42715515948182bdac81259b85214163a5b6e3f5d9fb624316a273928",
       "contract_id": "urn:spicy-regs:odcs:family:white-house-actions",
       "domain": "spicygov",
       "secondary_domains": [],

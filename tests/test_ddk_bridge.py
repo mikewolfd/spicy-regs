@@ -1032,8 +1032,9 @@ def test_e2e_scope_guidance_and_lookup_keys_published_into_catalog() -> None:
 
         ds_by_alias = {ds["alias"]: ds for ds in catalog_doc["datasets"]}
         awards_desc = ds_by_alias["usaspending-awards"]["contract"]["description"]
-        assert "Denali Commission" in awards_desc["limitations"]
-        assert "fiscal year 2025" in awards_desc["limitations"]
+        assert "Denali Commission" not in awards_desc["limitations"]
+        assert "selected awarding agencies, fiscal years, and award families" in awards_desc["limitations"]
+        assert "usaspending_archive_members" in awards_desc["limitations"]
         noms_desc = ds_by_alias["nominations"]["contract"]["description"]
         assert "108th Congress (2003) to the 119th" in noms_desc["limitations"]
         grants_desc = ds_by_alias["grants-opportunity-observations"]["contract"]["description"]
