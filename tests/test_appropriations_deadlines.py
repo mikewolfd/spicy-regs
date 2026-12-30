@@ -10,6 +10,7 @@ from pathlib import Path
 import socket
 
 import httpx
+from pypdf.errors import FileNotDecryptedError
 import pytest
 
 from spicy_regs.pipelines import appropriations_deadlines as ad
@@ -575,7 +576,7 @@ def test_extract_pdf_text_fails_closed_on_malformed_pdf_and_page_errors(
 
         @property
         def pages(self) -> list[object]:
-            raise ad.pypdf.errors.FileNotDecryptedError("File has not been decrypted")
+            raise FileNotDecryptedError("File has not been decrypted")
 
     monkeypatch.setattr(ad.pypdf, "PdfReader", _EncryptedReader)
     with pytest.raises(ad.PdfExtractionError, match="Failed to open PDF stream.*FileNotDecryptedError"):
@@ -661,4 +662,6 @@ def test_malformed_pdfs_surface_extraction_error_across_all_three_call_sites() -
         assert recs[0].deadline_text.startswith("Failed to open PDF stream:")
     assert sum(1 for p in probes if p.error.startswith("Failed to open PDF stream:")) == 3
     summary = ad.summarize_records([*house_guidance, *house_sub, *senate_guidance], probes)
-    assert summary["by_status"]["extraction_error"] == 3
+    assert summary["by_status"] == {
+        status: (3 if status == "extraction_error" else 0) for status in ad.VALID_STATUSES
+    }
