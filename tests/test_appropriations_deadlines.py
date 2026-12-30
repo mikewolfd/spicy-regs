@@ -568,6 +568,32 @@ def test_extract_pdf_text_fails_closed_on_malformed_pdf_and_page_errors(
     with pytest.raises(ad.PdfExtractionError, match="page 1.*bad font cmap"):
         ad.extract_pdf_text(b"%PDF-1.4 fake")
 
+    # 4. Encrypted PDF (FileNotDecryptedError raised on reader.pages access) -> PdfExtractionError.
+    class _EncryptedReader:
+        def __init__(self, _stream: object) -> None:
+            pass
+
+        @property
+        def pages(self) -> list[object]:
+            raise ad.pypdf.errors.FileNotDecryptedError("File has not been decrypted")
+
+    monkeypatch.setattr(ad.pypdf, "PdfReader", _EncryptedReader)
+    with pytest.raises(ad.PdfExtractionError, match="Failed to open PDF stream.*FileNotDecryptedError"):
+        ad.extract_pdf_text(b"%PDF-1.4 encrypted")
+
+    # 5. Corrupt PDF catalog missing /Pages (AttributeError on reader.pages access) -> PdfExtractionError.
+    class _MissingPagesCatalogReader:
+        def __init__(self, _stream: object) -> None:
+            pass
+
+        @property
+        def pages(self) -> list[object]:
+            raise AttributeError("'NullObject' object has no attribute 'get'")
+
+    monkeypatch.setattr(ad.pypdf, "PdfReader", _MissingPagesCatalogReader)
+    with pytest.raises(ad.PdfExtractionError, match="Failed to open PDF stream.*AttributeError"):
+        ad.extract_pdf_text(b"%PDF-1.4 missing pages catalog")
+
 
 def test_malformed_pdfs_surface_extraction_error_across_all_three_call_sites() -> None:
     corrupt_pdf = b"%PDF-1.4 broken xref"

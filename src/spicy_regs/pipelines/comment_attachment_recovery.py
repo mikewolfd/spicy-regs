@@ -137,12 +137,15 @@ SELECT f.*, x.state AS fetch_state, x.http_status, x.sha256, x.byte_size, x.cont
        WHEN x.state<>'ok' THEN 'missing'
        WHEN coalesce(f.declared_size,0)>0 AND x.byte_size<>f.declared_size THEN 'version_mismatch'
        WHEN o.state IS NULL THEN 'failed_extraction'
+       WHEN o.state='usable_text' AND (coalesce(o.pages_failed,0)>0 OR coalesce(o.pages_ocr_skipped,0)>0) THEN 'partial_text'
        ELSE o.state END AS outcome,
   CASE WHEN f.listing_check<>'match' THEN 'listing_'||f.listing_check
        WHEN x.state IS NULL THEN 'not_attempted'
        WHEN x.state<>'ok' THEN coalesce(x.cause, x.state)
        WHEN coalesce(f.declared_size,0)>0 AND x.byte_size<>f.declared_size THEN 'served_size_differs_from_declared'
        WHEN o.state IS NULL THEN 'extraction_not_attempted'
+       WHEN o.state='usable_text' AND coalesce(o.pages_failed,0)>0 THEN coalesce(o.cause, 'page_errors')
+       WHEN o.state='usable_text' AND coalesce(o.pages_ocr_skipped,0)>0 THEN coalesce(o.cause, 'pages_outside_recognition_bound')
        ELSE coalesce(o.cause, CASE WHEN o.pages_ocr>0 AND o.pages_native=0 THEN 'ocr'
                                    WHEN o.pages_ocr>0 THEN 'native_and_ocr'
                                    WHEN o.state='usable_text' THEN 'native' ELSE o.state END) END AS cause

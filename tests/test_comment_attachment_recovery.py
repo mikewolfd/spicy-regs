@@ -968,3 +968,22 @@ def test_head_tail_capped_and_page_error_pdfs_are_partial_text_not_usable_text(t
     assert summary["gap_by_agency_and_cause"] == [
         {"agency_code": "X", "outcome": "partial_text", "cause": "pages_outside_recognition_bound", "formats": 1, "positions": 1, "posts": 1}
     ]
+
+    # 4. Pre-PR legacy work.sqlite rows recorded as usable_text with skipped/failed pages are reclassified by report().
+    for legacy_skipped, legacy_failed, expected_cause in ((3, 0, "pages_outside_recognition_bound"), (0, 2, "page_errors"), (3, 2, "page_errors")):
+        db = recovery.connect(work)
+        with db:
+            db.execute(
+                "UPDATE objects SET state='usable_text', cause=NULL, pages_ocr_skipped=?, pages_failed=? WHERE sha256=?",
+                [legacy_skipped, legacy_failed, sha],
+            )
+        db.close()
+        legacy_summary = recovery.report(work)
+        row = duckdb.sql(f"FROM '{work / 'formats.parquet'}'").fetchall()
+        cols = [c[0] for c in duckdb.sql(f"DESCRIBE FROM '{work / 'formats.parquet'}'").fetchall()]
+        rec = dict(zip(cols, row[0], strict=True))
+        assert rec["outcome"] == "partial_text"
+        assert rec["cause"] == expected_cause
+        assert legacy_summary["gap_by_agency_and_cause"] == [
+            {"agency_code": "X", "outcome": "partial_text", "cause": expected_cause, "formats": 1, "positions": 1, "posts": 1}
+        ]

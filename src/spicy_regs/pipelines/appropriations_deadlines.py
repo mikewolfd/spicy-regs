@@ -653,10 +653,11 @@ def extract_pdf_text(pdf_bytes: bytes) -> str:
     """Extract text from PDF bytes using pypdf, failing closed on malformed streams or pages."""
     try:
         reader = pypdf.PdfReader(io.BytesIO(pdf_bytes))
+        page_list = list(reader.pages)
     except Exception as exc:
         raise PdfExtractionError(f"Failed to open PDF stream: {type(exc).__name__}: {exc}") from exc
     pages: list[str] = []
-    for page_num, page in enumerate(reader.pages, start=1):
+    for page_num, page in enumerate(page_list, start=1):
         try:
             text = page.extract_text() or ""
         except Exception as exc:
