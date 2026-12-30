@@ -34,10 +34,14 @@ fetches.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import time
+from collections.abc import Mapping, Sequence
 from datetime import date
 from pathlib import Path
-from typing import TYPE_CHECKING
+from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -118,6 +122,175 @@ def _extract_years(since_year: int | None, until_year: int | None, year_windows:
     return list(range(first, (until_year if until_year is not None else date.today().year) + 1))
 
 
+def _populated_field_count(value: Any) -> int:
+    """Count populated scalar leaves so tie-breaks deterministically prefer fuller records."""
+    if value is None or value == "":
+        return 0
+    if isinstance(value, Mapping):
+        return sum(_populated_field_count(item) for item in value.values())
+    if isinstance(value, (list, tuple)):
+        return sum(_populated_field_count(item) for item in value)
+    return 1
+
+
+def _version_rank(record: Mapping[str, Any]) -> tuple[str, str, str, int, str]:
+    reg = record.get("entityRegistration") or {}
+    updated = str(reg.get("lastUpdateDate") or "")
+    activation = str(reg.get("activationDate") or "")
+    expiration = str(reg.get("registrationExpirationDate") or "")
+    completeness = _populated_field_count(record)
+    canonical = json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return (updated, activation, expiration, completeness, digest)
+
+
+def _record_sha256(record: Mapping[str, Any]) -> str:
+    canonical = json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def dedup_sam_records(
+    records: Sequence[dict],
+    *,
+    trigger_day: date | None = None,
+) -> tuple[list[dict], list[dict], list[dict]]:
+    """Deduplicate SAM records by ``(uei, entity_eft_indicator)``, resolving same-day ties cleanly.
+
+    Returns ``(kept_records, superseded_credits, same_day_deduped)``. Identical
+    repeats collapse silently; differing versions at distinct ``lastUpdateDate``
+    values keep the newest (and credit concurrent pre-cutoff renewals matching
+    ``spicy_docs.sources.sam_extract._concurrent_superseded``); differing
+    versions sharing the same ``lastUpdateDate`` keep the deterministically
+    highest-ranked record (activation, expiration, completeness, SHA-256) and
+    record the collapsed conflict in ``same_day_deduped`` instead of crashing.
+    """
+    from spicy_docs.sources.sam_extract import _concurrent_superseded, registration_key
+
+    grouped: dict[tuple[str, str | None], list[dict]] = {}
+    for record in records:
+        key = registration_key(record)
+        held = grouped.setdefault(key, [])
+        if record not in held:
+            held.append(record)
+
+    kept_by_key: dict[tuple[str, str | None], list[dict]] = {}
+    same_day_deduped: list[dict] = []
+    for key, held in grouped.items():
+        if len(held) == 1:
+            kept_by_key[key] = held
+            continue
+        by_updated: dict[str, list[dict]] = {}
+        for record in held:
+            updated = str((record.get("entityRegistration") or {}).get("lastUpdateDate") or "")
+            by_updated.setdefault(updated, []).append(record)
+        winners_by_date: list[dict] = []
+        for updated in sorted(by_updated):
+            bucket = by_updated[updated]
+            bucket.sort(key=_version_rank)
+            winner = bucket[-1]
+            winners_by_date.append(winner)
+            for loser in bucket[:-1]:
+                same_day_deduped.append(
+                    {
+                        "uei": key[0],
+                        "eft_indicator": key[1],
+                        "last_update": updated or None,
+                        "winner_sha256": _record_sha256(winner),
+                        "dropped_sha256": _record_sha256(loser),
+                        "reason": "deterministic_same_day_tie_break",
+                    }
+                )
+        kept_by_key[key] = winners_by_date
+
+    superseded = (
+        _concurrent_superseded(kept_by_key, trigger_day) if trigger_day is not None else []
+    )
+    kept = [held[-1] for held in kept_by_key.values()]
+    return kept, superseded, same_day_deduped
+
+
+def _journal_auth_refusal(evidence: CaptureEvidence | None, start_offset: int) -> int | None:
+    """Return HTTP 401/403 status if recorded in ``evidence`` after ``start_offset``."""
+    if evidence is None:
+        return None
+    journal_path = evidence.artifact_dir / "journal.jsonl"
+    if not journal_path.is_file():
+        return None
+    with journal_path.open("rb") as stream:
+        stream.seek(start_offset)
+        for raw_line in stream:
+            try:
+                event = json.loads(raw_line)
+            except ValueError:
+                continue
+            status = event.get("status_code")
+            if status in (401, 403):
+                return int(status)
+    return None
+
+
+def _make_extract_iterator(extractor_cls, **kwargs):
+    """Wrap the real ``SamBulkExtract`` to dedup same-day duplicates; leave test fakes untouched."""
+    import httpx
+    from spicy_docs.sources import sam_extract
+
+    if not hasattr(extractor_cls, "_acquire"):
+        return extractor_cls(**kwargs)
+
+    class _ResilientSamBulkExtract(extractor_cls):
+        def __init__(self, **inner_kwargs) -> None:
+            super().__init__(**inner_kwargs)
+            self.same_day_deduped: list[dict] = []
+
+        def records(self):
+            self._seen = 0
+            self.superseded, self.abandoned, self.same_day_deduped = [], [], []
+            with httpx.Client(
+                timeout=sam_extract.DEFAULT_TIMEOUT,
+                follow_redirects=True,
+                transport=self.transport,
+            ) as client:
+                url = sam_extract.extract_entities_url(
+                    registration_status=self.registration_status,
+                    year=self.year,
+                )
+                deadline = self.clock() + self.max_wait
+                total, records, trigger_day = self._acquire(client, url, deadline)
+                kept, superseded, same_day = dedup_sam_records(records, trigger_day=trigger_day)
+                self.superseded = superseded
+                self.same_day_deduped = same_day
+                held = len(kept) + len(self.superseded) + len(self.same_day_deduped)
+                if held < total:
+                    raise sam_extract.SamExtractError(
+                        f"SAM extract holds {len(kept):,} registrations, {len(self.superseded):,} concurrent "
+                        f"superseded records, and {len(self.same_day_deduped):,} same-day duplicates, "
+                        f"fewer than its totalRecords {total:,}"
+                    )
+                if self.same_day_deduped:
+                    logger.warning(
+                        "SAM extract: deterministically deduplicated {:,} same-day duplicate record(s)",
+                        len(self.same_day_deduped),
+                    )
+                if self.superseded:
+                    logger.info(
+                        "SAM extract: {:,} concurrent superseded records credited toward its totalRecords",
+                        len(self.superseded),
+                    )
+                if held > total:
+                    logger.info(
+                        "SAM extract: {:,} registrations beyond its totalRecords {:,}",
+                        held - total,
+                        total,
+                    )
+                for record in kept:
+                    if not self._budget_left():
+                        return
+                    self._seen += 1
+                    yield record
+
+    return _ResilientSamBulkExtract(**kwargs)
+
+
 def _iter_sam_entities(
     *,
     evidence: CaptureEvidence | None = None,
@@ -127,25 +300,27 @@ def _iter_sam_entities(
     until_year: int | None,
     year_windows: bool,
     max_records: int | None,
+    public_v2_filename: str | None = None,
 ):
-    """Yield raw SAM entity dicts through the owner's two coverage mechanisms.
+    """Yield raw SAM entity dicts through ``extract``, ``partition``, or keyless ``public_v2``.
 
     ``extract`` drives the spicy-docs bulk extract (one request per
-    ``registrationDate`` year); ``partition`` drives the owner's adaptive
-    windowed walk under the publisher's reach bound. The env-key chain and
-    the year-range policy stay here; the acquisition mechanics are the
-    owner's.
+    ``registrationDate`` year) with deterministic same-day deduplication;
+    ``partition`` drives the owner's adaptive windowed walk under the reach
+    bound; ``public_v2`` downloads the keyless monthly Public V2 UTF-8 ZIP
+    (handling double-ZIP layouts and BOF/EOF record counts).
     """
     from collections.abc import Iterator
-
-    from spicy_docs.reading.paged_json import PagedJsonBudget
     from typing import cast
 
+    from spicy_docs.reading.paged_json import PagedJsonBudget, PagedJsonSourceError
+    from spicy_docs.sources import sam_extract
     from spicy_docs.sources.sam import RegistrationStatus, SamEntitiesReader, windowed_entities
-    from spicy_docs.sources.sam_extract import SamBulkExtract, SamExtractError
+    from spicy_docs.sources.sam_extract import SamExtractError
+    from spicy_docs.transport.credentials import CredentialRefusedError
 
-    if mode not in ("extract", "partition"):
-        raise ValueError(f"mode must be 'extract' or 'partition', got {mode!r}")
+    if mode not in ("extract", "partition", "public_v2"):
+        raise ValueError(f"mode must be 'extract', 'partition', or 'public_v2', got {mode!r}")
     for name, value in (("since_year", since_year), ("until_year", until_year)):
         if value is not None and (type(value) is not int or not 1 <= value <= 9999):
             raise ValueError(f"{name} must be a valid calendar year")
@@ -154,13 +329,10 @@ def _iter_sam_entities(
     if max_records is not None and (type(max_records) is not int or max_records <= 0):
         raise ValueError("max_records must be a positive integer or None")
 
-    api_key = _resolve_sam_api_key()
+    journal_path = evidence.artifact_dir / "journal.jsonl" if evidence is not None else None
+    journal_offset = journal_path.stat().st_size if journal_path is not None and journal_path.is_file() else 0
+
     emitted = 0
-    if evidence is not None:
-        evidence.credential = api_key
-        evidence.event("selection", stage="sam", mode=mode, registration_status=registration_status,
-                       since_year=since_year, until_year=until_year, year_windows=year_windows,
-                       max_records=max_records)
 
     def budget_left() -> bool:
         return max_records is None or emitted < max_records
@@ -173,56 +345,151 @@ def _iter_sam_entities(
             emitted += 1
             yield record
 
-    if mode == "extract":
-        years = _extract_years(since_year, until_year, year_windows)
-        deadline = time.monotonic() + EXTRACT_MAX_WAIT
-        for year in years:
-            if not budget_left():
-                return
-            left = deadline - time.monotonic()
-            if left <= 0:
-                raise SamExtractError(
-                    f"SAM extract: the run's {EXTRACT_MAX_WAIT:,.0f} s wait is spent before year {year}; "
-                    "nothing is published"
-                )
-            extractor = SamBulkExtract(
-                api_key=api_key, registration_status=registration_status, year=year, max_wait=left,
-                transport=None if evidence is None else evidence.transport(
-                    stage=f"sam-extract:{year}", max_bytes=EXTRACT_RETENTION_BYTES
-                ),
+    if mode == "public_v2":
+        from spicy_regs.transforms import sam_public_v2
+
+        if evidence is not None:
+            evidence.event(
+                "selection",
+                stage="sam",
+                mode=mode,
+                registration_status=registration_status,
+                since_year=since_year,
+                until_year=until_year,
+                year_windows=year_windows,
+                max_records=max_records,
+                public_v2_filename=public_v2_filename,
             )
-            try:
-                yield from emit(extractor.records())
-            finally:
-                # Each abandoned trigger, even when the year is then refused, so an audit can
-                # tell a stalled job from a slow file.
-                if evidence is not None:
-                    for stalled in extractor.abandoned:
-                        evidence.event("sam-extract-abandoned", stage=f"sam-extract:{year}", **stalled)
-            # A renewal SAM still holds Active is credited toward the file's count; the journal
-            # names each one so an audit can check none was dated on or after the trigger.
+        transport = (
+            None
+            if evidence is None
+            else evidence.transport(stage="sam-public-v2", max_bytes=EXTRACT_RETENTION_BYTES)
+        )
+        with TemporaryDirectory(prefix="sam-public-v2-") as scratch:
+            archive_path, chosen_name, download_url = sam_public_v2.download_public_v2_archive(
+                Path(scratch) / "public_v2.zip",
+                filename=public_v2_filename,
+                transport=transport,
+            )
             if evidence is not None:
-                for credit in extractor.superseded:
-                    evidence.event("sam-superseded-credited", stage=f"sam-extract:{year}", **credit)
+                evidence.event(
+                    "sam-public-v2-archive",
+                    stage="sam-public-v2",
+                    filename=chosen_name,
+                    download_url=download_url,
+                    byte_size=archive_path.stat().st_size,
+                )
+            with sam_public_v2.open_public_v2_data_stream(archive_path) as (data_stream, member_name):
+                raw_records = list(
+                    sam_public_v2.iter_public_v2_entities(
+                        data_stream,
+                        registration_status=registration_status,
+                        since_year=since_year,
+                        until_year=until_year,
+                    )
+                )
+            kept, _, same_day = dedup_sam_records(raw_records)
+            if evidence is not None:
+                evidence.event(
+                    "sam-public-v2-member",
+                    stage="sam-public-v2",
+                    member_name=member_name,
+                    parsed_records=len(raw_records),
+                    deduped_records=len(kept),
+                    same_day_deduped=len(same_day),
+                )
+                for dup in same_day:
+                    evidence.event("sam-same-day-deduped", stage="sam-public-v2", **dup)
+            yield from emit(iter(kept))
         return
 
-    # partition: the owner's adaptive windowed walk under the reach bound.
-    budget = PagedJsonBudget(max_requests=5, max_page_bytes=8 * 1024 * 1024, timeout_seconds=120.0, min_request_interval_seconds=0.2)
-    reader = SamEntitiesReader(
-        budget=budget, api_key=api_key,
-        transport=None if evidence is None else evidence.transport(stage="sam-page", max_bytes=budget.max_page_bytes),
-    )
-    since = date(since_year or MIN_REGISTRATION_YEAR, 1, 1)
-    until = date(until_year or date.today().year, 12, 31)
-    yield from emit(
-        windowed_entities(
-            reader,
-            registered_from=since,
-            registered_to=until,
-            registration_status=cast(RegistrationStatus, registration_status),
-            max_records=max_records,
+    api_key = _resolve_sam_api_key()
+    if evidence is not None:
+        evidence.credential = api_key
+        evidence.event("selection", stage="sam", mode=mode, registration_status=registration_status,
+                       since_year=since_year, until_year=until_year, year_windows=year_windows,
+                       max_records=max_records)
+
+    try:
+        if mode == "extract":
+            years = _extract_years(since_year, until_year, year_windows)
+            deadline = time.monotonic() + EXTRACT_MAX_WAIT
+            for year in years:
+                if not budget_left():
+                    return
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise SamExtractError(
+                        f"SAM extract: the run's {EXTRACT_MAX_WAIT:,.0f} s wait is spent before year {year}; "
+                        "nothing is published"
+                    )
+                extractor = _make_extract_iterator(
+                    sam_extract.SamBulkExtract,
+                    api_key=api_key,
+                    registration_status=registration_status,
+                    year=year,
+                    max_wait=left,
+                    transport=None if evidence is None else evidence.transport(
+                        stage=f"sam-extract:{year}", max_bytes=EXTRACT_RETENTION_BYTES
+                    ),
+                )
+                try:
+                    yield from emit(extractor.records())
+                finally:
+                    # Each abandoned trigger, even when the year is then refused, so an audit can
+                    # tell a stalled job from a slow file.
+                    if evidence is not None:
+                        for stalled in extractor.abandoned:
+                            evidence.event("sam-extract-abandoned", stage=f"sam-extract:{year}", **stalled)
+                        for dup in getattr(extractor, "same_day_deduped", ()):
+                            evidence.event("sam-same-day-deduped", stage=f"sam-extract:{year}", **dup)
+                # A renewal SAM still holds Active is credited toward the file's count; the journal
+                # names each one so an audit can check none was dated on or after the trigger.
+                if evidence is not None:
+                    for credit in extractor.superseded:
+                        evidence.event("sam-superseded-credited", stage=f"sam-extract:{year}", **credit)
+            if emitted == 0 and (status := _journal_auth_refusal(evidence, journal_offset)) is not None:
+                raise SamExtractError(
+                    f"SAM extract failed with HTTP {status} and returned 0 records; verify SAM-specific access"
+                )
+            return
+
+        # partition: the owner's adaptive windowed walk under the reach bound.
+        budget = PagedJsonBudget(
+            max_requests=5,
+            max_page_bytes=8 * 1024 * 1024,
+            timeout_seconds=120.0,
+            min_request_interval_seconds=0.2,
         )
-    )
+        reader = SamEntitiesReader(
+            budget=budget,
+            api_key=api_key,
+            transport=None if evidence is None else evidence.transport(stage="sam-page", max_bytes=budget.max_page_bytes),
+        )
+        since = date(since_year or MIN_REGISTRATION_YEAR, 1, 1)
+        until = date(until_year or date.today().year, 12, 31)
+        yield from emit(
+            windowed_entities(
+                reader,
+                registered_from=since,
+                registered_to=until,
+                registration_status=cast(RegistrationStatus, registration_status),
+                max_records=max_records,
+            )
+        )
+        if emitted == 0 and (status := _journal_auth_refusal(evidence, journal_offset)) is not None:
+            raise SamExtractError(
+                f"SAM partition request failed with HTTP {status} and returned 0 records; verify SAM-specific access"
+            )
+    except CredentialRefusedError as error:
+        status = _journal_auth_refusal(evidence, journal_offset)
+        detail = f"HTTP {status}" if status is not None else "authentication/authorization failed"
+        raise SamExtractError(f"SAM request refused ({detail}): {error}") from error
+    except PagedJsonSourceError as error:
+        status = _journal_auth_refusal(evidence, journal_offset)
+        if status is not None or "HTTP 401" in str(error) or "HTTP 403" in str(error):
+            raise SamExtractError(f"SAM partition request refused: {error}") from error
+        raise
 
 OUTPUT = "sam_entities.parquet"
 
@@ -307,13 +574,15 @@ def build_sam_entities(
     since_year: int | None = None,
     until_year: int | None = None,
     year_windows: bool = True,
+    public_v2_filename: str | None = None,
 ) -> Path:
     """Build ``sam_entities.parquet`` (incremental merge with the prior table).
 
     ``mode`` selects the coverage mechanism (``"extract"`` bulk async extract, the
-    default, or ``"partition"`` paginated adaptive walk); ``since_year``/``until_year``
-    bound the ``registrationDate`` window range walked this run. See the module
-    docstring and :mod:`spicy_docs.sources.sam_extract` for the full-coverage story.
+    default, ``"partition"`` paginated adaptive walk, or keyless ``"public_v2"``
+    monthly Public V2 UTF-8 ZIP); ``since_year``/``until_year`` bound the
+    ``registrationDate`` window range walked this run. See the module docstring and
+    :mod:`spicy_docs.sources.sam_extract` for the full-coverage story.
     """
     import duckdb
 
@@ -333,17 +602,20 @@ def build_sam_entities(
             logger.info("SAM entities: no prior table found — seeding a new table")
 
         # 2. Fetch + shape + map into a native "new rows" parquet.
+        iter_kwargs: dict[str, Any] = {
+            "evidence": evidence,
+            "mode": mode,
+            "registration_status": registration_status,
+            "since_year": since_year,
+            "until_year": until_year,
+            "year_windows": year_windows,
+            "max_records": max_records,
+        }
+        if public_v2_filename is not None:
+            iter_kwargs["public_v2_filename"] = public_v2_filename
         rows = [
             map_subject("sam_entities", _shape(doc))
-            for doc in _iter_sam_entities(
-                evidence=evidence,
-                mode=mode,
-                registration_status=registration_status,
-                since_year=since_year,
-                until_year=until_year,
-                year_windows=year_windows,
-                max_records=max_records,
-            )
+            for doc in _iter_sam_entities(**iter_kwargs)
         ]
         table = pa.Table.from_pylist(rows, schema=schema) if rows else schema.empty_table()
         write_table(table, new_file, compression="zstd")
@@ -392,7 +664,12 @@ def build_sam_entities(
             query = f"""
                 SELECT {cols} FROM (
                     SELECT {cols}, ROW_NUMBER() OVER (
-                        PARTITION BY "uei", "entity_eft_indicator" ORDER BY _src DESC
+                        PARTITION BY "uei", "entity_eft_indicator"
+                        ORDER BY _src DESC,
+                            registration_expiration_date DESC NULLS LAST,
+                            registration_date DESC NULLS LAST,
+                            cage_code DESC NULLS LAST,
+                            legal_business_name DESC NULLS LAST
                     ) AS _rn
                     FROM ({union})
                     WHERE "uei" IS NOT NULL

@@ -63,13 +63,26 @@ class SamEntitiesRollup(GovernmentTableRollup):
         if max_records is not None and max_records < 0:
             raise ValueError("SAM_MAX_RECORDS must be nonnegative")
 
-        if since is None and until is None:
+        if since is None and until is None and mode != "public_v2":
             # Default scheduled run: one bounded, rotating year window.
             since = until = _rotating_year(date.today())
             logger.info("SAM rollup: scheduled default — rotating year window {}", since)
+        elif since is None and until is None:
+            logger.info("SAM rollup: keyless public_v2 monthly full snapshot (max_records={})", max_records)
         else:
             logger.info("SAM rollup: explicit year range {}..{} (max_records={})", since, until, max_records)
 
+        filename = os.environ.get("SAM_PUBLIC_V2_FILENAME", "").strip()
+        if filename:
+            return build_sam_entities(
+                output_dir,
+                evidence=self.source_evidence,
+                mode=mode,
+                since_year=since,
+                until_year=until,
+                max_records=max_records if max_records else None,
+                public_v2_filename=filename,
+            )
         return build_sam_entities(
             output_dir,
             evidence=self.source_evidence,
