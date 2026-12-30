@@ -38,7 +38,19 @@ name, so their digests are recorded here, hashed from the bytes at `000770ea`:
 | `spicy_docs-0.63.0-py3-none-any.whl` | `7e5786e93d2bd8dc9773313b6b4dcc5f8d96513da02de734f9011097b44d82e4` | 2,587,129 |
 | `spicy_docs-0.64.0-py3-none-any.whl` | `fbe34056c040b624c00b38117eb57f8b945e9ce5d188ec59de46454e2141ff0e` | 2,613,712 |
 
-- **Current reader provider** `spicy_docs-0.85.0+readers.20261228.2`, paired with
+- **Current reader provider** `spicy_docs-0.85.0+readers.20261230.1`, paired with
+  `spicy_docs_citations-1.2.3+ss.kew8.20261228.2`, is built reproducibly
+  (`SOURCE_DATE_EPOCH=1700000000`, two byte-identical `git archive` builds) from `spicy-docs`
+  commit `c85176b0bdc1c211f79521814d1cb2ced2613a5a` (tree
+  `c12269fe50a7d05adfe28cc9f4a65dc91249e8da`, `mikewolfd/spicy-docs` `main`). Every packaged file
+  (669 files) and `RECORD` hash matches that commit's `src/`. Bundles `#112` (`dd-269l` Census
+  vintage preservation and citation evidence) and `#113` (`ss-fsgj` public over-redaction fixes and
+  opt-in SBA/FMCSA enclave readers) atop `20261229.1`. Reader `sha256:38d31b65...` (4,076,335
+  bytes). The superseded `20261229.1` wheel is recoverable from this commit's parent; its
+  [receipt](spicy_docs-0.85.0+readers.20261229.1.json) remains.
+  [Reader receipt](spicy_docs-0.85.0+readers.20261230.1.json)
+
+- **Prior reader provider** `spicy_docs-0.85.0+readers.20261228.2`, paired with
   `spicy_docs_citations-1.2.3+ss.kew8.20261228.2`, is built from `fbdcef91` (tree `03e12da8...`,
   `mikewolfd/spicy-docs` `main`). Every packaged file in both wheels is byte-identical to that commit's `src/`. It
   lifts limits set for 2026: the default House disclosure index years follow the calendar, and a document that cites
