@@ -4,7 +4,7 @@
 
 **U.S. Department of Education College Scorecard institutions**
 
-Institution-level snapshot from the Department of Education College Scorecard (`Most-Recent-Cohorts-Institution_05192025.zip`), keeping literal `NULL` and `PrivacySuppressed` strings and leading zeroes intact.
+Institution-level snapshot from the Department of Education College Scorecard (May 2025 most recent institution cohorts release), keeping literal `NULL` and `PrivacySuppressed` strings and leading zeroes intact.
 
 **One row.** One institution or branch row in the pinned College Scorecard institution CSV.
 

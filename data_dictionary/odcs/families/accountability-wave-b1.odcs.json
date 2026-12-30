@@ -413,7 +413,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "U.S. Department of Education College Scorecard institutions",
-      "description": "Institution-level snapshot from the Department of Education College Scorecard (`Most-Recent-Cohorts-Institution_05192025.zip`), keeping literal `NULL` and `PrivacySuppressed` strings and leading zeroes intact.",
+      "description": "Institution-level snapshot from the Department of Education College Scorecard (May 2025 most recent institution cohorts release), keeping literal `NULL` and `PrivacySuppressed` strings and leading zeroes intact.",
       "properties": [
         {
           "name": "source_sha256",
@@ -833,7 +833,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Federal Judicial Center Integrated Database cases (PII-filtered)",
-      "description": "Filtered civil, criminal, and appellate case records from the Federal Judicial Center Integrated Database (`cv88on_0.zip`, `cr96on_0.zip`, `ap08on.zip`). Raw case archives stay private; only approved columns and PII-redacted party labels enter Parquet (`tier = public_release_after_pii_filter`).",
+      "description": "Filtered civil, criminal, and appellate case records from the Federal Judicial Center Integrated Database. Raw case archives stay private; only approved columns and PII-redacted party labels enter the published table.",
       "properties": [
         {
           "name": "source_sha256",
@@ -946,7 +946,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Approved civil defendant label after PII filtering (`[INDIVIDUAL_REDACTED]` for redacted individuals). Always NULL for criminal records."
+          "description": "Approved civil defendant label after PII filtering (`[INDIVIDUAL_REDACTED]` for redacted individuals). Left NULL on criminal records."
         },
         {
           "name": "appellant_name",
@@ -1558,7 +1558,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "Filtered through `spicy_docs.sources.fjc_idb` before writing Parquet. Individual party names and flagged free-text cells are replaced with `[INDIVIDUAL_REDACTED]`; criminal defendant `NAME`, counsel fields, docket numbers, and unreviewed columns are excluded completely. Raw FJC ZIP archives are never placed in public evidence."
+          "value": "Filtered from `cv88on_0.zip`, `cr96on_0.zip`, and `ap08on.zip` through `spicy_docs.sources.fjc_idb` before writing Parquet (`tier = public_release_after_pii_filter`). Individual party names and flagged free-text cells are replaced with `[INDIVIDUAL_REDACTED]`; criminal defendant `NAME`, counsel fields, docket numbers, and unreviewed columns are excluded completely. Raw FJC ZIP archives are never placed in public evidence."
         },
         {
           "vendor": "ddk",
@@ -2146,7 +2146,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI field `elf` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS 2022 SOI field; see 22zpdoc.docx."
         },
         {
           "name": "cprep",
@@ -2159,7 +2159,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI field `cprep` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS 2022 SOI field; see 22zpdoc.docx."
         },
         {
           "name": "prep",
@@ -2172,7 +2172,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI field `prep` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS 2022 SOI field; see 22zpdoc.docx."
         },
         {
           "name": "dir_dep",
@@ -2185,7 +2185,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI field `dir_dep` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS 2022 SOI field; see 22zpdoc.docx."
         },
         {
           "name": "vrtcrind",
@@ -2198,7 +2198,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI field `vrtcrind` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS 2022 SOI field; see 22zpdoc.docx."
         },
         {
           "name": "n2",
@@ -2211,7 +2211,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n2` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "total_vita",
@@ -2224,7 +2224,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI field `total_vita` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS 2022 SOI field; see 22zpdoc.docx."
         },
         {
           "name": "vita",
@@ -2237,7 +2237,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI field `vita` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS 2022 SOI field; see 22zpdoc.docx."
         },
         {
           "name": "tce",
@@ -2250,7 +2250,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI field `tce` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS 2022 SOI field; see 22zpdoc.docx."
         },
         {
           "name": "vita_eic",
@@ -2263,7 +2263,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI field `vita_eic` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS 2022 SOI field; see 22zpdoc.docx."
         },
         {
           "name": "rac",
@@ -2276,7 +2276,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI field `rac` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS 2022 SOI field; see 22zpdoc.docx."
         },
         {
           "name": "elderly",
@@ -2289,7 +2289,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI field `elderly` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS 2022 SOI field; see 22zpdoc.docx."
         },
         {
           "name": "a00100",
@@ -2315,7 +2315,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n02650` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a02650",
@@ -2328,7 +2328,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a02650` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n00200",
@@ -2341,7 +2341,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n00200` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a00200",
@@ -2354,7 +2354,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a00200` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n00300",
@@ -2367,7 +2367,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n00300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a00300",
@@ -2380,7 +2380,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a00300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n00400",
@@ -2393,7 +2393,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n00400` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a00400",
@@ -2406,7 +2406,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a00400` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n00600",
@@ -2419,7 +2419,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n00600` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a00600",
@@ -2432,7 +2432,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a00600` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n00650",
@@ -2445,7 +2445,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n00650` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a00650",
@@ -2458,7 +2458,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a00650` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n00700",
@@ -2471,7 +2471,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n00700` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a00700",
@@ -2484,7 +2484,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a00700` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n00900",
@@ -2497,7 +2497,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n00900` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a00900",
@@ -2510,7 +2510,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a00900` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n01000",
@@ -2523,7 +2523,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n01000` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a01000",
@@ -2536,7 +2536,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a01000` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n01400",
@@ -2549,7 +2549,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n01400` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a01400",
@@ -2562,7 +2562,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a01400` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n01700",
@@ -2575,7 +2575,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n01700` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a01700",
@@ -2588,7 +2588,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a01700` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "schf",
@@ -2601,7 +2601,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI field `schf` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS 2022 SOI field; see 22zpdoc.docx."
         },
         {
           "name": "n02300",
@@ -2614,7 +2614,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n02300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a02300",
@@ -2627,7 +2627,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a02300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n02500",
@@ -2640,7 +2640,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n02500` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a02500",
@@ -2653,7 +2653,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a02500` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n26270",
@@ -2666,7 +2666,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n26270` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a26270",
@@ -2679,7 +2679,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a26270` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n25870",
@@ -2692,7 +2692,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n25870` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a25870",
@@ -2705,7 +2705,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a25870` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n02900",
@@ -2718,7 +2718,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n02900` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a02900",
@@ -2731,7 +2731,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a02900` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n03220",
@@ -2744,7 +2744,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n03220` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a03220",
@@ -2757,7 +2757,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a03220` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n03300",
@@ -2770,7 +2770,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n03300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a03300",
@@ -2783,7 +2783,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a03300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n03270",
@@ -2796,7 +2796,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n03270` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a03270",
@@ -2809,7 +2809,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a03270` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n03150",
@@ -2822,7 +2822,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n03150` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a03150",
@@ -2835,7 +2835,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a03150` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n03210",
@@ -2848,7 +2848,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n03210` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a03210",
@@ -2861,7 +2861,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a03210` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n04450",
@@ -2874,7 +2874,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n04450` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a04450",
@@ -2887,7 +2887,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a04450` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n04100",
@@ -2900,7 +2900,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n04100` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a04100",
@@ -2913,7 +2913,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a04100` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n04200",
@@ -2926,7 +2926,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n04200` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a04200",
@@ -2939,7 +2939,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a04200` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n04470",
@@ -2952,7 +2952,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n04470` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a04470",
@@ -2965,7 +2965,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a04470` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "a00101",
@@ -2978,7 +2978,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a00101` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n17000",
@@ -2991,7 +2991,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n17000` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a17000",
@@ -3004,7 +3004,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a17000` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n18425",
@@ -3017,7 +3017,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n18425` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a18425",
@@ -3030,7 +3030,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a18425` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n18450",
@@ -3043,7 +3043,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n18450` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a18450",
@@ -3056,7 +3056,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a18450` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n18500",
@@ -3069,7 +3069,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n18500` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a18500",
@@ -3082,7 +3082,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a18500` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n18800",
@@ -3095,7 +3095,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n18800` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a18800",
@@ -3108,7 +3108,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a18800` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n18460",
@@ -3121,7 +3121,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n18460` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a18460",
@@ -3134,7 +3134,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a18460` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n18300",
@@ -3147,7 +3147,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n18300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a18300",
@@ -3160,7 +3160,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a18300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n19300",
@@ -3173,7 +3173,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n19300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a19300",
@@ -3186,7 +3186,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a19300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n19500",
@@ -3199,7 +3199,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n19500` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a19500",
@@ -3212,7 +3212,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a19500` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n19530",
@@ -3225,7 +3225,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n19530` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a19530",
@@ -3238,7 +3238,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a19530` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n19570",
@@ -3251,7 +3251,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n19570` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a19570",
@@ -3264,7 +3264,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a19570` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n19700",
@@ -3277,7 +3277,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n19700` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a19700",
@@ -3290,7 +3290,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a19700` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n20950",
@@ -3303,7 +3303,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n20950` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a20950",
@@ -3316,7 +3316,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a20950` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n04475",
@@ -3329,7 +3329,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n04475` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a04475",
@@ -3342,7 +3342,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a04475` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n04800",
@@ -3355,7 +3355,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n04800` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a04800",
@@ -3368,7 +3368,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a04800` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n05800",
@@ -3381,7 +3381,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n05800` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a05800",
@@ -3394,7 +3394,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a05800` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n09600",
@@ -3407,7 +3407,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n09600` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a09600",
@@ -3420,7 +3420,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a09600` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n05780",
@@ -3433,7 +3433,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n05780` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a05780",
@@ -3446,7 +3446,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a05780` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n07100",
@@ -3459,7 +3459,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n07100` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a07100",
@@ -3472,7 +3472,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a07100` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n07300",
@@ -3485,7 +3485,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n07300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a07300",
@@ -3498,7 +3498,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a07300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n07180",
@@ -3511,7 +3511,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n07180` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a07180",
@@ -3524,7 +3524,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a07180` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n07230",
@@ -3537,7 +3537,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n07230` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a07230",
@@ -3550,7 +3550,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a07230` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n07240",
@@ -3563,7 +3563,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n07240` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a07240",
@@ -3576,7 +3576,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a07240` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n07225",
@@ -3589,7 +3589,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n07225` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a07225",
@@ -3602,7 +3602,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a07225` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n07260",
@@ -3615,7 +3615,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n07260` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a07260",
@@ -3628,7 +3628,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a07260` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n09400",
@@ -3641,7 +3641,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n09400` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a09400",
@@ -3654,7 +3654,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a09400` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n85770",
@@ -3667,7 +3667,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n85770` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a85770",
@@ -3680,7 +3680,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a85770` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n85775",
@@ -3693,7 +3693,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n85775` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a85775",
@@ -3706,7 +3706,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a85775` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n10600",
@@ -3719,7 +3719,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n10600` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a10600",
@@ -3732,7 +3732,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a10600` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n59660",
@@ -3745,7 +3745,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n59660` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a59660",
@@ -3758,7 +3758,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a59660` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n59661",
@@ -3771,7 +3771,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n59661` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a59661",
@@ -3784,7 +3784,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a59661` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n59662",
@@ -3797,7 +3797,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n59662` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a59662",
@@ -3810,7 +3810,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a59662` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n59663",
@@ -3823,7 +3823,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n59663` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a59663",
@@ -3836,7 +3836,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a59663` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n59664",
@@ -3849,7 +3849,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n59664` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a59664",
@@ -3862,7 +3862,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a59664` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n59720",
@@ -3875,7 +3875,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n59720` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a59720",
@@ -3888,7 +3888,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a59720` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n11070",
@@ -3901,7 +3901,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n11070` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a11070",
@@ -3914,7 +3914,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a11070` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n10960",
@@ -3927,7 +3927,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n10960` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a10960",
@@ -3940,7 +3940,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a10960` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n11560",
@@ -3953,7 +3953,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n11560` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a11560",
@@ -3966,7 +3966,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a11560` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n06500",
@@ -3979,7 +3979,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n06500` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a06500",
@@ -3992,7 +3992,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a06500` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n10300",
@@ -4005,7 +4005,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n10300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a10300",
@@ -4018,7 +4018,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a10300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n85530",
@@ -4031,7 +4031,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n85530` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a85530",
@@ -4044,7 +4044,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a85530` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n85300",
@@ -4057,7 +4057,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n85300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a85300",
@@ -4070,7 +4070,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a85300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n11901",
@@ -4083,7 +4083,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n11901` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a11901",
@@ -4096,7 +4096,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a11901` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n11900",
@@ -4109,7 +4109,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n11900` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a11900",
@@ -4122,7 +4122,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a11900` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n11902",
@@ -4135,7 +4135,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n11902` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a11902",
@@ -4148,7 +4148,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI amount field `a11902` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS amount ($ thousands); see 22zpdoc.docx."
         },
         {
           "name": "n12000",
@@ -4161,7 +4161,7 @@
               "value": "DECIMAL(22,4)"
             }
           ],
-          "description": "Tax Year 2022 IRS SOI return-count field `n12000` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+          "description": "IRS return count; see 22zpdoc.docx."
         },
         {
           "name": "a12000",
@@ -4201,7 +4201,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "Parsed strictly against the Tax Year 2022 IRS `22zpallagi.csv` header layout. Summary codes `00000` and `99999` remain in `zip_raw` with `zip5 = NULL`. IRS suppresses small cells; dollar amounts (`a*`) are in thousands of dollars per IRS convention."
+          "value": "Parsed strictly against the Tax Year 2022 IRS `22zpallagi.csv` header layout. Summary codes `00000` and `99999` remain in `zip_raw` with `zip5 = NULL`. IRS suppresses small cells; dollar amounts (`a*`) are in thousands of dollars per IRS convention. Exact line-item definitions for coded SOI columns live in the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`)."
         },
         {
           "vendor": "ddk",
@@ -4221,7 +4221,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "OpenFEMA disaster declarations by designated area",
-      "description": "Federal disaster declarations from OpenFEMA `DisasterDeclarationsSummaries` with one row per designated area. Raw state and county codes are preserved while statewide, missing, and historical codes leave `county_fips` null.",
+      "description": "Federal disaster declarations from OpenFEMA `DisasterDeclarationsSummaries` with one row per designated area. Raw state and county codes are preserved while statewide, missing, and historical codes leave the five-digit county FIPS join key null.",
       "properties": [
         {
           "name": "source_sha256",
@@ -4726,7 +4726,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "OpenFEMA Public Assistance funded project details",
-      "description": "Funded Public Assistance project details from OpenFEMA `PublicAssistanceFundedProjectsDetails`. Preserves original state, county, and territory codes (including FEMA codes `1001` for MP and `1003` for AS) while leaving non-FIPS `county_fips` null.",
+      "description": "Funded Public Assistance project details from OpenFEMA `PublicAssistanceFundedProjectsDetails`. Preserves original state, county, and territory codes (including FEMA codes `1001` for MP and `1003` for AS) while leaving non-FIPS county FIPS join keys null.",
       "properties": [
         {
           "name": "source_sha256",
@@ -5039,7 +5039,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "a1bcfea4ae6f0aa62674858d01e9d10ab07b74ca11441fa766738b85d07fc89f"
+      "value": "684c272be32638a09fec66e96a4d2688ee68b8a8f8a61545ac5ff02552c912ba"
     },
     {
       "vendor": "spicy-regs",

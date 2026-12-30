@@ -4,7 +4,7 @@
 
 **OpenFEMA disaster declarations by designated area**
 
-Federal disaster declarations from OpenFEMA `DisasterDeclarationsSummaries` with one row per designated area. Raw state and county codes are preserved while statewide, missing, and historical codes leave `county_fips` null.
+Federal disaster declarations from OpenFEMA `DisasterDeclarationsSummaries` with one row per designated area. Raw state and county codes are preserved while statewide, missing, and historical codes leave the five-digit county FIPS join key null.
 
 **One row.** One designated area per disaster declaration row. Disaster numbers repeat across areas.
 

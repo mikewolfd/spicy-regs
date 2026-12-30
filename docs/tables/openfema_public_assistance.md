@@ -4,7 +4,7 @@
 
 **OpenFEMA Public Assistance funded project details**
 
-Funded Public Assistance project details from OpenFEMA `PublicAssistanceFundedProjectsDetails`. Preserves original state, county, and territory codes (including FEMA codes `1001` for MP and `1003` for AS) while leaving non-FIPS `county_fips` null.
+Funded Public Assistance project details from OpenFEMA `PublicAssistanceFundedProjectsDetails`. Preserves original state, county, and territory codes (including FEMA codes `1001` for MP and `1003` for AS) while leaving non-FIPS county FIPS join keys null.
 
 **One row.** One funded Public Assistance project detail as reported by FEMA.
 

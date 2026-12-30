@@ -7517,7 +7517,7 @@
     {
       "table": "openfema_disasters",
       "label": "OpenFEMA disaster declarations by designated area",
-      "summary": "Federal disaster declarations from OpenFEMA `DisasterDeclarationsSummaries` with one row per designated area. Raw state and county codes are preserved while statewide, missing, and historical codes leave `county_fips` null.",
+      "summary": "Federal disaster declarations from OpenFEMA `DisasterDeclarationsSummaries` with one row per designated area. Raw state and county codes are preserved while statewide, missing, and historical codes leave the five-digit county FIPS join key null.",
       "grain": "One designated area per disaster declaration row. Disaster numbers repeat across areas.",
       "technical_notes": "Parsed from the pinned OpenFEMA v2 Parquet snapshot via `spicy_docs.sources.openfema`. Only codes valid under Census 2022 county FIPS populate `county_fips`.",
       "coverage": "Not a range. Pinned OpenFEMA `DisasterDeclarationsSummaries` v2 Parquet snapshot from the Wave B-1 archive manifest.",
@@ -7545,7 +7545,7 @@
     {
       "table": "openfema_public_assistance",
       "label": "OpenFEMA Public Assistance funded project details",
-      "summary": "Funded Public Assistance project details from OpenFEMA `PublicAssistanceFundedProjectsDetails`. Preserves original state, county, and territory codes (including FEMA codes `1001` for MP and `1003` for AS) while leaving non-FIPS `county_fips` null.",
+      "summary": "Funded Public Assistance project details from OpenFEMA `PublicAssistanceFundedProjectsDetails`. Preserves original state, county, and territory codes (including FEMA codes `1001` for MP and `1003` for AS) while leaving non-FIPS county FIPS join keys null.",
       "grain": "One funded Public Assistance project detail as reported by FEMA.",
       "technical_notes": "FEMA snapshot territory codes `1001` (MP) and `1003` (AS) are passed as null to the strict county validator and restored verbatim in `state_fips_raw`; all other invalid geographic codes still fail ingestion.",
       "coverage": "Not a range. Pinned OpenFEMA `PublicAssistanceFundedProjectsDetails` v2 Parquet snapshot from the Wave B-1 archive manifest.",
@@ -7641,7 +7641,7 @@
     {
       "table": "college_scorecard_institutions",
       "label": "U.S. Department of Education College Scorecard institutions",
-      "summary": "Institution-level snapshot from the Department of Education College Scorecard (`Most-Recent-Cohorts-Institution_05192025.zip`), keeping literal `NULL` and `PrivacySuppressed` strings and leading zeroes intact.",
+      "summary": "Institution-level snapshot from the Department of Education College Scorecard (May 2025 most recent institution cohorts release), keeping literal `NULL` and `PrivacySuppressed` strings and leading zeroes intact.",
       "grain": "One institution or branch row in the pinned College Scorecard institution CSV.",
       "technical_notes": "Parsed via `spicy_docs.sources.college_scorecard`. Values outside the RefSpec pattern for `ipeds_unitid`, `opeid`, or 5-digit postal `zip5` leave the normalized join key null while retaining the raw source string.",
       "coverage": "Not a range. Pinned College Scorecard institution cohorts ZIP (`Most-Recent-Cohorts-Institution_05192025.zip`) from the Wave B-1 archive manifest.",
@@ -7684,7 +7684,7 @@
       "label": "IRS Statistics of Income by ZIP code and AGI bracket (2022)",
       "summary": "Tax Year 2022 IRS Statistics of Income individual tax return aggregates by five-digit ZIP code (or summary codes `00000` and `99999`) and adjusted gross income bracket, keeping all 161 SOI measures in original IRS units.",
       "grain": "One Tax Year 2022 state, ZIP or summary code, and AGI bracket row.",
-      "technical_notes": "Parsed strictly against the Tax Year 2022 IRS `22zpallagi.csv` header layout. Summary codes `00000` and `99999` remain in `zip_raw` with `zip5 = NULL`. IRS suppresses small cells; dollar amounts (`a*`) are in thousands of dollars per IRS convention.",
+      "technical_notes": "Parsed strictly against the Tax Year 2022 IRS `22zpallagi.csv` header layout. Summary codes `00000` and `99999` remain in `zip_raw` with `zip5 = NULL`. IRS suppresses small cells; dollar amounts (`a*`) are in thousands of dollars per IRS convention. Exact line-item definitions for coded SOI columns live in the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`).",
       "coverage": "Not a range. Pinned IRS Tax Year 2022 all-states ZIP code CSV (`22zpallagi.csv`) from the Wave B-1 archive manifest.",
       "kind": "not_a_range",
       "measured_on": "2026-12-29",
@@ -7867,9 +7867,9 @@
     {
       "table": "fjc_idb_cases",
       "label": "Federal Judicial Center Integrated Database cases (PII-filtered)",
-      "summary": "Filtered civil, criminal, and appellate case records from the Federal Judicial Center Integrated Database (`cv88on_0.zip`, `cr96on_0.zip`, `ap08on.zip`). Raw case archives stay private; only approved columns and PII-redacted party labels enter Parquet (`tier = public_release_after_pii_filter`).",
+      "summary": "Filtered civil, criminal, and appellate case records from the Federal Judicial Center Integrated Database. Raw case archives stay private; only approved columns and PII-redacted party labels enter the published table.",
       "grain": "One filtered civil, criminal, or appellate FJC Integrated Database record. Multiple records may describe the same case.",
-      "technical_notes": "Filtered through `spicy_docs.sources.fjc_idb` before writing Parquet. Individual party names and flagged free-text cells are replaced with `[INDIVIDUAL_REDACTED]`; criminal defendant `NAME`, counsel fields, docket numbers, and unreviewed columns are excluded completely. Raw FJC ZIP archives are never placed in public evidence.",
+      "technical_notes": "Filtered from `cv88on_0.zip`, `cr96on_0.zip`, and `ap08on.zip` through `spicy_docs.sources.fjc_idb` before writing Parquet (`tier = public_release_after_pii_filter`). Individual party names and flagged free-text cells are replaced with `[INDIVIDUAL_REDACTED]`; criminal defendant `NAME`, counsel fields, docket numbers, and unreviewed columns are excluded completely. Raw FJC ZIP archives are never placed in public evidence.",
       "coverage": "Not a range. Pinned civil, criminal, and appellate FJC Integrated Database snapshots from the Wave B-1 archive manifest, filtered prior to Parquet creation.",
       "kind": "not_a_range",
       "measured_on": "2026-12-29",

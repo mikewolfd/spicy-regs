@@ -21550,7 +21550,7 @@ tables:
     - source_sha256
     - source_member
     - record_number
-    summary: Federal disaster declarations from OpenFEMA `DisasterDeclarationsSummaries` with one row per designated area. Raw state and county codes are preserved while statewide, missing, and historical codes leave `county_fips` null.
+    summary: Federal disaster declarations from OpenFEMA `DisasterDeclarationsSummaries` with one row per designated area. Raw state and county codes are preserved while statewide, missing, and historical codes leave the five-digit county FIPS join key null.
     coverage: Not a range. Pinned OpenFEMA `DisasterDeclarationsSummaries` v2 Parquet snapshot from the Wave B-1 archive manifest.
     measured_on: '2026-12-29'
     grain: One designated area per disaster declaration row. Disaster numbers repeat across areas.
@@ -21578,7 +21578,7 @@ tables:
     - source_sha256
     - source_member
     - record_number
-    summary: Funded Public Assistance project details from OpenFEMA `PublicAssistanceFundedProjectsDetails`. Preserves original state, county, and territory codes (including FEMA codes `1001` for MP and `1003` for AS) while leaving non-FIPS `county_fips` null.
+    summary: Funded Public Assistance project details from OpenFEMA `PublicAssistanceFundedProjectsDetails`. Preserves original state, county, and territory codes (including FEMA codes `1001` for MP and `1003` for AS) while leaving non-FIPS county FIPS join keys null.
     coverage: Not a range. Pinned OpenFEMA `PublicAssistanceFundedProjectsDetails` v2 Parquet snapshot from the Wave B-1 archive manifest.
     measured_on: '2026-12-29'
     grain: One funded Public Assistance project detail as reported by FEMA.
@@ -21675,7 +21675,7 @@ tables:
     - source_sha256
     - source_member
     - record_number
-    summary: Institution-level snapshot from the Department of Education College Scorecard (`Most-Recent-Cohorts-Institution_05192025.zip`), keeping literal `NULL` and `PrivacySuppressed` strings and leading zeroes intact.
+    summary: Institution-level snapshot from the Department of Education College Scorecard (May 2025 most recent institution cohorts release), keeping literal `NULL` and `PrivacySuppressed` strings and leading zeroes intact.
     coverage: Not a range. Pinned College Scorecard institution cohorts ZIP (`Most-Recent-Cohorts-Institution_05192025.zip`) from the Wave B-1 archive manifest.
     measured_on: '2026-12-29'
     grain: One institution or branch row in the pinned College Scorecard institution CSV.
@@ -21720,7 +21720,7 @@ tables:
     coverage: Not a range. Pinned IRS Tax Year 2022 all-states ZIP code CSV (`22zpallagi.csv`) from the Wave B-1 archive manifest.
     measured_on: '2026-12-29'
     grain: One Tax Year 2022 state, ZIP or summary code, and AGI bracket row.
-    technical_notes: Parsed strictly against the Tax Year 2022 IRS `22zpallagi.csv` header layout. Summary codes `00000` and `99999` remain in `zip_raw` with `zip5 = NULL`. IRS suppresses small cells; dollar amounts (`a*`) are in thousands of dollars per IRS convention.
+    technical_notes: Parsed strictly against the Tax Year 2022 IRS `22zpallagi.csv` header layout. Summary codes `00000` and `99999` remain in `zip_raw` with `zip5 = NULL`. IRS suppresses small cells; dollar amounts (`a*`) are in thousands of dollars per IRS convention. Exact line-item definitions for coded SOI columns live in the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`).
     columns:
       source_sha256: SHA-256 digest of the complete original source file, including any archive wrapper.
       source_url: Official publisher download URL for the original file.
@@ -21737,162 +21737,162 @@ tables:
       mars1: Number of returns with single filing status.
       mars2: Number of returns with married filing jointly status.
       mars4: Number of returns with head of household filing status.
-      elf: Tax Year 2022 IRS SOI field `elf` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      cprep: Tax Year 2022 IRS SOI field `cprep` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      prep: Tax Year 2022 IRS SOI field `prep` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      dir_dep: Tax Year 2022 IRS SOI field `dir_dep` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      vrtcrind: Tax Year 2022 IRS SOI field `vrtcrind` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n2: Tax Year 2022 IRS SOI return-count field `n2` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      total_vita: Tax Year 2022 IRS SOI field `total_vita` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      vita: Tax Year 2022 IRS SOI field `vita` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      tce: Tax Year 2022 IRS SOI field `tce` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      vita_eic: Tax Year 2022 IRS SOI field `vita_eic` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      rac: Tax Year 2022 IRS SOI field `rac` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      elderly: Tax Year 2022 IRS SOI field `elderly` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      elf: IRS 2022 SOI field; see 22zpdoc.docx.
+      cprep: IRS 2022 SOI field; see 22zpdoc.docx.
+      prep: IRS 2022 SOI field; see 22zpdoc.docx.
+      dir_dep: IRS 2022 SOI field; see 22zpdoc.docx.
+      vrtcrind: IRS 2022 SOI field; see 22zpdoc.docx.
+      n2: IRS return count; see 22zpdoc.docx.
+      total_vita: IRS 2022 SOI field; see 22zpdoc.docx.
+      vita: IRS 2022 SOI field; see 22zpdoc.docx.
+      tce: IRS 2022 SOI field; see 22zpdoc.docx.
+      vita_eic: IRS 2022 SOI field; see 22zpdoc.docx.
+      rac: IRS 2022 SOI field; see 22zpdoc.docx.
+      elderly: IRS 2022 SOI field; see 22zpdoc.docx.
       a00100: Adjusted gross income amount in thousands of dollars.
-      n02650: Tax Year 2022 IRS SOI return-count field `n02650` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a02650: Tax Year 2022 IRS SOI amount field `a02650` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n00200: Tax Year 2022 IRS SOI return-count field `n00200` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a00200: Tax Year 2022 IRS SOI amount field `a00200` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n00300: Tax Year 2022 IRS SOI return-count field `n00300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a00300: Tax Year 2022 IRS SOI amount field `a00300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n00400: Tax Year 2022 IRS SOI return-count field `n00400` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a00400: Tax Year 2022 IRS SOI amount field `a00400` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n00600: Tax Year 2022 IRS SOI return-count field `n00600` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a00600: Tax Year 2022 IRS SOI amount field `a00600` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n00650: Tax Year 2022 IRS SOI return-count field `n00650` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a00650: Tax Year 2022 IRS SOI amount field `a00650` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n00700: Tax Year 2022 IRS SOI return-count field `n00700` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a00700: Tax Year 2022 IRS SOI amount field `a00700` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n00900: Tax Year 2022 IRS SOI return-count field `n00900` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a00900: Tax Year 2022 IRS SOI amount field `a00900` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n01000: Tax Year 2022 IRS SOI return-count field `n01000` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a01000: Tax Year 2022 IRS SOI amount field `a01000` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n01400: Tax Year 2022 IRS SOI return-count field `n01400` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a01400: Tax Year 2022 IRS SOI amount field `a01400` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n01700: Tax Year 2022 IRS SOI return-count field `n01700` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a01700: Tax Year 2022 IRS SOI amount field `a01700` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      schf: Tax Year 2022 IRS SOI field `schf` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n02300: Tax Year 2022 IRS SOI return-count field `n02300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a02300: Tax Year 2022 IRS SOI amount field `a02300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n02500: Tax Year 2022 IRS SOI return-count field `n02500` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a02500: Tax Year 2022 IRS SOI amount field `a02500` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n26270: Tax Year 2022 IRS SOI return-count field `n26270` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a26270: Tax Year 2022 IRS SOI amount field `a26270` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n25870: Tax Year 2022 IRS SOI return-count field `n25870` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a25870: Tax Year 2022 IRS SOI amount field `a25870` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n02900: Tax Year 2022 IRS SOI return-count field `n02900` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a02900: Tax Year 2022 IRS SOI amount field `a02900` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n03220: Tax Year 2022 IRS SOI return-count field `n03220` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a03220: Tax Year 2022 IRS SOI amount field `a03220` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n03300: Tax Year 2022 IRS SOI return-count field `n03300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a03300: Tax Year 2022 IRS SOI amount field `a03300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n03270: Tax Year 2022 IRS SOI return-count field `n03270` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a03270: Tax Year 2022 IRS SOI amount field `a03270` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n03150: Tax Year 2022 IRS SOI return-count field `n03150` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a03150: Tax Year 2022 IRS SOI amount field `a03150` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n03210: Tax Year 2022 IRS SOI return-count field `n03210` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a03210: Tax Year 2022 IRS SOI amount field `a03210` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n04450: Tax Year 2022 IRS SOI return-count field `n04450` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a04450: Tax Year 2022 IRS SOI amount field `a04450` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n04100: Tax Year 2022 IRS SOI return-count field `n04100` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a04100: Tax Year 2022 IRS SOI amount field `a04100` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n04200: Tax Year 2022 IRS SOI return-count field `n04200` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a04200: Tax Year 2022 IRS SOI amount field `a04200` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n04470: Tax Year 2022 IRS SOI return-count field `n04470` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a04470: Tax Year 2022 IRS SOI amount field `a04470` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a00101: Tax Year 2022 IRS SOI amount field `a00101` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n17000: Tax Year 2022 IRS SOI return-count field `n17000` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a17000: Tax Year 2022 IRS SOI amount field `a17000` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n18425: Tax Year 2022 IRS SOI return-count field `n18425` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a18425: Tax Year 2022 IRS SOI amount field `a18425` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n18450: Tax Year 2022 IRS SOI return-count field `n18450` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a18450: Tax Year 2022 IRS SOI amount field `a18450` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n18500: Tax Year 2022 IRS SOI return-count field `n18500` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a18500: Tax Year 2022 IRS SOI amount field `a18500` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n18800: Tax Year 2022 IRS SOI return-count field `n18800` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a18800: Tax Year 2022 IRS SOI amount field `a18800` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n18460: Tax Year 2022 IRS SOI return-count field `n18460` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a18460: Tax Year 2022 IRS SOI amount field `a18460` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n18300: Tax Year 2022 IRS SOI return-count field `n18300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a18300: Tax Year 2022 IRS SOI amount field `a18300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n19300: Tax Year 2022 IRS SOI return-count field `n19300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a19300: Tax Year 2022 IRS SOI amount field `a19300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n19500: Tax Year 2022 IRS SOI return-count field `n19500` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a19500: Tax Year 2022 IRS SOI amount field `a19500` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n19530: Tax Year 2022 IRS SOI return-count field `n19530` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a19530: Tax Year 2022 IRS SOI amount field `a19530` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n19570: Tax Year 2022 IRS SOI return-count field `n19570` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a19570: Tax Year 2022 IRS SOI amount field `a19570` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n19700: Tax Year 2022 IRS SOI return-count field `n19700` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a19700: Tax Year 2022 IRS SOI amount field `a19700` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n20950: Tax Year 2022 IRS SOI return-count field `n20950` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a20950: Tax Year 2022 IRS SOI amount field `a20950` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n04475: Tax Year 2022 IRS SOI return-count field `n04475` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a04475: Tax Year 2022 IRS SOI amount field `a04475` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n04800: Tax Year 2022 IRS SOI return-count field `n04800` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a04800: Tax Year 2022 IRS SOI amount field `a04800` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n05800: Tax Year 2022 IRS SOI return-count field `n05800` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a05800: Tax Year 2022 IRS SOI amount field `a05800` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n09600: Tax Year 2022 IRS SOI return-count field `n09600` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a09600: Tax Year 2022 IRS SOI amount field `a09600` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n05780: Tax Year 2022 IRS SOI return-count field `n05780` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a05780: Tax Year 2022 IRS SOI amount field `a05780` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n07100: Tax Year 2022 IRS SOI return-count field `n07100` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a07100: Tax Year 2022 IRS SOI amount field `a07100` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n07300: Tax Year 2022 IRS SOI return-count field `n07300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a07300: Tax Year 2022 IRS SOI amount field `a07300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n07180: Tax Year 2022 IRS SOI return-count field `n07180` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a07180: Tax Year 2022 IRS SOI amount field `a07180` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n07230: Tax Year 2022 IRS SOI return-count field `n07230` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a07230: Tax Year 2022 IRS SOI amount field `a07230` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n07240: Tax Year 2022 IRS SOI return-count field `n07240` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a07240: Tax Year 2022 IRS SOI amount field `a07240` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n07225: Tax Year 2022 IRS SOI return-count field `n07225` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a07225: Tax Year 2022 IRS SOI amount field `a07225` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n07260: Tax Year 2022 IRS SOI return-count field `n07260` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a07260: Tax Year 2022 IRS SOI amount field `a07260` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n09400: Tax Year 2022 IRS SOI return-count field `n09400` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a09400: Tax Year 2022 IRS SOI amount field `a09400` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n85770: Tax Year 2022 IRS SOI return-count field `n85770` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a85770: Tax Year 2022 IRS SOI amount field `a85770` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n85775: Tax Year 2022 IRS SOI return-count field `n85775` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a85775: Tax Year 2022 IRS SOI amount field `a85775` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n10600: Tax Year 2022 IRS SOI return-count field `n10600` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a10600: Tax Year 2022 IRS SOI amount field `a10600` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n59660: Tax Year 2022 IRS SOI return-count field `n59660` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a59660: Tax Year 2022 IRS SOI amount field `a59660` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n59661: Tax Year 2022 IRS SOI return-count field `n59661` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a59661: Tax Year 2022 IRS SOI amount field `a59661` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n59662: Tax Year 2022 IRS SOI return-count field `n59662` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a59662: Tax Year 2022 IRS SOI amount field `a59662` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n59663: Tax Year 2022 IRS SOI return-count field `n59663` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a59663: Tax Year 2022 IRS SOI amount field `a59663` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n59664: Tax Year 2022 IRS SOI return-count field `n59664` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a59664: Tax Year 2022 IRS SOI amount field `a59664` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n59720: Tax Year 2022 IRS SOI return-count field `n59720` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a59720: Tax Year 2022 IRS SOI amount field `a59720` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n11070: Tax Year 2022 IRS SOI return-count field `n11070` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a11070: Tax Year 2022 IRS SOI amount field `a11070` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n10960: Tax Year 2022 IRS SOI return-count field `n10960` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a10960: Tax Year 2022 IRS SOI amount field `a10960` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n11560: Tax Year 2022 IRS SOI return-count field `n11560` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a11560: Tax Year 2022 IRS SOI amount field `a11560` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n06500: Tax Year 2022 IRS SOI return-count field `n06500` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a06500: Tax Year 2022 IRS SOI amount field `a06500` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n10300: Tax Year 2022 IRS SOI return-count field `n10300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a10300: Tax Year 2022 IRS SOI amount field `a10300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n85530: Tax Year 2022 IRS SOI return-count field `n85530` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a85530: Tax Year 2022 IRS SOI amount field `a85530` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n85300: Tax Year 2022 IRS SOI return-count field `n85300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a85300: Tax Year 2022 IRS SOI amount field `a85300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n11901: Tax Year 2022 IRS SOI return-count field `n11901` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a11901: Tax Year 2022 IRS SOI amount field `a11901` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n11900: Tax Year 2022 IRS SOI return-count field `n11900` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a11900: Tax Year 2022 IRS SOI amount field `a11900` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n11902: Tax Year 2022 IRS SOI return-count field `n11902` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      a11902: Tax Year 2022 IRS SOI amount field `a11902` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
-      n12000: Tax Year 2022 IRS SOI return-count field `n12000` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n02650: IRS return count; see 22zpdoc.docx.
+      a02650: IRS amount ($ thousands); see 22zpdoc.docx.
+      n00200: IRS return count; see 22zpdoc.docx.
+      a00200: IRS amount ($ thousands); see 22zpdoc.docx.
+      n00300: IRS return count; see 22zpdoc.docx.
+      a00300: IRS amount ($ thousands); see 22zpdoc.docx.
+      n00400: IRS return count; see 22zpdoc.docx.
+      a00400: IRS amount ($ thousands); see 22zpdoc.docx.
+      n00600: IRS return count; see 22zpdoc.docx.
+      a00600: IRS amount ($ thousands); see 22zpdoc.docx.
+      n00650: IRS return count; see 22zpdoc.docx.
+      a00650: IRS amount ($ thousands); see 22zpdoc.docx.
+      n00700: IRS return count; see 22zpdoc.docx.
+      a00700: IRS amount ($ thousands); see 22zpdoc.docx.
+      n00900: IRS return count; see 22zpdoc.docx.
+      a00900: IRS amount ($ thousands); see 22zpdoc.docx.
+      n01000: IRS return count; see 22zpdoc.docx.
+      a01000: IRS amount ($ thousands); see 22zpdoc.docx.
+      n01400: IRS return count; see 22zpdoc.docx.
+      a01400: IRS amount ($ thousands); see 22zpdoc.docx.
+      n01700: IRS return count; see 22zpdoc.docx.
+      a01700: IRS amount ($ thousands); see 22zpdoc.docx.
+      schf: IRS 2022 SOI field; see 22zpdoc.docx.
+      n02300: IRS return count; see 22zpdoc.docx.
+      a02300: IRS amount ($ thousands); see 22zpdoc.docx.
+      n02500: IRS return count; see 22zpdoc.docx.
+      a02500: IRS amount ($ thousands); see 22zpdoc.docx.
+      n26270: IRS return count; see 22zpdoc.docx.
+      a26270: IRS amount ($ thousands); see 22zpdoc.docx.
+      n25870: IRS return count; see 22zpdoc.docx.
+      a25870: IRS amount ($ thousands); see 22zpdoc.docx.
+      n02900: IRS return count; see 22zpdoc.docx.
+      a02900: IRS amount ($ thousands); see 22zpdoc.docx.
+      n03220: IRS return count; see 22zpdoc.docx.
+      a03220: IRS amount ($ thousands); see 22zpdoc.docx.
+      n03300: IRS return count; see 22zpdoc.docx.
+      a03300: IRS amount ($ thousands); see 22zpdoc.docx.
+      n03270: IRS return count; see 22zpdoc.docx.
+      a03270: IRS amount ($ thousands); see 22zpdoc.docx.
+      n03150: IRS return count; see 22zpdoc.docx.
+      a03150: IRS amount ($ thousands); see 22zpdoc.docx.
+      n03210: IRS return count; see 22zpdoc.docx.
+      a03210: IRS amount ($ thousands); see 22zpdoc.docx.
+      n04450: IRS return count; see 22zpdoc.docx.
+      a04450: IRS amount ($ thousands); see 22zpdoc.docx.
+      n04100: IRS return count; see 22zpdoc.docx.
+      a04100: IRS amount ($ thousands); see 22zpdoc.docx.
+      n04200: IRS return count; see 22zpdoc.docx.
+      a04200: IRS amount ($ thousands); see 22zpdoc.docx.
+      n04470: IRS return count; see 22zpdoc.docx.
+      a04470: IRS amount ($ thousands); see 22zpdoc.docx.
+      a00101: IRS amount ($ thousands); see 22zpdoc.docx.
+      n17000: IRS return count; see 22zpdoc.docx.
+      a17000: IRS amount ($ thousands); see 22zpdoc.docx.
+      n18425: IRS return count; see 22zpdoc.docx.
+      a18425: IRS amount ($ thousands); see 22zpdoc.docx.
+      n18450: IRS return count; see 22zpdoc.docx.
+      a18450: IRS amount ($ thousands); see 22zpdoc.docx.
+      n18500: IRS return count; see 22zpdoc.docx.
+      a18500: IRS amount ($ thousands); see 22zpdoc.docx.
+      n18800: IRS return count; see 22zpdoc.docx.
+      a18800: IRS amount ($ thousands); see 22zpdoc.docx.
+      n18460: IRS return count; see 22zpdoc.docx.
+      a18460: IRS amount ($ thousands); see 22zpdoc.docx.
+      n18300: IRS return count; see 22zpdoc.docx.
+      a18300: IRS amount ($ thousands); see 22zpdoc.docx.
+      n19300: IRS return count; see 22zpdoc.docx.
+      a19300: IRS amount ($ thousands); see 22zpdoc.docx.
+      n19500: IRS return count; see 22zpdoc.docx.
+      a19500: IRS amount ($ thousands); see 22zpdoc.docx.
+      n19530: IRS return count; see 22zpdoc.docx.
+      a19530: IRS amount ($ thousands); see 22zpdoc.docx.
+      n19570: IRS return count; see 22zpdoc.docx.
+      a19570: IRS amount ($ thousands); see 22zpdoc.docx.
+      n19700: IRS return count; see 22zpdoc.docx.
+      a19700: IRS amount ($ thousands); see 22zpdoc.docx.
+      n20950: IRS return count; see 22zpdoc.docx.
+      a20950: IRS amount ($ thousands); see 22zpdoc.docx.
+      n04475: IRS return count; see 22zpdoc.docx.
+      a04475: IRS amount ($ thousands); see 22zpdoc.docx.
+      n04800: IRS return count; see 22zpdoc.docx.
+      a04800: IRS amount ($ thousands); see 22zpdoc.docx.
+      n05800: IRS return count; see 22zpdoc.docx.
+      a05800: IRS amount ($ thousands); see 22zpdoc.docx.
+      n09600: IRS return count; see 22zpdoc.docx.
+      a09600: IRS amount ($ thousands); see 22zpdoc.docx.
+      n05780: IRS return count; see 22zpdoc.docx.
+      a05780: IRS amount ($ thousands); see 22zpdoc.docx.
+      n07100: IRS return count; see 22zpdoc.docx.
+      a07100: IRS amount ($ thousands); see 22zpdoc.docx.
+      n07300: IRS return count; see 22zpdoc.docx.
+      a07300: IRS amount ($ thousands); see 22zpdoc.docx.
+      n07180: IRS return count; see 22zpdoc.docx.
+      a07180: IRS amount ($ thousands); see 22zpdoc.docx.
+      n07230: IRS return count; see 22zpdoc.docx.
+      a07230: IRS amount ($ thousands); see 22zpdoc.docx.
+      n07240: IRS return count; see 22zpdoc.docx.
+      a07240: IRS amount ($ thousands); see 22zpdoc.docx.
+      n07225: IRS return count; see 22zpdoc.docx.
+      a07225: IRS amount ($ thousands); see 22zpdoc.docx.
+      n07260: IRS return count; see 22zpdoc.docx.
+      a07260: IRS amount ($ thousands); see 22zpdoc.docx.
+      n09400: IRS return count; see 22zpdoc.docx.
+      a09400: IRS amount ($ thousands); see 22zpdoc.docx.
+      n85770: IRS return count; see 22zpdoc.docx.
+      a85770: IRS amount ($ thousands); see 22zpdoc.docx.
+      n85775: IRS return count; see 22zpdoc.docx.
+      a85775: IRS amount ($ thousands); see 22zpdoc.docx.
+      n10600: IRS return count; see 22zpdoc.docx.
+      a10600: IRS amount ($ thousands); see 22zpdoc.docx.
+      n59660: IRS return count; see 22zpdoc.docx.
+      a59660: IRS amount ($ thousands); see 22zpdoc.docx.
+      n59661: IRS return count; see 22zpdoc.docx.
+      a59661: IRS amount ($ thousands); see 22zpdoc.docx.
+      n59662: IRS return count; see 22zpdoc.docx.
+      a59662: IRS amount ($ thousands); see 22zpdoc.docx.
+      n59663: IRS return count; see 22zpdoc.docx.
+      a59663: IRS amount ($ thousands); see 22zpdoc.docx.
+      n59664: IRS return count; see 22zpdoc.docx.
+      a59664: IRS amount ($ thousands); see 22zpdoc.docx.
+      n59720: IRS return count; see 22zpdoc.docx.
+      a59720: IRS amount ($ thousands); see 22zpdoc.docx.
+      n11070: IRS return count; see 22zpdoc.docx.
+      a11070: IRS amount ($ thousands); see 22zpdoc.docx.
+      n10960: IRS return count; see 22zpdoc.docx.
+      a10960: IRS amount ($ thousands); see 22zpdoc.docx.
+      n11560: IRS return count; see 22zpdoc.docx.
+      a11560: IRS amount ($ thousands); see 22zpdoc.docx.
+      n06500: IRS return count; see 22zpdoc.docx.
+      a06500: IRS amount ($ thousands); see 22zpdoc.docx.
+      n10300: IRS return count; see 22zpdoc.docx.
+      a10300: IRS amount ($ thousands); see 22zpdoc.docx.
+      n85530: IRS return count; see 22zpdoc.docx.
+      a85530: IRS amount ($ thousands); see 22zpdoc.docx.
+      n85300: IRS return count; see 22zpdoc.docx.
+      a85300: IRS amount ($ thousands); see 22zpdoc.docx.
+      n11901: IRS return count; see 22zpdoc.docx.
+      a11901: IRS amount ($ thousands); see 22zpdoc.docx.
+      n11900: IRS return count; see 22zpdoc.docx.
+      a11900: IRS amount ($ thousands); see 22zpdoc.docx.
+      n11902: IRS return count; see 22zpdoc.docx.
+      a11902: IRS amount ($ thousands); see 22zpdoc.docx.
+      n12000: IRS return count; see 22zpdoc.docx.
       a12000: Amount of overpayment credited to next year's estimated tax in thousands of dollars.
   fjc_idb_cases:
     label: Federal Judicial Center Integrated Database cases (PII-filtered)
@@ -21901,11 +21901,11 @@ tables:
     - source_sha256
     - source_member
     - record_number
-    summary: Filtered civil, criminal, and appellate case records from the Federal Judicial Center Integrated Database (`cv88on_0.zip`, `cr96on_0.zip`, `ap08on.zip`). Raw case archives stay private; only approved columns and PII-redacted party labels enter Parquet (`tier = public_release_after_pii_filter`).
+    summary: Filtered civil, criminal, and appellate case records from the Federal Judicial Center Integrated Database. Raw case archives stay private; only approved columns and PII-redacted party labels enter the published table.
     coverage: Not a range. Pinned civil, criminal, and appellate FJC Integrated Database snapshots from the Wave B-1 archive manifest, filtered prior to Parquet creation.
     measured_on: '2026-12-29'
     grain: One filtered civil, criminal, or appellate FJC Integrated Database record. Multiple records may describe the same case.
-    technical_notes: Filtered through `spicy_docs.sources.fjc_idb` before writing Parquet. Individual party names and flagged free-text cells are replaced with `[INDIVIDUAL_REDACTED]`; criminal defendant `NAME`, counsel fields, docket numbers, and unreviewed columns are excluded completely. Raw FJC ZIP archives are never placed in public evidence.
+    technical_notes: Filtered from `cv88on_0.zip`, `cr96on_0.zip`, and `ap08on.zip` through `spicy_docs.sources.fjc_idb` before writing Parquet (`tier = public_release_after_pii_filter`). Individual party names and flagged free-text cells are replaced with `[INDIVIDUAL_REDACTED]`; criminal defendant `NAME`, counsel fields, docket numbers, and unreviewed columns are excluded completely. Raw FJC ZIP archives are never placed in public evidence.
     columns:
       source_sha256: SHA-256 digest of the complete original source file, including any archive wrapper.
       source_url: Official publisher download URL for the original file.
@@ -21914,7 +21914,7 @@ tables:
       tier: Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`).
       case_type: 'Case docket family: `civil`, `criminal`, or `appellate`.'
       plaintiff_name: Approved civil plaintiff label after PII filtering (`[INDIVIDUAL_REDACTED]` for redacted individuals).
-      defendant_name: Approved civil defendant label after PII filtering (`[INDIVIDUAL_REDACTED]` for redacted individuals). Always NULL for criminal records.
+      defendant_name: Approved civil defendant label after PII filtering (`[INDIVIDUAL_REDACTED]` for redacted individuals). Left NULL on criminal records.
       appellant_name: Approved appellate appellant label after PII filtering (`[INDIVIDUAL_REDACTED]` for redacted individuals).
       appellee_name: Approved appellate appellee label after PII filtering (`[INDIVIDUAL_REDACTED]` for redacted individuals).
       circuit: Federal judicial circuit code as reported by the FJC Integrated Database.
