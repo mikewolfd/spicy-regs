@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from collections.abc import Callable, Generator, Mapping, Sequence
-from contextlib import closing, nullcontext
+from contextlib import ExitStack, closing, nullcontext
 from dataclasses import asdict
 from datetime import UTC, datetime
 import gc
@@ -1052,6 +1052,7 @@ def sync_build(
     transport=None,
     clock: Callable[[], float] | None = None,
     sleeper: Callable[[float], None] | None = None,
+    enclave_dir: Path | None = None,
 ) -> tuple[Any, Path, dict[str, Any]]:
     """Build a multi-year submission_year-partitioned, receipts-free IRS Form 990 generation.
 
@@ -1079,6 +1080,10 @@ def sync_build(
         raise ValueError("max_zips must be a non-negative integer (0 = all)")
 
     output_dir = Path(output_dir)
+    if enclave_dir is not None:
+        from spicy_regs.enclave_sidecar import validate_enclave_dir
+
+        validate_enclave_dir(enclave_dir, (output_dir, output_dir / "generation"))
     if (output_dir / "generation").exists() or (output_dir / "candidate").exists():
         raise ValueError("Use a fresh output directory for each IRS Form 990 generation")
     candidate_dir = output_dir / "candidate"
@@ -1096,8 +1101,23 @@ def sync_build(
     evidence = CaptureEvidence(output_dir, FAMILY, archive_root=archive_root)
     pacer = _RequestPacer(min_interval, clock=clock, sleeper=sleeper)
     parser_ver = _parser_version()
+    enclave_stack = ExitStack()
+    active_enclave = None
 
     try:
+        if enclave_dir is not None:
+            from spicy_regs.enclave_sidecar import EnclaveParquetWriter
+            from spicy_regs.transforms.build_irs_form990 import PF_GRANTS_ENCLAVE_FILE, PF_GRANTS_ENCLAVE_SCHEMA
+
+            active_enclave = enclave_stack.enter_context(
+                EnclaveParquetWriter(
+                    enclave_dir,
+                    PF_GRANTS_ENCLAVE_FILE,
+                    PF_GRANTS_ENCLAVE_SCHEMA,
+                    public_dirs=(output_dir, output_dir / "generation"),
+                    batch_size=batch_size,
+                )
+            )
         read_snapshot = None
         if read_index is not None:
             from spicy_regs.pipelines.raw_releases import inherit_read_index
@@ -1557,6 +1577,7 @@ def sync_build(
                     quarantined_out=year_quarantined_path,
                     read_exclusion_hashes=read_exclusion_hashes if is_legacy else None,
                     reviewed_reposts=reviewed_reposts,
+                    enclave_writer=active_enclave,
                 )
             # Keep both legacy maps only while processing legacy years.
             del index_map, secondary_index
@@ -1664,8 +1685,10 @@ def sync_build(
             owned_output_root=output_dir,
         )
     except BaseException as error:
+        enclave_stack.__exit__(type(error), error, error.__traceback__)
         evidence.finish(error)
         raise
+    enclave_stack.close()
     evidence.finish()
     return artifact, evidence.artifact_dir, population_summary
 
@@ -1742,13 +1765,17 @@ def load_records(selection, store):
     return records, originals
 
 
-def build(selection, output_dir, *, archive_root=None, read_index=None):
+def build(selection, output_dir, *, archive_root=None, read_index=None, enclave_dir=None):
     """Build a submission_year-partitioned generation from an explicit offline selection."""
     from spicy_docs.storage.raw_archive import CentralRawArchiveStore, default_raw_archive_root
     from spicy_regs.contract_types import described_schema
     from spicy_regs.pipelines.raw_releases import inherit_read_index
 
     output_dir = Path(output_dir)
+    if enclave_dir is not None:
+        from spicy_regs.enclave_sidecar import validate_enclave_dir
+
+        validate_enclave_dir(enclave_dir, (output_dir, output_dir / "generation"))
     if (output_dir / "generation").exists() or (output_dir / "candidate").exists():
         raise ValueError("Use a fresh output directory for each IRS generation")
     store = CentralRawArchiveStore(archive_root or default_raw_archive_root(), create=False)
@@ -1778,6 +1805,7 @@ def build(selection, output_dir, *, archive_root=None, read_index=None):
             max_quarantined_rows=0,
             strict_versions=True,
             summary_out=summary_path,
+            enclave_dir=enclave_dir,
         )
         evidence.retain_control(summary_path, stage="irs990-population-summary")
         evidence.declare_used_inputs(
@@ -1866,17 +1894,58 @@ def validate_two_year_canary(
                 f"IRS 990 ss-ff6a canary partition mismatch on {table_name}: expected {years}, got {part_years}"
             )
 
-    # Confirm EVERY irs990_pf_grants partition file withholds personal recipient name/address fields!
+    # Confirm EVERY irs990_pf_grants partition file withholds personal recipient name/address fields
+    # and clears org/city/state/country/relationship/purpose whenever privacy_segregation != "public_org".
+    import pyarrow.compute as pc
+
     pf_parts = sorted((gen / PF_GRANTS).glob("submission_year=*/*.parquet"))
     if not pf_parts:
         raise ValueError("IRS 990 ss-ff6a canary missing irs990_pf_grants Parquet partition")
-    forbidden_pf_cols = {"person_name", "recipient_name", "recipient_person_name", "recipient_address", "street_address"}
+    forbidden_pf_cols = {
+        "person_name",
+        "recipient_name",
+        "recipient_person_name",
+        "recipient_address",
+        "street_address",
+        "grantee_zip",
+        "recipient_zip",
+    }
+    required_pf_cols = {"recipient_name_field", "privacy_segregation", "grantee_organization_name", "grantee_city"}
     for pf_part in pf_parts:
         pf_cols = set(pq.read_schema(pf_part).names)
         if leaked := sorted(pf_cols & forbidden_pf_cols):
             raise ValueError(f"irs990_pf_grants ({pf_part.parent.name}) leaked personal recipient column(s): {leaked}")
-        if "recipient_name_field" not in pf_cols:
-            raise ValueError(f"irs990_pf_grants ({pf_part.parent.name}) missing recipient_name_field category column")
+        if missing := sorted(required_pf_cols - pf_cols):
+            raise ValueError(f"irs990_pf_grants ({pf_part.parent.name}) missing required column(s): {missing}")
+        pf_table = pq.ParquetFile(pf_part).read(
+            columns=[
+                "privacy_segregation",
+                "grantee_organization_name",
+                "grantee_city",
+                "grantee_state",
+                "grantee_country",
+                "grantee_relationship",
+                "grant_purpose",
+            ],
+        )
+        non_org = pc.or_(
+            pc.is_null(pf_table["privacy_segregation"]),
+            pc.not_equal(pf_table["privacy_segregation"], "public_org"),
+        )
+        restricted = pf_table.filter(non_org)
+        if restricted.num_rows > 0:
+            for col in (
+                "grantee_organization_name",
+                "grantee_city",
+                "grantee_state",
+                "grantee_country",
+                "grantee_relationship",
+                "grant_purpose",
+            ):
+                if pc.any(pc.is_valid(restricted[col])).as_py():
+                    raise ValueError(
+                        f"irs990_pf_grants ({pf_part.parent.name}) exposed {col} on non-public_org row"
+                    )
 
     rows = summary.get("rows") or {}
     for required_table in (FILINGS, OFFICERS, PF_GRANTS, SCHEDULE_C, SCHEDULE_F, SCHEDULE_J, SCHEDULE_R):
@@ -1938,6 +2007,12 @@ def main(argv: Sequence[str] | None = None) -> None:
     sync.add_argument("--offline", action="store_true", help="Refuse any network call; require all assets in raw archive")
     sync.add_argument("--min-interval", type=float, default=MIN_REQUEST_INTERVAL_SECONDS)
     sync.add_argument("--user-agent", default=DEFAULT_USER_AGENT)
+    sync.add_argument(
+        "--enclave-output",
+        type=Path,
+        default=None,
+        help="Optional private 0o700 dir for individual 990-PF enclave Parquet",
+    )
 
     capture = commands.add_parser("acquire", help="Acquire explicit URL/size/ETag originals")
     capture.add_argument("--originals", type=Path, required=True, help="JSON list of official URL/size/ETag selections")
@@ -1949,6 +2024,12 @@ def main(argv: Sequence[str] | None = None) -> None:
     replay.add_argument("--output-dir", type=Path, required=True)
     replay.add_argument("--archive-root", type=Path, default=None)
     replay.add_argument("--read-index", type=Path, default=None, help="The published index this build read, as `spicy-regs mirror` saved it")
+    replay.add_argument(
+        "--enclave-output",
+        type=Path,
+        default=None,
+        help="Optional private 0o700 dir for individual 990-PF enclave Parquet",
+    )
 
     args = parser.parse_args(argv)
     if args.command == "discover":
@@ -1982,6 +2063,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             offline=args.offline,
             min_interval=args.min_interval,
             user_agent=args.user_agent,
+            enclave_dir=args.enclave_output,
         )
         print(json.dumps({
             "artifactDigest": artifact.pin.artifact_digest,
@@ -2003,6 +2085,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             args.output_dir,
             archive_root=args.archive_root,
             read_index=args.read_index,
+            enclave_dir=args.enclave_output,
         )
         print(json.dumps({"artifactDigest": artifact.pin.artifact_digest, "sourceEvidence": str(evidence_dir)}))
 

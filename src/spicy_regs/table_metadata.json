@@ -36425,12 +36425,12 @@
   "irs990_pf_grants": {
     "table": "irs990_pf_grants",
     "label": "IRS Form 990-PF grants paid",
-    "summary": "Reported payment groups, including references to attached statements. Future approvals stay separate. Each source path preserves the original evidence without inferring a recipient identity.",
+    "summary": "Grants paid by private foundations, showing verified organization recipients, locations, and stated purposes while withholding individual and unclear recipients. Future approvals stay separate.",
     "grain": "One GrantOrContributionPdDurYrGrp under SupplementaryInformationGrp.",
     "technical_notes": null,
     "coverage": "Window. Local review covers the retained 2023_TEOS_XML_01A archive. Annual coverage depends on the selected forms and qualified versions. Missing groups cannot establish zero activity.",
     "kind": "window",
-    "measured_on": "2026-12-20",
+    "measured_on": "2026-12-30",
     "data_quality": null,
     "columns": [
       {
@@ -36461,7 +36461,47 @@
       {
         "column_name": "recipient_name_field",
         "column_type": "VARCHAR",
-        "description": "Name of the XML field used by the filer, or NULL if missing. A business field can refer to a person or attachment. No recipient names, addresses or narrative appear here."
+        "description": "Name of the XML field used by the filer, or NULL if missing. A business field can refer to a person or attachment."
+      },
+      {
+        "column_name": "privacy_segregation",
+        "column_type": "VARCHAR",
+        "description": "Classification separating verified organizations (public_org) from withheld individual grants (individual_recipient_withheld) and unclear entries (unknown_withheld)."
+      },
+      {
+        "column_name": "grantee_organization_name",
+        "column_type": "VARCHAR",
+        "description": "Organization grantee name lines for verified public_org rows only; NULL for individual or unclear entries."
+      },
+      {
+        "column_name": "grantee_city",
+        "column_type": "VARCHAR",
+        "description": "Reported city for verified public_org rows only; NULL for individual or unclear entries."
+      },
+      {
+        "column_name": "grantee_state",
+        "column_type": "VARCHAR",
+        "description": "Reported state or province for verified public_org rows only; NULL for individual or unclear entries."
+      },
+      {
+        "column_name": "grantee_country",
+        "column_type": "VARCHAR",
+        "description": "US or reported foreign country code for verified public_org rows only; NULL for individual or unclear entries."
+      },
+      {
+        "column_name": "grantee_relationship",
+        "column_type": "VARCHAR",
+        "description": "Reported relationship text for verified public_org rows only; NULL for individual or unclear entries."
+      },
+      {
+        "column_name": "grantee_foundation_status",
+        "column_type": "VARCHAR",
+        "description": "Reported IRS foundation status code for verified public_org rows only; NULL for individual or unclear entries."
+      },
+      {
+        "column_name": "grant_purpose",
+        "column_type": "VARCHAR",
+        "description": "Stated grant purpose for verified public_org rows with emails and phone numbers scrubbed; NULL for individual or unclear entries."
       },
       {
         "column_name": "paid_raw",

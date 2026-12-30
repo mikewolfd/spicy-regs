@@ -4,11 +4,11 @@
 
 **IRS Form 990-PF grants paid**
 
-Reported payment groups, including references to attached statements. Future approvals stay separate. Each source path preserves the original evidence without inferring a recipient identity.
+Grants paid by private foundations, showing verified organization recipients, locations, and stated purposes while withholding individual and unclear recipients. Future approvals stay separate.
 
 **One row.** One GrantOrContributionPdDurYrGrp under SupplementaryInformationGrp.
 
-**Coverage.** Window. Local review covers the retained 2023_TEOS_XML_01A archive. Annual coverage depends on the selected forms and qualified versions. Missing groups cannot establish zero activity. *(measured 2026-12-20)*
+**Coverage.** Window. Local review covers the retained 2023_TEOS_XML_01A archive. Annual coverage depends on the selected forms and qualified versions. Missing groups cannot establish zero activity. *(measured 2026-12-30)*
 
 - **Parquet file:** `irs990_pf_grants.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -22,7 +22,15 @@ Reported payment groups, including references to attached statements. Future app
 | `source_xpath` | `VARCHAR` | Exact positional XML path of this item in the original return. |
 | `source_element` | `VARCHAR` | Local IRS name of this direct XML item. |
 | `source_locator_json` | `VARCHAR` | Same archive, XML member and index evidence as the parent. |
-| `recipient_name_field` | `VARCHAR` | Name of the XML field used by the filer, or NULL if missing. A business field can refer to a person or attachment. No recipient names, addresses or narrative appear here. |
+| `recipient_name_field` | `VARCHAR` | Name of the XML field used by the filer, or NULL if missing. A business field can refer to a person or attachment. |
+| `privacy_segregation` | `VARCHAR` | Classification separating verified organizations (public_org) from withheld individual grants (individual_recipient_withheld) and unclear entries (unknown_withheld). |
+| `grantee_organization_name` | `VARCHAR` | Organization grantee name lines for verified public_org rows only; NULL for individual or unclear entries. |
+| `grantee_city` | `VARCHAR` | Reported city for verified public_org rows only; NULL for individual or unclear entries. |
+| `grantee_state` | `VARCHAR` | Reported state or province for verified public_org rows only; NULL for individual or unclear entries. |
+| `grantee_country` | `VARCHAR` | US or reported foreign country code for verified public_org rows only; NULL for individual or unclear entries. |
+| `grantee_relationship` | `VARCHAR` | Reported relationship text for verified public_org rows only; NULL for individual or unclear entries. |
+| `grantee_foundation_status` | `VARCHAR` | Reported IRS foundation status code for verified public_org rows only; NULL for individual or unclear entries. |
+| `grant_purpose` | `VARCHAR` | Stated grant purpose for verified public_org rows with emails and phone numbers scrubbed; NULL for individual or unclear entries. |
 | `paid_raw` | `VARCHAR` | Original text of Amt in the paid group. |
 | `paid_status` | `VARCHAR` | Exact values have status exact. Other states are absent or empty. |
 | `submission_year` | `INTEGER` | IRS archive year partition, distinct from the filing period. |

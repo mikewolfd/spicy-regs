@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import asdict, dataclass
 from functools import partial
 from itertools import groupby
@@ -35,9 +35,12 @@ from spicy_docs.sources.usaspending_bulk import (
 from spicy_docs.transport.captured import CapturedBodyResponse
 
 from spicy_regs.contract_types import described_schema
+from spicy_regs.enclave_sidecar import EnclaveParquetWriter, validate_enclave_dir
 from spicy_regs.generations import build_generation
 from spicy_regs.source_evidence import CaptureEvidence
 from spicy_regs.transforms.build_usaspending_awards import (
+    ENCLAVE_FILENAME,
+    ENCLAVE_SCHEMA,
     MEMBERS,
     SCHEMAS,
     SUBAWARDS,
@@ -354,7 +357,7 @@ def _cohort(selections):
     return sorted(selections, key=lambda s: (s["fiscal_year"], s["agency_code"], s["award_family"]))
 
 
-def _build_cohort(selections, root, evidence, *, split):
+def _build_cohort(selections, root, evidence, *, split, enclave_writer: EnclaveParquetWriter | None = None):
     counts, used = Counter(), []
     scopes = [_scope(item) for item in selections]
     scope: dict[str, Any] = {"archives": scopes} if split else scopes[0].copy()
@@ -364,10 +367,11 @@ def _build_cohort(selections, root, evidence, *, split):
         expected = Counter()
         open_archive = partial(_open_archive, evidence=evidence, expected=expected, used=used)
         if split:
-            tables = build_year(selected, root, open_archive=open_archive)
+            tables = build_year(selected, root, open_archive=open_archive, enclave_writer=enclave_writer)
         else:
             with open_archive(selected[0]) as archive:
-                tables = build_tables(archive, root, selection=selected[0])
+                extra = {"enclave_writer": enclave_writer} if enclave_writer is not None else {}
+                tables = build_tables(archive, root, selection=selected[0], **extra)
         rows = {path.stem: pq.read_metadata(path).num_rows for path in tables}
         if any(rows[name] != expected[name] for name in (TRANSACTIONS, SUBAWARDS, MEMBERS)):
             raise ValueError("Full cohort build must retain every original record and CSV member")
@@ -393,17 +397,29 @@ def _build_cohort(selections, root, evidence, *, split):
     return tuple(root / name for name in SCHEMAS) if split else tables
 
 
-def build(selection, output_dir: Path, *, archive_root: Path | None = None):
+def build(selection, output_dir: Path, *, archive_root: Path | None = None, enclave_dir: Path | None = None):
     """Replay a list as fiscal-year partitions. Preserve flat filenames for a single legacy selection object."""
     output_dir = Path(output_dir)
+    if enclave_dir is not None:
+        validate_enclave_dir(enclave_dir, (output_dir, output_dir / "generation"))
     if (output_dir / "generation").exists():
         raise ValueError("Use a fresh candidate directory")
     split = not isinstance(selection, dict)
     selections = _cohort(list(selection) if split else [selection])
     evidence = CaptureEvidence(output_dir, FAMILY, archive_root=archive_root)
+    enclave_ctx = (
+        EnclaveParquetWriter(
+            enclave_dir,
+            ENCLAVE_FILENAME,
+            ENCLAVE_SCHEMA,
+            public_dirs=(output_dir, output_dir / "generation"),
+        )
+        if enclave_dir is not None
+        else nullcontext(None)
+    )
     try:
-        with TemporaryDirectory(dir=output_dir) as scratch:
-            files = _build_cohort(selections, Path(scratch), evidence, split=split)
+        with TemporaryDirectory(dir=output_dir) as scratch, enclave_ctx as active_enclave:
+            files = _build_cohort(selections, Path(scratch), evidence, split=split, enclave_writer=active_enclave)
             keys = tuple(f"{name}.parquet" for name in SCHEMAS)
             artifact = build_generation(
                 output_dir / "generation",
@@ -433,11 +449,19 @@ def main():
     parser.add_argument("--fiscal-year", type=int, action="append")
     parser.add_argument("--award-family", choices=MONTHLY_AWARD_TYPES, action="append")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--enclave-output",
+        type=Path,
+        default=None,
+        help="Optional private 0o700 dir for redacted individual and business-address enclave Parquet",
+    )
     args = parser.parse_args()
     if not args.discover and (args.agency_code or args.fiscal_year or args.award_family):
         parser.error("Filters apply only to --discover. A retained selection already fixes the population.")
+    if not args.selection and args.enclave_output is not None:
+        parser.error("--enclave-output applies only to --selection builds.")
     if args.selection:
-        artifact, _ = build(json.loads(args.selection.read_text()), args.output)
+        artifact, _ = build(json.loads(args.selection.read_text()), args.output, enclave_dir=args.enclave_output)
         print(json.dumps({"generation": artifact.pin.as_dict()}, indent=2))
         return
     args.output.mkdir(parents=True, exist_ok=True)
