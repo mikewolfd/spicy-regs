@@ -85,23 +85,40 @@ def _scope(reader):
     return scope
 
 
+def _content_scope(scope):
+    """Strip capture clocks so byte-identical re-captures share one logical snapshot ID."""
+    return {
+        key: {field: value for field, value in part.items() if field != "observed_at"}
+        if isinstance(part, dict)
+        else part
+        for key, part in scope.items()
+        if key != "observed_at"
+    }
+
+
 def snapshot_id(scope):
-    return "sha256:" + hashlib.sha256(_json(scope).encode()).hexdigest()
+    return "sha256:" + hashlib.sha256(_json(_content_scope(scope)).encode()).hexdigest()
 
 
 def _rows(readers, snapshots):
-    seen, instants = set(), set()
+    seen_pairs, instant_to_sid = set(), {}
+    winners = {}
     for reader in readers:
         scope = _scope(reader)
         sid = snapshot_id(scope)
-        if sid in seen:
+        observed = datetime.fromisoformat(scope["capture"]["observed_at"])
+        if (sid, observed) in seen_pairs:
             raise ValueError("A foreign assistance snapshot was supplied twice")
-        seen.add(sid)
-        capture, dictionary = scope["capture"], scope["dictionary_capture"]
-        observed = datetime.fromisoformat(capture["observed_at"])
-        if observed in instants:
+        seen_pairs.add((sid, observed))
+        if observed in instant_to_sid and instant_to_sid[observed] != sid:
             raise ValueError("Foreign assistance snapshots have ambiguous equal capture times")
-        instants.add(observed)
+        instant_to_sid[observed] = sid
+        # Deduplicate byte-identical captures deterministically, keeping the latest observation timestamp.
+        if sid not in winners or observed > winners[sid][0]:
+            winners[sid] = (observed, reader, scope)
+    for observed, reader, scope in sorted(winners.values(), key=lambda item: (item[0], snapshot_id(item[2]))):
+        sid = snapshot_id(scope)
+        capture, dictionary = scope["capture"], scope["dictionary_capture"]
         count = 0
         for item in reader.iter_records():
             record, raw = item["record"], item["record"]["raw"]
@@ -123,6 +140,8 @@ def _rows(readers, snapshots):
                     "period_start": start, "period_end": end, "measure_id": raw["Transaction Type ID"],
                     "measure": raw["Transaction Type Name"], "dollar_basis": basis, "amount": amount,
                     "amount_raw": raw[basis + "_amount"], "amount_status": status, "unit": "USD",
+                    # Neither the fixed 11-column summary CSV nor the reviewed 2026-07-01 dictionary
+                    # states a constant-dollar base year; leave NULL rather than fabricating one.
                     "constant_dollar_base_year": None,
                     "reporting_status": "open_fiscal_period" if observed.date() <= end else "completeness_not_asserted",
                     "agency_scope": "all_reporting_agencies_aggregated; identities_not_in_country_summary",
