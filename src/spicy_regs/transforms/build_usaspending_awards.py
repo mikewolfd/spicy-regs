@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Mapping
 from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import date
@@ -127,6 +128,59 @@ SCHEMAS = {
 _PLAIN_MONEY_RE = re.compile(r"-?[0-9]+(?:\.[0-9]{1,2})?")
 _SCI_MONEY_RE = re.compile(r"-?[0-9]+(?:\.[0-9]+)?[eE][+-]?[0-9]+")
 _MONEY_CONTEXT = Context(prec=40, traps=[Inexact, Rounded, Overflow, InvalidOperation])
+REDACTED_RECIPIENT_NAME = "REDACTED DUE TO PII"
+_SEGMENT_SPLIT_RE = re.compile(r"[;,|:]+")
+_FABS_BUSINESS_CODE_RE = re.compile(r"[A-X]{1,3}")
+_RAW_INDIVIDUAL_PII_FIELDS = frozenset(
+    {
+        "recipient_name",
+        "recipient_name_raw",
+        "recipient_address_line_1",
+        "recipient_address_line_2",
+        "recipient_city_name",
+        "recipient_zip_code",
+        "recipient_zip_last_4_code",
+        "recipient_zip_4_code",
+        "recipient_foreign_city_name",
+        "recipient_foreign_province_name",
+        "recipient_foreign_postal_code",
+        "recipient_phone_number",
+        "recipient_fax_number",
+    }
+)
+
+
+def _is_individual_business_type_desc(value: str) -> bool:
+    return any(segment.strip().upper() == "INDIVIDUAL" for segment in _SEGMENT_SPLIT_RE.split(value))
+
+
+def _is_individual_business_type_code(value: str) -> bool:
+    # FABS business_types_code carries 1-3 uppercase single-letter SF-424 codes (A-X); 'P' denotes Individual.
+    return any(
+        bool(_FABS_BUSINESS_CODE_RE.fullmatch(token)) and "P" in token
+        for segment in _SEGMENT_SPLIT_RE.split(value)
+        if (token := segment.strip().upper())
+    )
+
+
+def _is_individual_recipient(raw: Mapping[str, str], *, assistance: bool) -> bool:
+    """Fail-closed screen identifying individual-person recipients and publisher PII redactions."""
+    if REDACTED_RECIPIENT_NAME in (raw.get("recipient_name") or "").upper():
+        return True
+    if not assistance:
+        return False
+    if (raw.get("record_type_code") or "").strip() == "3":
+        return True
+    if _is_individual_business_type_desc(raw.get("business_types_description") or ""):
+        return True
+    return _is_individual_business_type_code(raw.get("business_types_code") or "")
+
+
+def _is_individual_subawardee(raw: Mapping[str, str]) -> bool:
+    """Identify individual subrecipients so residential subawardee ZIPs are suppressed."""
+    if REDACTED_RECIPIENT_NAME in (raw.get("subawardee_name") or "").upper():
+        return True
+    return _is_individual_business_type_desc(raw.get("subawardee_business_types") or "")
 
 
 def money(raw: str, *, required: bool = False) -> Decimal | None:
@@ -277,6 +331,11 @@ def _transaction(raw, base):
         raise ValueError("Unknown assistance record type")
     elif not raw["award_id_fain" if assistance else "award_id_piid"].strip():
         raise ValueError("Missing PIID or FAIN identity")
+    is_individual = _is_individual_recipient(raw, assistance=assistance)
+    raw_cells = pii_filtered_fields(raw)
+    if is_individual:
+        # Defense in depth if the upstream column allowlist ever expands to include names or addresses.
+        raw_cells = {k: v for k, v in raw_cells.items() if k not in _RAW_INDIVIDUAL_PII_FIELDS}
     return {
         **base,
         "transaction_key": key,
@@ -289,9 +348,11 @@ def _transaction(raw, base):
         "publisher_overall_award_outlayed_amount": money(raw["total_outlayed_amount_for_overall_award"]),
         **{column: raw.get(column) for column, _ in PRIME_IDS},
         "recipient_uei": raw["recipient_uei"],
-        "recipient_name": raw["recipient_name"],
+        "recipient_name": REDACTED_RECIPIENT_NAME if is_individual else raw["recipient_name"],
         "recipient_state_code": raw["recipient_state_code"],
-        "recipient_zip": raw.get("recipient_zip_code" if assistance else "recipient_zip_4_code"),
+        "recipient_zip": (
+            None if is_individual else raw.get("recipient_zip_code" if assistance else "recipient_zip_4_code")
+        ),
         "place_of_performance_state_name": raw["primary_place_of_performance_state_name"],
         "place_of_performance_cd": raw.get("prime_award_transaction_place_of_performance_cd_current"),
         "funding_agency_code": raw["funding_agency_code"],
@@ -301,13 +362,14 @@ def _transaction(raw, base):
         "last_modified_date": raw["last_modified_date"],
         "correction_delete_indicator_code": raw.get("correction_delete_indicator_code"),
         # Avoid copying unreviewed fields (including personal details) into every query row.
-        "raw_cells_json": json.dumps(pii_filtered_fields(raw), ensure_ascii=False, separators=(",", ":")),
+        "raw_cells_json": json.dumps(raw_cells, ensure_ascii=False, separators=(",", ":")),
     }
 
 
 def _subaward(raw, base):
     if not raw["prime_award_unique_key"].strip():
         raise ValueError("Missing parent award key")
+    is_individual = _is_individual_subawardee(raw)
     return {
         **base,
         "parent_award_key": raw["prime_award_unique_key"],
@@ -321,7 +383,7 @@ def _subaward(raw, base):
         "subaward_action_date": _action(raw, base, sub=True),
         "subaward_amount": money(raw["subaward_amount"]),
         "subawardee_uei": raw.get("subawardee_uei"),
-        "subawardee_zip": raw.get("subawardee_zip_code"),
+        "subawardee_zip": None if is_individual else raw.get("subawardee_zip_code"),
         "place_of_performance_cd": raw.get("subaward_place_of_performance_cd_current"),
     }
 

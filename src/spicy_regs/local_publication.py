@@ -287,6 +287,21 @@ def _parquet_schema_diff(expected, actual, *, check_nullability: bool = False) -
     return parquet_schema_diff(expected, actual, check_order=True, check_nullability=check_nullability)
 
 
+def _normalize_odcs_source(contract_path: Path, *, contracts_dir: Path | None = None) -> str:
+    """Return a repo-relative POSIX path when inside the checkout, never leaking absolute host paths."""
+    from spicy_regs.odcs_contracts import REPO_ROOT
+
+    resolved = contract_path.resolve()
+    repo_root = REPO_ROOT.resolve()
+    if resolved.is_relative_to(repo_root):
+        return resolved.relative_to(repo_root).as_posix()
+    if contracts_dir is not None:
+        resolved_dir = contracts_dir.resolve()
+        if resolved.is_relative_to(resolved_dir):
+            return resolved.relative_to(resolved_dir).as_posix()
+    return contract_path.name
+
+
 def _resolve_family_odcs_contract(
     family: str,
     *,
@@ -313,7 +328,7 @@ def _resolve_family_odcs_contract(
                 contract = json.loads(contract_path.read_bytes())
             except (OSError, ValueError) as exc:
                 raise PublicationError(f"{family} ODCS contract {contract_path} could not be parsed: {exc}") from exc
-            source = str(contract_path)
+            source = _normalize_odcs_source(contract_path)
         elif isinstance(odcs_contract, Mapping):
             contract = dict(odcs_contract)
             source = str(contract.get("id") or "<in-memory>")
@@ -359,7 +374,7 @@ def _resolve_family_odcs_contract(
             )
         return None
     contract, contract_path = loaded
-    return contract, str(contract_path)
+    return contract, _normalize_odcs_source(contract_path, contracts_dir=contracts_dir)
 
 
 def _candidate_table_files(directory: Path, family: str, root: Mapping) -> dict[str, list[Path]]:
@@ -507,6 +522,44 @@ def _verify_family_schemas(
         "source": contract_source,
         "tables": parity_summary,
     }
+
+
+def _verify_coverage_against_descriptions(
+    root: Mapping,
+    family: str,
+    *,
+    allow_empty_tables: frozenset[str] = frozenset(),
+    descriptions: Mapping | None = None,
+) -> None:
+    """Refuse publishing a 0-row table whose descriptions.yaml declares non-Empty coverage.
+
+    Reuses ``data_dictionary.kind_index_errors`` so coverage-kind parsing and
+    ``TRANSIENT_CHECKPOINT_TABLES`` exemptions stay single-sourced.
+    """
+    from spicy_regs.data_dictionary import kind_index_errors, load_curated_descriptions
+
+    tables = root.get("spec", {}).get("tables") or {}
+    if unknown_allow_empty := sorted(set(allow_empty_tables) - set(tables)):
+        raise PublicationError(
+            f"{family} allow-empty table(s) not declared by generation: " + ", ".join(unknown_allow_empty)
+        )
+    empty_rows = {
+        key.removesuffix(".parquet"): 0
+        for key, spec in sorted(tables.items())
+        if isinstance(spec, Mapping)
+        and type(spec.get("rows")) is int
+        and spec["rows"] == 0
+        and key not in allow_empty_tables
+    }
+    if not empty_rows:
+        return
+    loaded = load_curated_descriptions() if descriptions is None else descriptions
+    if errors := kind_index_errors(dict(loaded), empty_rows):
+        raise PublicationError(
+            f"{family} coverage check failed before publication: "
+            + "; ".join(errors)
+            + ". Update data_dictionary/descriptions.yaml or pass --allow-empty-table NAME.parquet"
+        )
 
 
 def _candidate(
@@ -1243,11 +1296,13 @@ def _dry_run_metadata_only(
                 store_bytes_written += (ev_dir / key).stat().st_size
 
     allow_large = bool(getattr(args, "allow_large_evidence_blobs", False))
+    allow_empty_tables = frozenset(getattr(args, "allow_empty_table", ()))
     return _receipt(
         "dry_run_accepted", root, after["families"][args.family], live,
         added_tables=sorted(args.added_table),
         **({"compacted_tables": sorted(compact_tables)} if compact_tables else {}),
         **({"over_partition_tables": sorted(allow_over_partition_tables)} if allow_over_partition_tables else {}),
+        **({"allowed_empty_tables": sorted(allow_empty_tables)} if allow_empty_tables else {}),
         **({"allow_large_evidence_blobs": True} if allow_large else {}),
         other_family_changes=_unrelated_changes(stored, after, args.family),
         raw_archive="scratch: not publishable" if args.scratch_raw else "shared",
@@ -1270,6 +1325,8 @@ def dry_run(args, root: dict, *, disk_usage: Callable[[Path], Any] | None = None
         odcs_contracts_dir=getattr(args, "odcs_contracts_dir", None),
         require_odcs_contract=bool(getattr(args, "require_odcs_contract", False)),
     )
+    allow_empty_tables = frozenset(getattr(args, "allow_empty_table", ()))
+    _verify_coverage_against_descriptions(root, args.family, allow_empty_tables=allow_empty_tables)
     if not args.scratch_raw:
         _require_shared_raw(tuple(args.evidence))
     allow_large = bool(getattr(args, "allow_large_evidence_blobs", False))
@@ -1357,6 +1414,7 @@ def dry_run(args, root: dict, *, disk_usage: Callable[[Path], Any] | None = None
         added_tables=sorted(args.added_table),
         **({"compacted_tables": sorted(compact_tables)} if compact_tables else {}),
         **({"over_partition_tables": sorted(allow_over_partition_tables)} if allow_over_partition_tables else {}),
+        **({"allowed_empty_tables": sorted(allow_empty_tables)} if allow_empty_tables else {}),
         **({"allow_large_evidence_blobs": True} if allow_large else {}),
         other_family_changes=_unrelated_changes(stored, after, args.family),
         raw_archive="scratch: not publishable" if args.scratch_raw else "shared",
@@ -1402,6 +1460,8 @@ def publish(args, root: dict) -> dict:
         odcs_contracts_dir=getattr(args, "odcs_contracts_dir", None),
         require_odcs_contract=bool(getattr(args, "require_odcs_contract", False)),
     )
+    allow_empty_tables = frozenset(getattr(args, "allow_empty_table", ()))
+    _verify_coverage_against_descriptions(root, args.family, allow_empty_tables=allow_empty_tables)
     _require_shared_raw(tuple(args.evidence))
     allow_large = bool(getattr(args, "allow_large_evidence_blobs", False))
     _require_bulk_evidence_hash_only(
@@ -1447,6 +1507,7 @@ def publish(args, root: dict) -> dict:
         added_tables=sorted(args.added_table),
         **({"compacted_tables": sorted(compact_tables)} if compact_tables else {}),
         **({"over_partition_tables": sorted(allow_over_partition_tables)} if allow_over_partition_tables else {}),
+        **({"allowed_empty_tables": sorted(allow_empty_tables)} if allow_empty_tables else {}),
         **({"allow_large_evidence_blobs": True} if allow_large else {}),
         other_family_changes=_unrelated_changes(before, after, args.family),
         public_index_url=f"{r2.VERIFIED_PUBLIC_URL}/{publication.INDEX_V2_KEY}",
@@ -1474,6 +1535,15 @@ def main(argv=None):
         help=(
             f"Explicitly override the <= {publication.MAX_TABLE_MEMBERS} members/table coarse partition budget "
             "for a genuinely multi-tens-of-GiB table (NAME.parquet), repeatable"
+        ),
+    )
+    parser.add_argument(
+        "--allow-empty-table",
+        action="append",
+        default=[],
+        help=(
+            "Explicitly allow publishing a 0-row table (NAME.parquet) whose data_dictionary/descriptions.yaml "
+            "coverage declares a non-Empty kind, repeatable"
         ),
     )
     parser.add_argument("--allow-large-evidence-blobs", action="store_true",
