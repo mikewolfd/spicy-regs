@@ -155,7 +155,7 @@ def _retain(evidence, rows: list[dict[str, str]], family: str, year: int, *, age
 
 
 def test_default_max_part_bytes_matches_coarse_shard_target() -> None:
-    assert 250 * 1024**2 <= DEFAULT_MAX_PART_BYTES <= 500 * 1024**2
+    assert DEFAULT_MAX_PART_BYTES == 188_743_680
 
 
 def test_discover_supports_all_agency_and_rejects_mixing(monkeypatch) -> None:
@@ -377,7 +377,7 @@ def test_all_agency_rejects_conflicting_awarding_agency_within_same_award(tmp_pa
 def test_multi_shard_emission_row_conservation_stats_omission_and_determinism(tmp_path: Path) -> None:
     raw = tmp_path / "raw"
     evidence = CaptureEvidence(tmp_path / "acquire", FAMILY, archive_root=raw)
-    total = 2_400
+    total = 5_400
     rows = [
         {
             **BASE_ASSISTANCE,
@@ -399,8 +399,8 @@ def test_multi_shard_emission_row_conservation_stats_omission_and_determinism(tm
     # Force multiple coarse shards inside a single fiscal year using a tiny max_part_bytes threshold.
     first_dir = tmp_path / "first"
     second_dir = tmp_path / "second"
-    art1, _ = build([sel], first_dir, archive_root=raw, max_part_bytes=8 * 1024)
-    art2, _ = build([sel], second_dir, archive_root=raw, max_part_bytes=8 * 1024)
+    art1, _ = build([sel], first_dir, archive_root=raw, max_part_bytes=32 * 1024)
+    art2, _ = build([sel], second_dir, archive_root=raw, max_part_bytes=32 * 1024)
     root1 = first_dir / "generation"
     root2 = second_dir / "generation"
     verify_generation(root1, expected_pin=art1.pin, verify_pages=True)
@@ -409,6 +409,7 @@ def test_multi_shard_emission_row_conservation_stats_omission_and_determinism(tm
     tx_parts1 = sorted((root1 / "usaspending_transactions/fiscal_year=2026").glob("part-*.parquet"))
     tx_parts2 = sorted((root2 / "usaspending_transactions/fiscal_year=2026").glob("part-*.parquet"))
     assert len(tx_parts1) >= 2
+    assert all(p.stat().st_size <= 32 * 1024 for p in root1.rglob("*.parquet"))
     assert [p.name for p in tx_parts1] == [f"part-{i:06d}.parquet" for i in range(len(tx_parts1))]
     assert [p.name for p in tx_parts1] == [p.name for p in tx_parts2]
 
@@ -476,7 +477,7 @@ def test_streaming_reader_never_reads_whole_archive_into_ram(tmp_path: Path) -> 
     assert pq.read_metadata(files[0]).num_rows == 500
 
 
-@pytest.mark.parametrize("bad_size", [0, -1, True, "1024"])
+@pytest.mark.parametrize("bad_size", [0, -1, True, "1024", DEFAULT_MAX_PART_BYTES + 1])
 def test_invalid_max_part_bytes_fails_closed(tmp_path: Path, bad_size) -> None:
     with pytest.raises(ValueError, match="max_part_bytes"):
         build([], tmp_path, max_part_bytes=bad_size)

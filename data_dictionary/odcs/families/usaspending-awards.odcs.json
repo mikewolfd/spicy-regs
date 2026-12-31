@@ -377,7 +377,7 @@
               "value": "DECIMAL(38,2)"
             }
           ],
-          "description": "Lifetime obligation in USD. The value can recur across actions and fiscal years. Blank means unknown."
+          "description": "Latest reported cumulative obligation in USD within the selected archive. Order by action date, modification prefix and numeric suffix, transaction number, revision time and transaction key. Skip blanks. Assistance totals must agree. Do not sum across fiscal years."
         },
         {
           "name": "publisher_overall_award_outlayed_amount",
@@ -522,7 +522,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Recipient ZIP from recipient_zip_code for assistance or recipient_zip_4_code for contracts. Keep leading zeros."
+          "description": "Recipient postal code with leading zeros. Explicit individual records suppress the ZIP. Likely personal names, sole proprietors and unincorporated trade names retain at most five ZIP digits."
         },
         {
           "name": "place_of_performance_cd",
@@ -568,6 +568,32 @@
             }
           ],
           "description": "Latest action in this selection. Later actions may exist outside this selection."
+        },
+        {
+          "name": "award_type_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Latest action's type. A through D identify contracts and orders. IDV_A through IDV_E identify parent indefinite delivery vehicles. Assistance retains its own type code."
+        },
+        {
+          "name": "obligation_transaction_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Join with archive_sha256 to usaspending_transactions.transaction_key for the source of the cumulative obligation. Null when no action reports one."
         }
       ],
       "dataGranularityDescription": "One native award key in one fiscal-year archive.",
@@ -684,7 +710,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "298fd6c5eddefee40461b7d39137e19bc953acab884267509494c936a34c4e6c"
+          "value": "76c9382257f557a5ac8c7bb592ec7cd2948d136e49f17b13c41fb9e86e0a2261"
         },
         {
           "vendor": "spicy-regs",
@@ -1497,7 +1523,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Recipient ZIP from recipient_zip_code for assistance or recipient_zip_4_code for contracts. Keep leading zeros."
+          "description": "Recipient postal code with leading zeros. Explicit individual records suppress the ZIP. Likely personal names, sole proprietors and unincorporated trade names retain at most five ZIP digits."
         },
         {
           "name": "place_of_performance_cd",
@@ -1595,7 +1621,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Native assistance or contract type code, validated against the selected family."
+          "description": "A through D identify contracts and orders. IDV_A through IDV_E identify parent indefinite delivery vehicles. Assistance retains its own type code."
         },
         {
           "name": "modification_number",
@@ -1722,6 +1748,19 @@
             }
           ],
           "description": "Source cells allowed by the reader's pii_filtered_fields, including cfda_number when present. Use the retained original for other cells."
+        },
+        {
+          "name": "transaction_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source transaction number when supplied. Helps order actions within a modification."
         }
       ],
       "dataGranularityDescription": "One prime action in a selected fiscal-year archive.",
@@ -1875,7 +1914,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "f890e0e07e7df47f44795efa62fe0a32755b67e92246629540f49bc8ae2f0e17"
+          "value": "c2ae5eec8a2719eb3624f2dd3e3dfe0f1dfe05a2a64759ace47d113fb2cc1c3d"
         },
         {
           "vendor": "spicy-regs",
@@ -1929,7 +1968,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "c3ef2043bfaee133f839a7afbea4dfcfd75f38e2da6f6c4c7682da8b53516aef"
+      "value": "fe7f81b78ea18be8e8b971c0e2b79a173998eb59af07d617b3e9a013825304ad"
     },
     {
       "vendor": "spicy-regs",

@@ -15,7 +15,10 @@ from spicy_regs.contract_types import described_schema
 from spicy_regs.generations import build_generation
 from spicy_regs.source_evidence import CaptureEvidence
 from spicy_regs.sources import publication, r2
+from spicy_regs.transforms.build_lobbying_filings import stage_filing_years
+from spicy_regs.transforms.lobbying_parts import member_digest, table_files
 from spicy_regs.transforms.build_lobbying_quarterly_profiles import (
+    POLICY,
     OUTPUT,
     PERIODS,
     SCHEMA,
@@ -26,20 +29,22 @@ from spicy_regs.transforms.build_lobbying_quarterly_profiles import (
 
 FAMILY = "lobbying-quarterly-profiles"
 DEFAULT_FILING_YEAR = 2025
+FILINGS = "lobbying_filings.parquet"
 
 
 def source_pin(selection, source):
     """Bind the chosen table digest to its admitted source root, without copying sibling tables."""
     source = Path(source)
-    if source.name != "lobbying_filings.parquet":
-        raise ValueError("Select lobbying_filings.parquet inside its source generation directory")
+    if source.name not in {FILINGS, "lobbying_filings"}:
+        raise ValueError("Select the filings file or filing-year directory inside its source generation")
     members = LocalMemberSource(source.parent)
     artifact = admit_artifact(members)
     if artifact.root["spec"]["family"] != "lobbying-filings" or artifact.pin.artifact_digest != selection["source_table_generation"]:
         raise ValueError("Quarterly source generation differs from the selected lobbying-filings root")
-    descriptor = next((item for item in iter_member_descriptors(artifact, members) if item.object_key == source.name), None)
-    if descriptor is None or descriptor.sha256 != selection["source_table_sha256"]:
-        raise ValueError("Quarterly table SHA-256 differs from its admitted source member")
+    pins = {m.object_key: m.sha256 for m in iter_member_descriptors(artifact, members)
+            if m.object_key and m.sha256 and publication.member_table(m.object_key) == FILINGS}
+    if not pins or member_digest(pins) != selection["source_table_sha256"]:
+        raise ValueError("Quarterly table SHA-256 differs from its admitted source members")
     return artifact
 
 
@@ -59,8 +64,14 @@ def _build_with_root(selection, source, output_dir, artifact_root):
         # this input's admitted root and verified member pins without relabeling
         # it as an original or claiming publisher-wide input closure.
         evidence.retain_bytes(json_bytes(summary), stage="quarterly-reconciliation")
+        profiles = output_dir / OUTPUT
+        partitioned = {}
+        if profiles.stat().st_size > publication.TARGET_PARTITION_SHARD_MAX_BYTES:
+            profiles = stage_filing_years(profiles, output_dir / TABLE, publication.TARGET_PARTITION_SHARD_MAX_BYTES)
+            partitioned[OUTPUT] = ["filing_year"]
         artifact = build_generation(
-            output_dir / "generation", family=FAMILY, files=(output_dir / OUTPUT,), expected_keys=(OUTPUT,),
+            output_dir / "generation", family=FAMILY, files=(profiles,), expected_keys=(OUTPUT,),
+            partitioned=partitioned,
             schemas={TABLE: described_schema(SCHEMA)}, inputs=evidence.inputs(), owned_output_root=output_dir,
         )
     except BaseException as error:
@@ -131,12 +142,12 @@ def _held_filing_years(
 
     sql = (
         "SELECT DISTINCT CAST(filing_year AS INTEGER) AS y "
-        "FROM read_parquet(?) "
+        "FROM read_parquet(?, hive_partitioning=false) "
         "WHERE filing_year >= 2008 AND filing_year <= 2100 "
         "AND filing_period IN (SELECT unnest(?)) "
         "AND (filing_type IS NULL OR filing_type NOT IN ('RR', 'RA'))"
     )
-    params: list[object] = [str(source), list(periods)]
+    params: list[object] = [[str(p) for p in table_files(source)], list(periods)]
     if allowed_years is not None:
         sql += " AND filing_year IN (SELECT unnest(?))"
         params.append(list(allowed_years))
@@ -167,17 +178,18 @@ def _current_source_binding(public_url: str, index: dict) -> tuple[str, str, tup
     import duckdb
     from spicy_regs.duckdb_settings import load_public_http
 
-    url = f"{public_url.rstrip('/')}/{entry['prefix']}/{OUTPUT}".replace("'", "''")
     try:
+        urls = [f"{public_url.rstrip('/')}/{m.path}"
+                for m in publication.table_members(index, OUTPUT, base_url=public_url)]
         with duckdb.connect() as con:
             load_public_http(con)
             rows = con.execute(
-                f"SELECT DISTINCT source_table_generation, source_table_sha256, filing_year "
-                f"FROM read_parquet('{url}') ORDER BY 3"
+                f"SELECT DISTINCT source_table_generation, source_table_sha256, filing_year, selection_policy "
+                f"FROM {publication.parquet_scan(urls)} ORDER BY 3"
             ).fetchall()
     except Exception:
         return None
-    if not rows:
+    if not rows or any(row[3] != POLICY for row in rows):
         return None
     pairs = {(str(r[0]), str(r[1])) for r in rows}
     if len(pairs) != 1:
@@ -219,7 +231,9 @@ def refresh_published(
     if not table_meta:
         raise ValueError("Live lobbying-filings entry lacks lobbying_filings.parquet")
     source_gen = filings_entry["artifactDigest"]
-    source_sha = table_meta["sha256"]
+    prefix = filings_entry["prefix"]
+    members = publication.table_members(index, FILINGS, base_url=base_url)
+    source_sha = member_digest({m.path.removeprefix(prefix + "/"): str(m.sha256) for m in members})
 
     selected_periods = list(periods) if periods is not None else list(PERIODS)
     is_default_selection = cutoff is None and (periods is None or set(periods) == set(PERIODS))
@@ -229,7 +243,6 @@ def refresh_published(
 
     source_dir = output_dir / "source-generation"
     source_dir.mkdir(parents=True, exist_ok=True)
-    prefix = filings_entry["prefix"]
     got_artifact = fetch_member_fn(
         base_url,
         publication.Member(f"{prefix}/artifact.json", None, None, None),
@@ -238,20 +251,12 @@ def refresh_published(
     )
     if got_artifact is False:
         raise ValueError("Live lobbying-filings generation lacks artifact.json")
-    source_file = source_dir / "lobbying_filings.parquet"
-    got_table = fetch_member_fn(
-        base_url,
-        publication.Member(
-            f"{prefix}/lobbying_filings.parquet",
-            source_sha,
-            table_meta.get("byteSize"),
-            table_meta.get("rows"),
-        ),
-        source_file,
-        label="lobbying-filings/lobbying_filings.parquet",
-    )
-    if got_table is False:
-        raise ValueError("Live lobbying-filings generation lacks lobbying_filings.parquet")
+    source_file = source_dir / ("lobbying_filings" if publication.is_split_table(table_meta) else FILINGS)
+    for member in members:
+        target = source_dir / member.path.removeprefix(prefix + "/")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if fetch_member_fn(base_url, member, target, label=member.path) is False:
+            raise ValueError(f"Live lobbying-filings generation lacks {member.path}")
 
     artifact_root = json.loads((source_dir / "artifact.json").read_text(encoding="utf-8"))
     if (
@@ -292,8 +297,8 @@ def refresh_published(
         fresh_index = load_index_fn(base_url)
         fresh_families = fresh_index.get("families", {})
         fresh_filings = fresh_families.get("lobbying-filings")
-        fresh_sha = (fresh_filings or {}).get("tables", {}).get("lobbying_filings.parquet", {}).get("sha256")
-        if not fresh_filings or fresh_filings.get("artifactDigest") != source_gen or fresh_sha != source_sha:
+        if (not fresh_filings or fresh_filings.get("artifactDigest") != source_gen
+                or fresh_filings.get("tables", {}).get(FILINGS) != table_meta):
             raise publication.PublicationError(
                 "Live lobbying-filings advanced mid-build; refusing to publish stale quarterly profiles"
             )
@@ -315,7 +320,7 @@ def refresh_published(
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--selection", type=Path)
-    parser.add_argument("--source", type=Path, help="The exact native lobbying_filings.parquet named by selection")
+    parser.add_argument("--source", type=Path, help="The pinned native lobbying_filings.parquet file or lobbying_filings directory")
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--refresh-published", action="store_true", help="Refresh from live published lobbying-filings")
     parser.add_argument("--public-url", default=os.getenv("R2_PUBLIC_URL", r2.VERIFIED_PUBLIC_URL))

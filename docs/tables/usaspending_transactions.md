@@ -38,12 +38,12 @@ See what a federal agency committed to a recipient, including cuts and zero-doll
 | `recipient_uei` | `VARCHAR` | Prime recipient Unique Entity Identifier (UEI). Check recipient_level before joining to usaspending_recipients.uei. |
 | `funding_agency_code` | `VARCHAR` | Agency providing the funds, which may differ from the awarding agency. |
 | `naics_code` | `VARCHAR` | North American Industry Classification System code on the contract. |
-| `recipient_zip` | `VARCHAR` | Recipient ZIP from recipient_zip_code for assistance or recipient_zip_4_code for contracts. Keep leading zeros. |
+| `recipient_zip` | `VARCHAR` | Recipient postal code with leading zeros. Explicit individual records suppress the ZIP. Likely personal names, sole proprietors and unincorporated trade names retain at most five ZIP digits. |
 | `place_of_performance_cd` | `VARCHAR` | Current congressional district where the work takes place. The recipient can be in a different district. |
 | `recipient_name` | `VARCHAR` | Recipient name reported on this action. Names alone cannot establish identity. |
 | `recipient_state_code` | `VARCHAR` | Recipient location, separate from the place where the work occurs. |
 | `place_of_performance_state_name` | `VARCHAR` | State where the work occurs. This can differ from the recipient state. |
-| `award_type_code` | `VARCHAR` | Native assistance or contract type code, validated against the selected family. |
+| `award_type_code` | `VARCHAR` | A through D identify contracts and orders. IDV_A through IDV_E identify parent indefinite delivery vehicles. Assistance retains its own type code. |
 | `modification_number` | `VARCHAR` | Transaction modification number, including any leading zeros. |
 | `last_modified_date` | `VARCHAR` | Source revision timestamp. Duplicate transaction keys stop the build. |
 | `correction_delete_indicator_code` | `VARCHAR` | Assistance correction flag. Deleted records require reconciliation before a full build. |
@@ -53,3 +53,4 @@ See what a federal agency committed to a recipient, including cuts and zero-doll
 | `line_start` | `BIGINT` | One-based starting physical line in the original CSV, including its header. |
 | `line_end` | `BIGINT` | One-based ending physical line. A quoted record can span several lines. |
 | `raw_cells_json` | `VARCHAR` | Source cells allowed by the reader's pii_filtered_fields, including cfda_number when present. Use the retained original for other cells. |
+| `transaction_number` | `VARCHAR` | Source transaction number when supplied. Helps order actions within a modification. |

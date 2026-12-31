@@ -28,7 +28,7 @@ Compare how much agencies committed to each contract or assistance award in a fi
 | `award_key` | `VARCHAR` | Native prime award key. Use archive_sha256 as well to join actions to one summary. |
 | `selected_transaction_count` | `BIGINT` | Number of actions for this award in the selected fiscal-year archive. |
 | `selected_fy_obligations` | `DECIMAL(38,2)` | Signed sum of prime action obligations in this fiscal year, in exact USD. |
-| `publisher_overall_award_obligated_amount` | `DECIMAL(38,2)` | Lifetime obligation in USD. The value can recur across actions and fiscal years. Blank means unknown. |
+| `publisher_overall_award_obligated_amount` | `DECIMAL(38,2)` | Latest reported cumulative obligation in USD within the selected archive. Order by action date, modification prefix and numeric suffix, transaction number, revision time and transaction key. Skip blanks. Assistance totals must agree. Do not sum across fiscal years. |
 | `publisher_overall_award_outlayed_amount` | `DECIMAL(38,2)` | Lifetime outlay in USD. The value can recur across actions and fiscal years. Blank means unknown. |
 | `award_id_piid` | `VARCHAR` | Procurement Instrument Identifier (PIID) of the prime contract, with leading zeros intact. |
 | `award_id_fain` | `VARCHAR` | Federal Award Identification Number (FAIN) of an individual assistance award. |
@@ -37,7 +37,9 @@ Compare how much agencies committed to each contract or assistance award in a fi
 | `recipient_uei` | `VARCHAR` | Prime recipient Unique Entity Identifier (UEI). Check recipient_level before joining to usaspending_recipients.uei. |
 | `funding_agency_code` | `VARCHAR` | Agency providing the funds, which may differ from the awarding agency. |
 | `naics_code` | `VARCHAR` | North American Industry Classification System code on the contract. |
-| `recipient_zip` | `VARCHAR` | Recipient ZIP from recipient_zip_code for assistance or recipient_zip_4_code for contracts. Keep leading zeros. |
+| `recipient_zip` | `VARCHAR` | Recipient postal code with leading zeros. Explicit individual records suppress the ZIP. Likely personal names, sole proprietors and unincorporated trade names retain at most five ZIP digits. |
 | `place_of_performance_cd` | `VARCHAR` | Current congressional district where the work takes place. The recipient can be in a different district. |
 | `first_selected_action_date` | `DATE` | Earliest action in this selection. The award may have started earlier. |
 | `last_selected_action_date` | `DATE` | Latest action in this selection. Later actions may exist outside this selection. |
+| `award_type_code` | `VARCHAR` | Latest action's type. A through D identify contracts and orders. IDV_A through IDV_E identify parent indefinite delivery vehicles. Assistance retains its own type code. |
+| `obligation_transaction_key` | `VARCHAR` | Join with archive_sha256 to usaspending_transactions.transaction_key for the source of the cumulative obligation. Null when no action reports one. |

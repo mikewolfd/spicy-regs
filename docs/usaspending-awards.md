@@ -68,16 +68,18 @@ Use the installed `spicy_docs.sources.usaspending_bulk.UsaspendingBulkReader` an
 python -m spicy_regs.pipelines.usaspending_awards --selection selections.json --output candidate
 ```
 
-An array produces one Parquet file per table per fiscal year under
-`candidate/generation/<table>/fiscal_year=YYYY/part-000000.parquet`. Passing one legacy
-selection object preserves flat filenames. The build reads one original at a time and
+An array produces one or more parts per table and fiscal year under
+`candidate/generation/<table>/fiscal_year=YYYY/part-NNNNNN.parquet`. Each closed file
+must fit within 180 MiB, including indexes and the footer. A legacy single selection
+keeps flat filenames if all four tables fit the default cap. A single row that
+cannot fit stops the build. The build reads one original at a time and
 checks every member and row. It validates the final hash before sealing the generation.
 DuckDB groups the prime actions from the derived Parquet and can spill to temporary
 storage. Account for the output and temporary working space before a large backfill.
 
 The build refuses repeated versions, a changed inventory or ZIP, mixed or corrupt
 headers, duplicate prime action keys within a snapshot, deleted actions, invalid decimals,
-inconsistent lifetime totals, and agency or fiscal-year mismatches. A header-only CSV
+conflicting assistance totals or outlays, and agency or fiscal-year mismatches. A header-only CSV
 still has a member row. An empty table can also mean that no files of that type were
 selected. Check the member table and the finite scope in the evidence journal.
 
@@ -94,11 +96,14 @@ ORDER BY fiscal_year, net_obligations DESC;
 - Prime actions keep signed decimal obligations, including zero-dollar actions. Join to
   their summary on **both** `archive_sha256` and `award_key`. Lifetime obligations and
   outlays can repeat across actions and fiscal years. A blank outlay remains unknown.
-  In FPDS contract CSVs, `total_dollars_obligated` is a per-modification cumulative
-  snapshot (and large amounts can appear in scientific notation); when modifications on
-  one contract report different snapshots, `usaspending_awards.publisher_overall_award_obligated_amount`
-  stays `NULL` while every transaction retains its reported value in `usaspending_transactions`.
-- In contract transactions, `award_type_code` uses `A` through `D` for awards and
+  For contracts, `total_dollars_obligated` is cumulative. The summary takes the
+  latest nonblank observation in the selected archive, including zero or a decrease.
+  Sort by action date, modification prefix and numeric suffix, transaction number
+  (numeric, then text), revision time and unique transaction key. The last row wins.
+  Join `obligation_transaction_key` to `usaspending_transactions.transaction_key`
+  with the same `archive_sha256` to inspect that action. A later blank leaves the
+  earlier observation in place. Assistance totals still require agreement.
+- In both tables, `award_type_code` uses `A` through `D` for contracts and orders and
   `IDV_A` through `IDV_E` for indefinite delivery vehicles. The prefix distinguishes
   the vehicle's `idv_type_code` from an order with the same letter.
 - Loan actions (legacy assistance codes `07` and `08`, and FY2026+ GSDM codes `F003` and
@@ -148,7 +153,12 @@ keys. `usaspending_subawards` likewise sets `subawardee_zip` to `NULL` when
 `subawardee_business_types` matches that individual label rule or `subawardee_name`
 contains `REDACTED DUE TO PII`. Corporate, government, tribal, university, and nonprofit
 recipients remain intact. Use the source member hash and line coordinates to investigate
-other fields in the private original. Review the typed recipient and location fields
+other fields in the private original.
+
+For sole proprietors, likely `LAST, FIRST` personal names and trade names without
+a corporate marker, the public transaction retains the name and reduces a ZIP+4
+to five digits. Explicit individual indicators still suppress the entire ZIP.
+The name screen is heuristic. Review the typed recipient and location fields
 before redistribution. The reader's column filter alone does not authorize publication.
 
 `complete-family` covers the selected archives and four declared tables only. Verify the

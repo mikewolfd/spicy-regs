@@ -16,15 +16,17 @@ from itertools import groupby
 import json
 from pathlib import Path
 import re
+from tempfile import TemporaryDirectory
 
 import duckdb
 import pyarrow as pa
 
 from spicy_regs.parquet_rows import write_rows
+from spicy_regs.transforms.lobbying_parts import table_digest, table_files
 
 TABLE = "lobbying_quarterly_profiles"
 OUTPUT = TABLE + ".parquet"
-POLICY = "lda-quarterly-selection/1"
+POLICY = "lda-quarterly-selection/2"
 PERIODS = {"first_quarter": 1, "second_quarter": 2, "third_quarter": 3, "fourth_quarter": 4}
 FIELDS = (
     "filing_uuid filing_type filing_year filing_period dt_posted registrant_id client_id "
@@ -58,8 +60,7 @@ def json_bytes(value):
 
 
 def digest_file(path):
-    with Path(path).open("rb") as stream:
-        return "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
+    return table_digest(Path(path))
 
 
 def instant(value):
@@ -125,7 +126,7 @@ def filing_kind(code, quarter):
     return "unsupported"
 
 
-def money(value):
+def money(value, *, no_activity=False):
     """Return a reported estimate, never an exact expenditure or an inferred below-threshold zero."""
     if value is None:
         return None, "source_null"
@@ -141,17 +142,26 @@ def money(value):
         return None, "invalid_amount"
     # The native API has no threshold-checkbox field. Keep its literal zero in
     # witnesses, without claiming that zero proves no income/expense.
+    if no_activity and number:
+        return None, "no_activity_with_amount"
+    if number > 100_000_000:
+        return None, "unverified_outlier"
     if number < 5000:
-        return None, "below_threshold_or_zero_unresolved"
+        return None, "below_threshold" if number else "below_threshold_or_zero_unresolved"
     return format(number, "f"), "reported_estimate"
 
 
 def measures(filing):
     if filing is None:
         return {m: (None, "unresolved_selection") for m in ("income", "expenses")}
+    if filing["filing_type"] in {"Q1", "Q2", "Q3", "Q4"} and filing["income"] is filing["expenses"] is None:
+        # A blank active return may reflect the statutory floor. The source has no checkbox
+        # to distinguish that case from missing data or to identify which measure applies.
+        return {m: (None, "active_threshold_or_missing") for m in ("income", "expenses")}
+    result = {m: money(filing[m], no_activity=filing["filing_type"].endswith("Y")) for m in ("income", "expenses")}
     if filing["income"] is not None and filing["expenses"] is not None:
-        return {m: (None, "both_measures_reported_unresolved") for m in ("income", "expenses")}
-    result = {m: money(filing[m]) for m in ("income", "expenses")}
+        return {m: (None, status if status in {"unverified_outlier", "no_activity_with_amount"}
+                    else "both_measures_reported_unresolved") for m, (_, status) in result.items()}
     if result["expenses"][0] is not None and str(filing["expenses_method"]).upper() not in {"A", "B", "C"}:
         result["expenses"] = (None, "reporting_method_unresolved")
     return result
@@ -251,11 +261,15 @@ def build_profiles(selection, source: Path, output: Path):
     if digest_file(source) != selection["source_table_sha256"]:
         raise ValueError("Native filing table differs from selected SHA-256")
     counts = Counter()
-    with closing(duckdb.connect()) as con:
+    with (
+        TemporaryDirectory(dir=output.parent, prefix=".quarterly-spill-") as spill,
+        closing(duckdb.connect()) as con,
+    ):
         con.execute("SET threads=1")
         con.execute("SET memory_limit='256MB'")
-        con.execute("SET max_temp_directory_size='0B'")
-        con.read_parquet(str(source)).create_view("source_filings")
+        # Sorting all retained years can exceed the memory budget. Keep spill files local to this build.
+        con.execute("SET temp_directory = ?", [spill])
+        con.read_parquet([str(p) for p in table_files(source)], hive_partitioning=False).create_view("source_filings")
         columns = {r[0] for r in con.execute("DESCRIBE source_filings").fetchall()}
         if missing := set(FIELDS) - columns:
             raise ValueError("Quarterly profiles require source columns: " + ", ".join(sorted(missing)))

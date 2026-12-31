@@ -27,6 +27,7 @@ from spicy_regs.pipelines.rollups.base import RollupPipeline, Unchanged, make_ro
 from spicy_regs.schemas.house_disbursements import PARTITION_COLUMNS as HOUSE_PARTITIONS, TABLES as HOUSE_TABLES
 from spicy_regs.sources import publication, r2, retained_collections
 from spicy_regs.transforms.congress_scope import congresses_from_env
+from spicy_regs.transforms.lobbying_parts import member_digest
 from spicy_regs.transforms import (
     build_congress_sessions, build_executive_orders, build_fara, build_fec_financial_profiles,
     build_grants_opportunities, build_ofac, build_statute_compilations, build_treasury_fiscal,
@@ -380,10 +381,31 @@ class SectorComparisonsRollup(SourceRefreshRollup):
     )
     outputs = tuple(f"{table}.parquet" for table in sector_comparisons_transform.SCHEMAS)
 
+    def _prime_tables(self, keys: tuple[str, ...], output_dir: Path, snapshot: Mapping | None) -> dict[str, dict]:
+        index = snapshot or publication.empty_index()
+        flat, split = [], {}
+        self._split_hashes = {}
+        for key in keys:
+            table = publication.table_descriptor(index, key)
+            if table and publication.is_split_table(table):
+                base_url = getenv("R2_PUBLIC_URL") or r2.VERIFIED_PUBLIC_URL
+                members = publication.table_members(index, key, base_url=base_url)
+                for member in members:
+                    path = output_dir / member.key
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    publication.fetch_member(base_url, member, path)
+                split[key] = publication.table_pin(index, key)
+                self._split_hashes[key] = member_digest({m.key: str(m.sha256) for m in members})
+            else:
+                flat.append(key)
+        return super()._prime_tables(tuple(flat), output_dir, snapshot) | split
+
     def _prime(self, output_dir: Path, snapshot: Mapping | None = None) -> dict[str, dict]:
         parents = super()._prime(output_dir, snapshot)
         index = snapshot or publication.empty_index()
-        self._primed_parents = parents
+        # Generation parents bind the descriptor. Sector inputs additionally verify every downloaded file.
+        self._primed_parents = {key: {**pin, "sha256": self._split_hashes[key]} if key in self._split_hashes else pin
+                                for key, pin in parents.items()}
         self._primed_cutoffs = {
             key: owner[1].get("publishedAt")
             for key in self.inputs
@@ -452,8 +474,10 @@ class SectorComparisonsRollup(SourceRefreshRollup):
             mapping=config["mapping"],
             classification_captures=config["classification_captures"],
             fec_path=output_dir / "fec_financial_profiles.parquet",
-            lda_path=output_dir / "lobbying_quarterly_profiles.parquet",
-            lda_activities_path=output_dir / "lobbying_activities.parquet",
+            lda_path=output_dir / ("lobbying_quarterly_profiles" if "tableDescriptorDigest" in lda_pin
+                                   else "lobbying_quarterly_profiles.parquet"),
+            lda_activities_path=output_dir / ("lobbying_activities" if "tableDescriptorDigest" in act_pin
+                                              else "lobbying_activities.parquet"),
             output_dir=output_dir,
             fec_expected_hash=fec_pin["sha256"],
             lda_expected_hash=lda_pin["sha256"],

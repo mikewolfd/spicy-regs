@@ -25,7 +25,8 @@ What lobbyists said they worked on: the issue area, a description, and the parts
 | `activity_index` | `BIGINT` | The activity's position in the filing's list, from `0`. With `filing_uuid`, the key. |
 | `general_issue_code` | `VARCHAR` | LDA general issue area code (e.g. `SCI`, `HCR`). |
 | `general_issue_code_display` | `VARCHAR` | The issue area's name (e.g. `Science/Technology`). |
-| `description` | `VARCHAR` | The registrant's description of the specific lobbying, often naming bills (e.g. `S. 3597`). |
-| `foreign_entity_issues` | `VARCHAR` | The registrant's statement of any foreign entity's interest in the issue; often null. Blank or whitespace-only values are normalized to NULL in newly mapped rows. |
+| `description` | `VARCHAR` | Specific issues the registrant described. Consumer mailboxes are masked and HTML references decoded here and in the filing activity list. |
+| `foreign_entity_issues` | `VARCHAR` | The registrant's statement of any foreign entity's interest in the issue; often null. Blank or whitespace-only values are normalized to NULL in new and carried-forward rows. |
 | `government_entities` | `STRUCT(id VARCHAR, "name" VARCHAR)[]` | Native list of the government entities contacted for this activity, `{id, name}` objects (e.g. `SENATE`). Stored as native nested values; list order, repeated values, null and empty collections remain distinct. |
 | `source_sha256` | `VARCHAR` | Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing this activity in its filing. |
+| `filing_year` | `BIGINT` | Reporting year of the parent filing, joined by filing_uuid. The file partition uses this year. |

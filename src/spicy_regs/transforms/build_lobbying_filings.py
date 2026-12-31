@@ -24,7 +24,7 @@ the R2 catastrophic-shrink guard on any short run. Instead we:
    short overlap to catch late-posted / amended filings).
 3. Map the fetched window to the public columns and upsert it over each table on
    its key (``native_merge.upsert_subjects``): a fetched row replaces the prior row
-   of its key, every other prior row is carried as published.
+   of its key. Apply the same public cleanup to historical rows before carrying them forward.
 
 With no prior table (first run) step 2 becomes a full backfill. The reader is
 functional keyless, so this runs in CI with or without ``LDA_API_KEY``.
@@ -42,17 +42,22 @@ from collections.abc import Iterable, Iterator, Mapping
 from contextlib import ExitStack
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from tempfile import mkdtemp
 from typing import TYPE_CHECKING, Any, cast
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 from loguru import logger
 
-from spicy_regs.parquet_layout import ParquetWriter, write_table
+from spicy_regs.parquet_layout import BufferedParquetWriter, ParquetWriter, write_table
+from spicy_regs.parquet_rows import stage_partition
+from spicy_regs.sources.publication import TARGET_PARTITION_SHARD_MAX_BYTES
+from spicy_regs.transforms.lobbying_public import RegistrantRole, registrant_role
 from spicy_regs.transforms.parquet_rows import str_or_none
 from spicy_regs.transforms.government_receipts import _digest
 from spicy_regs.transforms.government_source_shapes import (
-    IDENTITY_FIELDS, LEGACY_COLUMNS, PROMOTED_LAST, map_subject,
+    IDENTITY_FIELDS, LEGACY_COLUMNS, LOBBYING_YEAR_CHILDREN, PROMOTED_LAST, map_subject, normalize_lobbying,
+    SUBJECT_SCHEMAS as RECEIPT_SCHEMAS,
 )
 from spicy_regs.transforms.government_source_shapes import LOBBYING_SOURCE_SCHEMAS as SUBJECT_SCHEMAS
 from spicy_regs.transforms.table_merge import merge_local_prior
@@ -218,6 +223,7 @@ CLIENTS_OUTPUT = "lobbying_clients.parquet"
 CLIENT_COLUMNS = LEGACY_COLUMNS["lobbying_clients"]
 #: Shaped rows held per table before a Parquet write: a whole history year or the full retained archive streams.
 _FLUSH_ROWS = 20_000
+PARTITIONED = {key: ("filing_year",) for key in (OUTPUT, ACTIVITIES_OUTPUT, LOBBYISTS_OUTPUT)}
 NATIVE_ORDERS = {
     "lobbying_filings": ("dt_posted DESC", "filing_uuid"),
     "lobbying_activities": ("filing_uuid", "activity_index"),
@@ -398,7 +404,8 @@ def _prior_max_dt_posted(prior_file: Path) -> date | None:
         return None
     import duckdb
 
-    row = duckdb.sql(f"SELECT max(dt_posted) FROM read_parquet('{prior_file}')").fetchone()
+    row = duckdb.sql("SELECT max(dt_posted AT TIME ZONE 'UTC') FROM read_parquet(?, hive_partitioning=false)",
+                     params=[str(prior_file)]).fetchone()
     if not row or row[0] is None:
         return None
     try:
@@ -417,8 +424,7 @@ def _embedded(filing: dict, field: str) -> dict | None:
 
 
 def _registrant_row(filing: dict) -> dict | None:
-    """The registrant record the filing embeds, as captured with it; its contact telephone is published, its contact name
-    is not (owner round 9 Q2, reaffirmed 2026-10-31)."""
+    """Shape the embedded record. The native mapper screens personal contacts before export."""
     registrant = _embedded(filing, "registrant")
     if registrant is None:
         return None
@@ -643,7 +649,28 @@ def _deduplicated(output_dir: Path, fresh: dict[str, Path], *, memory_limit: str
     return deduplicated
 
 
-def _public(text: Path, destination: Path, dataset: str) -> Path:
+def _registrant_roles(window: Path, session: SelectedInputs | None) -> dict[str, RegistrantRole]:
+    """Filings lack descriptions and must be merged before the profile recency check can run.
+
+    Read only the two relevant profile columns up front. A self-employed disclosure on either
+    side protects every filing for that ID, including backfills and previously exposed history.
+    """
+    prior = session.select("lobbying_registrants") if session is not None else None
+    roles: dict[str, RegistrantRole] = {}
+    for path in (window, *(prior.subjects if prior else ())):
+        with pq.ParquetFile(path) as profiles:
+            for batch in profiles.iter_batches(columns=["registrant_id", "description"]):
+                for row in batch.to_pylist():
+                    identifier = row["registrant_id"]
+                    role = registrant_role(row["description"])
+                    if identifier and role and roles.get(identifier) != "solo":
+                        roles[identifier] = role
+    return roles
+
+
+def _public(
+    text: Path, destination: Path, dataset: str, years: dict, roles: Mapping[str, RegistrantRole],
+) -> Path:
     """``text``'s rows mapped to the public columns (``map_subject``), a batch at a time; a refused row fails the run.
 
     The nightly route maps its fetched window; retained rebuilds map the complete selected history.
@@ -654,7 +681,10 @@ def _public(text: Path, destination: Path, dataset: str) -> Path:
             rows = []
             for row in batch.to_pylist():
                 pointer = row.pop("source_sha256", None)
-                rows.append(dict(map_subject(dataset, row), source_sha256=pointer))
+                subject = dict(map_subject(dataset, row, registrant_roles=roles), source_sha256=pointer)
+                if dataset in LOBBYING_YEAR_CHILDREN:
+                    subject["filing_year"] = years.get(subject["filing_uuid"])
+                rows.append(subject)
             writer.write_table(pa.Table.from_pylist(rows, schema=schema))
     return destination
 
@@ -670,20 +700,27 @@ def _require_promoted_columns(dataset: str, prior: Path) -> Path:
     return prior
 
 
-def _with_source_pointer(dataset: str, prior: Path, work: Path) -> Path:
-    """Allow the first refresh of a legacy prior and keep unverified carried pointers null."""
-    source = pq.ParquetFile(prior)
-    if "source_sha256" in source.schema_arrow.names:
-        return prior
-    expected = SUBJECT_SCHEMAS[dataset]
-    if not source.schema_arrow.equals(expected.remove(len(expected) - 1)):
-        raise LobbyingFilingsError(f"{dataset}: legacy prior differs from the schema before source pointers")
-    filled = work / f"{dataset}.source-pointer.parquet"
-    with ParquetWriter(filled, expected, compression="zstd") as writer:
-        for batch in source.iter_batches(batch_size=_FLUSH_ROWS):
-            pointer = pa.nulls(batch.num_rows, type=pa.string())
-            writer.write_batch(pa.RecordBatch.from_arrays([*batch.columns, pointer], schema=expected))
-    return filled
+def _normalized_prior(
+    dataset: str, paths: tuple[Path, ...], work: Path, years: dict, roles: Mapping[str, RegistrantRole],
+) -> Path:
+    """Combine pinned parts without changing the inputs. Legacy rows have no verified source pointer."""
+    schema = SUBJECT_SCHEMAS[dataset]
+    prior = work / f"{dataset}.parquet"
+    with BufferedParquetWriter(prior, schema, compression="zstd") as writer:
+        for path in paths:
+            with pq.ParquetFile(_require_promoted_columns(dataset, path)) as source:
+                prior_schema = source.schema_arrow
+                # Only the producer's source pointer and child filing year may be absent on earlier generations.
+                expected = pa.schema([f for f in schema if f.name in prior_schema.names])
+                if not (set(RECEIPT_SCHEMAS[dataset].names) <= set(prior_schema.names) and prior_schema.equals(expected)):
+                    raise LobbyingFilingsError(f"{dataset}: unexpected prior schema")
+                for batch in source.iter_batches(batch_size=_FLUSH_ROWS):
+                    rows = [normalize_lobbying(dataset, row, registrant_roles=roles) for row in batch.to_pylist()]
+                    if dataset in LOBBYING_YEAR_CHILDREN:
+                        for row in rows:
+                            row["filing_year"] = years.get(row["filing_uuid"])
+                    writer.write_table(pa.Table.from_pylist(rows, schema=schema))
+    return prior
 
 
 def _profile_rank_sql(side: str, filing_alias: str, *, has_dt_updated: bool) -> str:
@@ -781,8 +818,37 @@ def _filter_newer_profiles(
     return filtered
 
 
+def stage_filing_years(source: Path, directory: Path, max_bytes: int) -> Path:
+    """Keep stable within-year order and check each closed part, including its footer."""
+    import pyarrow.compute as pc
+
+    directory.mkdir()
+    writers = {}
+    with ExitStack() as stack:
+        data = stack.enter_context(pq.ParquetFile(source))
+        for batch in data.iter_batches(batch_size=_FLUSH_ROWS):
+            years = batch.column("filing_year")
+            if years.null_count:
+                raise LobbyingFilingsError(f"{source.name}: cannot partition a row without its filing year")
+            for year in years.unique().to_pylist():
+                if year not in writers:
+                    writers[year] = stack.enter_context(BufferedParquetWriter(
+                        directory / f"{year}.parquet", data.schema_arrow, compression="zstd"
+                    ))
+                writers[year].write_batch(batch.filter(pc.call_function("equal", [years, pa.scalar(year, type=years.type)])))
+    if not writers:
+        # Empty child lists still require one schema-bearing member. No row receives a synthetic year.
+        stage_partition(source, directory / "filing_year=0", max_shard_bytes=max_bytes)
+    else:
+        for year in sorted(writers):
+            stage_partition(directory / f"{year}.parquet", directory / f"filing_year={year}", max_shard_bytes=max_bytes)
+        source.unlink()
+    return directory
+
+
 def _upserted(output_dir: Path, window: dict[str, Path], session: SelectedInputs | None,
-              evidence: CaptureEvidence | None) -> tuple[Path, ...]:
+              evidence: CaptureEvidence | None, *, partitioned: bool = False,
+              max_part_bytes: int = TARGET_PARTITION_SHARD_MAX_BYTES) -> tuple[Path, ...]:
     """Each table: the window, mapped, upserted over its selected prior on the table's key in ``NATIVE_ORDERS``.
 
     ``session`` None is a full replacement (the retained rebuild): the window alone, in its own order. The counts go
@@ -790,26 +856,26 @@ def _upserted(output_dir: Path, window: dict[str, Path], session: SelectedInputs
     """
     from spicy_regs.native_merge import upsert_subjects
 
-    work = output_dir / ".lobbying-priors"
-    work.mkdir(exist_ok=True)
+    if type(max_part_bytes) is not int or not 0 < max_part_bytes <= TARGET_PARTITION_SHARD_MAX_BYTES:
+        raise ValueError("Lobbying part size must be positive and at most 180 MiB")
+    work = Path(mkdtemp(prefix=".lobbying-priors-", dir=output_dir))
     staged, counts = {}, {}
     # Pin the complete fetched parent set before its intermediate table is removed.
     # A parent reporting no children must still retire its old children.
     parents = work / "refetched-filings.parquet"
     write_table(pq.read_table(window["lobbying_filings.parquet"], columns=["filing_uuid"]), parents)
+    roles = _registrant_roles(window[REGISTRANTS_OUTPUT], session)
+    years = {}
     for key, text in window.items():
         dataset = key.removesuffix(".parquet")
-        fresh = _public(text, output_dir / f"_{dataset}_fresh.parquet", dataset)
+        fresh = _public(text, output_dir / f"_{dataset}_fresh.parquet", dataset, years, roles)
         text.unlink()
         out = output_dir / f"_{dataset}_merged.parquet"
         if session is None or (selected := session.select(dataset)) is None:
             fresh.replace(out)
             counts[dataset] = {"prior_rows": 0, "read_rows": pq.ParquetFile(out).metadata.num_rows}
         else:
-            if len(selected.subjects) != 1:
-                raise LobbyingFilingsError(f"{dataset}: its prior must be one published file")
-            prior = _require_promoted_columns(dataset, selected.subjects[0])
-            prior = _with_source_pointer(dataset, prior, work)
+            prior = _normalized_prior(dataset, selected.subjects, work, years, roles)
             candidate = fresh
             if key in _PROFILE_KEYS:
                 candidate = _filter_newer_profiles(
@@ -820,23 +886,49 @@ def _upserted(output_dir: Path, window: dict[str, Path], session: SelectedInputs
                     filtered=work / f"_{dataset}_newer.parquet",
                     work=work,
                 )
+            order = NATIVE_ORDERS[dataset]
+            if key in PARTITIONED and len(selected.subjects) > 1:
+                # Read adjacent rows together when the prior is already clustered by year.
+                order = ("filing_year", *order)
             merged = upsert_subjects(SUBJECT_SCHEMAS[dataset], identity=IDENTITY_FIELDS[dataset], fresh=candidate,
-                                     prior=prior, order_by=NATIVE_ORDERS[dataset], subjects=out,
+                                     prior=prior, order_by=order, subjects=out,
                                      replace_scope=(("filing_uuid", parents)
                                                     if dataset != "lobbying_filings" and "filing_uuid" in IDENTITY_FIELDS[dataset]
                                                     else None))
             if candidate != fresh:
                 candidate.unlink(missing_ok=True)
             fresh.unlink()
+            prior.unlink()
             counts[dataset] = {"prior_rows": merged.kept + merged.replaced, "read_rows": merged.replaced + merged.added,
                                "new_rows": merged.added}
         counts[dataset]["rows"] = pq.ParquetFile(out).metadata.num_rows
         staged[key] = out
+        if key == OUTPUT:
+            # The merged parent supplies the year even for legacy children. Child positions can exceed
+            # the partition budget, so use the same year as the filing instead of splitting by position.
+            with pq.ParquetFile(out) as filings:
+                for batch in filings.iter_batches(columns=["filing_uuid", "filing_year"]):
+                    years.update(zip(batch.column(0).to_pylist(), batch.column(1).to_pylist(), strict=True))
+    years.clear()
     if session is not None:
         session.check()  # every prior read unchanged, before any table is replaced
+    for key, out in staged.items():
+        directory = key.removesuffix(".parquet")
+        if key in PARTITIONED and (partitioned or out.stat().st_size > max_part_bytes or (output_dir / directory).is_dir()):
+            staged[key] = stage_filing_years(out, work / directory, max_part_bytes)
+        elif out.stat().st_size > max_part_bytes:
+            raise LobbyingFilingsError(f"{key} exceeds the part cap and has no declared partition key")
     outputs = []
     for key, out in staged.items():
-        outputs.append(out.replace(output_dir / key))
+        destination = output_dir / key
+        if out.is_dir():
+            # A local rerun replaces the entire old set. Never leave stale parts alongside the new ones.
+            if destination.is_file():
+                destination.replace(work / f"old-{key}")
+            destination = output_dir / out.name
+            if destination.is_dir():
+                destination.replace(work / f"old-{out.name}")
+        outputs.append(out.replace(destination))
         logger.info("{}: {}", key, counts[key.removesuffix(".parquet")])
     shutil.rmtree(work)
     if evidence is not None:
@@ -847,6 +939,8 @@ def _upserted(output_dir: Path, window: dict[str, Path], session: SelectedInputs
 def build_lobbying_filings(
     output_dir: Path,
     *,
+    partitioned: bool = False,
+    max_part_bytes: int = TARGET_PARTITION_SHARD_MAX_BYTES,
     evidence: CaptureEvidence | None = None,
     since: date | None = None,
     until: date | None = None,
@@ -861,16 +955,16 @@ def build_lobbying_filings(
     # tables the last local run wrote here.
     session = SelectedInputs(output_dir, unique_build_directory(output_dir))
     filings = session.select("lobbying_filings")
-    prior_file = filings.subjects[0] if filings is not None else None
-    if prior_file:
-        logger.info("LDA: merging against prior table {}", prior_file)
+    prior_files = filings.subjects if filings is not None else ()
+    if prior_files:
+        logger.info("LDA: merging against {} prior filing parts", len(prior_files))
     else:
         logger.info("LDA: no prior table found — full backfill")
 
     # 2. Decide the fetch window start. A filing year is read whole: the
     # posted-date watermark would narrow a history year to its last days.
     if since is None and filing_year is None:
-        prior_max = _prior_max_dt_posted(prior_file) if prior_file else None
+        prior_max = max(filter(None, map(_prior_max_dt_posted, prior_files)), default=None)
         since = (prior_max - timedelta(days=OVERLAP_DAYS)) if prior_max else None
     # A stale watermark must not create an ever-growing request that repeatedly
     # hits the CI time limit. Walk toward today in bounded windows; the
@@ -902,10 +996,11 @@ def build_lobbying_filings(
                                 retain_pointers=getattr(evidence, "policy", None) == "full")
         fresh = _write_fresh(filings, output_dir)
 
-    # 4. Dedup the fetched rows, map them and upsert them over each prior table. Only the window is deduplicated and
-    # mapped; a prior is read once by the narrow-key upsert. A filing year's window is about 0.9M rows; hosted
+    # 4. Deduplicate the window and merge against normalized copies of the pinned priors.
+    # A filing year's window is about 0.9M rows; hosted
     # runners have 16 GB, so leave room for Python and the OS and let DuckDB spill the rest.
-    outputs = _upserted(output_dir, _deduplicated(output_dir, fresh, memory_limit="12GB"), session, evidence)
+    outputs = _upserted(output_dir, _deduplicated(output_dir, fresh, memory_limit="12GB"), session, evidence,
+                        partitioned=partitioned, max_part_bytes=max_part_bytes)
     shutil.rmtree(session.directory)  # the selected priors' copies; the outputs replace them
     return outputs
 
@@ -1001,6 +1096,8 @@ def rebuild_lobbying_filings(
     *,
     manifest: Path,
     manifest_sha256: str,
+    partitioned: bool = False,
+    max_part_bytes: int = TARGET_PARTITION_SHARD_MAX_BYTES,
     evidence: CaptureEvidence | None = None,
     store=None,
     memory_limit: str = "4GB",
@@ -1022,4 +1119,5 @@ def rebuild_lobbying_filings(
                        pages=len(pages))
     store = store or CentralRawArchiveStore(create=False)
     fresh = _write_fresh(_iter_retained_filings(pages, store), output_dir)
-    return _upserted(output_dir, _deduplicated(output_dir, fresh, memory_limit=memory_limit), None, evidence)
+    return _upserted(output_dir, _deduplicated(output_dir, fresh, memory_limit=memory_limit), None, evidence,
+                     partitioned=partitioned, max_part_bytes=max_part_bytes)

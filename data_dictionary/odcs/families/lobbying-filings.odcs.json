@@ -214,7 +214,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The registrant's description of the specific lobbying, often naming bills (e.g. `S. 3597`)."
+          "description": "Specific issues the registrant described. Consumer mailboxes are masked and HTML references decoded here and in the filing activity list."
         },
         {
           "name": "foreign_entity_issues",
@@ -227,7 +227,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The registrant's statement of any foreign entity's interest in the issue; often null. Blank or whitespace-only values are normalized to NULL in newly mapped rows."
+          "description": "The registrant's statement of any foreign entity's interest in the issue; often null. Blank or whitespace-only values are normalized to NULL in new and carried-forward rows."
         },
         {
           "name": "government_entities",
@@ -268,6 +268,22 @@
             }
           ],
           "description": "Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing this activity in its filing."
+        },
+        {
+          "name": "filing_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Reporting year of the parent filing, joined by filing_uuid. The file partition uses this year."
         }
       ],
       "dataGranularityDescription": "One issue reported in one filing.",
@@ -329,7 +345,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "74b4d33024044acc8eb073db3236f1a19a6534fa474cffd414d93d49d8e0de3b"
+          "value": "748f5c6e5fde80c86aad8c2a8f96ff4885a1b58c98f49083a92d4fe5d45f55c2"
         },
         {
           "vendor": "spicy-regs",
@@ -533,7 +549,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The covered executive- or legislative-branch position the lobbyist held, as the registrant typed it for this activity: free text, not parsed, with no link to `committees` or any agency table. It is stated per activity, so one lobbyist's rows can carry it on some activities and not others; NULL means this entry states none, not that the lobbyist held none. Unambiguous placeholder tokens (`N/A`, `NA`, `None`, `Not applicable`, `-`, `.`, `null`, `nil`, and blanks) are normalized to NULL in newly mapped rows while retained raw captures keep the literal text; references (`See prior filing`) remain verbatim, and LDA's own filings sometimes put a colleague's text against the wrong name."
+          "description": "The covered executive- or legislative-branch position the lobbyist held, as the registrant typed it for this activity: free text, not parsed, with no link to `committees` or any agency table. It is stated per activity, so one lobbyist's rows can carry it on some activities and not others; NULL means this entry states none, not that the lobbyist held none. Unambiguous placeholder tokens (`N/A`, `NA`, `None`, `Not applicable`, `-`, `.`, `null`, `nil`, and blanks) are normalized to NULL in new and carried-forward rows while retained raw captures keep the literal text; references (`See prior filing`) remain verbatim, and LDA's own filings sometimes put a colleague's text against the wrong name."
         },
         {
           "name": "new",
@@ -560,6 +576,22 @@
             }
           ],
           "description": "Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing this lobbyist in the filing activity."
+        },
+        {
+          "name": "filing_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Reporting year of the parent filing, joined by filing_uuid. The file partition uses this year."
         }
       ],
       "dataGranularityDescription": "One lobbyist named on one issue in one filing.",
@@ -670,7 +702,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "907c82038fd961985360623dcccb2faf6fb2229e5a5703ea233212a2f0cceff6"
+          "value": "a92fa3388ae17c00b7021c406ed89107c9e0e1cbb9e6f77e69f4701dd0b9000d"
         },
         {
           "vendor": "spicy-regs",
@@ -1306,7 +1338,7 @@
               "value": "DATE"
             }
           ],
-          "description": "The client relationship's effective date in LDA's record. Sentinel dates (`1899-12-30`, `1950-12-30`) are normalized to NULL in newly mapped rows while retained raw captures keep the literal value."
+          "description": "The client relationship's effective date in LDA's record. Sentinel dates (`1899-12-30`, `1950-12-30`) are normalized to NULL in new and carried-forward rows while retained raw captures keep the literal value."
         },
         {
           "name": "captured_at",
@@ -2153,7 +2185,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Name of the person who signed and posted the filing, as entered (often with a title, e.g. `Frank J. Donatelli, Senior Advisor`)."
+          "description": "Name or title supplied by the signer. Consumer email addresses are masked."
         },
         {
           "name": "registrant_address_1",
@@ -2166,7 +2198,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "First line of the registrant's address as filed on this filing. The address can differ between a registrant's filings; it is the filing's own, not a current registrant profile."
+          "description": "First address line on this filing, withheld for likely residential contacts."
         },
         {
           "name": "registrant_address_2",
@@ -2179,7 +2211,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Second line of the registrant's address as filed on this filing; null when none was filed."
+          "description": "Second address line on this filing, subject to the same residential screen."
         },
         {
           "name": "registrant_city",
@@ -2972,7 +3004,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "First line of the registrant's address in LDA's record at capture (not necessarily the address on any filing)."
+          "description": "First street line at capture. All street lines are withheld for likely residential contacts."
         },
         {
           "name": "address_2",
@@ -3128,7 +3160,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The registrant's business contact telephone as LDA served it at capture (`registrant.contact_telephone`), as filed and unnormalized (e.g. `+1 202-642-1416`); a fetch-time value, so it can postdate any given filing. Some registrants are individuals or self-employed, so this can be a person's own number. Null when the record carries none."
+          "description": "Business contact number at capture. Withheld for likely individual or residential contacts."
         },
         {
           "name": "dt_updated",
@@ -3229,7 +3261,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "The registrant record LDA embeds in each filing, kept once per `registrant_id`: the later `dt_updated` wins, then the later capture. Joins from `lobbying_filings.registrant_id` and `lobbying_clients.registrant_id`. The record's contact telephone is published as LDA serves it; its contact name is not."
+          "value": "The registrant record LDA embeds in each filing, kept once per `registrant_id`: the later `dt_updated` wins, then the later capture. Joins from `lobbying_filings.registrant_id` and `lobbying_clients.registrant_id`. Public rows withhold likely personal phones and residential street lines. The publisher's contact name remains private."
         },
         {
           "vendor": "ddk",
@@ -3272,7 +3304,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "c3ef2043bfaee133f839a7afbea4dfcfd75f38e2da6f6c4c7682da8b53516aef"
+      "value": "fe7f81b78ea18be8e8b971c0e2b79a173998eb59af07d617b3e9a013825304ad"
     },
     {
       "vendor": "spicy-regs",

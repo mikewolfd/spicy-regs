@@ -3157,7 +3157,7 @@
     "coverage": "Sampled from retained Senate Lobbying Disclosure Act API captures. The snapshot has known gaps in filing years 1999–2006. Later filings may be absent. Some posting dates supplied by the publisher are anomalous (pre-1999 values kept verbatim; see `data_quality`).",
     "kind": "sampled",
     "measured_on": "2026-10-30",
-    "data_quality": "Filing years 1999-2006 are short of the LDA's declared totals: offset paging over tied posting times skipped 12,853 filings in the one walk held (measured 2026-10-30, filings missing of declared): 1999 2,099 of 31,498; 2000 584 of 31,555; 2001 676 of 35,897; 2002 1,429 of 38,352; 2003 2,669 of 43,292; 2004 1,969 of 44,704; 2005 2,180 of 49,353; 2006 1,247 of 49,068. Filing years 2007 to 2025 matched their declared totals. On 2026-11-29, `filing_year=2000` with 4 pooled passes (run `46212681737`) pooled 31,527 of 31,555 declared filings (28 short; failed closed without publishing), motivating the `pool_passes` dispatch override (`LDA_POOL_PASSES`). Publisher-native pre-1999 `dt_posted` literals remain preserved verbatim as served by Senate LDA pending authoritative publisher corrections (2026-12-01): `1905-06-24` (1999 filing `455edc06-...`), `1940-02-21` (2000 filings), `1980-08-05` (2005 filing `94841f81-...`), `1995-05-19` (2004 filings), and `1998-12-18` (1999 registration `09f44684-...`). Do not sum income or expenses across rows: amended filings appear alongside originals and restate the quarter, so naive totals double-count; use lobbying_quarterly_profiles instead.",
+    "data_quality": "Filing years 1999-2006 are short of the LDA's declared totals: offset paging over tied posting times skipped 12,853 filings in the one walk held (measured 2026-10-30, filings missing of declared): 1999 2,099 of 31,498; 2000 584 of 31,555; 2001 676 of 35,897; 2002 1,429 of 38,352; 2003 2,669 of 43,292; 2004 1,969 of 44,704; 2005 2,180 of 49,353; 2006 1,247 of 49,068. Filing years 2007 to 2025 matched their declared totals. On 2026-11-29, `filing_year=2000` with 4 pooled passes (run `46212681737`) pooled 31,527 of 31,555 declared filings (28 short; failed closed without publishing), motivating the `pool_passes` dispatch override (`LDA_POOL_PASSES`). Publisher-native pre-1999 `dt_posted` literals remain preserved verbatim as served by Senate LDA pending authoritative publisher corrections (2026-12-01): `1905-06-24` (1999 filing `455edc06-...`), `1940-02-21` (2000 filings), `1980-08-05` (2005 filing `94841f81-...`), `1995-05-19` (2004 filings), and `1998-12-18` (1999 registration `09f44684-...`). Do not sum income or expenses across rows: amended filings appear alongside originals and restate the quarter, so naive totals double-count; use lobbying_quarterly_profiles instead. Filings preserve reported dollars, including nonzero amounts on no-activity reports (Q1Y through Q4Y) and quarterly estimates above $100 million. Profiles flag and withhold these from active totals. A missing amount does not prove the filer checked the under-$5,000 box.",
     "columns": [
       {
         "column_name": "filing_uuid",
@@ -3257,17 +3257,17 @@
       {
         "column_name": "posted_by_name",
         "column_type": "VARCHAR",
-        "description": "Name of the person who signed and posted the filing, as entered (often with a title, e.g. `Frank J. Donatelli, Senior Advisor`)."
+        "description": "Name or title supplied by the signer. Consumer email addresses are masked."
       },
       {
         "column_name": "registrant_address_1",
         "column_type": "VARCHAR",
-        "description": "First line of the registrant's address as filed on this filing. The address can differ between a registrant's filings; it is the filing's own, not a current registrant profile."
+        "description": "First address line on this filing, withheld for likely residential contacts."
       },
       {
         "column_name": "registrant_address_2",
         "column_type": "VARCHAR",
-        "description": "Second line of the registrant's address as filed on this filing; null when none was filed."
+        "description": "Second address line on this filing, subject to the same residential screen."
       },
       {
         "column_name": "registrant_city",
@@ -3581,12 +3581,12 @@
       {
         "column_name": "description",
         "column_type": "VARCHAR",
-        "description": "The registrant's description of the specific lobbying, often naming bills (e.g. `S. 3597`)."
+        "description": "Specific issues the registrant described. Consumer mailboxes are masked and HTML references decoded here and in the filing activity list."
       },
       {
         "column_name": "foreign_entity_issues",
         "column_type": "VARCHAR",
-        "description": "The registrant's statement of any foreign entity's interest in the issue; often null. Blank or whitespace-only values are normalized to NULL in newly mapped rows."
+        "description": "The registrant's statement of any foreign entity's interest in the issue; often null. Blank or whitespace-only values are normalized to NULL in new and carried-forward rows."
       },
       {
         "column_name": "government_entities",
@@ -3597,6 +3597,11 @@
         "column_name": "source_sha256",
         "column_type": "VARCHAR",
         "description": "Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing this activity in its filing."
+      },
+      {
+        "column_name": "filing_year",
+        "column_type": "BIGINT",
+        "description": "Reporting year of the parent filing, joined by filing_uuid. The file partition uses this year."
       }
     ],
     "subject": "lobbying",
@@ -3605,7 +3610,8 @@
       "activity_index"
     ],
     "later_policy_columns": [
-      "source_sha256"
+      "source_sha256",
+      "filing_year"
     ],
     "documented_values": {
       "general_issue_code": {
@@ -5043,7 +5049,7 @@
       {
         "column_name": "covered_position",
         "column_type": "VARCHAR",
-        "description": "The covered executive- or legislative-branch position the lobbyist held, as the registrant typed it for this activity: free text, not parsed, with no link to `committees` or any agency table. It is stated per activity, so one lobbyist's rows can carry it on some activities and not others; NULL means this entry states none, not that the lobbyist held none. Unambiguous placeholder tokens (`N/A`, `NA`, `None`, `Not applicable`, `-`, `.`, `null`, `nil`, and blanks) are normalized to NULL in newly mapped rows while retained raw captures keep the literal text; references (`See prior filing`) remain verbatim, and LDA's own filings sometimes put a colleague's text against the wrong name."
+        "description": "The covered executive- or legislative-branch position the lobbyist held, as the registrant typed it for this activity: free text, not parsed, with no link to `committees` or any agency table. It is stated per activity, so one lobbyist's rows can carry it on some activities and not others; NULL means this entry states none, not that the lobbyist held none. Unambiguous placeholder tokens (`N/A`, `NA`, `None`, `Not applicable`, `-`, `.`, `null`, `nil`, and blanks) are normalized to NULL in new and carried-forward rows while retained raw captures keep the literal text; references (`See prior filing`) remain verbatim, and LDA's own filings sometimes put a colleague's text against the wrong name."
       },
       {
         "column_name": "new",
@@ -5054,6 +5060,11 @@
         "column_name": "source_sha256",
         "column_type": "VARCHAR",
         "description": "Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing this lobbyist in the filing activity."
+      },
+      {
+        "column_name": "filing_year",
+        "column_type": "BIGINT",
+        "description": "Reporting year of the parent filing, joined by filing_uuid. The file partition uses this year."
       }
     ],
     "subject": "lobbying",
@@ -5063,7 +5074,8 @@
       "lobbyist_index"
     ],
     "later_policy_columns": [
-      "source_sha256"
+      "source_sha256",
+      "filing_year"
     ]
   },
   "lobbying_foreign_entities": {
@@ -5379,7 +5391,7 @@
     "label": "Lobbying firms and other registrants",
     "summary": "Firms and organizations that registered to lobby, with their latest details on record. Covers only those named in the filings in this catalog.",
     "grain": "One registered lobbying firm or organization.",
-    "technical_notes": "The registrant record LDA embeds in each filing, kept once per `registrant_id`: the later `dt_updated` wins, then the later capture. Joins from `lobbying_filings.registrant_id` and `lobbying_clients.registrant_id`. The record's contact telephone is published as LDA serves it; its contact name is not.",
+    "technical_notes": "The registrant record LDA embeds in each filing, kept once per `registrant_id`: the later `dt_updated` wins, then the later capture. Joins from `lobbying_filings.registrant_id` and `lobbying_clients.registrant_id`. Public rows withhold likely personal phones and residential street lines. The publisher's contact name remains private.",
     "coverage": "Not a range: one row per LDA registrant id named on any filing in `lobbying_filings`, holding the registrant record as LDA served it at the latest capture spicy-regs holds (`captured_at`). LDA serves its current record inside every filing, not the one filed, so this is never the registrant as it stood when a given filing was made; the filing's own address is on `lobbying_filings`.",
     "kind": "not_a_range",
     "measured_on": "2026-10-30",
@@ -5408,7 +5420,7 @@
       {
         "column_name": "address_1",
         "column_type": "VARCHAR",
-        "description": "First line of the registrant's address in LDA's record at capture (not necessarily the address on any filing)."
+        "description": "First street line at capture. All street lines are withheld for likely residential contacts."
       },
       {
         "column_name": "address_2",
@@ -5468,7 +5480,7 @@
       {
         "column_name": "contact_telephone",
         "column_type": "VARCHAR",
-        "description": "The registrant's business contact telephone as LDA served it at capture (`registrant.contact_telephone`), as filed and unnormalized (e.g. `+1 202-642-1416`); a fetch-time value, so it can postdate any given filing. Some registrants are individuals or self-employed, so this can be a person's own number. Null when the record carries none."
+        "description": "Business contact number at capture. Withheld for likely individual or residential contacts."
       },
       {
         "column_name": "dt_updated",
@@ -5594,7 +5606,7 @@
       {
         "column_name": "effective_date",
         "column_type": "DATE",
-        "description": "The client relationship's effective date in LDA's record. Sentinel dates (`1899-12-30`, `1950-12-30`) are normalized to NULL in newly mapped rows while retained raw captures keep the literal value."
+        "description": "The client relationship's effective date in LDA's record. Sentinel dates (`1899-12-30`, `1950-12-30`) are normalized to NULL in new and carried-forward rows while retained raw captures keep the literal value."
       },
       {
         "column_name": "captured_at",
@@ -26429,7 +26441,7 @@
       {
         "column_name": "recipient_zip",
         "column_type": "VARCHAR",
-        "description": "Recipient ZIP from recipient_zip_code for assistance or recipient_zip_4_code for contracts. Keep leading zeros."
+        "description": "Recipient postal code with leading zeros. Explicit individual records suppress the ZIP. Likely personal names, sole proprietors and unincorporated trade names retain at most five ZIP digits."
       },
       {
         "column_name": "place_of_performance_cd",
@@ -26454,7 +26466,7 @@
       {
         "column_name": "award_type_code",
         "column_type": "VARCHAR",
-        "description": "Native assistance or contract type code, validated against the selected family."
+        "description": "A through D identify contracts and orders. IDV_A through IDV_E identify parent indefinite delivery vehicles. Assistance retains its own type code."
       },
       {
         "column_name": "modification_number",
@@ -26500,6 +26512,11 @@
         "column_name": "raw_cells_json",
         "column_type": "VARCHAR",
         "description": "Source cells allowed by the reader's pii_filtered_fields, including cfda_number when present. Use the retained original for other cells."
+      },
+      {
+        "column_name": "transaction_number",
+        "column_type": "VARCHAR",
+        "description": "Source transaction number when supplied. Helps order actions within a modification."
       }
     ],
     "subject": "spending",
@@ -26567,7 +26584,7 @@
       {
         "column_name": "publisher_overall_award_obligated_amount",
         "column_type": "DECIMAL(38,2)",
-        "description": "Lifetime obligation in USD. The value can recur across actions and fiscal years. Blank means unknown."
+        "description": "Latest reported cumulative obligation in USD within the selected archive. Order by action date, modification prefix and numeric suffix, transaction number, revision time and transaction key. Skip blanks. Assistance totals must agree. Do not sum across fiscal years."
       },
       {
         "column_name": "publisher_overall_award_outlayed_amount",
@@ -26612,7 +26629,7 @@
       {
         "column_name": "recipient_zip",
         "column_type": "VARCHAR",
-        "description": "Recipient ZIP from recipient_zip_code for assistance or recipient_zip_4_code for contracts. Keep leading zeros."
+        "description": "Recipient postal code with leading zeros. Explicit individual records suppress the ZIP. Likely personal names, sole proprietors and unincorporated trade names retain at most five ZIP digits."
       },
       {
         "column_name": "place_of_performance_cd",
@@ -26628,6 +26645,16 @@
         "column_name": "last_selected_action_date",
         "column_type": "DATE",
         "description": "Latest action in this selection. Later actions may exist outside this selection."
+      },
+      {
+        "column_name": "award_type_code",
+        "column_type": "VARCHAR",
+        "description": "Latest action's type. A through D identify contracts and orders. IDV_A through IDV_E identify parent indefinite delivery vehicles. Assistance retains its own type code."
+      },
+      {
+        "column_name": "obligation_transaction_key",
+        "column_type": "VARCHAR",
+        "description": "Join with archive_sha256 to usaspending_transactions.transaction_key for the source of the cumulative obligation. Null when no action reports one."
       }
     ],
     "subject": "spending",
@@ -45385,7 +45412,7 @@
       {
         "column_name": "income_status",
         "column_type": "VARCHAR",
-        "description": "Reported_estimate, source_null, source_empty, below_threshold_or_zero_unresolved, invalid_amount, unsupported_amount, unsupported_number, both_measures_reported_unresolved or unresolved_selection."
+        "description": "Only reported_estimate qualifies for active totals. No-activity reports with nonzero money use no_activity_with_amount. Quarterly amounts above $100 million use unverified_outlier. Positive amounts below $5,000 use below_threshold. A literal zero is below_threshold_or_zero_unresolved because the API omits the checkbox. Active Q1–Q4 filings with both measures null use active_threshold_or_missing. Other missing amounts use source_null or source_empty. Invalid values, conflicting measures and unresolved selections remain separate. See witnesses_json for the filed amounts."
       },
       {
         "column_name": "expenses",
@@ -45450,7 +45477,7 @@
       {
         "column_name": "source_table_sha256",
         "column_type": "VARCHAR",
-        "description": "Verified SHA-256 of the actual native lobbying_filings.parquet read for this build."
+        "description": "SHA-256 of the native filings file or the ordered member pins for a split table."
       },
       {
         "column_name": "coverage_status",
@@ -45470,7 +45497,7 @@
       {
         "column_name": "selection_policy",
         "column_type": "VARCHAR",
-        "description": "Versioned interpretation rule, lda-quarterly-selection/1."
+        "description": "Versioned interpretation rule, lda-quarterly-selection/2."
       },
       {
         "column_name": "selection_sha256",

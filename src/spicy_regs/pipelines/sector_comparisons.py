@@ -1,7 +1,6 @@
 """Build sector comparisons from pinned FEC profiles and lobbying-lane facts."""
 
 import argparse
-import hashlib
 from importlib.resources import files
 import json
 from pathlib import Path
@@ -14,13 +13,14 @@ from spicy_regs.parquet_rows import write_rows
 from spicy_regs.pipelines.fec_research_profiles import _read
 from spicy_regs.source_evidence import CaptureEvidence
 from spicy_regs.transforms.build_fec_financial_profiles import json_bytes
+from spicy_regs.transforms.lobbying_parts import table_digest, table_files
 from spicy_regs.transforms.sector_comparisons import SCHEMAS, ISSUES, compare, issue_views
 
 FAMILY = "sector-comparisons"
 SELECTION_RESOURCE = "sector_comparisons_selection.json"
 MAX_INPUT_BYTES = {
     "fec_financial_profiles": 256 * 1024**2,
-    "lobbying_quarterly_profiles": 256 * 1024**2,
+    "lobbying_quarterly_profiles": 1024 * 1024**2,
     "lobbying_activities": 1024 * 1024**2,
 }
 INPUT_COLUMNS = {
@@ -40,13 +40,10 @@ def load_rollup_selection() -> dict:
 def _check_input_file(path: Path, name: str, expected_hash: str | None = None) -> Path:
     if name not in INPUT_COLUMNS:
         raise ValueError("Unsupported sector prerequisite table")
-    if path.stat().st_size > MAX_INPUT_BYTES[name]:
+    if sum(part.stat().st_size for part in table_files(path)) > MAX_INPUT_BYTES[name]:
         raise ValueError("Sector prerequisite exceeds its bounded input size")
-    if expected_hash is not None:
-        with path.open("rb") as stream:
-            digest = "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
-        if digest != expected_hash:
-            raise ValueError("Sector prerequisite table differs from its selected bytes")
+    if expected_hash is not None and table_digest(path) != expected_hash:
+        raise ValueError("Sector prerequisite table differs from its selected bytes")
     return path
 
 
@@ -55,7 +52,9 @@ def _verified_input_path(directory, name, expected_generation, expected_hash) ->
     admitted = verify_generation(directory)
     if admitted.pin.artifact_digest != expected_generation:
         raise ValueError("Sector prerequisite generation differs from its selected pin")
-    return _check_input_file(directory / (name + ".parquet"), name, expected_hash)
+    key = name + ".parquet"
+    path = directory / (name if "partitionColumns" in admitted.root["spec"]["tables"][key] else key)
+    return _check_input_file(path, name, expected_hash)
 
 
 def _read_table_from_path(path: Path, name: str, expected_hash: str | None = None) -> list[dict]:
@@ -63,7 +62,7 @@ def _read_table_from_path(path: Path, name: str, expected_hash: str | None = Non
     # The accepted FEC profiles carry large complete witness JSON strings. The
     # comparison already pins their admitted generation; decoding those witnesses
     # again adds no input fact and dominated the initial memory measurement.
-    return pq.read_table(path, columns=INPUT_COLUMNS[name]).to_pylist()
+    return pq.read_table(table_files(path), columns=INPUT_COLUMNS[name], partitioning=None).to_pylist()
 
 
 def _table(directory, name, expected_generation, expected_hash):
@@ -74,12 +73,10 @@ def _table(directory, name, expected_generation, expected_hash):
 def _iter_activities_from_path(path: Path, *, expected_hash: str | None = None, batch_size: int = 65_536):
     """Stream projected lobbying activity columns in bounded batches without materializing the full table."""
     _check_input_file(path, "lobbying_activities", expected_hash)
-    parquet_file = pq.ParquetFile(path)
-    for batch in parquet_file.iter_batches(batch_size=batch_size, columns=INPUT_COLUMNS["lobbying_activities"]):
-        filing_uuids = batch.column("filing_uuid").to_pylist()
-        issue_codes = batch.column("general_issue_code").to_pylist()
-        for filing_uuid, issue_code in zip(filing_uuids, issue_codes, strict=True):
-            yield {"filing_uuid": filing_uuid, "general_issue_code": issue_code}
+    for part in table_files(path):
+        with pq.ParquetFile(part) as parquet_file:
+            for batch in parquet_file.iter_batches(batch_size=batch_size, columns=INPUT_COLUMNS["lobbying_activities"]):
+                yield from batch.to_pylist()
 
 
 def _iter_activities(directory, name, expected_generation, expected_hash, *, batch_size: int = 65_536):

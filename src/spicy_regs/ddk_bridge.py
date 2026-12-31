@@ -1542,7 +1542,11 @@ PUBLIC_SEARCH_EXCLUSIONS = frozenset({
     "state_comments",
     "fcc_filings",
 })
-COURT_PEOPLE_PRIVATE_FIELDS = frozenset({"dob_city", "dob_state"})
+PRIVATE_SEARCH_FIELDS = {
+    "court_people": {"dob_city", "dob_state"},
+    "lobbying_registrants": {"address_1", "address_2", "address_3", "address_4", "contact_telephone"},
+    "lobbying_foreign_entities": {"address"},
+}
 
 
 @dataclass(frozen=True)
@@ -1670,12 +1674,13 @@ class SearchSourceMapping:
         names = {self.source_id.replace("-", "_"), self.dataset_alias.replace("-", "_")}
         if names & PUBLIC_SEARCH_EXCLUSIONS:
             raise ValueError(f"Excluded from public search: {self.source_id}")
-        if "court_people" in names:
+        for table in names & PRIVATE_SEARCH_FIELDS.keys():
             fields = {*self.key_fields, self.source_url_field}
             for columns in (*frozen_snippets.values(), *frozen_derived.values()):
                 fields.update(columns)
-            if COURT_PEOPLE_PRIVATE_FIELDS.intersection(fields):
-                raise ValueError("Judge birth locations are excluded from public search")
+            if PRIVATE_SEARCH_FIELDS[table].intersection(fields):
+                label = "Judge birth locations" if table == "court_people" else "Lobbying contact details"
+                raise ValueError(f"{label} are excluded from public search")
 
     @property
     def dataset_alias(self) -> str:
@@ -3925,7 +3930,9 @@ def _build_odps_product(
     custom_properties: list[dict[str, Any]] = [
         {"property": "zeroCopyBridge", "value": True},
         {"property": "publicSearchExcludedTables", "value": sorted(PUBLIC_SEARCH_EXCLUSIONS)},
-        {"property": "publicSearchExcludedFields", "value": {"court_people": sorted(COURT_PEOPLE_PRIVATE_FIELDS)}},
+        {"property": "publicSearchExcludedFields", "value": {
+            table: sorted(fields) for table, fields in PRIVATE_SEARCH_FIELDS.items()
+        }},
         {"property": "bridgePrefix", "value": bridge_prefix},
         {"property": "sourceIndexUrl", "value": f"{public_base_url}/{pub.INDEX_V2_KEY}"},
         {"property": "odcsManifestSha256", "value": odcs_manifest_sha256},

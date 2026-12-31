@@ -1357,9 +1357,10 @@
       "activity_index": "The activity's position in the filing's list, from `0`. With `filing_uuid`, the key.",
       "general_issue_code": "LDA general issue area code (e.g. `SCI`, `HCR`).",
       "general_issue_code_display": "The issue area's name (e.g. `Science/Technology`).",
-      "description": "The registrant's description of the specific lobbying, often naming bills (e.g. `S. 3597`).",
-      "foreign_entity_issues": "The registrant's statement of any foreign entity's interest in the issue; often null. Blank or whitespace-only values are normalized to NULL in newly mapped rows.",
-      "government_entities": "Native list of the government entities contacted for this activity, `{id, name}` objects (e.g. `SENATE`). Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+      "description": "Specific issues the registrant described. Consumer mailboxes are masked and HTML references decoded here and in the filing activity list.",
+      "foreign_entity_issues": "The registrant's statement of any foreign entity's interest in the issue; often null. Blank or whitespace-only values are normalized to NULL in new and carried-forward rows.",
+      "government_entities": "Native list of the government entities contacted for this activity, `{id, name}` objects (e.g. `SENATE`). Stored as native nested values; list order, repeated values, null and empty collections remain distinct.",
+      "filing_year": "Reporting year of the parent filing, joined by filing_uuid. The file partition uses this year."
     }
   },
   "lobbying_activity_lobbyists": {
@@ -1375,8 +1376,9 @@
       "middle_name": "Middle name as filed; often null.",
       "last_name": "Last name as filed.",
       "suffix": "Name suffix as filed; often null.",
-      "covered_position": "The covered executive- or legislative-branch position the lobbyist held, as the registrant typed it for this activity: free text, not parsed, with no link to `committees` or any agency table. It is stated per activity, so one lobbyist's rows can carry it on some activities and not others; NULL means this entry states none, not that the lobbyist held none. Unambiguous placeholder tokens (`N/A`, `NA`, `None`, `Not applicable`, `-`, `.`, `null`, `nil`, and blanks) are normalized to NULL in newly mapped rows while retained raw captures keep the literal text; references (`See prior filing`) remain verbatim, and LDA's own filings sometimes put a colleague's text against the wrong name.",
-      "new": "`True` when the filing lists the lobbyist as new for this activity, `False` otherwise."
+      "covered_position": "The covered executive- or legislative-branch position the lobbyist held, as the registrant typed it for this activity: free text, not parsed, with no link to `committees` or any agency table. It is stated per activity, so one lobbyist's rows can carry it on some activities and not others; NULL means this entry states none, not that the lobbyist held none. Unambiguous placeholder tokens (`N/A`, `NA`, `None`, `Not applicable`, `-`, `.`, `null`, `nil`, and blanks) are normalized to NULL in new and carried-forward rows while retained raw captures keep the literal text; references (`See prior filing`) remain verbatim, and LDA's own filings sometimes put a colleague's text against the wrong name.",
+      "new": "`True` when the filing lists the lobbyist as new for this activity, `False` otherwise.",
+      "filing_year": "Reporting year of the parent filing, joined by filing_uuid. The file partition uses this year."
     }
   },
   "lobbying_filings": {
@@ -1401,9 +1403,9 @@
       "expenses_method": "The self-filer's expense accounting method code as filed (`expenses_method`). Two spellings occur, both kept as filed: lower case `a`, `b`, `c`, whose `expenses_method_display` is the long label, and upper case `A`, `B`, `C`, whose display is the bare letter; both occur in current years (a 400-page retained sample, 2026-10-30, held 751 lower-case and 286 upper-case codes). `a`/`A` is Method A (LDA definitions), `b`/`B` Method B (IRC 6033(b)(8)), `c`/`C` Method C (IRC 162(e)). Null when the filing states no method, as on most firm reports, which carry `income` instead.",
       "expenses_method_display": "The publisher's label for `expenses_method`, as filed: `Method A - Reporting amounts using LDA definitions only`, `Method B - Reporting amounts under section 6033(b)(8) of the Internal Revenue Code`, `Method C - Reporting amounts under section 162(e) of the Internal Revenue Code`, or the bare letter when the code is upper case.",
       "termination_date": "Date the registrant ended its representation of the client, on a termination report (`filing_type` `1T`–`4T`, `MT` and their no-activity forms). Null on other filings.",
-      "posted_by_name": "Name of the person who signed and posted the filing, as entered (often with a title, e.g. `Frank J. Donatelli, Senior Advisor`).",
-      "registrant_address_1": "First line of the registrant's address as filed on this filing. The address can differ between a registrant's filings; it is the filing's own, not a current registrant profile.",
-      "registrant_address_2": "Second line of the registrant's address as filed on this filing; null when none was filed.",
+      "posted_by_name": "Name or title supplied by the signer. Consumer email addresses are masked.",
+      "registrant_address_1": "First address line on this filing, withheld for likely residential contacts.",
+      "registrant_address_2": "Second address line on this filing, subject to the same residential screen.",
       "registrant_city": "City of the registrant's address as filed on this filing.",
       "registrant_state": "State code of the registrant's address as filed on this filing (e.g. `DC`); null for an address outside the United States.",
       "registrant_zip": "ZIP or postal code of the registrant's address as filed on this filing.",

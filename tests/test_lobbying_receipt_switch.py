@@ -109,15 +109,27 @@ def test_the_first_night_equals_the_receipt_route_and_promotes_url_as_received(t
     for table in TABLES:
         expected, actual = pq.read_table(FIXTURE / f"expected/{table}.parquet"), pq.read_table(built[table])
         promoted = [PROMOTED[table]] if table in PROMOTED else []
-        assert actual.schema.names == [*expected.schema.names, *promoted, "source_sha256"]
+        derived = ["filing_year"] if table in {"lobbying_activities", "lobbying_activity_lobbyists"} else []
+        assert actual.schema.names == [*expected.schema.names, *promoted, "source_sha256", *derived]
         assert actual["source_sha256"].null_count == actual.num_rows
         if table == "lobbying_activities":
-            # Carried prior rows stay verbatim; freshly mapped window rows collapse blank foreign_entity_issues to NULL.
-            fresh_uuids = set(pq.read_table(FIXTURE / "window/_lobbying_activities_new.parquet")["filing_uuid"].to_pylist())
+            # Normalize the carried rows and the fetched window alike.
             expected_rows = expected.to_pylist()
             for row in expected_rows:
-                if row["filing_uuid"] in fresh_uuids and isinstance(row["foreign_entity_issues"], str) and not row["foreign_entity_issues"].strip():
+                if isinstance(row["foreign_entity_issues"], str) and not row["foreign_entity_issues"].strip():
                     row["foreign_entity_issues"] = None
+            assert actual.select(expected.schema.names).to_pylist() == expected_rows
+        elif table == "lobbying_activity_lobbyists":
+            expected_rows = expected.to_pylist()
+            for row in expected_rows:
+                if (row["covered_position"] or "").strip().lower() in {"", "n/a", "none"}:
+                    row["covered_position"] = None
+            assert actual.select(expected.schema.names).to_pylist() == expected_rows
+        elif table == "lobbying_clients":
+            expected_rows = expected.to_pylist()
+            for row in expected_rows:
+                if row["general_description"]:
+                    row["general_description"] = row["general_description"].replace("&#226;€‹", "")
             assert actual.select(expected.schema.names).to_pylist() == expected_rows
         else:
             # Every existing column, every row, in order, as the receipt route published them.

@@ -747,7 +747,8 @@ def test_the_rebuild_command_seals_evidence_and_admits_the_whole_family(tmp_path
     from spicy_regs.selected_generations import SelectedInputs
 
     monkeypatch.delenv("R2_PUBLIC_URL", raising=False)
-    filing = {**copy.deepcopy(_FILING_WITH_ACTIVITIES), "dt_posted": "2026-10-01T10:00:00Z", **_FILING_V2_FIELDS,
+    filing = {**copy.deepcopy(_FILING_WITH_ACTIVITIES), "filing_year": 2026,
+              "dt_posted": "2026-10-01T10:00:00Z", **_FILING_V2_FIELDS,
               "registrant": {"id": 14143, "name": "FARM CREDIT BANK OF TEXAS"},
               "client": {"id": 119518, "client_id": 12, "name": "FARM CREDIT BANK OF TEXAS"}}
     renamed = {**copy.deepcopy(filing), "posted_by_name": "Amy Luft, Counsel"}
@@ -772,7 +773,9 @@ def test_the_rebuild_command_seals_evidence_and_admits_the_whole_family(tmp_path
     assert set(rollup.LobbyingRetainedRebuild.outputs) <= set(spec["tables"])
     winner = max(fixture.bodies, key=lambda sha: sha)
     expected = json.loads(fixture.bodies[winner])["results"][0]["posted_by_name"]
-    (row,) = pq.read_table(tmp_path / "out" / "lobbying_filings.parquet").to_pylist()
+    for key in rollup.PARTITIONED:
+        assert spec["tables"][key]["partitionColumns"] == ["filing_year"]
+    (row,) = pq.ParquetFile(generation / "lobbying_filings/filing_year=2026/part-000000.parquet").read().to_pylist()
     assert row["posted_by_name"] == expected
     assert any("1 repeat occurrences tied on capture time" in message for message in messages)
     evidence = [path for path in (tmp_path / "out").rglob("artifact.json")]
@@ -1121,3 +1124,229 @@ def test_build_lobbying_filings_scrubs_all_three_sentinels_end_to_end(tmp_path, 
     assert people == {"1": None, "2": None, "3": "None - retired Senator"}
     (cli,) = pq.read_table(clients).to_pylist()
     assert cli["effective_date"] is None
+
+
+@pytest.mark.parametrize("name,description,line,keep_street,keep_phone", [
+    ("Example, Sample", None, None, False, False),
+    ("Sample Q. Example", None, "Suite 500", True, True),
+    ("Sample Q. Example", None, "Floor 3", True, True),
+    ("Sample Q. Example", "Self-employed", "Suite 500", True, False),
+    ("MR. ALEX M. (AL) EXAMPLE, JR", None, None, False, False),
+    ("MS. SAMPLE (SAM) EXAMPLE", None, "APT. 8", False, False),
+    ("MRS. SAMPLE Q. (SAM) EXAMPLE", None, "Unit 4A", False, False),
+    ("DR. SAMPLE Q. (SAM) EXAMPLE", None, None, False, False),
+    ("Example Consulting LLC", "Self-employed lobbyist", "UNIT 5", False, False),
+    ("Example Consulting LLC", "Sole proprietor consulting", "APT 5", False, False),
+    ("SQUIRE PATTON BOGGS", "International law firm", None, True, True),
+    ("SMITH GARSON", "Government relations firm", None, True, True),
+    ("JONES DAY", "Law Firm", None, True, True),
+    ("LOCKRIDGE, GRINDAL, NAUEN, PLLP", None, None, True, True),
+    ("CLARK HILL, PLC", None, None, True, True),
+    ("DTE ENERGY", None, None, True, True),
+    ("SIERRA CLUB", None, None, True, True),
+    ("AMERICAN INSURANCE ASSN", None, None, True, True),
+    ("UNIVERSITY OF CONNECTICUT", None, "Unit 4000", True, True),
+    ("ISOVAC PRODUCTS LLC", None, "ENTERPRISE DRIVE UNIT C", True, True),
+    ("Fixture", "Self-employed lobbyist", "", False, False),
+    ("Fixture", "Individual", None, False, False),
+    ("Fixture Alliance", None, None, True, True),
+    ("Fixture", "Sole proprietor", "UNIT 4A", False, False),
+    ("Fixture LLC", None, "APT. 12", False, False),
+    ("Fixture LLC", None, "Condo 5", False, False),
+    ("Fixture Public Affairs", None, "Ste. 800", True, True),
+    ("Fixture Corp.", None, "Suite 12", True, True),
+    ("Fixture Corporation", None, None, True, True),
+])
+def test_registrant_screen_keeps_firm_identity_and_commercial_suites(name, description, line, keep_street, keep_phone):
+    raw = {"registrant_id": "101", "name": name, "description": description, "address_1": "1 Fixture Road",
+           "address_2": line, "contact_telephone": "202-555-0100", "house_registrant_id": "00023"}
+    row = bld.map_subject("lobbying_registrants", raw)
+    assert (row["name"], row["house_registrant_id"]) == (name, "00023")
+    assert row["address_1"] == (raw["address_1"] if keep_street else None)
+    assert row["address_2"] == (line if keep_street else None)
+    assert row["contact_telephone"] == (raw["contact_telephone"] if keep_phone else None)
+    assert raw["contact_telephone"] == "202-555-0100"
+
+
+@pytest.mark.parametrize("role", [
+    "law firm", "lobbying firm", "trade association", "utility", "nonprofit", "corporation",
+    "company", "advocacy organization", "membership organization", "government relations firm",
+])
+def test_explicit_organization_description_overrides_name_length(role):
+    profile = {"registrant_id": "71", "name": "Fixture Example", "description": role,
+               "address_1": "1 Fixture Road", "address_2": "Unit C", "contact_telephone": "202-555-0100"}
+    row = bld.map_subject("lobbying_registrants", profile)
+    assert all(row[k] == v for k, v in profile.items())
+
+
+def test_profiles_and_filings_share_contact_rules_for_new_and_carried_rows(tmp_path, monkeypatch):
+    _no_prior(monkeypatch)
+    address = ("1 Fixture Road", "Rear")
+    entries = {
+        "1": ("EXAMPLE POLICY CONSULTING", "Sole proprietor consulting"),
+        "2": ("MR. ALEX M. (AL) EXAMPLE, JR", "Self-employed lobbyist"),
+        "3": ("JONES DAY", "Law Firm"),
+        "4": ("Fixture Policy", None),
+    }
+
+    def filing(identifier, year, description):
+        return {
+            "filing_uuid": f"fixture-{year}-{identifier}", "filing_year": year, "dt_posted": f"{year}-05-01T00:00:00Z",
+            "registrant": {"id": int(identifier), "name": entries[identifier][0], "description": description,
+                           "address_1": address[0], "address_2": address[1], "contact_telephone": "202-555-0100"},
+            "registrant_address_1": address[0], "registrant_address_2": address[1],
+        }
+
+    def verify(paths, solo_ids, expected_count):
+        profiles = {r["registrant_id"]: r for r in pq.read_table(paths[6]).to_pylist()}
+        filings = pq.read_table(paths[0], partitioning=None).to_pylist()
+        assert len(filings) == expected_count and profiles.keys() == entries.keys()
+        for row in filings:
+            rid = row["registrant_id"]
+            profile = profiles[rid]
+            expected = (None, None) if rid in solo_ids else address
+            assert (profile["address_1"], profile["address_2"]) == expected
+            assert (row["registrant_address_1"], row["registrant_address_2"]) == expected
+            assert profile["contact_telephone"] == (None if rid in solo_ids else "202-555-0100")
+
+    page = [filing(rid, 2024, description) for rid, (_, description) in entries.items()]
+    _serve(monkeypatch, page)
+    first = bld.build_lobbying_filings(tmp_path, filing_year=2024, partitioned=True)
+    verify(first, {"1", "2"}, 4)
+
+    # Simulate previously exposed history. A new profile for 4 must also protect its old filing.
+    part = next(first[0].rglob("*.parquet"))
+    table = pq.ParquetFile(part).read()
+    rows = table.to_pylist()
+    for row in rows:
+        row["registrant_address_1"], row["registrant_address_2"] = address
+    pq.write_table(pa.Table.from_pylist(rows, schema=table.schema), part)
+    page[:] = [filing("4", 2025, "Self-employed lobbyist")]
+    verify(bld.build_lobbying_filings(tmp_path, filing_year=2025, partitioned=True), {"1", "2", "4"}, 5)
+
+    # An older filing has no description and cannot replace a newer registrant profile.
+    page[:] = [filing("1", 2022, None), filing("3", 2022, None)]
+    verify(bld.build_lobbying_filings(tmp_path, filing_year=2022, partitioned=True), {"1", "2", "4"}, 7)
+
+
+def test_mojibake_repair_does_not_create_c1_controls():
+    from spicy_regs.transforms.lobbying_public import _clean
+
+    assert _clean("Â— test") == "Â— test"
+    assert _clean("Â€ test") == "Â€ test"
+
+
+def test_clean_repeated_encoding_once_preserves_native_unicode_on_later_builds():
+    from spicy_regs.transforms.lobbying_public import clean_lobbying_text
+
+    row = {"description": "Café &amp;amp; CafÃƒÂ©"}
+    for _ in range(2):
+        clean_lobbying_text("lobbying_activities", row)
+        assert row["description"] == "Café & Café"
+
+
+def test_clean_lobbying_text_in_both_activity_copies_without_changing_source(tmp_path, monkeypatch):
+    _no_prior(monkeypatch)
+    raw = {
+        "filing_uuid": "fictional", "filing_year": 2024,
+        "posted_by_name": "Staff &amp; Counsel fixture@gma\x00il.com office@synthetic-agency.gov",
+        "registrant": {"id": 101, "name": "Example &amp; Co."},
+        "registrant_address_1": "1 Fixture Road", "registrant_address_2": "Apt 8",
+        "lobbying_activities": [None, {
+            "description": "<p>CafÃ© â€” policy &amp; R&amp;D</p>fixture&#64;outlook.com",
+            "foreign_entity_issues": "fixture+field@ya\x00hoo.com and info@firm.example",
+            "government_entities": [None, {"id": 11, "name": "Office &amp; Council"}],
+        }],
+    }
+    original = json.dumps(raw)
+    _serve(monkeypatch, [raw])
+    filings, activities, *_ = bld.build_lobbying_filings(tmp_path, filing_year=2024)
+    (parent,) = pq.read_table(filings).to_pylist()
+    assert parent["posted_by_name"] == "Staff & Counsel [redacted] office@synthetic-agency.gov"
+    assert parent["registrant_address_1"] is parent["registrant_address_2"] is None
+    assert parent["registrant_name"] == "Example & Co."
+    nested = parent["lobbying_activities"]
+    assert nested[0] is None
+    activity = pq.read_table(activities).to_pylist()[1]
+    assert nested[1]["description"] == activity["description"] == "Café — policy & R&D\n[redacted]"
+    assert activity["foreign_entity_issues"] == "[redacted] and info@firm.example"
+    assert activity["government_entities"] == parent["government_entities"] == [None, {"id": "11", "name": "Office & Council"}]
+    assert json.dumps(raw) == original
+
+
+def test_split_history_is_cleaned_on_an_empty_window_and_watermark_uses_every_part(tmp_path, monkeypatch):
+    _no_prior(monkeypatch)
+    page = [
+        {"filing_uuid": f"sample-{year}", "filing_year": year, "dt_posted": f"{year}-04-02T00:00:00Z",
+         "registrant": {"id": year, "name": "Fixture LLC"},
+         "client": {"id": year, "name": "Fixture Client"},
+         "lobbying_activities": [{"lobbyists": [{"lobbyist": {"id": 1}}]}]}
+        for year in (2008, 2024)
+    ]
+    _serve(monkeypatch, page)
+    paths = bld.build_lobbying_filings(tmp_path, filing_year=2024, partitioned=True)
+    assert all(len(list(p.glob("filing_year=*/part-*.parquet"))) == 2 for p in paths[:3])
+    # Simulate old published native rows, including the source pointer. No one fetches these filings again.
+    for path in paths:
+        for file in path.rglob("*.parquet") if path.is_dir() else [path]:
+            table = pq.ParquetFile(file).read()
+            rows = table.to_pylist()
+            for row in rows:
+                row["source_sha256"] = "sha256:" + "a" * 64
+                if path.stem == "lobbying_filings":
+                    row["posted_by_name"] = "sample@gma\x00il.com"
+                    row["lobbying_activities"][0]["description"] = "A &amp; B"
+                elif path.stem == "lobbying_activities":
+                    row["foreign_entity_issues"] = "  "
+                    row["description"] = "A &amp; B"
+                elif path.stem == "lobbying_activity_lobbyists":
+                    row["covered_position"] = " n/A. "
+                elif path.stem == "lobbying_clients":
+                    row["effective_date"] = date(1899, 12, 30)
+                elif path.stem == "lobbying_registrants":
+                    # Both registrants are LLCs. Only the apartment is an unambiguous home address.
+                    line = "Unit 5" if row["registrant_id"] == "2008" else "Apt 5"
+                    row.update(address_1="1 Example Street", address_2=line, contact_telephone="202-555-0100")
+            pq.write_table(pa.Table.from_pylist(rows, schema=table.schema), file)
+    page.clear()
+    observed = []
+    original = bld._filings_url
+
+    def capture(**kwargs):
+        observed.append(kwargs["since"])
+        return original(**kwargs)
+
+    monkeypatch.setattr(bld, "_filings_url", capture)
+    refreshed = bld.build_lobbying_filings(tmp_path, partitioned=True)
+    assert observed == [date(2024, 3, 26)]
+    data = {p.stem: pq.read_table(p, partitioning=None).to_pylist() for p in refreshed}
+    for table in ("lobbying_filings", "lobbying_activities", "lobbying_activity_lobbyists"):
+        assert [r["filing_year"] for r in data[table]] == [2008, 2024]
+        assert all(r["source_sha256"] == "sha256:" + "a" * 64 for r in data[table])
+    for row in data["lobbying_filings"]:
+        assert row["posted_by_name"] == "[redacted]" and row["lobbying_activities"][0]["description"] == "A & B"
+    assert all(r["foreign_entity_issues"] is None and r["description"] == "A & B" for r in data["lobbying_activities"])
+    assert all(r["covered_position"] is None for r in data["lobbying_activity_lobbyists"])
+    assert all(r["effective_date"] is None for r in data["lobbying_clients"])
+    assert {r["registrant_id"]: (r["address_1"], r["address_2"], r["contact_telephone"])
+            for r in data["lobbying_registrants"]} == {
+        "2008": ("1 Example Street", "Unit 5", "202-555-0100"),
+        "2024": (None, None, None),
+    }
+
+
+def test_filing_year_shards_check_closed_bytes_and_preserve_order(tmp_path):
+    import hashlib
+
+    table = pa.table({"filing_year": [2008, 2024] * 1000,
+                      "value": [hashlib.sha256(str(n).encode()).hexdigest() for n in range(2000)]})
+    builds = []
+    for n in range(2):
+        source = tmp_path / "source.parquet"
+        pq.write_table(table, source, row_group_size=333)
+        directory = bld.stage_filing_years(source, tmp_path / str(n), 16_384)
+        files = sorted(directory.rglob("part-*.parquet"))
+        assert len(files) > 2 and max(path.stat().st_size for path in files) <= 16_384
+        assert pq.read_table(directory, partitioning=None).equals(table.sort_by("filing_year"))
+        builds.append([(p.relative_to(directory), p.read_bytes()) for p in files])
+    assert builds[0] == builds[1]

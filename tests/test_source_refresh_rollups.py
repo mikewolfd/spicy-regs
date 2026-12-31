@@ -660,6 +660,38 @@ def test_congress_sessions_rollup_builds_and_skips_published_pages(tmp_path, mon
     assert json.loads(outcome.read_bytes())["outcome"] == "complete"
 
 
+def test_sector_activity_reader_binds_every_split_member_to_the_selected_generation(tmp_path, monkeypatch):
+    import pyarrow as pa
+    from spicy_regs.pipelines import sector_comparisons as pipeline
+
+    key = "lobbying_activities.parquet"
+    members, data = [], {}
+    for year in (2008, 2026):
+        part = f"lobbying_activities/filing_year={year}/part-000000.parquet"
+        stream = pa.BufferOutputStream()
+        pq.write_table(pa.table({"filing_uuid": [str(year)], "general_issue_code": ["TAX"], "filing_year": [year]}), stream)
+        data[part] = stream.getvalue().to_pybytes()
+        members.append({"key": part, "rows": 1, "byteSize": len(data[part]),
+                        "sha256": "sha256:" + hashlib.sha256(data[part]).hexdigest()})
+    index = {"families": {"lobbying-filings": {
+        "prefix": "generations/lobbying-filings/" + "a" * 64, "artifactDigest": "sha256:" + "a" * 64,
+        "tables": {key: {"rows": 2, "byteSize": sum(map(len, data.values())), "partitionColumns": ["filing_year"],
+                         "members": members}},
+    }}}
+    monkeypatch.setattr(publication, "fetch_member", lambda url, member, path: path.write_bytes(data[member.key]))
+    rollup = rollups.SectorComparisonsRollup(output_dir=tmp_path)
+    parents = rollup._prime_tables((key,), tmp_path, index)
+    assert parents[key] == publication.table_pin(index, key)
+    path = tmp_path / "lobbying_activities"
+    expected = rollup._split_hashes[key]
+    rows = list(pipeline._iter_activities_from_path(path, expected_hash=expected))
+    assert [row["filing_uuid"] for row in rows] == ["2008", "2026"]
+    assert pipeline._read_table_from_path(path, "lobbying_activities", expected) == rows
+    (tmp_path / members[0]["key"]).unlink()
+    with pytest.raises(ValueError, match="selected bytes"):
+        list(pipeline._iter_activities_from_path(path, expected_hash=expected))
+
+
 def test_sector_comparisons_rollup_builds_and_skips_unchanged_inputs(tmp_path, monkeypatch):
     from datetime import date
     import pyarrow as pa

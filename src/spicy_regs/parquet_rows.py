@@ -79,6 +79,7 @@ def stage_partition(
     *,
     max_shard_bytes: int = TARGET_PARTITION_SHARD_MAX_BYTES,
     use_dictionary: list[str] | None = None,
+    layout: TableLayoutPolicy | None = None,
 ) -> list[Path]:
     """Turn a closed scratch file into ordered parts in a fresh staging directory.
 
@@ -100,7 +101,7 @@ def stage_partition(
         def emit(start: int, stop: int, rows: pa.Table | None = None) -> None:
             path = directory / f"part-{len(parts):06d}.parquet"
             with GroupWriter(
-                path, parquet.schema_arrow, compression="zstd", use_dictionary=use_dictionary
+                path, parquet.schema_arrow, compression="zstd", use_dictionary=use_dictionary, layout=layout
             ) as writer:
                 if rows is None:
                     for i in range(start, stop):

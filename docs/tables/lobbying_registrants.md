@@ -8,7 +8,7 @@ Firms and organizations that registered to lobby, with their latest details on r
 
 **One row.** One registered lobbying firm or organization.
 
-**Technical notes.** The registrant record LDA embeds in each filing, kept once per `registrant_id`: the later `dt_updated` wins, then the later capture. Joins from `lobbying_filings.registrant_id` and `lobbying_clients.registrant_id`. The record's contact telephone is published as LDA serves it; its contact name is not.
+**Technical notes.** The registrant record LDA embeds in each filing, kept once per `registrant_id`: the later `dt_updated` wins, then the later capture. Joins from `lobbying_filings.registrant_id` and `lobbying_clients.registrant_id`. Public rows withhold likely personal phones and residential street lines. The publisher's contact name remains private.
 
 **Coverage.** Not a range: one row per LDA registrant id named on any filing in `lobbying_filings`, holding the registrant record as LDA served it at the latest capture spicy-regs holds (`captured_at`). LDA serves its current record inside every filing, not the one filed, so this is never the registrant as it stood when a given filing was made; the filing's own address is on `lobbying_filings`. *(measured 2026-10-30)*
 
@@ -23,7 +23,7 @@ Firms and organizations that registered to lobby, with their latest details on r
 | `house_registrant_id` | `VARCHAR` | The registrant's House Clerk id as LDA states it; null when none. |
 | `name` | `VARCHAR` | Registrant name in LDA's record at capture. |
 | `description` | `VARCHAR` | The registrant's self-description in LDA's record; often null. |
-| `address_1` | `VARCHAR` | First line of the registrant's address in LDA's record at capture (not necessarily the address on any filing). |
+| `address_1` | `VARCHAR` | First street line at capture. All street lines are withheld for likely residential contacts. |
 | `address_2` | `VARCHAR` | Second address line; null when none. |
 | `address_3` | `VARCHAR` | Third address line; rarely set. |
 | `address_4` | `VARCHAR` | Fourth address line; rarely set. |
@@ -35,7 +35,7 @@ Firms and organizations that registered to lobby, with their latest details on r
 | `country_display` | `VARCHAR` | LDA's display name for `country` (e.g. `United States of America`). |
 | `ppb_country` | `VARCHAR` | Country code of the registrant's principal place of business. |
 | `ppb_country_display` | `VARCHAR` | LDA's display name for `ppb_country`. |
-| `contact_telephone` | `VARCHAR` | The registrant's business contact telephone as LDA served it at capture (`registrant.contact_telephone`), as filed and unnormalized (e.g. `+1 202-642-1416`); a fetch-time value, so it can postdate any given filing. Some registrants are individuals or self-employed, so this can be a person's own number. Null when the record carries none. |
+| `contact_telephone` | `VARCHAR` | Business contact number at capture. Withheld for likely individual or residential contacts. |
 | `dt_updated` | `TIMESTAMP WITH TIME ZONE` | When LDA last updated this registrant record, as LDA states it. |
 | `captured_at` | `TIMESTAMP WITH TIME ZONE` | When spicy-regs captured the filing page this row was read from (UTC): the profile is LDA's record at that moment. |
 | `captured_filing_uuid` | `VARCHAR` | The filing whose captured page supplied this row; joins to `lobbying_filings.filing_uuid`. |
