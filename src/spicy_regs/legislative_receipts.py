@@ -44,12 +44,15 @@ def policy(dataset: str) -> DatasetPolicy:
         # Senate /2 preserves funding designations as source strings, including X and 0509.
         # native_legal_references/3 adds release-point usc_title/usc_section_key
         # candidate keys for selected-target-lookup/2 (ss-xpyk); /4 appends /004
-        # character-offset spans and rendition_span_start/end (ss-tdf4) while
-        # keeping /1, /2 and /3 priors readable. native_legal_reference_reads/3
+        # character-offset spans and rendition_span_start/end (ss-tdf4); /5 adds
+        # optional sub_locator on target_candidates for trailing USLM paths while
+        # keeping /1, /2, /3 and /4 priors readable. native_legal_reference_reads/3
         # adds text_rendition/text_offset_unit/text_rendition_sha256 (ss-tdf4).
         policy_version=(
-            "legislative-documents/4"
-            if dataset in {"hearing_transcripts", "native_legal_references"}
+            "legislative-documents/5"
+            if dataset == "native_legal_references"
+            else "legislative-documents/4"
+            if dataset == "hearing_transcripts"
             else "legislative-documents/3"
             if dataset in DATED_TABLES
             or dataset in {"bill_publisher_summaries", "native_legal_reference_reads"}

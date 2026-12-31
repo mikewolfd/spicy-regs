@@ -222,7 +222,7 @@ def test_v2_rule1_prior_restores_and_coexists_with_v4_rule2_and_explorer_navigat
     from spicy_regs.explorer_navigation import declarations, target_keys
     from spicy_regs.policy_migrations import earlier_policy
 
-    assert receipts.policy("native_legal_references").policy_version == "legislative-documents/4"
+    assert receipts.policy("native_legal_references").policy_version == "legislative-documents/5"
     v2 = earlier_policy("native_legal_references", "legislative-documents/2")
     v3 = earlier_policy("native_legal_references", "legislative-documents/3")
 
@@ -423,3 +423,69 @@ def test_legislative_documents_v2_and_v3_xpath_only_bundles_restore_and_upgrade_
         for cand in item["target_candidates"] or []:
             assert cand["rendition_span_start"] is None and cand["rendition_span_end"] is None
     assert all(all(item[col] is None for col in read_span_cols) for item in upgraded_reads.to_pylist())
+
+
+def test_v4_prior_without_sub_locator_restores_and_upgrades_to_v5(tmp_path, monkeypatch):
+    """Prior legislative-documents/4 (26-col, no candidate sub_locator) restores and upgrades cleanly to /5."""
+    import pyarrow as pa
+    from spicy_regs import legislative_receipts as receipts
+    from spicy_regs.policy_migrations import earlier_policy
+
+    assert receipts.policy("native_legal_references").policy_version == "legislative-documents/5"
+    v4 = earlier_policy("native_legal_references", "legislative-documents/4")
+    v4_candidate = {
+        "cite_kind": "usc_section", "target_kind": "usc_section", "target_key": "5-553",
+        "normalized_key": "5-553", "target_resolved": True,
+        "candidate_keys": [{"usc_title": "5", "usc_section_key": "553"}],
+        "expected_cardinality": "many", "target_table_selected": "usc_release_point_sections",
+        "target_status": "found", "match_count": 1, "match_basis": "printed_section",
+        "resolution_rule": "selected-target-lookup/2",
+        "source_status": "native_field", "occurrence_key": "v4:0",
+    }
+    raw_v4 = observation([v4_candidate]) | {"scope_id": "v4-scope", "occurrence_index": "0"}
+    raw_v4_path = tmp_path / "v4_source" / "native_legal_references.parquet"
+    raw_v4_path.parent.mkdir(parents=True)
+    pq.write_table(pa.Table.from_pylist([raw_v4]), raw_v4_path)
+
+    current_policy, current_map = receipts.policy, receipts.map_subject
+
+    def earlier_map(target_policy):
+        def _map(dataset, raw):
+            if dataset != "native_legal_references":
+                return current_map(dataset, raw)
+            return recorded_subject(
+                dataset, raw, dict.fromkeys(target_policy.subject_schema.names),
+                policy_version=target_policy.policy_version,
+            )
+        return _map
+
+    with monkeypatch.context() as patch:
+        patch.setattr(receipts, "policy", lambda name: v4 if name == "native_legal_references" else current_policy(name))
+        patch.setattr(receipts, "map_subject", earlier_map(v4))
+        v4_manifest = write_legislative_outputs([raw_v4_path], tmp_path / "v4-bundle", generation_id="v4-gen")
+    assert v4_manifest["refused_rows"]["native_legal_references"] == 0
+    assert "sub_locator" not in pq.read_schema(
+        tmp_path / "v4-bundle/native_legal_references.parquet"
+    ).field("target_candidates").type.value_type.names
+
+    # Explicit /4 policy_version and policy_version=None auto-detection both restore cleanly.
+    restored_v4 = restore_prior(tmp_path / "v4-bundle", tmp_path / "v4-restored")
+    assert pq.read_table(restored_v4["native_legal_references"]).equals(pq.read_table(raw_v4_path))
+    v4_row = pq.read_table(tmp_path / "v4-bundle/native_legal_references.parquet").to_pylist()[0]
+    auto_detected = recorded_subject("native_legal_references", raw_v4, v4_row, policy_version=None)
+    assert auto_detected is not None
+    assert "sub_locator" not in auto_detected["target_candidates"][0]
+
+    # Upgrade to /5 preserves existing candidates with sub_locator=None and accepts new sub_locator values.
+    v5_candidate = {**v4_candidate, "occurrence_key": "v5:0", "sub_locator": "nt"}
+    raw_v5 = observation([v5_candidate]) | {"scope_id": "v5-scope", "occurrence_index": "0"}
+    merged_path = tmp_path / "v5_source" / "native_legal_references.parquet"
+    merged_path.parent.mkdir(parents=True)
+    pq.write_table(pa.Table.from_pylist([raw_v4, raw_v5]), merged_path)
+    v5_manifest = write_legislative_outputs([merged_path], tmp_path / "v5-bundle", generation_id="v5-gen")
+    assert v5_manifest["refused_rows"]["native_legal_references"] == 0
+    upgraded_rows = {
+        r["scope_id"]: r["target_candidates"][0]["sub_locator"]
+        for r in pq.read_table(tmp_path / "v5-bundle/native_legal_references.parquet").to_pylist()
+    }
+    assert upgraded_rows == {"v4-scope": None, "v5-scope": "nt"}

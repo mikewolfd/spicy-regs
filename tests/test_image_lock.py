@@ -136,6 +136,8 @@ def test_image_pins_the_resolver_only_and_uses_the_owners_locked_person_reader()
     dockerfile = " ".join(DOCKERFILE.read_text().replace("\\\n", " ").split())
     assert f"COPY {wheel_rel} /app/vendor/" in dockerfile
     assert "lock_pins.py local-wheel /app/lock/uv.lock spicy-docs-persons" in dockerfile
+    persons_version = module.locked(ROOT / "uv.lock")["spicy-docs-persons"]
+    assert f"assert RUNTIME == ['name-normalize@2', '{persons_version}'," in dockerfile
     assert re.search(r"ARG ENTITY_SOURCE=https://raw\.githubusercontent\.com/mikewolfd/spicyentities/[0-9a-f]{40} ", dockerfile)
     files = re.findall(r"ADD --checksum=sha256:[0-9a-f]{64} \$\{ENTITY_SOURCE\}/(\S+) ", dockerfile)
     assert sorted(files) == ["LICENSE", "NOTICE", "src/spicyentities/__init__.py", "src/spicyentities/names.py",

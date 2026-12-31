@@ -4189,7 +4189,7 @@
         "meaning": "The typed targets the reading found, as a JSON array in reading order, each with the outcome of the host's lookup in the target tables it selected (and an optional `sub_locator` string preserving any trailing provision path on a parent USLM target); several targets in one note stay one row, and an unsupported href has none.",
         "decision": "native-list",
         "target": "target_candidates",
-        "target_type": "list<native-legal-target/4>",
+        "target_type": "list<native-legal-target/5>",
         "reason": "Keep every retained candidate key, rule, recorded lookup outcome, rendition span and target pin in source order; derive only zero-based array positions."
       },
       {

@@ -88,7 +88,7 @@ COPY uv.lock \
 RUN python /app/lock/lock_pins.py check /app/lock/uv.lock
 RUN python -c "import sqlite3, sys, zstandard; from spicyentities.resolver import FORMAT, RUNTIME, SUPPORTED_FORMATS, Resolver; \
     assert FORMAT == 'spicyentities.resolver.v2' and SUPPORTED_FORMATS == frozenset({'spicyentities.resolver.v1', 'spicyentities.resolver.v2'}); \
-    assert RUNTIME == ['name-normalize@2', '0.1.0', 'df959ccb7aac112d063d93c234fc7649f4c2e12e63097fd2d97e76e26a543e77']; \
+    assert RUNTIME == ['name-normalize@2', '0.1.4', 'df959ccb7aac112d063d93c234fc7649f4c2e12e63097fd2d97e76e26a543e77']; \
     assert 'pyarrow' not in sys.modules and 'duckdb' not in sys.modules; \
     sqlite3.connect(':memory:').execute('CREATE VIRTUAL TABLE smoke USING fts5(label)')"
 RUN python /app/lock/runtime_readers.py

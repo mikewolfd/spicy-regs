@@ -40,7 +40,7 @@ NATIVE_TARGET_KEY_FIELDS = (
     "report_id", "docket_id", "system_code", "cluster_id",
 )
 # The registry uses this reviewed type name; Arrow carries the complete nested schema.
-NATIVE_CANDIDATE_TYPE = "list<native-legal-target/4>"
+NATIVE_CANDIDATE_TYPE = "list<native-legal-target/5>"
 
 DUCKDB_TYPES: dict[str, str] = {
     "string": "VARCHAR",
@@ -524,10 +524,16 @@ def recorded_subject(dataset: str, raw: Mapping[str, Any], subject: Mapping[str,
         # Earlier native observations (/1 omitted recorded main fields and nested
         # diagnostics; /2 predated release-point usc_title/usc_section_key candidate
         # keys and /004 span columns; /3 added release-point candidate keys before
-        # /004 top-level/rendition spans). Verify against that exact reviewed shape,
-        # while preserving the original receipt and selected public values unchanged.
+        # /004 top-level/rendition spans; /4 predated optional candidate sub_locator).
+        # Verify against that exact reviewed shape, while preserving the original
+        # receipt and selected public values unchanged.
         earlier: pa.Schema | None = None
-        if policy_version in {"legislative-documents/1", "legislative-documents/2", "legislative-documents/3"}:
+        if policy_version in {
+            "legislative-documents/1",
+            "legislative-documents/2",
+            "legislative-documents/3",
+            "legislative-documents/4",
+        }:
             earlier = _earlier_native_schema(dataset, policy_version)
         elif policy_version is None:
             subject_cols = set(subject) - {"raw_source_row"}
@@ -546,6 +552,14 @@ def recorded_subject(dataset: str, raw: Mapping[str, Any], subject: Mapping[str,
                         earlier = _earlier_native_schema(dataset, "legislative-documents/3")
                     else:
                         earlier = v2
+                else:
+                    v4 = _earlier_native_schema(dataset, "legislative-documents/4")
+                    if subject_cols == set(v4.names):
+                        candidates = [
+                            cand for cand in (subject.get("target_candidates") or ()) if isinstance(cand, Mapping)
+                        ]
+                        if candidates and any("sub_locator" not in cand for cand in candidates):
+                            earlier = v4
         if earlier is not None:
             mapped = {f.name: _project_historical_value(mapped.get(f.name), f.type) for f in earlier}
     if mapped is not None and dataset == "native_legal_reference_reads":
