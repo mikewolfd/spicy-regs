@@ -12,6 +12,8 @@ What lobbyists said they worked on: the issue area, a description, and the parts
 
 **Coverage.** Sampled from the filings held in `lobbying_filings`. One row per lobbying activity a filing reports. A filing that lists no activity has no rows here. *(measured 2026-09-28)*
 
+**Data quality.** Do not sum filing income or expenses after joining this table to lobbying_filings: amended filings duplicate activity rows, and one-to-many joins multiply filing amounts across activities.
+
 - **Parquet file:** `lobbying_activities.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
 - **Publication status:** Not established by this schema page or its measurement date.
@@ -24,6 +26,6 @@ What lobbyists said they worked on: the issue area, a description, and the parts
 | `general_issue_code` | `VARCHAR` | LDA general issue area code (e.g. `SCI`, `HCR`). |
 | `general_issue_code_display` | `VARCHAR` | The issue area's name (e.g. `Science/Technology`). |
 | `description` | `VARCHAR` | The registrant's description of the specific lobbying, often naming bills (e.g. `S. 3597`). |
-| `foreign_entity_issues` | `VARCHAR` | The registrant's statement of any foreign entity's interest in the issue; often null. |
+| `foreign_entity_issues` | `VARCHAR` | The registrant's statement of any foreign entity's interest in the issue; often null. Blank or whitespace-only values are normalized to NULL in newly mapped rows. |
 | `government_entities` | `STRUCT(id VARCHAR, "name" VARCHAR)[]` | Native list of the government entities contacted for this activity, `{id, name}` objects (e.g. `SENATE`). Stored as native nested values; list order, repeated values, null and empty collections remain distinct. |
 | `source_sha256` | `VARCHAR` | Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing this activity in its filing. |

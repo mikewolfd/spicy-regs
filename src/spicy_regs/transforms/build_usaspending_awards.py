@@ -150,6 +150,37 @@ def _normalize_postal_code(
     return stripped
 
 
+_US_CD_STATES = _US_ZIP_STATES - {"AE", "AA", "AP"}
+_CD_PREFIXED_RE = re.compile(r"([A-Za-z]{2})-([0-9]{1,2})")
+_CD_DIGITS_RE = re.compile(r"[0-9]{1,2}")
+
+
+def _normalize_place_of_performance_cd(
+    raw_cd: str | None,
+    *,
+    state: str | None = None,
+    country: str | None = None,
+) -> str | None:
+    """Normalize subaward congressional districts to ``ST-DD`` when US state is known; fail closed otherwise."""
+    value = _blank_to_none(raw_cd)
+    if value is None:
+        return None
+    stripped = value.strip()
+    country_code = (country or "").strip().upper()
+    if match := _CD_PREFIXED_RE.fullmatch(stripped):
+        prefix_state = match.group(1).upper()
+        is_us = country_code in _US_ZIP_COUNTRIES if country_code else prefix_state in _US_CD_STATES
+        if is_us and prefix_state in _US_CD_STATES:
+            return f"{prefix_state}-{match.group(2).zfill(2)}"
+        return stripped
+    if _CD_DIGITS_RE.fullmatch(stripped):
+        state_code = (state or "").strip().upper()
+        is_us = country_code in _US_ZIP_COUNTRIES if country_code else state_code in _US_CD_STATES
+        if is_us and state_code in _US_CD_STATES:
+            return f"{state_code}-{stripped.zfill(2)}"
+    return stripped
+
+
 _TRANSACTIONS_LAYOUT = TableLayoutPolicy(
     32_768,
     ("raw_cells_json", "transaction_key", "award_key"),
@@ -672,7 +703,12 @@ def _subaward(raw, base, *, enclave_writer: EnclaveParquetWriter | None = None):
                 state=raw.get("subawardee_state_code"),
             )
         ),
-        "place_of_performance_cd": _blank_to_none(raw.get("subaward_place_of_performance_cd_current")),
+        "place_of_performance_cd": _normalize_place_of_performance_cd(
+            raw.get("subaward_place_of_performance_cd_current"),
+            state=raw.get("subaward_primary_place_of_performance_state_code"),
+            country=_blank_to_none(raw.get("subaward_primary_place_of_performance_country_code"))
+            or _blank_to_none(raw.get("subaward_primary_place_of_performance_country_name")),
+        ),
     }
 
 

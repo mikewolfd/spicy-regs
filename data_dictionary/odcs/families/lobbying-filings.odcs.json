@@ -227,7 +227,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The registrant's statement of any foreign entity's interest in the issue; often null."
+          "description": "The registrant's statement of any foreign entity's interest in the issue; often null. Blank or whitespace-only values are normalized to NULL in newly mapped rows."
         },
         {
           "name": "government_entities",
@@ -533,7 +533,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The covered executive- or legislative-branch position the lobbyist held, as the registrant typed it for this activity: free text, not parsed, with no link to `committees` or any agency table. It is stated per activity, so one lobbyist's rows can carry it on some activities and not others; NULL means this entry states none, not that the lobbyist held none. Many values are placeholders rather than positions (`N/A`, `None`, `Not applicable`) or point elsewhere (`See prior filing`), and LDA's own filings sometimes put a colleague's text against the wrong name."
+          "description": "The covered executive- or legislative-branch position the lobbyist held, as the registrant typed it for this activity: free text, not parsed, with no link to `committees` or any agency table. It is stated per activity, so one lobbyist's rows can carry it on some activities and not others; NULL means this entry states none, not that the lobbyist held none. Unambiguous placeholder tokens (`N/A`, `NA`, `None`, `Not applicable`, `-`, `.`, `null`, `nil`, and blanks) are normalized to NULL in newly mapped rows while retained raw captures keep the literal text; references (`See prior filing`) remain verbatim, and LDA's own filings sometimes put a colleague's text against the wrong name."
         },
         {
           "name": "new",
@@ -1306,7 +1306,7 @@
               "value": "DATE"
             }
           ],
-          "description": "The client relationship's effective date in LDA's record."
+          "description": "The client relationship's effective date in LDA's record. Sentinel dates (`1899-12-30`, `1950-12-30`) are normalized to NULL in newly mapped rows while retained raw captures keep the literal value."
         },
         {
           "name": "captured_at",
@@ -3272,7 +3272,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "8acd48ae35b5d1a6f1ff79af10e7e0b1eee4ce0c313a1cd0250952ca04ea6c02"
+      "value": "c1a6dfdda5c5810a02a9ac3a087e99d573df21b2881efb74673a6f60152108dd"
     },
     {
       "vendor": "spicy-regs",

@@ -103,8 +103,15 @@ def _write_comparison_tables(output_dir: Path, *, fec, lobbying, activities, map
         and r["period_start"].isoformat() == scope["period_start"]
         and r["period_end"].isoformat() == scope["period_end"]
     ]
-    tables = compare(fec_filtered, lobbying, mapping=mapping, scope=scope)
-    tables[ISSUES] = issue_views(lobbying, activities, source_generation=scope["lda"]["generation"])
+    lobbying_filtered = [
+        r for r in lobbying
+        if r["period_start"] is not None
+        and r["period_end"] is not None
+        and scope["period_start"] <= r["period_start"].isoformat()
+        and r["period_end"].isoformat() <= scope["period_end"]
+    ]
+    tables = compare(fec_filtered, lobbying_filtered, mapping=mapping, scope=scope)
+    tables[ISSUES] = issue_views(lobbying_filtered, activities, source_generation=scope["lda"]["generation"])
     paths = []
     for name, schema in SCHEMAS.items():
         path = output_dir / (name + ".parquet")

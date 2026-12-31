@@ -107,7 +107,7 @@ jobs:
         run: |
           uv run --frozen python -m spicy_regs.pipelines.lobbying_quarterly_profiles \
             --refresh-published \
-            --filing-year 2025 \
+            --filing-year "2025-$(date -u +%Y)" \
             --publish \
             --output-dir output/lobbying-quarterly-profiles
   sector_comparisons:

@@ -1,10 +1,13 @@
 """Build an explicit quarterly comparison from one pinned native LDA table; no source fetch or publication."""
 
 import argparse
+from collections.abc import Sequence
 from datetime import UTC, datetime
 import json
 import os
 from pathlib import Path
+import re
+from typing import Literal
 
 from rulespec_artifacts import LocalMemberSource, admit_artifact, iter_member_descriptors
 
@@ -72,8 +75,91 @@ def build(selection, source, output_dir):
     return _build_with_root(selection, source, output_dir, artifact.root)
 
 
-def _current_source_binding(public_url: str, index: dict) -> tuple[str, str, int] | None:
-    """Return ``(generation_digest, table_sha256, filing_year)`` held by live quarterly profiles, if readable."""
+def _unchanged_result(years: tuple[int, ...], source_gen: str, source_sha: str) -> dict:
+    year_field = {"filing_year": years[0]} if len(years) == 1 else {"filing_years": list(years)}
+    return {
+        "status": "unchanged",
+        **year_field,
+        "source_table_generation": source_gen,
+        "source_table_sha256": source_sha,
+    }
+
+
+def _parse_filing_years(spec: int | str | Sequence[int]) -> tuple[int, ...] | Literal["all"]:
+    """Parse ``2025``, ``2025,2026``, ``2025-2026``, or ``all`` into validated filing years."""
+    if isinstance(spec, str):
+        raw = spec.strip().lower()
+        if raw == "all":
+            return "all"
+        years: list[int] = []
+        for part in raw.split(","):
+            token = part.strip()
+            if match := re.fullmatch(r"([0-9]{4})-([0-9]{4})", token):
+                start, end = int(match.group(1)), int(match.group(2))
+                if end < start:
+                    raise ValueError(f"Filing year range {token!r} ends before it starts")
+                years.extend(range(start, end + 1))
+            elif re.fullmatch(r"[0-9]{4}", token):
+                years.append(int(token))
+            else:
+                raise ValueError(f"Unsupported filing year selector: {spec!r}")
+        items: list[object] = list(years)
+    elif isinstance(spec, int) and not isinstance(spec, bool):
+        items = [spec]
+    elif isinstance(spec, bool):
+        raise ValueError(f"Unsupported filing year selector: {spec!r}")
+    else:
+        items = list(spec)
+    validated: list[int] = []
+    for y in items:
+        if type(y) is not int or not 2008 <= y <= 2100:
+            raise ValueError("Quarterly LD-2 selection requires filing years from 2008 through 2100")
+        validated.append(y)
+    if not validated:
+        raise ValueError("Quarterly LD-2 selection requires filing years from 2008 through 2100")
+    return tuple(sorted(set(validated)))
+
+
+def _held_filing_years(
+    source: Path,
+    *,
+    periods: Sequence[str] = tuple(PERIODS),
+    allowed_years: Sequence[int] | None = None,
+) -> tuple[int, ...]:
+    """Return sorted years holding at least one eligible non-registration quarterly filing."""
+    import duckdb
+
+    sql = (
+        "SELECT DISTINCT CAST(filing_year AS INTEGER) AS y "
+        "FROM read_parquet(?) "
+        "WHERE filing_year >= 2008 AND filing_year <= 2100 "
+        "AND filing_period IN (SELECT unnest(?)) "
+        "AND (filing_type IS NULL OR filing_type NOT IN ('RR', 'RA'))"
+    )
+    params: list[object] = [str(source), list(periods)]
+    if allowed_years is not None:
+        sql += " AND filing_year IN (SELECT unnest(?))"
+        params.append(list(allowed_years))
+    sql += " ORDER BY y"
+    with duckdb.connect() as con:
+        rows = con.execute(sql, params).fetchall()
+    years = tuple(int(r[0]) for r in rows if r[0] is not None)
+    if not years:
+        raise ValueError("Source lobbying_filings.parquet holds no eligible quarterly filings for the selected years")
+    return years
+
+
+def _normalize_binding(binding) -> tuple[str, str, tuple[int, ...]] | None:
+    if binding is None:
+        return None
+    gen, sha, year_spec = binding
+    if isinstance(year_spec, int) and not isinstance(year_spec, bool):
+        return (str(gen), str(sha), (year_spec,))
+    return (str(gen), str(sha), tuple(sorted(set(int(y) for y in year_spec))))
+
+
+def _current_source_binding(public_url: str, index: dict) -> tuple[str, str, tuple[int, ...]] | None:
+    """Return ``(generation_digest, table_sha256, years)`` held by live quarterly profiles, if uniform."""
     entry = index.get("families", {}).get(FAMILY)
     table_meta = (entry or {}).get("tables", {}).get(OUTPUT)
     if not entry or not table_meta:
@@ -85,22 +171,27 @@ def _current_source_binding(public_url: str, index: dict) -> tuple[str, str, int
     try:
         with duckdb.connect() as con:
             load_public_http(con)
-            row = con.execute(
-                f"SELECT source_table_generation, source_table_sha256, filing_year "
-                f"FROM read_parquet('{url}') LIMIT 1"
-            ).fetchone()
+            rows = con.execute(
+                f"SELECT DISTINCT source_table_generation, source_table_sha256, filing_year "
+                f"FROM read_parquet('{url}') ORDER BY 3"
+            ).fetchall()
     except Exception:
         return None
-    if row is None:
+    if not rows:
         return None
-    return (str(row[0]), str(row[1]), int(row[2]))
+    pairs = {(str(r[0]), str(r[1])) for r in rows}
+    if len(pairs) != 1:
+        return None
+    gen, sha = next(iter(pairs))
+    return (gen, sha, tuple(int(r[2]) for r in rows))
 
 
 def refresh_published(
     output_dir: Path,
     *,
     public_url: str,
-    filing_year: int = DEFAULT_FILING_YEAR,
+    filing_year: int | str = DEFAULT_FILING_YEAR,
+    filing_years: Sequence[int] | None = None,
     periods: list[str] | None = None,
     cutoff: str | None = None,
     publish: bool = False,
@@ -115,8 +206,9 @@ def refresh_published(
 
     Re-reads the live publication index before building and again immediately
     before publishing, skipping cleanly when the live quarterly profiles already
-    derive from the exact current ``lobbying_filings.parquet`` bytes and year.
+    derive from the exact current ``lobbying_filings.parquet`` bytes and years.
     """
+    requested_years = _parse_filing_years(filing_years if filing_years is not None else filing_year)
     output_dir = Path(output_dir).resolve()
     base_url = public_url.rstrip("/")
     index = load_index_fn(base_url)
@@ -129,16 +221,11 @@ def refresh_published(
     source_gen = filings_entry["artifactDigest"]
     source_sha = table_meta["sha256"]
 
+    selected_periods = list(periods) if periods is not None else list(PERIODS)
     is_default_selection = cutoff is None and (periods is None or set(periods) == set(PERIODS))
-    if is_default_selection:
-        current = current_binding_fn(base_url, index)
-        if current == (source_gen, source_sha, filing_year):
-            return {
-                "status": "unchanged",
-                "filing_year": filing_year,
-                "source_table_generation": source_gen,
-                "source_table_sha256": source_sha,
-            }
+    current = _normalize_binding(current_binding_fn(base_url, index)) if is_default_selection else None
+    if is_default_selection and requested_years != "all" and current == (source_gen, source_sha, requested_years):
+        return _unchanged_result(requested_years, source_gen, source_sha)
 
     source_dir = output_dir / "source-generation"
     source_dir.mkdir(parents=True, exist_ok=True)
@@ -172,9 +259,18 @@ def refresh_published(
         or artifact_root.get("artifactDigest") != source_gen
     ):
         raise ValueError("Downloaded lobbying-filings artifact.json differs from live index pin")
+    eligible_years = _held_filing_years(
+        source_file,
+        periods=selected_periods,
+        allowed_years=None if requested_years == "all" else requested_years,
+    )
+    if is_default_selection and current == (source_gen, source_sha, eligible_years):
+        return _unchanged_result(eligible_years, source_gen, source_sha)
+    years = eligible_years if requested_years == "all" else requested_years
+    year_field = {"filing_year": years[0]} if len(years) == 1 else {"filing_years": list(years)}
     selection = {
-        "filing_year": filing_year,
-        "periods": list(periods) if periods is not None else list(PERIODS),
+        **year_field,
+        "periods": selected_periods,
         "cutoff": cutoff or datetime.now(UTC).isoformat(),
         "registrant_ids": [],
         "source_table_generation": source_gen,
@@ -223,7 +319,11 @@ def main(argv=None):
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--refresh-published", action="store_true", help="Refresh from live published lobbying-filings")
     parser.add_argument("--public-url", default=os.getenv("R2_PUBLIC_URL", r2.VERIFIED_PUBLIC_URL))
-    parser.add_argument("--filing-year", type=int, default=DEFAULT_FILING_YEAR)
+    parser.add_argument(
+        "--filing-year",
+        default=str(DEFAULT_FILING_YEAR),
+        help="Single year (2025), comma list (2025,2026), inclusive range (2025-2026), or 'all' (2008+)",
+    )
     parser.add_argument("--cutoff", default=None)
     parser.add_argument("--publish", action="store_true", help="Publish built generation to R2 with fresh index CAS")
     args = parser.parse_args(argv)

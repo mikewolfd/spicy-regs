@@ -70,14 +70,37 @@ def instant(value):
         return None
 
 
-def validate_selection(selection):
-    """Require explicit scope and exact input pins; never infer population completeness."""
-    required = {"filing_year", "periods", "cutoff", "registrant_ids", "source_table_generation", "source_table_sha256"}
-    if set(selection) != required:
-        raise ValueError("Quarterly selection requires exactly " + ", ".join(sorted(required)))
-    year = selection["filing_year"]
+def _validate_year(year):
     if type(year) is not int or not 2008 <= year <= 2100:
         raise ValueError("Quarterly LD-2 selection requires a filing year from 2008 through 2100")
+    return year
+
+
+def selected_years(selection) -> list[int]:
+    """Return the sorted distinct filing years named by a single-year or multi-year selection."""
+    if "filing_years" in selection:
+        years = selection["filing_years"]
+        if not isinstance(years, list) or not years:
+            raise ValueError("filing_years must be a nonempty list of years from 2008 through 2100")
+        validated = [_validate_year(year) for year in years]
+        if len(set(validated)) != len(validated):
+            raise ValueError("filing_years must not repeat a year")
+        return sorted(validated)
+    return [_validate_year(selection["filing_year"])]
+
+
+def validate_selection(selection):
+    """Require explicit scope and exact input pins; never infer population completeness."""
+    base_required = {"periods", "cutoff", "registrant_ids", "source_table_generation", "source_table_sha256"}
+    has_single = "filing_year" in selection
+    has_multi = "filing_years" in selection
+    if has_single == has_multi or set(selection) - {"filing_year", "filing_years"} != base_required:
+        raise ValueError(
+            "Quarterly selection requires exactly "
+            + ", ".join(sorted(base_required))
+            + " plus one of filing_year or filing_years"
+        )
+    selected_years(selection)
     periods = selection["periods"]
     if not isinstance(periods, list) or not periods or len(set(periods)) != len(periods) or not set(periods) <= PERIODS.keys():
         raise ValueError("Choose distinct native quarterly periods")
@@ -237,15 +260,19 @@ def build_profiles(selection, source: Path, output: Path):
         if missing := set(FIELDS) - columns:
             raise ValueError("Quarterly profiles require source columns: " + ", ".join(sorted(missing)))
         # Registration amendments and contributions never enter a monetary group.
-        sql = "SELECT " + ",".join(FIELDS) + " FROM source_filings WHERE filing_year=? AND filing_period IN (SELECT unnest(?))"
-        params = [selection["filing_year"], selection["periods"]]
+        sql = (
+            "SELECT " + ",".join(FIELDS)
+            + " FROM source_filings WHERE filing_year IN (SELECT unnest(?))"
+            + " AND filing_period IN (SELECT unnest(?))"
+        )
+        params = [selected_years(selection), selection["periods"]]
         if selection["registrant_ids"]:
             sql += " AND registrant_id IN (SELECT unnest(?))"
             params.append(selection["registrant_ids"])
         # A missing type is an unresolved witness, not an excluded registration.
         # SQL NOT IN alone would silently discard it before interpretation.
         sql += " AND (filing_type IS NULL OR filing_type NOT IN ('RR','RA'))"
-        sql += " ORDER BY registrant_id,client_id,filing_period,filing_uuid"
+        sql += " ORDER BY registrant_id,client_id,filing_year,filing_period,filing_uuid"
         cursor = con.execute(sql, params)
         def records():
             while batch := cursor.fetchmany(2000):
@@ -254,7 +281,7 @@ def build_profiles(selection, source: Path, output: Path):
         seen = set()
         def grouped():
             def key(f):
-                return (f["registrant_id"], f["client_id"], f["filing_period"],
+                return (f["registrant_id"], f["client_id"], int(f["filing_year"]), f["filing_period"],
                         f["filing_uuid"] if not f["registrant_id"] or not f["client_id"] else "")
             for _, group in groupby(records(), key):
                 filings = list(group)

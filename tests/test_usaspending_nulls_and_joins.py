@@ -23,6 +23,7 @@ from spicy_regs.transforms.build_usaspending_awards import (
     MIN_FISCAL_YEAR,
     REDACTED_RECIPIENT_NAME,
     ArchiveStream,
+    _normalize_place_of_performance_cd,
     _normalize_postal_code,
     build_year,
     max_fiscal_year,
@@ -572,3 +573,95 @@ def test_ddk_federation_authorizes_prior_open_payments_when_recipient_type_link_
     with pytest.raises(ValueError, match="bogus"):
         ddk_federation.main(["--output", str(tmp_path / "fed-bad")])
     assert unreviewed_calls == [None]
+
+
+@pytest.mark.parametrize(
+    ("raw_cd", "state", "country", "expected"),
+    [
+        ("02", "AK", "USA", "AK-02"),
+        ("00", "DE", "USA", "DE-00"),
+        ("2", "VA", "", "VA-02"),
+        (" 08 ", "va", "US", "VA-08"),
+        ("98", "DC", "USA", "DC-98"),
+        ("98", "PR", "PRI", "PR-98"),
+        ("WA-07", "WA", "USA", "WA-07"),
+        ("de-00", "DE", "USA", "DE-00"),
+        ("va-2", "VA", "USA", "VA-02"),
+        ("VA-2", "VA", "USA", "VA-02"),
+        ("VA-03", "", "", "VA-03"),
+        ("", "VA", "USA", None),
+        ("   ", "VA", "USA", None),
+        (None, "VA", "USA", None),
+        # Fail closed on missing state, military postal code, foreign country, or non-numeric literal.
+        ("02", "", "USA", "02"),
+        ("02", "  ", "", "02"),
+        ("02", "AE", "USA", "02"),
+        ("02", "CA", "CAN", "02"),
+        ("02", "ON", "CAN", "02"),
+        ("zz-99", "ZZ", "CAN", "zz-99"),
+        ("ae-02", "AE", "USA", "ae-02"),
+        ("ZZ", "VA", "USA", "ZZ"),
+    ],
+)
+def test_normalize_subaward_place_of_performance_cd(
+    raw_cd: str | None, state: str, country: str, expected: str | None
+) -> None:
+    assert _normalize_place_of_performance_cd(raw_cd, state=state, country=country) == expected
+
+
+def test_subaward_build_normalizes_bare_cd_and_fails_closed_for_foreign_country_name(tmp_path: Path) -> None:
+    from contextlib import nullcontext
+
+    sub_body = _zip_csv(
+        [
+            _subaward_row(
+                subaward_number="0001",
+                subaward_place_of_performance_cd_current="08",
+                subaward_primary_place_of_performance_state_code="VA",
+                subaward_primary_place_of_performance_country_code="USA",
+                subaward_primary_place_of_performance_country_name="UNITED STATES",
+            ),
+            _subaward_row(
+                subaward_number="0002",
+                subaward_place_of_performance_cd_current="00",
+                subaward_primary_place_of_performance_state_code="DE",
+                subaward_primary_place_of_performance_country_code="",
+                subaward_primary_place_of_performance_country_name="",
+            ),
+            _subaward_row(
+                subaward_number="0003",
+                subaward_place_of_performance_cd_current="02",
+                subaward_primary_place_of_performance_state_code="",
+                subaward_primary_place_of_performance_country_code="USA",
+                subaward_primary_place_of_performance_country_name="UNITED STATES",
+            ),
+            _subaward_row(
+                subaward_number="0004",
+                subaward_place_of_performance_cd_current="02",
+                subaward_primary_place_of_performance_state_code="WA",
+                subaward_primary_place_of_performance_country_code="   ",
+                subaward_primary_place_of_performance_country_name="AUSTRALIA",
+            ),
+            _subaward_row(
+                subaward_number="0005",
+                subaward_place_of_performance_cd_current="AK-00",
+                subaward_primary_place_of_performance_state_code="AK",
+                subaward_primary_place_of_performance_country_code="USA",
+                subaward_primary_place_of_performance_country_name="UNITED STATES",
+            ),
+        ]
+    )
+    sub_sel = _selection(sub_body, family="sub_assistance", fiscal_year=2026)
+    *_, sub_path = build_year(
+        [sub_sel],
+        tmp_path,
+        open_archive=lambda s: nullcontext(ArchiveStream(io.BytesIO(sub_body), s["archive"]["sha256"], "sub_assistance")),
+    )
+    by_num = {r["subaward_number"]: r["place_of_performance_cd"] for r in pq.read_table(sub_path).to_pylist()}
+    assert by_num == {
+        "0001": "VA-08",
+        "0002": "DE-00",
+        "0003": "02",
+        "0004": "02",
+        "0005": "AK-00",
+    }
