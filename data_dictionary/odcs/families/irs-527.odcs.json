@@ -126,7 +126,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Contributor street address line 1."
+          "description": "Contributor street line 1 withheld from public rows."
         },
         {
           "name": "contributor_address_2",
@@ -139,7 +139,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Contributor street address line 2."
+          "description": "Contributor street line 2 withheld from public rows."
         },
         {
           "name": "contributor_address_city",
@@ -1982,7 +1982,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Organization email address."
+          "description": "Reported contact email with consumer mailboxes masked. Institutional domains remain visible."
         },
         {
           "name": "established_date_raw",
@@ -2050,7 +2050,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Custodian street address line 1."
+          "description": "Custodian street line 1 withheld from public rows."
         },
         {
           "name": "custodian_address_2",
@@ -2063,7 +2063,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Custodian street address line 2."
+          "description": "Custodian street line 2 withheld from public rows."
         },
         {
           "name": "custodian_address_city",
@@ -2141,7 +2141,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Contact person street address line 1."
+          "description": "Contact street line 1 withheld from public rows."
         },
         {
           "name": "contact_address_2",
@@ -2154,7 +2154,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Contact person street address line 2."
+          "description": "Contact street line 2 withheld from public rows."
         },
         {
           "name": "contact_address_city",
@@ -2369,7 +2369,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Stated purpose of the political organization."
+          "description": "Stated purpose with personal contact details and formatted Social Security numbers masked."
         },
         {
           "name": "material_change_date_raw",
@@ -3112,7 +3112,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Organization email address."
+          "description": "Reported contact email with consumer mailboxes masked. Institutional domains remain visible."
         },
         {
           "name": "org_formation_date_raw",
@@ -3180,7 +3180,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Custodian street address line 1."
+          "description": "Custodian street line 1 withheld from public rows."
         },
         {
           "name": "custodian_address_2",
@@ -3193,7 +3193,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Custodian street address line 2."
+          "description": "Custodian street line 2 withheld from public rows."
         },
         {
           "name": "custodian_address_city",
@@ -3271,7 +3271,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Contact person street address line 1."
+          "description": "Contact street line 1 withheld from public rows."
         },
         {
           "name": "contact_address_2",
@@ -3284,7 +3284,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Contact person street address line 2."
+          "description": "Contact street line 2 withheld from public rows."
         },
         {
           "name": "contact_address_city",
@@ -4516,7 +4516,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "a62c4ee438b04fb33cd9f9d94ea315e0ea3049e4bc89b8a6dcdd4617d68f9849"
+      "value": "8c6d860f8d3dcfe6967acd57caa00a55ee13f3758fc5a5cc542df4d857874091"
     },
     {
       "vendor": "spicy-regs",

@@ -70,11 +70,20 @@ def redact_phones(value: str, *, preserve_agency_lines: bool = False) -> str:
     return _PHONE.sub(replace, value)
 
 
-def clean_state_comment(value: str) -> str:
+def clean_public_tokens(value: str) -> str:
+    """Remove personal identifiers even in fields where an office street is public."""
+    return _SSN.sub("[redacted]", redact_phones(clean_public_text(value)))
+
+
+def clean_public_narrative(value: str) -> str:
     """Mask residential lines and personal contact tokens, preserving labeled agency addresses."""
-    value = _SSN.sub("[redacted]", redact_phones(clean_public_text(value)))
+    value = clean_public_tokens(value)
     if not _STREET.search(value):
         return value
     # Collect labeled address offsets once, even in a long list of addresses.
     official = {label.end() for label in _AGENCY.finditer(value)}
     return _STREET.sub(lambda m: m.group() if m.start() in official else "[redacted]", value)
+
+
+# Public comments and campaign filing narratives share the same token rules.
+clean_state_comment = clean_public_narrative

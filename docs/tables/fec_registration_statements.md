@@ -47,7 +47,7 @@ What candidates and committees stated when they registered with the Federal Elec
 | `filing_frequency` | `VARCHAR` | Source-stated filing frequency code; not proof that all required reports are retained. |
 | `organization_type` | `VARCHAR` | Literal source organization-type code; interpretation follows the source namespace. |
 | `treasurer_name` | `VARCHAR` | Treasurer name stated by the committee or filing source at this observation. |
-| `committee_email` | `VARCHAR` | Committee email address reported in the retained registration source. |
+| `committee_email` | `VARCHAR` | Reported contact email with consumer mailboxes masked. Institutional domains remain visible. |
 | `committee_web_url` | `VARCHAR` | Committee website URL reported by the source; not a live availability check. |
 | `beginning_image_number` | `VARCHAR` | First image number reported for the filing; not a financial record key. |
 | `candidate_id` | `VARCHAR` | Literal FEC candidate identifier when the source reports one. Syntax checks do not prove identity resolution or a target match. |

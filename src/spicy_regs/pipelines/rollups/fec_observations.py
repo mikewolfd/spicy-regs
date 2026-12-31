@@ -12,6 +12,7 @@ from cyclopts import App
 from spicy_regs.parquet_layout import BufferedParquetWriter
 from spicy_regs.pipelines.rollups.base import RollupPipeline, file_scope_digest
 from spicy_regs.native_types import described_schema
+from spicy_regs.transforms.campaign_finance_partitions import PARTITION_KEYS, stage_campaign_table
 from spicy_regs.transforms.fec_identity_context_fields import normalize_record
 from spicy_regs.transforms.fec_identity_receipts import dataset_policy
 from spicy_regs.transforms.build_fec_observations import OUTPUTS, build_fec_observations
@@ -23,6 +24,7 @@ class FecObservationsRollup(RollupPipeline):
     name: ClassVar[str] = "fec-observations"
     inputs: ClassVar[tuple[str, ...]] = ()
     outputs: ClassVar[tuple[str, ...]] = OUTPUTS
+    partitioned = {"fec_source_records.parquet": (PARTITION_KEYS["fec_source_records"],)}
     retain_source_evidence: ClassVar[bool] = True
 
     def generation_schemas(self):
@@ -85,7 +87,7 @@ class FecObservationsRollup(RollupPipeline):
                         rows.append({name: mapped[name] for name in schema.names})
                     if rows:
                         writer.write_table(pa.Table.from_pylist(rows, schema=schema))
-            written.append(target)
+            written.append(stage_campaign_table(target) if path.name in self.partitioned else target)
         if retained:
             with self.manifest.open("rb") as stream:
                 digest = "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()

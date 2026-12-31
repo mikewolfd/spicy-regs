@@ -1,0 +1,360 @@
+"""Synthetic checks on the public campaign finance builders and sealed Parquet."""
+
+import ast
+from decimal import Decimal
+import hashlib
+import importlib
+import inspect
+import json
+from pathlib import Path
+import shutil
+
+import duckdb
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+
+from spicy_regs import pipelines
+from spicy_regs.generations import admit_generation_for_publication, build_generation
+from spicy_regs.pipelines.rollups.base import RollupPipeline
+from spicy_regs.source_evidence import CaptureEvidence, acquisition_evidence
+from spicy_regs.sources.publication import TARGET_PARTITION_SHARD_MAX_BYTES
+from spicy_regs.transforms import build_irs_527 as irs
+from spicy_regs.transforms import fec_bulk_financial as bulk
+from spicy_regs.transforms import fec_committee_history_observations as history
+from spicy_regs.transforms import fec_identity_observations as identity
+from spicy_regs.transforms import fec_outside_profiles as outside
+from spicy_regs.transforms import fec_query_builder as builder
+from spicy_regs.transforms import fec_summaries as summaries
+from spicy_regs.transforms.campaign_finance_partitions import PARTITION_KEYS, stage_campaign_table
+from tests import test_fec_bulk_financial as bulk_fixture
+from tests import test_fec_committee_history_observations as history_fixture
+from tests import test_fec_committee_observations as committee_fixture
+from tests import test_fec_filing_financial as filing
+from tests import test_fec_filing_forms as forms
+from tests import test_fec_identity_observations as registry_fixture
+from tests import test_fec_summaries as summary_fixture
+
+MAILBOX = "synthetic" + "@" + "gmail.com"
+OFFICE = "office" + "@" + "example.org"
+
+
+def test_campaign_rollups_and_direct_capture_paths_are_hash_only():
+    root = Path(pipelines.__file__).parent
+    metadata = json.loads((root.parent / "table_metadata.json").read_text())
+    outputs = {name + ".parquet" for name, info in metadata.items() if info.get("subject") == "campaign_finance"}
+    found = set()
+    for path in (root / "rollups").glob("*.py"):
+        if path.stem == "__init__":
+            continue
+        module = importlib.import_module(f"{pipelines.__name__}.rollups.{path.stem}")
+        for cls in vars(module).values():
+            if isinstance(cls, type) and issubclass(cls, RollupPipeline) and cls.__module__ == module.__name__:
+                if outputs.intersection(cls.outputs or (getattr(cls, "output", None),)):
+                    assert cls.evidence_policy == "hash_only", cls.__name__
+                    found.add(cls.__name__)
+    for path in [*root.rglob("fec_*.py"), *root.rglob("irs_527*.py"), root / "sector_comparisons.py"]:
+        for call in ast.walk(ast.parse(path.read_text())):
+            if (
+                isinstance(call, ast.Call)
+                and isinstance(call.func, ast.Name)
+                and call.func.id in {"CaptureEvidence", "acquisition_evidence"}
+            ):
+                for keyword in call.keywords:
+                    if keyword.arg == "policy":
+                        assert ast.literal_eval(keyword.value) == "hash_only", path.name
+    assert {
+        "FecCandidateHistoryRollup",
+        "FecCommitteesRollup",
+        "FecCommitteeHistoryRollup",
+        "FecSourceCatalogRollup",
+        "FecObservationsRollup",
+        "FecFinancialProfilesRollup",
+        "OrgCommitteeLinksRollup",
+        "SectorComparisonsRollup",
+    } <= found
+    for function in (CaptureEvidence, acquisition_evidence):
+        assert inspect.signature(function).parameters["policy"].default == "hash_only"
+
+
+def test_irs_form_contacts_and_free_text_keep_identifiers():
+    # Construct an invalid, reserved test number. Never embed a real identifier.
+    token = "-".join(("000", "00", "0000"))
+    identifiers = "EIN 00-0000000 filing 123456789 C00000001"
+    fields = dict(
+        purpose=f"{token}. {identifiers}",
+        email_address=f"{MAILBOX}, {OFFICE}",
+        organization_name=f"Test {token}",
+        custodian_address_1="private",
+        contact_address_2="private",
+        contact_address_city="Example",
+        mailing_address_1="office",
+        mailing_address_2=f"Unit {token}",
+        business_address_1="headquarters",
+        form_id_number="123456789",
+        ein="000000000",
+        insert_datetime="",
+        established_date="",
+        material_change_date="",
+    )
+    first = irs._row_for_1(fields, {})
+    assert first["purpose"] == f"[redacted]. {identifiers}"
+    assert first["organization_name"] == "Test [redacted]"
+    second = irs._row_for_2(
+        dict(
+            fields,
+            period_begin_date="",
+            period_end_date="",
+            org_formation_date="",
+            pre_or_post_elect_date="",
+            total_sched_a="",
+            total_sched_b="",
+        ),
+        {},
+    )
+    for row in (first, second):
+        assert row["email_address"] == f"[redacted], {OFFICE}"
+        assert row["custodian_address_1"] is row["contact_address_2"] is None
+        assert row["contact_address_city"] == "Example"
+        assert row["mailing_address_2"] == "Unit [redacted]"
+        assert row["business_address_1"] == "headquarters" and row["mailing_address_1"] == "office"
+        assert (row["form_id_number"], row["ein"]) == ("123456789", "000000000")
+
+
+@pytest.mark.parametrize("kind,visible", [("IND", False), ("", False), ("ORG", True), ("COM", True)])
+def test_schedule_a_keeps_geography_and_only_organization_streets(kind, visible):
+    values = dict(
+        entity_type=kind,
+        contributor_street1="line one",
+        contributor_street2="line two",
+        contributor_city="Example",
+        contributor_state="XX",
+        contributor_zip="00000",
+        reporting_committee_id="C00000001",
+        memo_text=MAILBOX,
+    )
+    fields = {origin: values[target] for target, origin in filing.RECEIPTS.fields.text if target in values}
+    row, _ = filing.mapped(filing.RECEIPTS, "SA11AI", fields)
+    for name, value in values.items():
+        if name.startswith("contributor_street") and not visible:
+            assert row[name] is None
+        else:
+            assert row[name] == ("[redacted]" if name == "memo_text" else value)
+
+
+def test_committee_history_registration_and_agent_contacts():
+    entry, row = history_fixture.postgres()
+    native = json.loads(row["metadata_json"])
+    private = {f"{role}_{name}" for role in ("treasurer", "custodian") for name in ("phone", "street_1", "street_2")}
+    for key, value in {**dict.fromkeys(sorted(private), "private"), "email": MAILBOX, "street_1": "office"}.items():
+        entry["scope"]["derivation"]["columns"].append(dict(name=key, sql_type="text"))
+        native["named_fields"][key] = value
+        native["fields"].append(value)
+        native["values"].append(value)
+    row["metadata_json"] = json.dumps(native)
+    result, _ = history.map_history(row, history.prepare_history(entry, source_generation_pin=history_fixture.GEN))
+    assert all(result[name] is None for name in private)
+    assert result["email"] == "[redacted]" and result["street_1"] == "office"
+    source = registry_fixture.registry(
+        identity.FORM1, COMMITTEE_EMAIL=f"{MAILBOX}; {OFFICE}", COMMITTEE_STREET_1="office"
+    )
+    statement, _ = identity.map_registry(source, registry_fixture.SELECTION, identity.FORM1)
+    assert statement["committee_email"] == f"[redacted]; {OFFICE}" and statement["committee_street_1"] == "office"
+    agent = committee_fixture.mapped(
+        dict(
+            committee_id="C00000001",
+            designated_agent_phone_number="private",
+            designated_agent_street1="private",
+            designated_agent_street2="private",
+            designated_agent_state="XX",
+        )
+    )
+    assert (
+        agent["designated_agent_phone_number"]
+        is agent["designated_agent_street1"]
+        is agent["designated_agent_street2"]
+        is None
+    )
+    assert agent["designated_agent_state"] == "XX"
+
+
+def test_pre_redaction_receipts_checkpoint_cannot_resume(tmp_path):
+    args = dict(
+        table="fec_receipts",
+        schema=builder.load_fec_typed_schemas()["fec_receipts"],
+        tables_dir=tmp_path / "tables",
+        checkpoints_dir=tmp_path / "checkpoints",
+        source_generation_pin=bulk_fixture.SELECTION.source_generation_pin,
+    )
+    with builder.StreamingTableWriter(**args) as writer:
+        writer.append({"source_record_id": "1"})
+        writer.finish()
+    assert builder.load_verified_checkpoint(**args) is not None
+    path = args["checkpoints_dir"] / "fec_receipts.checkpoint.json"
+    checkpoint = json.loads(path.read_text())
+    del checkpoint["public_output_version"]
+    path.write_text(json.dumps(checkpoint))
+    assert builder.load_verified_checkpoint(**args) is None
+
+
+def test_form_5_preserves_overlap_and_flags_large_single_payments():
+    row, _ = forms.map_record("8.5", "F57", {"18": "10", "19": "100000000"})
+    assert row["aggregation_status"] == "overlap-unqualified"
+    row, _ = forms.map_record("8.5", "F57", {"18": "100000000"})
+    assert row["aggregation_status"] == "excluded-outlier"
+    assert row["amount_raw"] == "100000000" and row["amount_status"] == "exact"
+
+
+def test_ie_screening_survives_batch_boundaries_and_evidence_shards(tmp_path, monkeypatch):
+    # Nine repeats, an inclusive threshold in either direction, and equal but distinct ordinary payments.
+    amounts = ["114060000.00"] * 9 + ["100000000", "-100000000", "25", "25", "25", "bad"]
+    rows = []
+    for i, amount in enumerate(amounts):
+        native = bulk_fixture.empty_fields(bulk.INDEPENDENT_EXPENDITURES)
+        native.update(
+            exp_amo=amount,
+            spe_id="C90000001",
+            file_num="42",
+            tran_id="other" if i == 13 else "same",
+            agg_amo="999999999",
+            exp_date="01-JAN-24",
+            pay="vendor",
+        )
+        row = bulk_fixture.source(native)
+        row["source_record_id"] = str(i)
+        row["source_locator_json"] = json.dumps(
+            dict(
+                collection_id="financial",
+                source_record_id=str(i),
+                ordinal=i,
+                detail=hashlib.shake_256(bytes([i])).hexdigest(1024),
+            )
+        )
+        rows.append((row, bulk_fixture.SELECTION, bulk.INDEPENDENT_EXPENDITURES))
+    monkeypatch.setattr(builder, "TARGET_PARTITION_SHARD_MAX_BYTES", 12_000)
+    inputs = builder.FecQueryBuildInputs(
+        bulk_fixture.SELECTION.source_generation_pin, bulk_fixture.PIN, bulk_financial_rows=rows
+    )
+    result = builder.build_fec_query_from_inputs(inputs, output_dir=tmp_path, batch_rows=2, c1_threads=1)
+    spec = admit_generation_for_publication(result.generation_dir).root["spec"]
+    evidence = spec["tables"]["fec_record_evidence.parquet"]
+    assert evidence["partitionColumns"] == ["target_generation_scope"]
+    parts = list((result.generation_dir / "fec_record_evidence").rglob("*.parquet"))
+    assert evidence["rows"] == len(rows) and len(parts) > 1
+    assert all(part.stat().st_size <= 12_000 for part in parts)
+    paths = [str(p) for p in (result.generation_dir / "fec_independent_expenditures").rglob("*.parquet")]
+    with duckdb.connect() as con:
+        con.read_parquet(paths, hive_partitioning=False).create_view("payments")
+        assert con.sql("SELECT amount_raw FROM payments ORDER BY source_record_id::INT").fetchall() == [
+            (a,) for a in amounts
+        ]
+        assert con.sql("SELECT sum(amount) FROM payments WHERE aggregation_status = 'screened'").fetchone() == (50,)
+        assert dict(con.sql("SELECT aggregation_status, count(*) FROM payments GROUP BY 1").fetchall()) == {
+            "screened": 2,
+            "excluded-outlier": 3,
+            "excluded-duplicate": 9,
+            "unparsed-amount": 1,
+        }
+        assert con.sql("SELECT count(*) FROM payments WHERE amount_status = 'exact'").fetchone() == (14,)
+
+
+@pytest.mark.parametrize(
+    "spelling,expected",
+    [
+        ("$1,234.50", Decimal("1234.50")),
+        ("bad", None),
+        ("12,34", None),
+        (None, None),
+        (False, None),
+        (Decimal("NaN"), None),
+    ],
+)
+def test_numeric_publisher_total_never_invents_reconciliation(spelling, expected):
+    scope = dict(candidate_id="H00000001", cycle=2024, support_oppose_indicator="S")
+    rows = outside.outside_profiles(
+        [dict(scope, total="1234.50", count=1)],
+        [dict(scope, total=spelling)],
+        candidate_id=scope["candidate_id"],
+        cycle=2024,
+        evidence=[],
+    )
+    table = pa.Table.from_pylist(rows[outside.PROFILES], schema=outside.SCHEMAS[outside.PROFILES])
+    assert pa.types.is_decimal(table.schema.field("total").type)
+    assert table.column("total").to_pylist() == [expected]
+    assert ("unverified" in table["amount_basis"][0].as_py()) == (expected is None)
+
+
+@pytest.mark.parametrize("end,flag", [("20231231", True), ("20240101", False), ("", None)])
+def test_summary_retains_inverted_and_incomplete_periods(end, flag):
+    native = summary_fixture.fields(summaries.COMMITTEE_CSV)
+    native.update(CVG_START_DT="20240101", CVG_END_DT=end)
+    row, _ = summaries.map_summary(summary_fixture.source(native), summary_fixture.SELECTED, summaries.COMMITTEE_CSV)
+    assert row["has_inverted_coverage_period"] is flag
+    assert (row["period_start_raw"], row["period_end_raw"]) == ("20240101", end)
+
+
+@pytest.mark.parametrize(
+    "table,labels", [("fec_source_records", ("filing", "committee")), ("irs527_contributions", ("parsed", "unparsed"))]
+)
+def test_finance_partitions_preserve_every_row_and_enforce_closed_bytes(tmp_path, table, labels):
+    assert TARGET_PARTITION_SHARD_MAX_BYTES == 180 * 1024**2
+    key = PARTITION_KEYS[table]
+    original = pa.table({key: list(labels) * 80, "value": [hashlib.sha256(bytes([i])).hexdigest() for i in range(160)]})
+    source = tmp_path / f"{table}.parquet"
+    pq.write_table(original, source)
+    directory = stage_campaign_table(source, max_shard_bytes=2000)
+    parts = sorted(directory.rglob("*.parquet"))
+    assert len(parts) > 2 and all(path.stat().st_size <= 2000 for path in parts)
+    assert (
+        pa.concat_tables([pq.ParquetFile(part).read() for part in parts])
+        .sort_by("value")
+        .equals(original.sort_by("value"))
+    )
+    artifact = build_generation(
+        tmp_path / "generation",
+        family="fec-observations" if table.startswith("fec") else "irs-527",
+        files=[directory],
+        expected_keys=[source.name],
+        partitioned={source.name: [key]},
+    )
+    assert artifact.root["spec"]["tables"][source.name]["rows"] == 160
+
+
+@pytest.mark.parametrize("mode", ["subject", "full"])
+def test_splice_reads_sharded_source_records(tmp_path, mode):
+    from spicy_regs.transforms.fec_observations_splice import CP1252_SPLICE_COLLECTION_IDS, splice_fec_observations
+    from tests.test_fec_observations_splice import _build_splice_fixture
+
+    fx = _build_splice_fixture(tmp_path, schema_mode=mode)
+    stage_campaign_table(fx["prior_dir"] / "fec_source_records.parquet")
+    result = splice_fec_observations(
+        prior_dir=fx["prior_dir"],
+        output_dir=tmp_path / "rebuild",
+        store=fx["store"],
+        manifest_sha256=fx["manifest_sha"],
+        target_collection_ids=CP1252_SPLICE_COLLECTION_IDS,
+        batch_size=2,
+        c1_threads=1,
+    )
+    assert result.telemetry.untouched_collections_count == 2
+
+    if mode == "full":
+        # Query derivation needs corrected full records. Repartition a copy so
+        # the sealed splice generation stays intact.
+        inputs = tmp_path / "parts"
+        inputs.mkdir()
+        for table in ("fec_collections.parquet", "fec_source_records.parquet"):
+            shutil.copyfile(result.generation_dir / table, inputs / table)
+        stage_campaign_table(inputs / "fec_source_records.parquet")
+        query = builder.build_fec_query_generation(
+            observations_dir=inputs,
+            output_dir=tmp_path / "query",
+            source_generation_pin=result.artifact_digest,
+            selection_evidence_sha256=result.manifest_diff["corrected_manifest_sha256"],
+            namespace_evidence={},
+            store=fx["store"],
+            include_rebuilt_tables=False,
+            c1_threads=1,
+        )
+        assert query.table_rows["fec_filing_header_associations"] == 5
+        assert query.table_rows["fec_filing_text_observations"] == 5

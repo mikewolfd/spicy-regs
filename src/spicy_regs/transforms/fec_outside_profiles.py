@@ -9,7 +9,7 @@ import re
 import pyarrow as pa
 
 from spicy_regs.runtime_bounds import checkpoint
-from spicy_regs.transforms.fec_query import exact_amount
+from spicy_regs.transforms.fec_query import AMOUNT_TYPE, exact_amount
 
 POLICY = "fec-publisher-outside-spending/1"
 PROFILES = "fec_outside_spending_profiles"
@@ -17,10 +17,15 @@ SPENDERS = "fec_outside_spending_spenders"
 COMMON = ("profile_id candidate_id candidate_name support_oppose source_evidence_json source_generation "
           "period_start period_end election_basis amount_basis policy_version coverage_note").split()
 SCHEMAS = {
-    PROFILES: pa.schema([(n, pa.string()) for n in COMMON + ["total", "reported_event_dates"]]
-        + [("source_cycle", pa.int32()), ("reported_spender_count", pa.int32()), ("unknown_spender_rows", pa.int32())]),
-    SPENDERS: pa.schema([(n, pa.string()) for n in COMMON + ["record_id", "spender_id", "spender_name", "spender_namespace", "total"]]
-        + [("source_cycle", pa.int32()), ("reported_transaction_count", pa.int64())]),
+    PROFILES: pa.schema(
+        [(n, pa.string()) for n in COMMON]
+        + [("total", AMOUNT_TYPE), ("reported_event_dates", pa.string())]
+        + [("source_cycle", pa.int32()), ("reported_spender_count", pa.int32()), ("unknown_spender_rows", pa.int32())]
+    ),
+    SPENDERS: pa.schema(
+        [(n, pa.string()) for n in COMMON + ["record_id", "spender_id", "spender_name", "spender_namespace", "total"]]
+        + [("source_cycle", pa.int32()), ("reported_transaction_count", pa.int64())]
+    ),
 }
 
 
@@ -32,11 +37,21 @@ def _pin(value):
     return "sha256:" + hashlib.sha256(_json(value).encode()).hexdigest()
 
 
-def _money(value):
+def _profile_total(value):
+    """Accept USD amounts with optional currency sign and correctly grouped thousands."""
     if isinstance(value, bool) or not isinstance(value, (str, int, Decimal)):
-        raise ValueError("Outside-spending aggregate requires an exact native amount")
-    amount, status = exact_amount(str(value))
-    if status != "exact":
+        return None
+    if isinstance(value, str):
+        value = value.strip().removeprefix("$").strip()
+        if "," in value and not re.fullmatch(r"[+-]?[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?", value):
+            return None
+        return exact_amount(value.replace(",", ""))[0]
+    return exact_amount(str(value))[0]
+
+
+def _money(value):
+    amount = _profile_total(value)
+    if amount is None:
         raise ValueError("Outside-spending aggregate amount is missing or refused")
     return amount
 
@@ -87,8 +102,8 @@ def outside_profiles(spenders, totals, *, candidate_id, cycle, evidence, electio
             raise ValueError("Official total differs from the selected candidate/cycle/indicator")
         if indicator in expected:
             raise ValueError("Repeated official total; no capture-time precedence")
-        expected[indicator] = _money(row.get("total"))
-    if set(expected) != set(groups) or any(expected[k] != sums[k] for k in expected):
+        expected[indicator] = _profile_total(row.get("total"))
+    if set(expected) != set(groups) or any(v is not None and v != sums[k] for k, v in expected.items()):
         raise ValueError("Spender groups do not reconcile exactly to matching official totals")
     output = {PROFILES: [], SPENDERS: []}
     generation = _pin([POLICY, evidence])
@@ -107,9 +122,20 @@ def outside_profiles(spenders, totals, *, candidate_id, cycle, evidence, electio
                           "This is not a frozen or current all-outside-spending census.")
         known = {r["committee_id"] for r in rows if re.fullmatch(r"C[0-9]{8}", r.get("committee_id") or "")}
         unknown = sum(not re.fullmatch(r"C[0-9]{8}", r.get("committee_id") or "") for r in rows)
-        output[PROFILES].append({**common, "total": format(expected[indicator], "f"),
-            "reported_spender_count": len(known), "unknown_spender_rows": unknown,
-            "reported_event_dates": "not_supplied_by_aggregate; period is requested cycle, not observed min/max dates"})
+        if expected[indicator] is None:
+            common.update(
+                amount_basis="publisher_schedule_e_aggregate_unverified",
+                coverage_note="Official total missing or unparseable. Spender reconciliation unavailable.",
+            )
+        output[PROFILES].append(
+            {
+                **common,
+                "total": expected[indicator],
+                "reported_spender_count": len(known),
+                "unknown_spender_rows": unknown,
+                "reported_event_dates": "not_supplied_by_aggregate; period is requested cycle, not observed min/max dates",
+            }
+        )
         for row in rows:
             sid = row.get("committee_id")
             namespace = "fec_form5_filer" if re.fullmatch(r"C9[0-9]{7}", sid or "") else (

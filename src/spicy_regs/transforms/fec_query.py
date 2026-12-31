@@ -13,6 +13,7 @@ import re
 
 import pyarrow as pa
 
+from spicy_regs.transforms.public_contacts import clean_public_narrative
 from spicy_regs.fec_financial_rules import IDENTITY_VERSION, LEGACY_IDENTITY_VERSION, VALUE_MAPPING_VERSION
 from spicy_regs.fec_versions import INDIVIDUAL_RECEIPT_MAPPING_VERSION as RECEIPT_MAPPING_VERSION
 
@@ -334,6 +335,22 @@ def observation_fields(table, row, selection: CollectionSelection, mapping_versi
     )
 
 
+def protect_receipt_contacts(result):
+    """Only explicit organization codes qualify a contributor street for public release.
+
+    Early and paper schedules can lack an entity code. A separate donor committee
+    or conduit on the same line does not identify the contributor as a committee.
+    """
+    kind = (result.get("entity_type") or result.get("contributor_type") or "").strip().upper()
+    if kind not in {"COM", "ORG", "PAC", "PTY", "CCM"}:
+        for name in ("contributor_street1", "contributor_street2", "bundler_street1", "bundler_street2"):
+            if name in result:
+                result[name] = None
+    for name in ("memo_text", "purpose", "receipt_description"):
+        if result.get(name):
+            result[name] = clean_public_narrative(result[name])
+
+
 def bulk_receipt(row, selection: CollectionSelection):
     """Map one individual-contribution bulk observation; no amendment selection.
 
@@ -390,4 +407,5 @@ def bulk_receipt(row, selection: CollectionSelection):
         other_native_id=clean_fec_id(native["OTHER_ID"]),
         transaction_election=native["TRANSACTION_PGI"],
     )
+    protect_receipt_contacts(result)
     return result, record_evidence("fec_receipts", result["record_id"], row, selection.source_generation_pin)

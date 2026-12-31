@@ -13,7 +13,7 @@ import re
 from urllib.parse import urlsplit
 
 from .fec_bulk_financial import BulkMapping, financial_date, pairs
-from .fec_query import CollectionSelection, exact_amount, observation_fields, record_evidence
+from .fec_query import CollectionSelection, exact_amount, observation_fields, protect_receipt_contacts, record_evidence
 
 
 @dataclass(frozen=True)
@@ -247,4 +247,6 @@ def map_api_financial(row, selection: CollectionSelection, mapping: ApiMapping):
         sort_keys=True,
         separators=(",", ":"),
     )
+    if spec.table in {"fec_receipts", "fec_inaugural_donations", "fec_bundled_contributions"}:
+        protect_receipt_contacts(result)
     return result, record_evidence(spec.table, result["record_id"], row, selection.source_generation_pin)

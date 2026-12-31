@@ -7,6 +7,7 @@ SpicyDocs remains responsible for source decoding and native field evidence.
 
 from dataclasses import dataclass
 from datetime import date, datetime
+import hashlib
 import json
 import re
 
@@ -173,7 +174,7 @@ INDEPENDENT_EXPENDITURES = BulkMapping(
         ("dissemination_date", "dissem_dt", "DD-MON-YY"),
         ("receipt_date", "receipt_dat", "DD-MON-YY"),
     ),
-    (("spender_identity_status", "native_identifier_unresolved"),),
+    (("spender_identity_status", "native_identifier_unresolved"), ("aggregation_status", "screened")),
 )
 
 COMMUNICATION_COSTS = BulkMapping(
@@ -240,6 +241,47 @@ OPERATING_EXPENSES = BulkMapping(
 )
 
 
+def screen_expenditure(row):
+    """Screen each reported payment, never the cumulative figure or the filer name."""
+    amount = row.get("amount")
+    if amount is None:
+        row["aggregation_status"] = "unparsed-amount"
+    elif amount.copy_abs() >= 100_000_000:
+        row["aggregation_status"] = "excluded-outlier"
+
+
+_IE_PROVENANCE = (set(COMMON_TEXT) - {"source_namespace", "correction_operation"}) | {
+    "filing_header_locator_json",
+    "aggregation_status",
+}
+
+
+def flag_duplicate_expenditures(rows):
+    """Keep the first occurrence of an identical line within a filing in source order.
+
+    Do not collapse separate reports, transactions, candidate targets or corrections.
+    Retain all observations and their evidence, even when they repeat.
+    """
+    seen = set()
+    for row in rows:
+        spender = row.get("spender_native_id") or row.get("reporting_committee_id")
+        report = row.get("report_number") or row.get("filing_header_record_id")
+        if spender and report and row.get("amount") is not None:
+            # Compare all native line fields, including election, target, payee
+            # and raw dates/amounts. Keep only a digest per distinct line.
+            line = {
+                name: value
+                for name, value in row.items()
+                if name not in _IE_PROVENANCE and value is not None and name + "_raw" not in row
+            }
+            key = hashlib.sha256(_json(line).encode()).digest()
+            if key in seen:
+                row["aggregation_status"] = "excluded-duplicate"
+            else:
+                seen.add(key)
+        yield row
+
+
 def map_bulk_financial(row, selection: CollectionSelection, mapping: BulkMapping):
     """Map an explicitly selected native layout and retain all conversion states.
 
@@ -277,6 +319,8 @@ def map_bulk_financial(row, selection: CollectionSelection, mapping: BulkMapping
             "date_year_bounds": year_bounds,
         }
     )
+    if mapping.table == INDEPENDENT_EXPENDITURES.table:
+        screen_expenditure(result)
     return result, record_evidence(mapping.table, result["record_id"], row, selection.source_generation_pin)
 
 

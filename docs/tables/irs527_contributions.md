@@ -26,8 +26,8 @@ Contributions that political organizations (527 groups) reported to the IRS, wit
 | `org_name` | `VARCHAR` | Political organization name. |
 | `ein` | `VARCHAR` | Political organization Employer Identification Number. |
 | `contributor_name` | `VARCHAR` | Contributor name. |
-| `contributor_address_1` | `VARCHAR` | Contributor street address line 1. |
-| `contributor_address_2` | `VARCHAR` | Contributor street address line 2. |
+| `contributor_address_1` | `VARCHAR` | Contributor street line 1 withheld from public rows. |
+| `contributor_address_2` | `VARCHAR` | Contributor street line 2 withheld from public rows. |
 | `contributor_address_city` | `VARCHAR` | Contributor city. |
 | `contributor_address_state` | `VARCHAR` | Contributor state code. |
 | `contributor_address_zip_code` | `VARCHAR` | Contributor ZIP code. |

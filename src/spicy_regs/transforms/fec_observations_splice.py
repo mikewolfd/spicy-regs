@@ -54,6 +54,8 @@ from spicy_regs.transforms.build_fec_observations import (
     _relationships,
     _shape,
 )
+from spicy_regs.sources.publication import TARGET_PARTITION_SHARD_MAX_BYTES
+from spicy_regs.transforms.campaign_finance_partitions import PARTITION_KEYS, stage_campaign_table
 from spicy_regs.transforms.fec_identity_context_fields import normalize_record
 from spicy_regs.transforms.fec_identity_receipts import dataset_policy
 from spicy_regs.transforms.fec_native_subjects import refuse_c1_controls
@@ -459,6 +461,24 @@ def _apply_context_repair(row: dict[str, Any], repair: CollectionContextRepair) 
     return updated, proof
 
 
+def _members(path: Path) -> list[Path]:
+    """Read historical flat tables and profile-sharded source records in stable part order."""
+    if path.is_file() and not path.is_symlink():
+        return [path]
+    directory = path.with_suffix("")
+    if path.name == "fec_source_records.parquet" and not path.is_symlink() and not directory.is_symlink():
+        members = sorted(directory.glob("profile=*/part-*.parquet"))
+        if members and all(p.is_file() and not p.is_symlink() and not p.parent.is_symlink() for p in members):
+            return members
+    raise ValueError(f"Prior fec-observations input missing or not a regular file: {path}")
+
+
+def _batches(path: Path, batch_size: int):
+    for member in _members(path):
+        with pq.ParquetFile(member) as source:
+            yield from source.iter_batches(batch_size=batch_size, use_threads=False)
+
+
 def _prior_ordinals_by_collection(
     records_path: Path,
     target_cids: Sequence[str],
@@ -469,7 +489,7 @@ def _prior_ordinals_by_collection(
     rows = con.execute(
         f"SELECT collection_id, observation_ordinal FROM read_parquet(?, hive_partitioning=false) "
         f"WHERE collection_id IN {in_list} ORDER BY collection_id, observation_ordinal",
-        [str(records_path)],
+        [[str(p) for p in _members(records_path)]],
     ).fetchall()
     result: dict[str, list[int]] = defaultdict(list)
     for cid, ordinal in rows:
@@ -487,7 +507,7 @@ def _splice_source_records(
     check_resources: Callable[[], None],
 ) -> tuple[int, int]:
     """Stream ``fec_source_records.parquet`` replacing only declared ``records_by_cid``."""
-    prior_schema = pq.read_schema(prior_path)
+    prior_schema = pq.read_schema(_members(prior_path)[0])
     subject_schema = dataset_policy("fec_source_records").subject_schema
     if prior_schema.equals(subject_schema, check_metadata=False):
         schema_mode = "subject"
@@ -529,8 +549,8 @@ def _splice_source_records(
     spliced_total = 0
     next_ordinal = 0
 
-    with pq.ParquetFile(prior_path) as source, BufferedParquetWriter(dest_path, prior_schema, compression="zstd") as writer:
-        for batch in source.iter_batches(batch_size=batch_size, use_threads=False):
+    with BufferedParquetWriter(dest_path, prior_schema, compression="zstd") as writer:
+        for batch in _batches(prior_path, batch_size):
             check_resources()
             prior_total += batch.num_rows
             cid_col = batch.column("collection_id")
@@ -719,34 +739,31 @@ def _iter_untouched_batches(
     batch_size: int = SPLICE_BATCH_ROWS,
 ) -> Any:
     """Stream non-empty Arrow record batches for rows outside ``changed`` collections in file order."""
-    schema = pq.read_schema(path)
+    schema = pq.read_schema(_members(path)[0])
     has_cid_col = "collection_id" in schema.names
     changed_set = frozenset(changed)
     changed_array = pa.array(changed, type=pa.string()) if has_cid_col else None
 
-    with pq.ParquetFile(path) as source:
-        for batch in source.iter_batches(batch_size=batch_size, use_threads=False):
-            if batch.num_rows == 0:
+    for batch in _batches(path, batch_size):
+        if batch.num_rows == 0:
+            continue
+        if has_cid_col:
+            assert changed_array is not None
+            cid_col = batch.column("collection_id")
+            mask = _pc_call("is_in", cid_col, value_set=changed_array)
+            if not bool(_pc_call("any", mask).as_py()):
+                yield batch
                 continue
-            if has_cid_col:
-                assert changed_array is not None
-                cid_col = batch.column("collection_id")
-                mask = _pc_call("is_in", cid_col, value_set=changed_array)
-                if not bool(_pc_call("any", mask).as_py()):
-                    yield batch
-                    continue
-                kept = batch.filter(_pc_call("invert", mask))
-                if kept.num_rows:
-                    yield kept
-            else:
-                loc_col = batch.column("source_locator_json").to_pylist()
-                keep_flags = [
-                    (json.loads(loc).get("collection_id") if loc else None) not in changed_set for loc in loc_col
-                ]
-                if all(keep_flags):
-                    yield batch
-                elif any(keep_flags):
-                    yield batch.filter(pa.array(keep_flags, type=pa.bool_()))
+            kept = batch.filter(_pc_call("invert", mask))
+            if kept.num_rows:
+                yield kept
+        else:
+            loc_col = batch.column("source_locator_json").to_pylist()
+            keep_flags = [(json.loads(loc).get("collection_id") if loc else None) not in changed_set for loc in loc_col]
+            if all(keep_flags):
+                yield batch
+            elif any(keep_flags):
+                yield batch.filter(pa.array(keep_flags, type=pa.bool_()))
 
 
 def _verify_ordered_untouched_parity(
@@ -757,8 +774,8 @@ def _verify_ordered_untouched_parity(
     batch_size: int = SPLICE_BATCH_ROWS * 2,
 ) -> int:
     """Prove exact 1:1 ordered Arrow equality on all untouched rows in O(batch) RAM and 0 disk spill."""
-    prior_schema = pq.read_schema(prior_path)
-    spliced_schema = pq.read_schema(spliced_path)
+    prior_schema = pq.read_schema(_members(prior_path)[0])
+    spliced_schema = pq.read_schema(_members(spliced_path)[0])
     if not prior_schema.equals(spliced_schema, check_metadata=False):
         raise ValueError(
             f"Untouched collection parity failed for {prior_path.name}: "
@@ -847,7 +864,7 @@ def verify_splice_parity(
                     con.execute(
                         f"SELECT collection_id, count(*) FROM read_parquet(?, hive_partitioning=false) "
                         f"WHERE collection_id IN {cp_in} GROUP BY collection_id",
-                        [str(spliced_dir / "fec_source_records.parquet")],
+                        [[str(p) for p in _members(spliced_dir / "fec_source_records.parquet")]],
                     ).fetchall()
                 )
                 if len(col_rows) != len(set(cp1252_collection_ids)):
@@ -896,9 +913,7 @@ def splice_fec_observations(
     # Resolve output_dir so owned_output_root has no symlink ancestors (e.g., macOS /var -> /private/var).
     output_dir = Path(output_dir).resolve()
     for name in OUTPUTS:
-        candidate = prior_dir / name
-        if candidate.is_symlink() or not candidate.is_file():
-            raise ValueError(f"Prior fec-observations input missing or not a regular file: {candidate}")
+        _members(prior_dir / name)
 
     if manifest_bytes is None:
         if manifest_sha256 is None:
@@ -986,10 +1001,17 @@ def splice_fec_observations(
     staged_files = [tables_dir / name for name in OUTPUTS]
     refuse_c1_controls(staged_files, check_resources=check_resources, threads=c1_threads)
 
+    partitioned = {}
+    for i, path in enumerate(staged_files):
+        if path.stem == "fec_source_records" and path.stat().st_size > TARGET_PARTITION_SHARD_MAX_BYTES:
+            partitioned[path.name] = [PARTITION_KEYS[path.stem]]
+            staged_files[i] = stage_campaign_table(path, max_shard_bytes=TARGET_PARTITION_SHARD_MAX_BYTES)
+
     artifact = build_generation(
         generation_dir,
         family="fec-observations",
         files=staged_files,
+        partitioned=partitioned,
         expected_keys=OUTPUTS,
         read_snapshot=read_snapshot,
         inputs=inputs,

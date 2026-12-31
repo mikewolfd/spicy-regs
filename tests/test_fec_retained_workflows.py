@@ -68,11 +68,15 @@ def test_real_release_and_capture_transfer_build_complete_generation(tmp_path, m
         "members.json",
         "fec_relationships.parquet",
         "fec_collections.parquet",
-        "fec_source_records.parquet",
+        "fec_source_records",
     }
     root = json.loads((generation / "artifact.json").read_text())
     assert "etlReceipts" not in root["spec"]
-    records = pq.read_table(generation / "fec_source_records.parquet").to_pylist()
+    source = root["spec"]["tables"]["fec_source_records.parquet"]
+    assert source["partitionColumns"] == ["profile"]
+    parts = sorted((generation / "fec_source_records").glob("profile=*/part-*.parquet"))
+    assert len(parts) == 2
+    records = pq.read_table(parts, partitioning=None).sort_by("observation_ordinal").to_pylist()
     collections = pq.read_table(generation / "fec_collections.parquet").to_pylist()
     expected = _load_fixture_rows(tmp_path)
     subject_fields = [key for key in expected[0] if key in records[0]]

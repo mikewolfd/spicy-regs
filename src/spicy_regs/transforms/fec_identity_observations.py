@@ -17,6 +17,7 @@ import pyarrow as pa
 from .fec_bulk_financial import capture_year_bounds, financial_date, pairs
 from .fec_query import CollectionSelection, SOURCE_TEXT, subject_observation_fields, observation_id, record_evidence
 from .fec_relationships import _id_status
+from .public_contacts import clean_public_narrative
 from .fec_identity_shape import typed_columns, typed_values
 
 MAPPING_VERSION = "fec-identity-observations/2"
@@ -330,6 +331,8 @@ def map_registry(row, selection: CollectionSelection, mapping: RegistryMapping):
         )
         result.update(values)
         problems.update(invalid)
+        if result.get("committee_email"):
+            result["committee_email"] = clean_public_narrative(result["committee_email"])
     return _finish(result, row, selection, mapping.table, problems)
 
 

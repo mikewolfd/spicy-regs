@@ -7914,8 +7914,8 @@ tables:
       bundler_middle_name: The bundler's reported middle name.
       bundler_prefix: The bundler's reported name prefix.
       bundler_suffix: The bundler's reported name suffix.
-      bundler_street1: The bundler's first reported street-address line.
-      bundler_street2: The bundler's second reported street-address line.
+      bundler_street1: Street line 1 for an explicitly identified organization. Withheld for individuals and unknown entity types.
+      bundler_street2: Street line 2 for an explicitly identified organization. Withheld for individuals and unknown entity types.
       bundler_city: The bundler's reported city.
       bundler_state: The bundler's reported state value.
       bundler_zip: The bundler's reported postal code, preserving leading zeroes.
@@ -8356,11 +8356,11 @@ tables:
       designated_agent_last_name: "Committee-designated agent last name, exactly as stated by the source."
       designated_agent_middle_name: "Committee-designated agent middle name, exactly as stated by the source."
       designated_agent_name: "Committee-designated agent name, exactly as stated by the source."
-      designated_agent_phone_number: "Committee-designated agent phone number, exactly as stated by the source."
+      designated_agent_phone_number: Personal phone number withheld from public rows.
       designated_agent_prefix: "Committee-designated agent prefix, exactly as stated by the source."
       designated_agent_state: "Committee-designated agent state, exactly as stated by the source."
-      designated_agent_street1: "Committee-designated agent street1, exactly as stated by the source."
-      designated_agent_street2: "Committee-designated agent street2, exactly as stated by the source."
+      designated_agent_street1: Personal street line 1 withheld from public rows.
+      designated_agent_street2: Personal street line 2 withheld from public rows.
       designated_agent_suffix: "Committee-designated agent suffix, exactly as stated by the source."
       designated_agent_title: "Committee-designated agent title, exactly as stated by the source."
       designated_agent_zip: "Committee-designated agent zip, exactly as stated by the source."
@@ -9977,8 +9977,8 @@ tables:
       contributor_middle_name: The contributor's reported middle name.
       contributor_prefix: The contributor's reported name prefix.
       contributor_suffix: The contributor's reported name suffix.
-      contributor_street1: The contributor's first reported street-address line.
-      contributor_street2: The contributor's second reported street-address line.
+      contributor_street1: Street line 1 for an explicitly identified organization. Withheld for individuals and unknown entity types.
+      contributor_street2: Street line 2 for an explicitly identified organization. Withheld for individuals and unknown entity types.
       contributor_city: The contributor's reported city.
       contributor_state: The contributor's reported state value.
       contributor_zip: The contributor's reported postal code, preserving leading zeroes.
@@ -10064,7 +10064,8 @@ tables:
       coordinates. For original-filing rows, definition_set_id joins fec_filing_definitions.record_id and its fec_filing_definition_evidence
       context witnesses; filing_header_record_id and filing_header_locator_json identify the separate actual header
       witness. Other source layouts retain their own dictionary evidence.
-      Every row has the amount status `exact`.
+      The amount status describes decimal parsing. The aggregation status separately flags unusually large
+      payments and repeated lines without changing the amount as filed.
     columns:
       record_id: Deterministic key for this mapped source observation within its table and generation; repeated captures
         remain distinct from a single economic event.
@@ -10195,8 +10196,11 @@ tables:
         field mapping alone does not establish it.
       financial_grain: Explicit financial row meaning selected for this layout, separating reported activity, balances,
         allocations and other observations.
-      aggregation_status: Declared limitation on adding this observation to other records; requires the relevant named
-        financial policy before totals.
+      aggregation_status: >-
+        For a screened subtotal use `WHERE aggregation_status = 'screened'`. Excludes single payments
+        with absolute value at least $100 million (`excluded-outlier`), subsequent identical lines in the
+        same filing (`excluded-duplicate`), unavailable amounts (`unparsed-amount`) and overlapping
+        observations (`overlap-unqualified`). A screened row can still appear in another filing or source.
       spender_native_id: Literal identifier of the reporting spender; a spender need not be a committee.
       spender_name: Name of the reporting spender as supplied by the source.
       payee_name: The payee's name as reported, without a name-based identity merge.
@@ -10225,6 +10229,11 @@ tables:
       successful mapping does not qualify current, gross or net totals. Keep reported balances, allocation totals/components,
       overlapping summaries and two-sided transfers at their declared grains. Quality notices do not automatically
       exclude records.
+
+      Filter on `aggregation_status = 'screened'` before calculating a subtotal. The $100 million
+      absolute threshold flags individual payments for review, including negative adjustments. It is
+      a screening rule, not a finding about any filer. A repeated line within a filing retains its
+      source identity and amount. The first occurrence remains subject to the same screening rule.
 
       The bulk file is FEC's as filed, including a few single lines of billions of dollars that no committee
       plausibly spent: THE COMMITTEE OF 300 (C00874586) reports $9,778,412,568 in one line of its 24-hour report
@@ -11398,16 +11407,13 @@ tables:
         source spelling and do not infer person identity.
       treasurer_name_middle: Source-reported middle name component for the committee treasurer in this observation;
         preserve source spelling and do not infer person identity.
-      treasurer_phone: Source-reported phone number for the committee treasurer in this observation; preserve source
-        spelling and do not infer person identity.
+      treasurer_phone: Personal phone number withheld from public rows.
       treasurer_name_prefix: Source-reported name prefix for the committee treasurer in this observation; preserve
         source spelling and do not infer person identity.
       treasurer_state: Source-reported state for the committee treasurer in this observation; preserve source spelling
         and do not infer person identity.
-      treasurer_street_1: Source-reported first street-address line for the committee treasurer in this observation;
-        preserve source spelling and do not infer person identity.
-      treasurer_street_2: Source-reported second street-address line for the committee treasurer in this observation;
-        preserve source spelling and do not infer person identity.
+      treasurer_street_1: Personal street line 1 withheld from public rows.
+      treasurer_street_2: Personal street line 2 withheld from public rows.
       treasurer_name_suffix: Source-reported name suffix for the committee treasurer in this observation; preserve
         source spelling and do not infer person identity.
       treasurer_name_title: Source-reported title for the committee treasurer in this observation; preserve source
@@ -11424,23 +11430,20 @@ tables:
         preserve source spelling and do not infer person identity.
       custodian_name_full: Source-reported full name for the committee custodian in this observation; preserve source
         spelling and do not infer person identity.
-      custodian_phone: Source-reported phone number for the committee custodian in this observation; preserve source
-        spelling and do not infer person identity.
+      custodian_phone: Personal phone number withheld from public rows.
       custodian_name_prefix: Source-reported name prefix for the committee custodian in this observation; preserve
         source spelling and do not infer person identity.
       custodian_state: Source-reported state for the committee custodian in this observation; preserve source spelling
         and do not infer person identity.
-      custodian_street_1: Source-reported first street-address line for the committee custodian in this observation;
-        preserve source spelling and do not infer person identity.
-      custodian_street_2: Source-reported second street-address line for the committee custodian in this observation;
-        preserve source spelling and do not infer person identity.
+      custodian_street_1: Personal street line 1 withheld from public rows.
+      custodian_street_2: Personal street line 2 withheld from public rows.
       custodian_name_suffix: Source-reported name suffix for the committee custodian in this observation; preserve
         source spelling and do not infer person identity.
       custodian_name_title: Source-reported title for the committee custodian in this observation; preserve source
         spelling and do not infer person identity.
       custodian_zip: Source-reported postal code for the committee custodian in this observation; preserve source
         spelling and do not infer person identity.
-      email: Public contact email stated in this source observation; not verified current contact information.
+      email: Reported contact email with consumer mailboxes masked. Institutional domains remain visible.
       fax: Public fax number stated in this source observation, preserved as text.
       website: Source-reported website URL; no successful retrieval or present-day affiliation is asserted.
       form_type: Literal filing form or record-type code from the source layout; does not prove submission conformance.
@@ -11741,8 +11744,8 @@ tables:
       contributor_middle_name: The contributor's reported middle name.
       contributor_prefix: The contributor's reported name prefix.
       contributor_suffix: The contributor's reported name suffix.
-      contributor_street1: The contributor's first reported street-address line.
-      contributor_street2: The contributor's second reported street-address line.
+      contributor_street1: Street line 1 for an explicitly identified organization. Withheld for individuals and unknown entity types.
+      contributor_street2: Street line 2 for an explicitly identified organization. Withheld for individuals and unknown entity types.
       election_code: Source-stated election designation for this record, preserved without inferring a calendar date.
       election_other_description: Literal explanation for an election designation outside the standard source categories.
       purpose: Source-reported purpose of the payment, event, debt or other financial record.
@@ -11943,7 +11946,7 @@ tables:
       filing_frequency: Source-stated filing frequency code; not proof that all required reports are retained.
       organization_type: Literal source organization-type code; interpretation follows the source namespace.
       treasurer_name: Treasurer name stated by the committee or filing source at this observation.
-      committee_email: Committee email address reported in the retained registration source.
+      committee_email: Reported contact email with consumer mailboxes masked. Institutional domains remain visible.
       committee_web_url: Committee website URL reported by the source; not a live availability check.
       beginning_image_number: First image number reported for the filing; not a financial record key.
       candidate_id: Literal FEC candidate identifier when the source reports one. Syntax checks do not prove identity
@@ -12067,7 +12070,7 @@ tables:
       file and, for a current House or Senate campaign, an identical row from webl, a subset of weball;
       committee-summary-csv/1 repeats a committee's row once per linked candidate. Keep one row per layout, entity,
       cycle and period before summing (cycle 2026, measured 2026-10-03, with 2,949 identical candidate pairs and 70
-      committees repeated, every repeat identical).
+      committees repeated, every repeat identical). Check has_inverted_coverage_period before period comparisons.
     summary: >-
       Totals for money raised, spent and held, as candidates and
       committees reported them. Periods overlap, so don't add quarterly,
@@ -12122,6 +12125,7 @@ tables:
       committee_native_id: Literal committee reference in a summary; entity_reference_status states its resolution
         limits.
       committee_name: The committee's name as reported, without a name-based identity merge.
+      has_inverted_coverage_period: True when period_start is after period_end, false for ordered or equal dates and null when either date is unavailable. Both reported dates remain unchanged.
       period_start_raw: Literal source value before conversion for period_start. Preserves spelling, signs and empty
         values; the typed value and its status are separate.
       period_start_status: "How `period_start` was read. `exact`: a four-digit year, as most summary files state it. `not_supplied`: the layout states no start. `exact_with_year_bounds`: a two-digit year read in the range described on `period_start`. `outside_selected_year_bounds`: no year in that range ends in those digits (a typed `34` in a file captured in 2026), so `period_start` is NULL. `source_empty`: the source left it blank. `unresolved_century`: every two-digit year in the fec-query generation `81453ac6…` (published 2026-10-02) and earlier, mapped before that range was applied. Not a financial eligibility test."
@@ -14577,20 +14581,20 @@ tables:
       mailing_address_state: Mailing address state code.
       mailing_address_zip_code: Mailing address ZIP code.
       mailing_address_zip_ext: Mailing address ZIP+4 extension.
-      email_address: Organization email address.
+      email_address: Reported contact email with consumer mailboxes masked. Institutional domains remain visible.
       established_date_raw: Literal established date string before parsing.
       established_date: Parsed organization established date; null when blank or unparsed.
       established_date_status: Parsed, blank, or unparsed status for established_date.
       custodian_name: Records custodian name.
-      custodian_address_1: Custodian street address line 1.
-      custodian_address_2: Custodian street address line 2.
+      custodian_address_1: Custodian street line 1 withheld from public rows.
+      custodian_address_2: Custodian street line 2 withheld from public rows.
       custodian_address_city: Custodian address city.
       custodian_address_state: Custodian address state code.
       custodian_address_zip_code: Custodian address ZIP code.
       custodian_address_zip_ext: Custodian address ZIP+4 extension.
       contact_person_name: Contact person name.
-      contact_address_1: Contact person street address line 1.
-      contact_address_2: Contact person street address line 2.
+      contact_address_1: Contact street line 1 withheld from public rows.
+      contact_address_2: Contact street line 2 withheld from public rows.
       contact_address_city: Contact person city.
       contact_address_state: Contact person state code.
       contact_address_zip_code: Contact person ZIP code.
@@ -14604,7 +14608,7 @@ tables:
       exempt_8872_indicator: Literal IRS indicator flag (1/0, or blank on legacy notices) for claiming exemption from filing Form 8872.
       exempt_state: State in which the organization claims a qualified state/local political organization exemption.
       exempt_990_indicator: Literal IRS indicator flag (1/0, or blank on legacy notices) for claiming exemption from filing Form 990.
-      purpose: Stated purpose of the political organization.
+      purpose: Stated purpose with personal contact details and formatted Social Security numbers masked.
       material_change_date_raw: Literal material change date string before parsing.
       material_change_date: Parsed material change date; null when blank or unparsed.
       material_change_date_status: Parsed, blank, or unparsed status for material_change_date.
@@ -14662,20 +14666,20 @@ tables:
       mailing_address_state: Mailing address state code.
       mailing_address_zip_code: Mailing address ZIP code.
       mailing_address_zip_ext: Mailing address ZIP+4 extension.
-      email_address: Organization email address.
+      email_address: Reported contact email with consumer mailboxes masked. Institutional domains remain visible.
       org_formation_date_raw: Literal organization formation date string before parsing.
       org_formation_date: Parsed organization formation date; null when blank or unparsed.
       org_formation_date_status: Parsed, blank, or unparsed status for org_formation_date.
       custodian_name: Records custodian name.
-      custodian_address_1: Custodian street address line 1.
-      custodian_address_2: Custodian street address line 2.
+      custodian_address_1: Custodian street line 1 withheld from public rows.
+      custodian_address_2: Custodian street line 2 withheld from public rows.
       custodian_address_city: Custodian address city.
       custodian_address_state: Custodian address state code.
       custodian_address_zip_code: Custodian address ZIP code.
       custodian_address_zip_ext: Custodian address ZIP+4 extension.
       contact_person_name: Contact person name.
-      contact_address_1: Contact person street address line 1.
-      contact_address_2: Contact person street address line 2.
+      contact_address_1: Contact street line 1 withheld from public rows.
+      contact_address_2: Contact street line 2 withheld from public rows.
       contact_address_city: Contact person city.
       contact_address_state: Contact person state code.
       contact_address_zip_code: Contact person ZIP code.
@@ -14834,8 +14838,8 @@ tables:
       org_name: Political organization name.
       ein: Political organization Employer Identification Number.
       contributor_name: Contributor name.
-      contributor_address_1: Contributor street address line 1.
-      contributor_address_2: Contributor street address line 2.
+      contributor_address_1: Contributor street line 1 withheld from public rows.
+      contributor_address_2: Contributor street line 2 withheld from public rows.
       contributor_address_city: Contributor city.
       contributor_address_state: Contributor state code.
       contributor_address_zip_code: Contributor ZIP code.
@@ -19263,7 +19267,7 @@ tables:
       amount_basis: Declared publisher or selected-report measure basis. Alternative representations are not added.
       policy_version: Version of the named interpretation and selection rules.
       coverage_note: Explicit population, timing, attribution and financial limits of this named output.
-      total: Exact USD decimal text for the named publisher group or total.
+      total: Exact USD decimal for the official total. Missing or unparseable values remain null and unverified.
       reported_event_dates: The aggregate supplies cycle scope, not observed transaction date extrema.
       source_cycle: Selected two-year FEC cycle or completed result edition.
       reported_spender_count: Distinct supported source filer IDs; not transaction or unique-person count.

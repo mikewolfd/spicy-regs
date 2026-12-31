@@ -28,8 +28,10 @@ from typing import Any
 import pyarrow as pa
 
 from spicy_regs.parquet_layout import write_table
+from spicy_regs.sources.publication import TARGET_PARTITION_SHARD_MAX_BYTES
+from .campaign_finance_partitions import stage_record_evidence
 from .fec_agency import SCHEMAS as AGENCY_SCHEMAS, map_agency_collection
-from .fec_bulk_financial import OPERATING_EXPENSES, operating_expense
+from .fec_bulk_financial import OPERATING_EXPENSES, flag_duplicate_expenditures, operating_expense
 from .fec_bulk_selection import (
     SELECTION_SCHEMA,
     cross_source_collection_selection,
@@ -299,6 +301,8 @@ def build_repaired_fec_tables(
             namespace_evidence=ns_evidence,
         )
         build.schemas[table] = schema
+        if table == "fec_independent_expenditures":
+            materialized = list(flag_duplicate_expenditures(materialized))
         build.tables[table] = materialized
 
     # 6. Narrative TEXT rows (repaired body resolution mapping_status) + materialized filing_key
@@ -385,6 +389,8 @@ def build_repaired_fec_tables(
         for name in sorted(build.schemas):
             path = out / f"{name}.parquet"
             write_table(build.arrow_table(name), path, compression="zstd")
+            if name == "fec_record_evidence" and path.stat().st_size > TARGET_PARTITION_SHARD_MAX_BYTES:
+                path = stage_record_evidence(path, out / name, max_shard_bytes=TARGET_PARTITION_SHARD_MAX_BYTES)
             build.paths[name] = path
 
     return build
