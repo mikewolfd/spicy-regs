@@ -53728,7 +53728,7 @@
     "label": "Terms served by members of Congress",
     "summary": "When each member served, in which chamber and for which state and party. From a public list kept by volunteers, not an official one, as of September 22, 2026.",
     "grain": "One term served by one member.",
-    "technical_notes": "One row per term a legislator served, in the crosswalk's own order.",
+    "technical_notes": "One row per term a legislator served, in the crosswalk's own order. House terms carry a Census-canonical 4-character `cd_geoid` (`SSDD`, with `00` for at-large single-district states and `98` for nonvoting territories/DC; `NULL` for Senate terms or unknown districts), which joins to congressional district maps for the same Congress.",
     "coverage": "Sampled. The fork selection retains every term from the same complete September 22, 2026 UTC captures as `members`. All mapped values, parent joins and per-member term counts agree with the originals; earlier retained term identities survive. Source order defines term_index. The single party value per term does not reproduce the finer party_affiliations histories, which the crosswalk records only for terms with a mid-term party change; a member with no affiliation interval never switched. Receipts: fork-execution-2026-09-21/members-qualification/.",
     "kind": "sampled",
     "measured_on": "2026-09-22",
@@ -53775,6 +53775,11 @@
         "description": "District for this term, spelled as the publisher does; absent for a Senate term."
       },
       {
+        "column_name": "cd_geoid",
+        "column_type": "VARCHAR",
+        "description": "Census state FIPS plus House district for this term (00 at large, 98 nonvoting). NULL for Senate terms or unknown districts. Join to the district map for the same Congress."
+      },
+      {
         "column_name": "observed_at",
         "column_type": "VARCHAR",
         "description": "The parent capture's instant, carried so a term list versions with the member row it came from."
@@ -53791,6 +53796,7 @@
       "term_index"
     ],
     "later_policy_columns": [
+      "cd_geoid",
       "observed_at",
       "party_affiliations_state"
     ]

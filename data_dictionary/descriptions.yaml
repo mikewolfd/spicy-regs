@@ -5098,6 +5098,10 @@ tables:
       One term served by one member.
     technical_notes: >-
       One row per term a legislator served, in the crosswalk's own order.
+      House terms carry a Census-canonical 4-character `cd_geoid` (`SSDD`,
+      with `00` for at-large single-district states and `98` for nonvoting
+      territories/DC; `NULL` for Senate terms or unknown districts), which
+      joins to congressional district maps for the same Congress.
     columns_from: spicy_docs
 
   member_vote_terms:

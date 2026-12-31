@@ -166,7 +166,7 @@ INPUT_COLUMNS = {
     .split()),
     'member_terms': tuple(
         'bioguide_id term_index term_type term_start term_end term_state term_party term_district '
-        'observed_at party_affiliations_state'
+        'observed_at party_affiliations_state cd_geoid'
     .split()),
     'member_vote_terms': tuple(
         'vote_id member_key chamber bioguide_id vote_day term_match term_index term_start term_end congress source_sha256'.split()),

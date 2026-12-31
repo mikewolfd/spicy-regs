@@ -41,7 +41,7 @@ ACQUISITION_POLICY = DatasetPolicy(
 PROMOTED_VERSIONS = {
     "amendments": "congress-subjects/2",
     "members": "congress-subjects/3",
-    "member_terms": "congress-subjects/2",
+    "member_terms": "congress-subjects/3",
     "member_party_affiliations": "congress-subjects/3",
     "roll_call_votes": "congress-subjects/4",
     "member_votes": "congress-subjects/2",

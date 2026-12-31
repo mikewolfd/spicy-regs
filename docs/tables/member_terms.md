@@ -8,7 +8,7 @@ When each member served, in which chamber and for which state and party. From a 
 
 **One row.** One term served by one member.
 
-**Technical notes.** One row per term a legislator served, in the crosswalk's own order.
+**Technical notes.** One row per term a legislator served, in the crosswalk's own order. House terms carry a Census-canonical 4-character `cd_geoid` (`SSDD`, with `00` for at-large single-district states and `98` for nonvoting territories/DC; `NULL` for Senate terms or unknown districts), which joins to congressional district maps for the same Congress.
 
 **Coverage.** Sampled. The fork selection retains every term from the same complete September 22, 2026 UTC captures as `members`. All mapped values, parent joins and per-member term counts agree with the originals; earlier retained term identities survive. Source order defines term_index. The single party value per term does not reproduce the finer party_affiliations histories, which the crosswalk records only for terms with a mid-term party change; a member with no affiliation interval never switched. Receipts: fork-execution-2026-09-21/members-qualification/. *(measured 2026-09-22)*
 
@@ -27,5 +27,6 @@ When each member served, in which chamber and for which state and party. From a 
 | `term_state` | `VARCHAR` | State this term was served for. |
 | `term_party` | `VARCHAR` | The separate source term-level party assertion, not a dated history. |
 | `term_district` | `VARCHAR` | District for this term, spelled as the publisher does; absent for a Senate term. |
+| `cd_geoid` | `VARCHAR` | Census state FIPS plus House district for this term (00 at large, 98 nonvoting). NULL for Senate terms or unknown districts. Join to the district map for the same Congress. |
 | `observed_at` | `VARCHAR` | The parent capture's instant, carried so a term list versions with the member row it came from. |
 | `party_affiliations_state` | `VARCHAR` | Nested list state: unread, absent, null, empty or populated. |

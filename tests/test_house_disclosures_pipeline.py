@@ -148,14 +148,16 @@ def test_build_and_bounded_replay_preserve_amendments_blanks_ranges_and_refusals
     transactions = rows(tmp_path / "first", house.TRANSACTIONS)
     assert [row["owner_raw"] for row in transactions] == ["", ""]
     assert [row["filing_status_raw"] for row in transactions] == ["New", "Amended"]
-    # The Clerk's small caps decode in readable text. The indexed PDF words stay literal.
+    # The Clerk's small caps decode in readable text, details, and indexed fragment words (house-ptr-native-v5).
     pages = {page["page_locator"]: page["native_text"] for page in rows(tmp_path / "first", house.PAGES)}
     for row in transactions:
         label = f"Filing Status: {row['filing_status_raw']}"
         assert label in pages[row["page_locator"]]
         assert row["details_raw"].splitlines()[0] == label
         fragments = json.loads(row["fragments_json"])
-        assert any(word["text"] == "Fʋʎʋʐʉ" for fragment in fragments for word in fragment["words"])
+        words = [word["text"] for fragment in fragments for word in fragment["words"]]
+        assert "Filing" in words and "Status:" in words
+        assert "Fʋʎʋʐʉ" not in words
     assert [row["transaction_date"].year for row in transactions] == [2024, 2025]
     assert all((row["amount_lower_usd"], row["amount_upper_usd"]) == (1001, 15000) for row in transactions)
     report = next(row for row in rows(tmp_path / "first", house.REPORTS) if row["doc_id"] == "8220747")
@@ -797,7 +799,7 @@ def test_carried_trades_are_masked_deduplicated_and_date_qualified():
 def test_uncapped_refresh_replaces_stale_reading_and_only_emits_digests(refresh, monkeypatch):
     published = house.published_rows(refresh.read_index)
     stale = next(row for row in published[house.REPORTS] if row["doc_id"] == "20030591")
-    stale["parser_version"] = "house-ptr-native-v3"
+    stale["parser_version"] = "house-ptr-native-v4"
     monkeypatch.setattr(house, "published_rows", lambda _: published)
     index = _synthetic_index_zip(2026, [(*SCHNEIDER, "7/1/2026", "20030591"),
                                         ("Zed", "Paper", "P", "CA01", "6/1/2026", "8220747")])
@@ -809,7 +811,7 @@ def test_uncapped_refresh_replaces_stale_reading_and_only_emits_digests(refresh,
     assert clerk.asked == ["2026FD.zip", "20030591.pdf"]
     house.build(selection, run / "build", archive_root=refresh.raw, read_index=refresh.read_index)
     refreshed = rows(run / "build", house.REPORTS)
-    assert len(refreshed) == 2 and all(row["parser_version"] == "house-ptr-native-v4" for row in refreshed)
+    assert len(refreshed) == 2 and all(row["parser_version"] == "house-ptr-native-v5" for row in refreshed)
     journals = list(run.glob("*/source-evidence/*/artifact/journal.jsonl"))
     assert len(journals) == 3
     assert all("blob_member" not in path.read_text() for path in journals)
@@ -836,10 +838,76 @@ def test_mask_keeps_public_issuers_years_and_capitol_numbers(text):
 @pytest.mark.parametrize("text", [
     "Brokerage account # X00-000000", "Acct. No. 00000001", "000-000-0000",
     "Dependent Child: Fixture Child", "Minor child (Fixture Child)",
-    "529 Plan Beneficiary: Fixture Child", "UTMA for Fixture Child",
+    "529 Plan Beneficiary: Fixture Child", "529 Plan - Fixture Child",
+    "529 College Savings Plan (NY) - Beneficiary: Fixture Child",
+    "UTMA for Fixture Child",
     "UGMA FBO Fixture Child", "Custodial account beneficiary: Fixture Child",
 ])
 def test_mask_protects_brokerage_and_explicit_child_identifiers(text):
     masked = house._mask_text(text)
     assert "[redacted]" in masked
     assert "Fixture" not in masked and "0000" not in masked
+
+
+def _synthetic_ptr_pdf(rows_spec: list[tuple[str, str, str, list[str]]], *, doc_id: str = "20099901") -> bytes:
+    """Build a synthetic native House PTR PDF for verifying end-to-end v5 redaction through house_disclosures."""
+    import pymupdf
+
+    xs = (25, 55, 95, 315, 360, 420, 485, 555)
+    headers = ("ID", "Owner", "Asset", "Transaction", "Date", "Notification", "Amount", "Cap.")
+    with pymupdf.open() as document:
+        page = document.new_page(width=612, height=792)
+        page.insert_text((25, 35), f"Filing ID #{doc_id}", fontsize=9)
+        page.insert_text((25, 55), "Name: Hon. Pat Example", fontsize=9)
+        page.insert_text((25, 70), "Status: Member", fontsize=9)
+        page.insert_text((25, 85), "State/District: VA01", fontsize=9)
+        for col, label in enumerate(headers):
+            page.insert_text((xs[col], 115), label, fontsize=8)
+        y = 140
+        for row_id, owner, asset, detail_lines in rows_spec:
+            page.insert_text((xs[0], y), row_id, fontsize=7.5)
+            if owner:
+                page.insert_text((xs[1], y), owner, fontsize=7.5)
+            page.insert_text((xs[2], y), asset, fontsize=7.5)
+            page.insert_text((xs[3], y), "P", fontsize=7.5)
+            page.insert_text((xs[4], y), "05/01/2025", fontsize=7.5)
+            page.insert_text((xs[5], y), "05/05/2025", fontsize=7.5)
+            page.insert_text((xs[6], y), "$1,001 - $15,000", fontsize=7.5)
+            y += 12
+            page.insert_text((xs[2], y), "Filing Status: New", fontsize=7.5)
+            for line in detail_lines:
+                y += 12
+                page.insert_text((xs[2], y), line, fontsize=7.5)
+            y += 20
+        page.insert_text((25, y + 10), "* For the complete list of asset type abbreviations", fontsize=8)
+        page.insert_text((25, y + 35), "Digitally Signed: Hon. Pat Example , 05/06/2025", fontsize=9)
+        return document.tobytes()
+
+
+def test_v5_house_ptr_masks_529_beneficiary_and_fbo_minor_names_end_to_end(tmp_path):
+    """V3-3-B1: spicy-docs 20261231.5 masks 529 Plan / Beneficiary / FBO names across cells, pages, and fragments."""
+    pdf_bytes = _synthetic_ptr_pdf([
+        ("1", "", "529 Plan (VA) - Jane Example", ["Description: 529 Plan Beneficiary: Bobby Example"]),
+        ("2", "", "529 Plan (VA) FBO Alice Example", ["Description: 529 Plan (VA) - Vanguard Target 2035 Portfolio - Sam Example"]),
+    ])
+    index_bytes = _synthetic_index_zip(2025, [("Pat", "Example", "P", "VA01", "05/06/2025", "20099901")])
+    refresh = Refresh(tmp_path)
+    clerk = Clerk({2024: _synthetic_index_zip(2024, []), 2025: index_bytes}, {(2025, "20099901"): pdf_bytes})
+    build, summary = refresh(clerk, today=date(2025, 6, 1))
+    assert summary["rows"][house.TRANSACTIONS] == 2
+    txs = rows(build, house.TRANSACTIONS)
+    pages = rows(build, house.PAGES)
+    reports = rows(build, house.REPORTS)
+    assert reports[0]["parser_version"] == "house-ptr-native-v5"
+    # No leaked minor names anywhere in transactions, fragments, or page text.
+    serialized = json.dumps({"txs": txs, "pages": pages}, default=str)
+    for leaked in ("Jane", "Bobby", "Alice", "Sam"):
+        assert leaked not in serialized
+    assert "529 Plan (VA) - [minor redacted]" in txs[0]["asset_raw"]
+    assert "[minor redacted]" in txs[0]["details_raw"]
+    assert "529 Plan (VA) FBO [minor redacted]" in txs[1]["asset_raw"]
+    assert "Vanguard Target 2035 Portfolio" in txs[1]["details_raw"]
+    assert "[minor redacted]" in txs[1]["details_raw"]
+    # Surgical v5 masking preserves masked fragments rather than wiping them.
+    assert all(json.loads(tx["fragments_json"]) for tx in txs)
+    assert "[minor redacted]" in pages[0]["native_text"]

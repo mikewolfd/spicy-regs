@@ -465,9 +465,12 @@ _BROKER_ID = re.compile(
 # DC is an owner code only in the ownership cell. In prose it commonly names a bond issuer.
 _CHILD = re.compile(
     r"\b(?:(?:dependent|minor)[ \t]+child|"
-    r"(?:529|UTMA|UGMA|custodial)(?:[ \t]+(?:plan|account))?(?:[ \t]+(?:beneficiary|for|FBO)|(?=[ \t]*[:(])))\b"
-    r"(?:[ \t]*[:(\-][ \t]*|[ \t]+(?=[a-z]))[^\n;]+", re.I,
+    r"(?:529|UTMA|UGMA|custodial|coverdell)"
+    r"(?:[ \t]+(?:college|savings|education(?:al)?|plan|account|acct|program|tuition|trust|esa))*"
+    r"(?:[ \t]+(?:beneficiary|for|FBO)|(?=[ \t]*[:(\-–—])))\b"
+    r"(?:[ \t]*[:(\-–—][ \t]*|[ \t]+(?=[a-z]))[^\n;]+", re.I,
 )
+_TRAILING_UNREDACTED_CUE = re.compile(r"\[minor redacted\].*\b(?:f[./]?b[./]?o|for|beneficiary)\b", re.I)
 _TRADE_FIELDS = ("owner_raw", "asset_raw", "action_raw", "transaction_date_raw", "notification_date_raw",
                  "amount_raw", "filing_status_raw", "details_raw", "native_transaction_id")
 
@@ -508,10 +511,19 @@ def asset_ticker(asset_raw: str | None) -> str | None:
     return symbol
 
 
+def _mask_child_match(match: re.Match[str]) -> str:
+    # Preserve house-ptr-native-v5's surgical `[minor redacted]` spans (e.g. `529 Plan (VA) - [minor redacted]`)
+    # unless an unredacted beneficiary cue remains after the marker.
+    matched = match.group(0)
+    if "[minor redacted]" in matched and not _TRAILING_UNREDACTED_CUE.search(matched):
+        return matched
+    return "[redacted]"
+
+
 def _mask_text(text):
     if not text:
         return text
-    return _CHILD.sub("[redacted]", _BROKER_ID.sub("[redacted]", _ACCOUNT.sub("[redacted]", text)))
+    return _CHILD.sub(_mask_child_match, _BROKER_ID.sub("[redacted]", _ACCOUNT.sub("[redacted]", text)))
 
 
 def _protect_readings(tables):
@@ -523,7 +535,7 @@ def _protect_readings(tables):
         report = row["report_id"]
         identity = (report, *(row.get(k) for k in _TRADE_FIELDS))
         # Previously masked trades can look identical after their asset and details are withheld.
-        if "[redacted]" in identity:
+        if any(isinstance(value, str) and "redacted]" in value for value in identity):
             identity += (row.get("transaction_id"),)
         if identity in seen:
             continue
