@@ -127,11 +127,35 @@ def test_revisions_empty_and_absence_never_mean_deletion_or_zero(tmp_path, monke
 
 @pytest.mark.parametrize("raw,expected,status", [
     ("0", Decimal("0"), "numeric"), ("-10.25", Decimal("-10.25"), "numeric"),
-    ("", None, "blank"), ("NULL", None, "publisher_null"), ("#ERROR", None, "unparsed"),
+    ("", None, "blank"), ("NULL", None, "publisher_null"), (" null ", None, "publisher_null"),
+    ("#ERROR", None, "unparsed"),
     ("1.0000001", None, "unrepresentable"), ("1e6", None, "unparsed"),
 ])
 def test_exact_amounts_and_missing_states(raw, expected, status):
     assert module.amount_cell(raw) == (expected, status)
+
+
+def test_literal_null_sentinels_scrubbed_from_string_columns_and_kept_in_raw(tmp_path, monkeypatch):
+    readers, _, _ = captures(
+        tmp_path / "nulls",
+        [["UKR", "Ukraine", "NULL", " null ", " NULL ", "null", "2", "Obligations", "2024", " NULL ", "NULL"]],
+        monkeypatch,
+    )
+    obs_path, _ = module.build_foreign_assistance(readers, tmp_path / "out")
+    rows = pq.read_table(obs_path).to_pylist()
+    assert len(rows) == 2
+    for item in rows:
+        assert item["region_id"] is None
+        assert item["region_name"] is None
+        assert item["income_group_acronym"] is None
+        assert item["income_group_name"] is None
+        assert item["amount"] is None
+        assert item["amount_status"] == "publisher_null"
+        raw = json.loads(item["raw_cells_json"])
+        assert raw["Region ID"] == "NULL"
+        assert raw["Income Group Acronym"] == " NULL "
+    assert rows[0]["amount_raw"] == " NULL "
+    assert rows[1]["amount_raw"] == "NULL"
 
 
 def test_incomplete_unknown_dictionary_duplicate_and_equal_clock_refuse(tmp_path, monkeypatch):

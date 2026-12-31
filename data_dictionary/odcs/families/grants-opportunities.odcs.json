@@ -105,7 +105,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Publisher title with decoded XML text preserved; no second HTML decoding."
+          "description": "Publisher title with HTML entities decoded once (`&nbsp;` mapped to space); XML-decoded literal remains in `raw_fields_json`."
         },
         {
           "name": "agency_code",
@@ -200,7 +200,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Complete decoded XML Description text, including embedded markup."
+          "description": "Complete Description text with HTML entities decoded once (`&nbsp;` mapped to space), preserving embedded markup; XML-decoded literal remains in `raw_fields_json`."
         },
         {
           "name": "close_date_explanation",
@@ -665,12 +665,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "367c5210718f5f6320bc370dce4d51e3099f8b1f099df4b566a8948567659065"
+      "value": "6702670dc847c1486b3b1f62c207c570f6fb1e4fc0544f718cb4fbc39acad331"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "29dad31fe77c2f3e5621026107ec0a4470f9e9ec6f6bd4c0b6402c9fe75f1cc9"
+      "value": "da9ace332b37e7b265f3d1c07b8e79652b33124aa7db9708e604c67259c8156f"
     }
   ]
 }

@@ -1134,6 +1134,15 @@ def test_table_contract_surfaces_data_quality_and_statutory_notices() -> None:
     tri = ddk_bridge._table_contract_for_ddk(_fake_table("epa_tri_releases"))
     assert "Rows mix Pounds and Grams" in tri["description"]["limitations"]
 
+    for table_name, expected_fragment in (
+        ("treasury_statement_periods", "fiscal_year_to_date"),
+        ("cbo_revenue_detail", "Do not run `SUM(value)` across all rows"),
+        ("cbo_long_term_budget", "Do not run `SUM(value)` across all rows"),
+        ("grants_opportunity_observations", "Double-encoded HTML entities"),
+    ):
+        limits = ddk_bridge._table_contract_for_ddk(_fake_table(table_name))["description"]["limitations"]
+        assert expected_fragment in limits, table_name
+
     # Whitespace-only additions must never clobber existing prose or produce empty strings.
     assert ddk_bridge._append_section("keep", "   ") == "keep"
     assert ddk_bridge._append_section(None, "   ") == ""

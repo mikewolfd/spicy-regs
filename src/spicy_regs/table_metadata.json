@@ -27698,7 +27698,7 @@
       {
         "column_name": "raw_row_json",
         "column_type": "VARCHAR",
-        "description": "Complete literal CSV row including beneficiary demographics, risk scores, source blanks and unknown fields. CSV does not encode JSON null separately."
+        "description": "Literal CSV row omitting street-address and direct contact fields (such as `Rndrng_Prvdr_St1` and `Rndrng_Prvdr_St2`); retains beneficiary demographics, risk scores, source blanks, and unknown non-contact fields. CSV does not encode JSON null separately."
       }
     ],
     "subject": "spending",
@@ -27745,7 +27745,7 @@
       {
         "column_name": "name",
         "column_type": "VARCHAR",
-        "description": "Publisher entity/hospital/state label, or display name from literal recipient first and last name. Full name components remain in raw_row_json."
+        "description": "Publisher entity/hospital/state label, or display name from literal recipient first name, last name, and suffix when present. Other name components remain in raw_row_json."
       },
       {
         "column_name": "recipient_type",
@@ -27755,7 +27755,7 @@
       {
         "column_name": "npi",
         "column_type": "VARCHAR",
-        "description": "Literal source NPI; empty stays empty. No NPPES enrichment or matching is required."
+        "description": "Literal source NPI; blank or whitespace-only values are normalized to NULL. No NPPES enrichment or matching is required."
       },
       {
         "column_name": "state",
@@ -27880,7 +27880,7 @@
       {
         "column_name": "raw_row_json",
         "column_type": "VARCHAR",
-        "description": "All literal source fields, including unknown columns, raw amount spelling, aliases, multiple-ID flags, means, medians and original values. No correction is inferred."
+        "description": "Non-contact literal source fields omitting street-address and direct contact keys (such as `covered_recipient_profile_address_line_1`, `covered_recipient_profile_address_line_2`, `teaching_hospital_address1`, and `teaching_hospital_address2`); retains unknown non-contact columns, raw amount spelling, aliases, multiple-ID flags, means, medians, and original values."
       }
     ],
     "subject": "spending",
@@ -33931,7 +33931,7 @@
     "coverage": "Not a range. Every admitted record of each explicitly selected daily export is retained. Each refresh replaces the published snapshot with the export it selects; earlier snapshots are in earlier generations, not in this table. Snapshot membership does not establish active/open status, withdrawal, deletion or historical completeness.",
     "kind": "not_a_range",
     "measured_on": "2026-10-20",
-    "data_quality": null,
+    "data_quality": "Double-encoded HTML entities in text columns (`&amp;`, `&#39;`, `&quot;`, `&nbsp;`) are decoded in a single pass (mapping `&nbsp;` to ASCII space) without double-unescaping; exact XML-decoded literals remain in `raw_fields_json`. Same `opportunity_number` / `opportunity_id` values can appear across snapshots and versions, and `amount_unit` is NULL because the XML schema does not establish currency for every amount.",
     "columns": [
       {
         "column_name": "snapshot_date",
@@ -33961,7 +33961,7 @@
       {
         "column_name": "title",
         "column_type": "VARCHAR",
-        "description": "Publisher title with decoded XML text preserved; no second HTML decoding."
+        "description": "Publisher title with HTML entities decoded once (`&nbsp;` mapped to space); XML-decoded literal remains in `raw_fields_json`."
       },
       {
         "column_name": "agency_code",
@@ -33986,7 +33986,7 @@
       {
         "column_name": "description",
         "column_type": "VARCHAR",
-        "description": "Complete decoded XML Description text, including embedded markup."
+        "description": "Complete Description text with HTML entities decoded once (`&nbsp;` mapped to space), preserving embedded markup; XML-decoded literal remains in `raw_fields_json`."
       },
       {
         "column_name": "close_date_explanation",
@@ -46755,7 +46755,7 @@
     "coverage": "Sampled: complete declared Table 1 report issues. Supported shape requires current fiscal-year months from October through the report month, complete prior fiscal years, and a separate fiscal-year-to-date row per parent. Other layouts refuse. Table 2 cells are typed in treasury_statement_classification_cells; other statement tables are not typed here.",
     "kind": "sampled",
     "measured_on": "2026-10-20",
-    "data_quality": null,
+    "data_quality": "Do not run `SUM(...)` across all rows of `budget_receipts_usd`, `budget_outlays_usd`, or `budget_deficit_usd`: this table stacks monthly rows alongside cumulative `fiscal_year_to_date` rows and retains multiple `report_date` issues and `source_release_digest` revisions covering the same economic periods. Filter to one `report_date` / `source_release_digest` and one `period_kind` (either monthly rows or the single `fiscal_year_to_date` row per `economic_fiscal_year`) before aggregating.",
     "columns": [
       {
         "column_name": "report_date",
@@ -47249,7 +47249,7 @@
     "coverage": "Sampled. Complete published CSV vintages from the pinned US-CBO/cbo-data commit only; earlier unarchived CBO editions are excluded.",
     "kind": "sampled",
     "measured_on": "2026-11-27",
-    "data_quality": null,
+    "data_quality": "Do not run `SUM(value)` across all rows: this table stacks overlapping CBO projection vintages (`vintage`), mixes incompatible `unit` values, and includes aggregate totals (revenues, outlays, deficits, debt) alongside component and category lines (`variable`) across 30-year horizons (`date`). Filter to one `vintage`, one `unit`, and a single non-overlapping `variable` set before aggregating.",
     "columns": [
       {
         "column_name": "source_record_id",
@@ -47590,7 +47590,7 @@
     "coverage": "Sampled. Complete published CSV vintages from the pinned US-CBO/cbo-data commit only; fiscal-year and calendar-year distributions remain distinguished by `file_type`.",
     "kind": "sampled",
     "measured_on": "2026-11-27",
-    "data_quality": null,
+    "data_quality": "Do not run `SUM(value)` across all rows: this table mixes overlapping projection vintages (`vintage`), fiscal-year and calendar-year series (`file_type`, including separate `source_file` tables sharing `annual_cy`), `actual` and `projected` rows (`estimate_type`), varying `unit` scales, and summary totals alongside component/subtotal lines (`variable`). Filter to one `vintage`, `file_type`, `source_file`, `unit`, and mutually exclusive `variable` set before summing.",
     "columns": [
       {
         "column_name": "source_record_id",
@@ -49876,12 +49876,12 @@
       {
         "column_name": "income_group_acronym",
         "column_type": "VARCHAR",
-        "description": "Literal source income-group acronym, including NULL and blanks."
+        "description": "Literal source income-group acronym; literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`)."
       },
       {
         "column_name": "income_group_name",
         "column_type": "VARCHAR",
-        "description": "Literal source income-group name, including NULL and blanks."
+        "description": "Literal source income-group name; literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`)."
       },
       {
         "column_name": "fiscal_period",

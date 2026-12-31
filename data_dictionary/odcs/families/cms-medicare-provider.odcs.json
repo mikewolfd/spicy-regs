@@ -644,7 +644,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Complete literal CSV row including beneficiary demographics, risk scores, source blanks and unknown fields. CSV does not encode JSON null separately."
+          "description": "Literal CSV row omitting street-address and direct contact fields (such as `Rndrng_Prvdr_St1` and `Rndrng_Prvdr_St2`); retains beneficiary demographics, risk scores, source blanks, and unknown non-contact fields. CSV does not encode JSON null separately."
         }
       ],
       "dataGranularityDescription": "One provider in one year.",
@@ -714,12 +714,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "367c5210718f5f6320bc370dce4d51e3099f8b1f099df4b566a8948567659065"
+      "value": "6702670dc847c1486b3b1f62c207c570f6fb1e4fc0544f718cb4fbc39acad331"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "29dad31fe77c2f3e5621026107ec0a4470f9e9ec6f6bd4c0b6402c9fe75f1cc9"
+      "value": "da9ace332b37e7b265f3d1c07b8e79652b33124aa7db9708e604c67259c8156f"
     }
   ]
 }

@@ -76,7 +76,13 @@ def test_pipeline_and_ordinary_query_preserve_source(tmp_path, monkeypatch):
     assert metadata["metadataStatus"] == metadata["sourceStatus"] == "documented"
     assert metadata["recordIdentity"]["columns"] == ["observation_id"]
     rows = pq.read_table(tmp_path / "result" / "generation" / module.OUTPUT).to_pylist()
-    assert [json.loads(r["raw_row_json"]) for r in rows] == F["rows"]
+    expected_raw = [module.scrub_cms_raw_row(r) for r in F["rows"]]
+    assert [json.loads(r["raw_row_json"]) for r in rows] == expected_raw
+    for r in rows:
+        parsed = json.loads(r["raw_row_json"])
+        assert "Rndrng_Prvdr_St1" not in parsed
+        assert "Rndrng_Prvdr_St2" not in parsed
+        assert parsed["Rndrng_Prvdr_City"] and parsed["Rndrng_Prvdr_State_Abrvtn"] and parsed["Rndrng_Prvdr_Zip5"]
     assert rows[0]["medicare_payment_usd"] == Decimal("35325.46")
     assert rows[0]["beneficiaries"] == 328 and rows[0]["services"] == 399
     monkeypatch.setattr(mcp_server, "DATA_DIR", tmp_path / "result" / "generation")
@@ -100,8 +106,39 @@ def test_suppression_blank_null_and_revision():
     statuses = json.loads(r["value_statuses_json"])
     assert statuses["beneficiaries"] == "null" and statuses["services"] == "blank"
     assert statuses["drug_services"] == "suppressed_lt11" and statuses["medical_services"] == "counter_suppressed"
-    assert json.loads(r["raw_row_json"]) == raw
+    assert json.loads(r["raw_row_json"]) == module.scrub_cms_raw_row(raw)
+    assert "Rndrng_Prvdr_St1" not in json.loads(r["raw_row_json"])
+    assert "Rndrng_Prvdr_St2" not in json.loads(r["raw_row_json"])
     assert module.observation(record, year=2024, selection_digest="b")["observation_id"] != r["observation_id"]
+
+
+def test_raw_row_json_scrubs_street_addresses_and_contact_fields():
+    raw = deepcopy(F["rows"][0])
+    raw.update(
+        {
+            "Rndrng_Prvdr_St1": "123 Private Ln",
+            "Rndrng_Prvdr_St2": "Apt 4B",
+            "Provider_Email": "doc@example.org",
+            "Contact_Phone_Num": "555-0100",
+            "Office_Fax": "555-0101",
+            "Residential_Address_1": "999 Home Rd",
+        }
+    )
+    r = module.observation({"raw": raw, "selection": {}, "source_locator": {}}, year=2024, selection_digest="a")
+    parsed = json.loads(r["raw_row_json"])
+    for forbidden in (
+        "Rndrng_Prvdr_St1",
+        "Rndrng_Prvdr_St2",
+        "Provider_Email",
+        "Contact_Phone_Num",
+        "Office_Fax",
+        "Residential_Address_1",
+    ):
+        assert forbidden not in parsed
+    assert parsed["Rndrng_NPI"] == raw["Rndrng_NPI"]
+    assert parsed["Rndrng_Prvdr_City"] == raw["Rndrng_Prvdr_City"]
+    assert parsed["Rndrng_Prvdr_State_Abrvtn"] == raw["Rndrng_Prvdr_State_Abrvtn"]
+    assert parsed["Tot_Mdcr_Pymt_Amt"] == raw["Tot_Mdcr_Pymt_Amt"]
 
 
 @pytest.mark.parametrize("change", ["duplicate", "short", "year", "marker", "measure", "missing-column", "hash"])

@@ -12,6 +12,8 @@ Grants the federal government is offering or plans to offer, from Grants.gov, wi
 
 **Coverage.** Not a range. Every admitted record of each explicitly selected daily export is retained. Each refresh replaces the published snapshot with the export it selects; earlier snapshots are in earlier generations, not in this table. Snapshot membership does not establish active/open status, withdrawal, deletion or historical completeness. *(measured 2026-10-20)*
 
+**Data quality.** Double-encoded HTML entities in text columns (`&amp;`, `&#39;`, `&quot;`, `&nbsp;`) are decoded in a single pass (mapping `&nbsp;` to ASCII space) without double-unescaping; exact XML-decoded literals remain in `raw_fields_json`. Same `opportunity_number` / `opportunity_id` values can appear across snapshots and versions, and `amount_unit` is NULL because the XML schema does not establish currency for every amount.
+
 - **Parquet file:** `grants_opportunity_observations.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
 - **Publication status:** Not established by this schema page or its measurement date.
@@ -24,12 +26,12 @@ Grants the federal government is offering or plans to offer, from Grants.gov, wi
 | `opportunity_id` | `VARCHAR` | Literal Grants.gov OpportunityID, including leading zeros. |
 | `version` | `VARCHAR` | Literal publisher Version such as Synopsis 2 or Forecast 1; absent and empty stay distinct. |
 | `opportunity_number` | `VARCHAR` | Publisher opportunity number; separate from OpportunityID. |
-| `title` | `VARCHAR` | Publisher title with decoded XML text preserved; no second HTML decoding. |
+| `title` | `VARCHAR` | Publisher title with HTML entities decoded once (`&nbsp;` mapped to space); XML-decoded literal remains in `raw_fields_json`. |
 | `agency_code` | `VARCHAR` | Literal publisher agency code; no inferred cross-agency join. |
 | `agency_name` | `VARCHAR` | Literal publisher agency name. |
 | `opportunity_category` | `VARCHAR` | Literal publisher opportunity category code. |
 | `eligibility_text` | `VARCHAR` | Full AdditionalInformationOnEligibility text; retained even when an eligibility code says unrestricted. |
-| `description` | `VARCHAR` | Complete decoded XML Description text, including embedded markup. |
+| `description` | `VARCHAR` | Complete Description text with HTML entities decoded once (`&nbsp;` mapped to space), preserving embedded markup; XML-decoded literal remains in `raw_fields_json`. |
 | `close_date_explanation` | `VARCHAR` | Literal synopsis deadline explanation, including non-date conditions. |
 | `estimated_synopsis_close_date_explanation` | `VARCHAR` | Literal forecast deadline explanation; not an actual synopsis deadline. |
 | `cost_sharing_or_matching_requirement` | `VARCHAR` | Literal publisher cost-sharing or matching field. |

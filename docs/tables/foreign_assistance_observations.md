@@ -25,8 +25,8 @@ How much foreign aid the United States reported for each country, region or worl
 | `recipient_scope` | `VARCHAR` | country_or_area, regional for names ending in Region, or global for World. The geographic grouping column is separate. |
 | `region_id` | `VARCHAR` | Literal publisher grouping identifier; not the recipient identity. |
 | `region_name` | `VARCHAR` | Literal geographic grouping name. World here does not make the recipient a global program. |
-| `income_group_acronym` | `VARCHAR` | Literal source income-group acronym, including NULL and blanks. |
-| `income_group_name` | `VARCHAR` | Literal source income-group name, including NULL and blanks. |
+| `income_group_acronym` | `VARCHAR` | Literal source income-group acronym; literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`). |
+| `income_group_name` | `VARCHAR` | Literal source income-group name; literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`). |
 | `fiscal_period` | `VARCHAR` | Literal fiscal-year label; 1976tq remains a separate transition quarter. |
 | `period_start` | `DATE` | Inclusive period start under the dictionary fiscal calendar, including the pre-1977 calendar. |
 | `period_end` | `DATE` | Inclusive period end under the dictionary fiscal calendar. |

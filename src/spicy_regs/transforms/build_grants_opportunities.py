@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import json
 import re
 from datetime import date
@@ -76,6 +77,13 @@ SCHEMA = pa.schema(
 
 def _json(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def _unescape_text(value: str | None) -> str | None:
+    """Decode HTML entities once (mapping NBSP to ASCII space); preserve None and avoid double-unescaping."""
+    if value is None:
+        return None
+    return html.unescape(value).replace("\xa0", " ")
 
 
 def _date(raw):
@@ -156,7 +164,7 @@ def _rows(readers):
                 "notice_type": kind,
                 "opportunity_id": opportunity_id,
                 "version": record["version"],
-                **{key: one(field) for key, field in TEXT_FIELDS.items()},
+                **{key: _unescape_text(one(field)) for key, field in TEXT_FIELDS.items()},
                 **{key: _json(fields.get(field, [])) for key, field in LIST_FIELDS.items()},
                 "eligibility_labels_json": _json(
                     [REFERENCE["eligibilities"].get(code) for code in fields.get("EligibleApplicants", [])]

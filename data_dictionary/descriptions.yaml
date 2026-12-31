@@ -1651,7 +1651,7 @@ tables:
       registration_expiration_date: "Date the current registration expires (ISO 8601 string)."
       exclusion_status_flag: "Whether the entity has an active exclusion/debarment record (`Y`/`N`)."
       purpose_of_registration_desc: "Purpose-of-registration description (e.g. `Federal Assistance Awards`, `All Awards`)."
-      entity_url: "Entity's self-reported website URL (`coreData.entityInformation.entityURL`). Often null."
+      entity_url: "Entity's self-reported website URL (`coreData.entityInformation.entityURL`). Often null. `mailto:` links, email addresses, and URLs with `@` userinfo are normalized to NULL."
   lobbying_filings:
     identity_columns: [filing_uuid]
     label: "Lobbying disclosure filings"
@@ -13311,6 +13311,12 @@ tables:
       Grain: One report issue, source release and economic monthly or
       fiscal-year-to-date period.
     coverage: 'Sampled: complete declared Table 1 report issues. Supported shape requires current fiscal-year months from October through the report month, complete prior fiscal years, and a separate fiscal-year-to-date row per parent. Other layouts refuse. Table 2 cells are typed in treasury_statement_classification_cells; other statement tables are not typed here.'
+    data_quality: >-
+      Do not run `SUM(...)` across all rows of `budget_receipts_usd`, `budget_outlays_usd`, or `budget_deficit_usd`:
+      this table stacks monthly rows alongside cumulative `fiscal_year_to_date` rows and retains multiple
+      `report_date` issues and `source_release_digest` revisions covering the same economic periods. Filter to one
+      `report_date` / `source_release_digest` and one `period_kind` (either monthly rows or the single
+      `fiscal_year_to_date` row per `economic_fiscal_year`) before aggregating.
     measured_on: '2026-10-20'
     grain: >-
       One month or fiscal-year period in one monthly statement.
@@ -13707,7 +13713,7 @@ tables:
       source_selection_digest: "Digest of the complete selected source identity and CSV capture; not an admitted source-release pin."
       source_selection_json: "Exact CMS series, release date, modification, versioned distribution and metadata pins."
       source_locator_json: "Original CSV URL, SHA-256, observation timestamp, zero-based ordinal, CSV record and physical line end."
-      raw_row_json: "Complete literal CSV row including beneficiary demographics, risk scores, source blanks and unknown fields. CSV does not encode JSON null separately."
+      raw_row_json: "Literal CSV row omitting street-address and direct contact fields (such as `Rndrng_Prvdr_St1` and `Rndrng_Prvdr_St2`); retains beneficiary demographics, risk scores, source blanks, and unknown non-contact fields. CSV does not encode JSON null separately."
       npi: "Literal Rndrng_NPI from the selected CMS provider row. No external directory match required."
       last_or_organization_name: "Literal Rndrng_Prvdr_Last_Org_Name from the selected CMS provider row. No external directory match required."
       first_name: "Literal Rndrng_Prvdr_First_Name from the selected CMS provider row. No external directory match required."
@@ -13759,6 +13765,11 @@ tables:
       refresh replaces the published snapshot with the export it selects; earlier snapshots are in earlier
       generations, not in this table. Snapshot membership does not establish active/open status, withdrawal,
       deletion or historical completeness.
+    data_quality: >-
+      Double-encoded HTML entities in text columns (`&amp;`, `&#39;`, `&quot;`, `&nbsp;`) are decoded in a single
+      pass (mapping `&nbsp;` to ASCII space) without double-unescaping; exact XML-decoded literals remain in
+      `raw_fields_json`. Same `opportunity_number` / `opportunity_id` values can appear across snapshots and
+      versions, and `amount_unit` is NULL because the XML schema does not establish currency for every amount.
     measured_on: '2026-10-20'
     grain: >-
       One grant notice or forecast.
@@ -13769,13 +13780,13 @@ tables:
       opportunity_id: Literal Grants.gov OpportunityID, including leading zeros.
       version: Literal publisher Version such as Synopsis 2 or Forecast 1; absent and empty stay distinct.
       opportunity_number: Publisher opportunity number; separate from OpportunityID.
-      title: Publisher title with decoded XML text preserved; no second HTML decoding.
+      title: Publisher title with HTML entities decoded once (`&nbsp;` mapped to space); XML-decoded literal remains in `raw_fields_json`.
       agency_code: Literal publisher agency code; no inferred cross-agency join.
       agency_name: Literal publisher agency name.
       opportunity_category: Literal publisher opportunity category code.
       eligibility_text: Full AdditionalInformationOnEligibility text; retained even when an eligibility code says
         unrestricted.
-      description: Complete decoded XML Description text, including embedded markup.
+      description: Complete Description text with HTML entities decoded once (`&nbsp;` mapped to space), preserving embedded markup; XML-decoded literal remains in `raw_fields_json`.
       close_date_explanation: Literal synopsis deadline explanation, including non-date conditions.
       estimated_synopsis_close_date_explanation: Literal forecast deadline explanation; not an actual synopsis deadline.
       cost_sharing_or_matching_requirement: Literal publisher cost-sharing or matching field.
@@ -17861,8 +17872,8 @@ tables:
       recipient_scope: country_or_area, regional for names ending in Region, or global for World. The geographic grouping column is separate.
       region_id: Literal publisher grouping identifier; not the recipient identity.
       region_name: Literal geographic grouping name. World here does not make the recipient a global program.
-      income_group_acronym: Literal source income-group acronym, including NULL and blanks.
-      income_group_name: Literal source income-group name, including NULL and blanks.
+      income_group_acronym: Literal source income-group acronym; literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`).
+      income_group_name: Literal source income-group name; literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`).
       fiscal_period: Literal fiscal-year label; 1976tq remains a separate transition quarter.
       period_start: Inclusive period start under the dictionary fiscal calendar, including the pre-1977 calendar.
       period_end: Inclusive period end under the dictionary fiscal calendar.
@@ -18581,12 +18592,12 @@ tables:
         adding amounts.
       native_id: Literal entity/profile/CCN identifier, or JSON tuple of publisher country/state/category/recipient
         type. Not an NPI identity merge.
-      name: Publisher entity/hospital/state label, or display name from literal recipient first and last name. Full
-        name components remain in raw_row_json.
+      name: Publisher entity/hospital/state label, or display name from literal recipient first name, last name, and
+        suffix when present. Other name components remain in raw_row_json.
       recipient_type: Literal profile classification for recipients, including combined Physician/Non-Physician Practitioner
         profiles; literal payment-recipient type for state/national rows. Combined profiles are not split or wholly
         reassigned to either payment-recipient type.
-      npi: Literal source NPI; empty stays empty. No NPPES enrichment or matching is required.
+      npi: Literal source NPI; blank or whitespace-only values are normalized to NULL. No NPPES enrichment or matching is required.
       state: Literal source state code, including empty country-level state codes. See state_basis before comparison.
       country_code: Literal country code where the source summary supplies one; not inferred from addresses.
       country_name: Literal country name when supplied by the source summary; not inferred when unavailable.
@@ -18624,8 +18635,10 @@ tables:
       source_catalog_sha256: SHA-256 of the retained original catalog used to select this publication.
       source_locator_json: Original request URL, SHA-256, capture time, native record_number and ordinal, plus JSON
         pointer or CSV byte range/source_format.
-      raw_row_json: All literal source fields, including unknown columns, raw amount spelling, aliases, multiple-ID
-        flags, means, medians and original values. No correction is inferred.
+      raw_row_json: Non-contact literal source fields omitting street-address and direct contact keys (such as
+        `covered_recipient_profile_address_line_1`, `covered_recipient_profile_address_line_2`,
+        `teaching_hospital_address1`, and `teaching_hospital_address2`); retains unknown non-contact columns, raw
+        amount spelling, aliases, multiple-ID flags, means, medians, and original values.
 
   hospital_cost_reports:
     label: "Hospital cost reports"
@@ -19542,6 +19555,11 @@ tables:
       projections as shares of GDP (`long_term_budget`, Pub 51119). Grain:
       One variable observation in one fiscal year and vintage.
     coverage: Sampled. Complete published CSV vintages from the pinned US-CBO/cbo-data commit only; earlier unarchived CBO editions are excluded.
+    data_quality: >-
+      Do not run `SUM(value)` across all rows: this table stacks overlapping CBO projection vintages (`vintage`),
+      mixes incompatible `unit` values, and includes aggregate totals (revenues, outlays, deficits, debt) alongside
+      component and category lines (`variable`) across 30-year horizons (`date`). Filter to one `vintage`, one
+      `unit`, and a single non-overlapping `variable` set before aggregating.
     measured_on: '2026-11-27'
     grain: >-
       One measure for one fiscal year, from one projection.
@@ -19657,6 +19675,12 @@ tables:
       (`revenue_detail`, Pub 51138). Grain: One revenue observation per
       source file and row position.
     coverage: Sampled. Complete published CSV vintages from the pinned US-CBO/cbo-data commit only; fiscal-year and calendar-year distributions remain distinguished by `file_type`.
+    data_quality: >-
+      Do not run `SUM(value)` across all rows: this table mixes overlapping projection vintages (`vintage`),
+      fiscal-year and calendar-year series (`file_type`, including separate `source_file` tables sharing
+      `annual_cy`), `actual` and `projected` rows (`estimate_type`), varying `unit` scales, and summary totals
+      alongside component/subtotal lines (`variable`). Filter to one `vintage`, `file_type`, `source_file`, `unit`,
+      and mutually exclusive `variable` set before summing.
     measured_on: '2026-11-27'
     grain: >-
       One measure for one year, from one projection.

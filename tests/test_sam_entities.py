@@ -458,3 +458,102 @@ def test_rollup_build_honours_explicit_range(monkeypatch, tmp_path):
     pipeline = rollup.SamEntitiesRollup()
     pipeline.build(tmp_path)
     assert captured == {"mode": "partition", "since_year": 2000, "until_year": 2026, "max_records": None, "evidence": None}
+
+
+@pytest.mark.parametrize(
+    ("raw_url", "expected"),
+    [
+        ("https://www.acme.com", "https://www.acme.com"),
+        ("http://acme.gov/about", "http://acme.gov/about"),
+        ("www.lawimperial.com", "www.lawimperial.com"),
+        ("https://www.youtube.com/@acme", "https://www.youtube.com/@acme"),
+        ("mailto:contact@example.com", None),
+        ("MAILTO:USER@EXAMPLE.ORG", None),
+        ("alice@example.com", None),
+        ("  bob.smith@agency.gov  ", None),
+        ("https://user@example.com", None),
+        ("https://user:pass@example.com/login", None),
+        ("https://example.com/?email=info@example.com", None),
+        ("www.info@example.com", None),
+        ("", None),
+        ("   ", None),
+        (None, None),
+    ],
+)
+def test_clean_entity_url_scrubs_emails_and_keeps_valid_urls(raw_url, expected):
+    from spicy_regs.transforms.build_sam_entities import clean_entity_url
+
+    assert clean_entity_url(raw_url) == expected
+    shaped = _shape(
+        {
+            "entityRegistration": {"ueiSAM": "TXBDHEGXWKD6"},
+            "coreData": {"entityInformation": {"entityURL": raw_url}},
+        }
+    )
+    assert shaped["entity_url"] == expected
+
+
+def test_build_sam_entities_merge_scrubs_prior_entity_url_emails(tmp_path, monkeypatch):
+    import pyarrow.parquet as pq
+    from spicy_docs.sources import sam_extract
+
+    from spicy_regs.transforms.build_sam_entities import build_sam_entities
+
+    class Extract:
+        superseded: list[dict] = []
+        abandoned: list[dict] = []
+
+        def __init__(self, **kwargs):
+            pass
+
+        def records(self):
+            yield _registration("FRESH0000001", "2026-03-01")
+
+    monkeypatch.setattr(sam_extract, "SamBulkExtract", Extract)
+    monkeypatch.setenv("SAM_API_KEY", "sam-test-key")
+    prior_rows = [
+        {
+            **{c: None for c in COLUMNS},
+            "uei": uei,
+            "registration_date": "2020-01-01",
+            "entity_url": url,
+        }
+        for uei, url in (
+            ("EMAIL0000001", "contact@example.com"),
+            ("MAILTO000001", "mailto:ops@example.org"),
+            ("USERINFO0001", "https://user@example.com"),
+            ("VALID0000001", "https://www.acme.com"),
+            ("HANDLE000001", "https://www.youtube.com/@acme"),
+        )
+    ]
+    import pyarrow as pa
+
+    pq.write_table(
+        pa.Table.from_pylist(prior_rows, schema=pa.schema([(c, pa.string()) for c in COLUMNS])),
+        tmp_path / "_sam_prior.parquet",
+    )
+    out = build_sam_entities(tmp_path, since_year=2026, until_year=2026, max_records=None)
+    got = {row["uei"]: row["entity_url"] for row in pq.read_table(out).to_pylist()}
+    assert got["EMAIL0000001"] is None
+    assert got["MAILTO000001"] is None
+    assert got["USERINFO0001"] is None
+    assert got["VALID0000001"] == "https://www.acme.com"
+    assert got["HANDLE000001"] == "https://www.youtube.com/@acme"
+
+
+def test_sam_public_v2_parse_record_line_scrubs_entity_url_emails():
+    from spicy_regs.transforms.sam_public_v2 import _COL_ENTITY_URL, _COL_EXTRACT_CODE, _COL_UEI, _MIN_COLUMNS, _parse_record_line
+
+    def make_line(entity_url: str) -> str:
+        fields = [""] * _MIN_COLUMNS
+        fields[_COL_UEI] = "PUBV2TEST001"
+        fields[_COL_EXTRACT_CODE] = "A"
+        fields[_COL_ENTITY_URL] = entity_url
+        return "|".join(fields) + "|!end"
+
+    entity_email, _ = _parse_record_line(make_line("contact@example.org"), expected_columns=None)
+    assert entity_email["coreData"]["entityInformation"]["entityURL"] is None
+    entity_mailto, _ = _parse_record_line(make_line("mailto:contact@example.org"), expected_columns=None)
+    assert entity_mailto["coreData"]["entityInformation"]["entityURL"] is None
+    entity_valid, _ = _parse_record_line(make_line("https://www.acme.org"), expected_columns=None)
+    assert entity_valid["coreData"]["entityInformation"]["entityURL"] == "https://www.acme.org"

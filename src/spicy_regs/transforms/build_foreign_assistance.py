@@ -58,11 +58,20 @@ def period_dates(value):
     )
 
 
+def _scrub_null_sentinel(value: str | None) -> str | None:
+    """Normalize literal ``NULL`` sentinel strings (case-insensitive, trimmed) to ``None``."""
+    if value is None:
+        return None
+    if value.strip().upper() == "NULL":
+        return None
+    return value
+
+
 def amount_cell(raw):
     """Preserve blanks, literal NULL, errors and exact signed dollars independently."""
     if raw == "":
         return None, "blank"
-    if raw == "NULL":
+    if raw.strip().upper() == "NULL":
         return None, "publisher_null"
     if not re.fullmatch(r"[+-]?[0-9]+(?:\.[0-9]+)?", raw):
         return None, "unparsed"
@@ -133,12 +142,16 @@ def _rows(readers, snapshots):
             for basis in ("current", "constant"):
                 amount, status = amount_cell(raw[basis + "_amount"])
                 yield {
-                    "snapshot_id": sid, "recipient_code": raw["Country Code"], "recipient_name": name,
-                    "recipient_scope": recipient_scope, "region_id": raw["Region ID"],
-                    "region_name": raw["Region Name"], "income_group_acronym": raw["Income Group Acronym"],
-                    "income_group_name": raw["Income Group Name"], "fiscal_period": raw["Fiscal Year"],
-                    "period_start": start, "period_end": end, "measure_id": raw["Transaction Type ID"],
-                    "measure": raw["Transaction Type Name"], "dollar_basis": basis, "amount": amount,
+                    "snapshot_id": sid, "recipient_code": _scrub_null_sentinel(raw["Country Code"]),
+                    "recipient_name": _scrub_null_sentinel(name),
+                    "recipient_scope": recipient_scope, "region_id": _scrub_null_sentinel(raw["Region ID"]),
+                    "region_name": _scrub_null_sentinel(raw["Region Name"]),
+                    "income_group_acronym": _scrub_null_sentinel(raw["Income Group Acronym"]),
+                    "income_group_name": _scrub_null_sentinel(raw["Income Group Name"]),
+                    "fiscal_period": raw["Fiscal Year"],
+                    "period_start": start, "period_end": end,
+                    "measure_id": _scrub_null_sentinel(raw["Transaction Type ID"]),
+                    "measure": _scrub_null_sentinel(raw["Transaction Type Name"]), "dollar_basis": basis, "amount": amount,
                     "amount_raw": raw[basis + "_amount"], "amount_status": status, "unit": "USD",
                     # Neither the fixed 11-column summary CSV nor the reviewed 2026-07-01 dictionary
                     # states a constant-dollar base year; leave NULL rather than fabricating one.

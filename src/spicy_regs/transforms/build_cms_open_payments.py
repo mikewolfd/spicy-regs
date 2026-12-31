@@ -10,6 +10,7 @@ from pathlib import Path
 import pyarrow as pa
 
 from spicy_regs.parquet_rows import write_rows
+from spicy_regs.transforms.build_cms_provider import scrub_cms_raw_row
 
 TABLE = "cms_open_payments_summaries"
 SCHEMA = pa.schema(
@@ -85,6 +86,26 @@ def measure(raw, *, count=False):
     return value, "reported"
 
 
+def _clean_npi(value: object) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+def _format_recipient_name(raw) -> str:
+    parts = [
+        str(raw[k]).strip()
+        for k in (
+            "covered_recipient_profile_first_name",
+            "covered_recipient_profile_last_name",
+            "covered_recipient_profile_suffix",
+        )
+        if raw.get(k) is not None and str(raw[k]).strip()
+    ]
+    return " ".join(parts)
+
+
 def observation(item):
     raw, selected, locator = item["raw"], item["selection"], item["source_locator"]
     level = selected["aggregation_level"]
@@ -99,7 +120,7 @@ def observation(item):
         source_download_url=selected["download_url"],
         source_catalog_sha256=selected["catalog_sha256"],
         source_locator_json=json_value(locator),
-        raw_row_json=json_value(raw),
+        raw_row_json=json_value(scrub_cms_raw_row(raw)),
         payment_category="separate_columns",
     )
     values = {}
@@ -124,13 +145,9 @@ def observation(item):
         if level == "recipients":
             result.update(
                 native_id=raw["covered_recipient_profile_id"],
-                name=" ".join(
-                    raw[k]
-                    for k in ("covered_recipient_profile_first_name", "covered_recipient_profile_last_name")
-                    if raw[k]
-                ),
+                name=_format_recipient_name(raw),
                 recipient_type=raw["covered_recipient_profile_type"],
-                npi=raw["covered_recipient_npi"],
+                npi=_clean_npi(raw["covered_recipient_npi"]),
                 state=raw["covered_recipient_profile_state"],
                 country_name=raw["covered_recipient_profile_country_name"],
                 state_basis="recipient_profile_address",

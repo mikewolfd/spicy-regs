@@ -2,8 +2,10 @@
 
 import hashlib
 import re
+from collections.abc import Mapping
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import pyarrow as pa
 
@@ -67,6 +69,34 @@ SCHEMA = pa.schema(
 )
 
 
+_REDACTED_RAW_KEY_EXACT = frozenset(
+    {
+        "rndrng_prvdr_st1",
+        "rndrng_prvdr_st2",
+        "recipient_primary_business_street_address_line1",
+        "recipient_primary_business_street_address_line2",
+        "covered_recipient_profile_address_line_1",
+        "covered_recipient_profile_address_line_2",
+        "teaching_hospital_address1",
+        "teaching_hospital_address2",
+    }
+)
+_REDACTED_RAW_KEY_PATTERN = re.compile(
+    r"(?:^|_)(?:st[12]|street(?:_?address)?|address(?:_?line)?(?:_?[0-9]+)?|addr(?:_?[0-9]+)?|"
+    r"res(?:idential)?_?addr(?:ess)?|e_?mail|phone|telephone|fax|mobile|cell)(?:_?[0-9]+)?(?:$|_)"
+)
+
+
+def scrub_cms_raw_row(raw: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a copy of a raw CMS row omitting street-address and direct contact fields."""
+    return {
+        key: value
+        for key, value in raw.items()
+        if (norm := re.sub(r"[^a-z0-9]+", "_", key.strip().lower()).strip("_")) not in _REDACTED_RAW_KEY_EXACT
+        and _REDACTED_RAW_KEY_PATTERN.search(norm) is None
+    }
+
+
 def required_fields():
     return {*CONTEXT.values(), *MEASURES.values(), "Drug_Sprsn_Ind", "Med_Sprsn_Ind"}
 
@@ -111,7 +141,7 @@ def observation(record, *, year, selection_digest):
         "source_selection_digest": selection_digest,
         "source_selection_json": json_value(record["selection"]),
         "source_locator_json": json_value(record["source_locator"]),
-        "raw_row_json": json_value(raw),
+        "raw_row_json": json_value(scrub_cms_raw_row(raw)),
     }
 
 
