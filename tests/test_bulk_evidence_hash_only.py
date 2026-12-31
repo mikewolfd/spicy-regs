@@ -32,7 +32,7 @@ from spicy_regs.source_evidence import (
 from spicy_regs.sources import publication
 from spicy_regs.sources.disk_store import DiskStore
 
-pytestmark = pytest.mark.usefixtures("ample_disk_space")
+pytestmark = pytest.mark.usefixtures("ample_disk_space", "cleared_synthetic_bodies")
 
 
 def test_default_evidence_policy_boundary_at_50_mib():
@@ -323,26 +323,17 @@ def test_for_bulk_archive_refusal_override_and_publication_r2_barrier(tmp_path, 
         )
     assert not any("source-evidence/blobs/" in k for k in store.objects)
 
-    # 5. Explicit allow_large_evidence_blobs=True passes BOTH publish_evidence and publish_generation!
-    publication.publish_evidence(
-        store,
-        "test",
-        ev_full.artifact_dir,
-        ev_artifact,
-        archive_root=raw_root,
-        allow_large_evidence_blobs=True,
-    )
-    assert any(k.startswith("source-evidence/blobs/sha256/") for k in store.objects)
-    store2 = DiskStore(tmp_path / "r2-allowed", bucket="test")
-    publication.publish_generation(
-        gen_dir,
-        client=store2,
-        bucket="test",
-        prior_index=publication.empty_index(),
-        evidence_directories=(ev_full.artifact_dir,),
-        allow_large_evidence_blobs=True,
-    )
-    assert any(k.startswith("source-evidence/blobs/sha256/") for k in store2.objects)
+    # A size exception grants no privacy clearance for an IRS archive.
+    with pytest.raises(publication.PublicationError, match="clearance"):
+        publication.publish_evidence(
+            store, "test", ev_full.artifact_dir, ev_artifact, archive_root=raw_root, allow_large_evidence_blobs=True,
+        )
+    with pytest.raises(publication.PublicationError, match="clearance"):
+        publication.publish_generation(
+            gen_dir, client=store, bucket="test", prior_index=publication.empty_index(),
+            evidence_directories=(ev_full.artifact_dir,), allow_large_evidence_blobs=True,
+        )
+    assert not store.objects
 
 
 def test_local_publication_cli_enforces_bulk_blob_limit_override_and_corrupt_evidence_guards(tmp_path, monkeypatch):

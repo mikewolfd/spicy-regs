@@ -112,7 +112,7 @@ def _build_local_gen(
             pq.write_table(tbl, p)
             files.append(p)
         expected_keys.append(f"{tname}.parquet")
-    ev = CaptureEvidence(tmp_path / f"{name}-ev", family)
+    ev = CaptureEvidence(tmp_path / f"{name}-ev", family, policy="hash_only")
     ev.retain_bytes(f"raw-{name}".encode(), stage="fixture-original", raw_source=True)
     gen_dir = tmp_path / f"{name}-gen"
     build_generation(

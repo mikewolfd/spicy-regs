@@ -1299,3 +1299,25 @@ def test_a_join_for_some_rows_publishes_its_condition_under_its_own_id(tmp_path)
     # A table without the condition's column gets no link, because it would run on every row.
     assert ddk_bridge._extract_ddk_relationships(
         [table("profiles", ["entity_id"]), table("committees", ["committee_id"])], joins_path=joins) == ()
+
+
+def test_private_page_replay_on_missing_legacy_blob_scrubs_abstract(tmp_path, monkeypatch):
+    import io
+    import httpx
+
+    from spicy_regs.source_catalog import hosted_receipts
+    from spicy_regs.transforms import federal_register_layer1 as layer1
+
+    record = document(abstract="\x00fixture+abstract@gmx.net office@agency.gov")
+    raw, sha = _page_blob([record])
+
+    class PrivateArchive:
+        def get_object(self, *, Bucket, Key):
+            assert Bucket == hosted_receipts.BUCKET
+            assert Key == hosted_receipts._blob_key(sha.removeprefix("sha256:"))
+            return {"Body": io.BytesIO(raw)}
+
+    monkeypatch.setattr(hosted_receipts, "hosted_connection", lambda: (PrivateArchive(), hosted_receipts.BUCKET))
+    with httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(404))) as client:
+        assert layer1._fetch_r2_blob_http(client, "https://example.invalid", sha, max_bytes=len(raw)) == raw
+    assert layer1.normalized_document(record, sha, "0")["abstract"] == "[redacted] office@agency.gov"

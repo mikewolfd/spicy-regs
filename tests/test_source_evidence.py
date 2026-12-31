@@ -973,3 +973,6 @@ def test_non_pdf_2xx_error_body_at_pdf_locator_is_marked_refused_while_preservin
         assert body in bodies(evidence)
     artifact = evidence.seal(outcome="build-complete")
     assert verify_evidence(evidence.artifact_dir, expected_pin=artifact.pin).pin == artifact.pin
+
+
+pytestmark = pytest.mark.usefixtures("cleared_synthetic_bodies")

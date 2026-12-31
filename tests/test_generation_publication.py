@@ -1391,3 +1391,6 @@ def test_evidence_readback_handles_empty_blob_and_disk_store_multipart(tmp_path,
         ("bytes=256-299", etag),
     ]
     assert disk.objects[large_key].read_bytes() == large_body
+
+
+pytestmark = pytest.mark.usefixtures("cleared_synthetic_bodies")

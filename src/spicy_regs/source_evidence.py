@@ -179,6 +179,8 @@ _LOCAL_ARCHIVE_META_KEYS = frozenset(
         "native_id",
         "covered_period",
         "source_version",
+        "last_modified",
+        "version_id",
         "name",
         "original_location",
         "source_family",
@@ -255,7 +257,7 @@ class _RetainedBlobSource:
 
 
 @contextmanager
-def acquisition_evidence(family: str, *, output_dir: Path | None = None):
+def acquisition_evidence(family: str, *, output_dir: Path | None = None, policy: str = "full"):
     """Finish an acquisition's durable receipt even when its reader fails.
 
     Standalone readers need no persistent run directory: central originals and
@@ -263,7 +265,7 @@ def acquisition_evidence(family: str, *, output_dir: Path | None = None):
     """
     workspace = nullcontext(output_dir) if output_dir is not None else tempfile.TemporaryDirectory(prefix="source-evidence-")
     with workspace as directory:
-        evidence = CaptureEvidence(Path(directory), family)
+        evidence = CaptureEvidence(Path(directory), family, policy=policy)
         try:
             yield evidence
         except BaseException as error:
@@ -313,6 +315,20 @@ class EvidenceMemberSource:
             assert self.store is not None
             return self.store.open(self.blobs[object_key]["sha256"])
         return self.local.open(object_key)
+
+
+def verify_custody(root: Path, key: str, sha256: str, byte_size: int) -> None:
+    """Check a committed receipt, its object reference and the original bytes before disposal."""
+    from spicy_docs.storage.raw_archive import iter_acquisition_receipts
+
+    try:
+        _, receipt = next(iter_acquisition_receipts(root, receipt_keys=[key], verify_objects=True))
+        if any(item["sha256"] == sha256.removeprefix("sha256:") and item["bytes"] == byte_size
+               for item in receipt["files"]):
+            return
+    except Exception as error:
+        raise SourceEvidenceError("Invalid private custody receipt or original") from error
+    raise SourceEvidenceError("Original absent from private custody receipt")
 
 
 def stat_raw_blob(store, blob_ref: str, byte_size: int | None = None) -> dict[str, Any] | None:
@@ -748,10 +764,14 @@ class CaptureEvidence:
     treated the error as one item's source refusal.
     """
 
-    def __init__(self, output_dir: Path, family: str, *, archive_root: Path | None = None):
+    def __init__(
+        self, output_dir: Path, family: str, *, archive_root: Path | None = None, policy: str = "full"
+    ):
         from spicy_docs.storage.blobs import LocalSourceNativeBlobStore
         from spicy_docs.storage.raw_archive import CentralRawArchiveStore, default_raw_archive_root
 
+        if policy not in {"full", "hash_only"}:
+            raise SourceEvidenceError("Invalid root evidence policy")
         self.directory = output_dir / "source-evidence" / uuid4().hex
         self.artifact_dir = self.directory / "artifact"
         self.artifact_dir.mkdir(parents=True)
@@ -762,9 +782,11 @@ class CaptureEvidence:
         self._pending_archive_receipts: list[dict] = []
         self._write_archive_reference()
         self.family = family
-        self.policy = "full"
+        self.policy = policy
+        self.private_custody = policy == "hash_only"
+        self._custody_receipts: dict[tuple[str, int], str] = {}
         self._source_policies: dict[str, tuple[str, str, str]] = {}
-        self._restricted_diagnostics = False
+        self._restricted_diagnostics = self.private_custody
         self.credential = ""
         self.artifact = None
         self.prior_input: ArtifactInput | None = None
@@ -793,6 +815,8 @@ class CaptureEvidence:
             isinstance(v, str) and v.strip() for v in (publisher_id, parser_version, policy_decision_id)
         ):
             raise SourceEvidenceError("Invalid source evidence policy context")
+        if self.private_custody and policy == "full":
+            raise self._failure("Private evidence cannot be upgraded to full retention")
         selection = (policy, parser_version, policy_decision_id)
         if publisher_id in self._source_policies and self._source_policies[publisher_id] != selection:
             raise self._failure("Contradictory source evidence policy context")
@@ -853,7 +877,15 @@ class CaptureEvidence:
 
     def _set_aside(self, body: IO[bytes], *, sha256: str, byte_size: int, name: str | None = None,
                    url: str | None = None, status_code: int | None = 200) -> None:
-        """Offer a file that published evidence leaves out to ``raw_copies``, which keeps it privately if asked."""
+        """Commit private originals independently of optional off-machine replication."""
+        if self.private_custody and self.policy == "hash_only" and status_code == 200:
+            try:
+                body.seek(0)
+                digest = "sha256:" + sha256.removeprefix("sha256:")
+                self._put_body(digest, byte_size, iter(lambda: body.read(_CHUNK), b""), raw_source=True)
+            except Exception as error:
+                raise self._failure("Cannot retain private source bytes") from error
+            return  # Hosted receipts transfer this archive. Avoid another full spool copy.
         if status_code == 200 and (self.policy == "hash_only" or self._is_oversized_root_bulk(byte_size)):
             raw_copies.set_aside(body, sha256=sha256, byte_size=byte_size, family=self.family,
                                  name=None if url else name, url=self._safe(url))
@@ -940,7 +972,7 @@ class CaptureEvidence:
         if event in {"capture", "retained-file", "refusal", "capture-incomplete"}:
             entry.setdefault("evidence_policy", self.policy)
             entry.setdefault("parser_version", version("spicy-docs"))
-            entry.setdefault("policy_decision_id", _DEFAULT_POLICY_DECISION)
+            entry.setdefault("policy_decision_id", "private-custody/1" if self.private_custody else _DEFAULT_POLICY_DECISION)
             entry.setdefault("publisher_id", None)
         label = f"{event}({entry['stage']})" if entry.get("stage") else event
         # Outside the try below: a refused local path names its event, stage and field, not a storage failure.
@@ -1000,7 +1032,7 @@ class CaptureEvidence:
         return key
 
     def _commit_archive_receipt(self, receipt: dict) -> str:
-        files = []
+        files: list[dict[str, Any]] = []
         identity = {key: receipt[key] for key in (
             "dataset_id", "native_id", "covered_period", "source_version", "name", "original_location",
             "source_family", "source_record_key", "edition", "source_locator", "source_validation",
@@ -1027,9 +1059,26 @@ class CaptureEvidence:
                 })
         try:
             result = self.store.record_receipt(files=files, receipt={**receipt, "run_id": self.run_id, "family": self.family})
-            return result["object"]
+            key = result["object"]
+            if self.private_custody and files:
+                if not key or not (self.store.root / key).is_file():
+                    raise ValueError("Missing private custody receipt")
+                for file in files:
+                    self._custody_receipts[file["sha256"], file["bytes"]] = key
+            return key
         except Exception as error:
             raise self._failure("Cannot retain source acquisition receipt") from error
+
+    def require_custody(self, sha256: str, byte_size: int) -> str:
+        """Refuse disposal without a committed receipt for these exact original bytes."""
+        key = self._custody_receipts.get((sha256, byte_size))
+        if not key:
+            raise self._failure("Missing private custody receipt or original")
+        try:
+            verify_custody(self.store.root, key, sha256, byte_size)
+        except SourceEvidenceError as error:
+            raise self._failure(str(error)) from error
+        return key
 
     def _mark_pending_blob(self, digest: str) -> None:
         self._pending_blobs.add(digest)
@@ -1215,6 +1264,10 @@ class CaptureEvidence:
         return self._record_capture(
             response,
             request_body=capture.request_body,
+            local_archive_receipt=(
+                _local_archive_fields(fields, response_headers=list(capture.response_headers or ()))
+                if self.private_custody and self.policy == "hash_only" and capture.status_code == 200 else None
+            ),
             metadata={
                 "stage": stage,
                 "requested_url": capture.requested_url,
@@ -1227,7 +1280,7 @@ class CaptureEvidence:
                 **({"response_headers": list(capture.response_headers)}
                    if capture.response_headers and self.policy == "full" else {}),
                 **({"source_validation": source_validation} if source_validation is not None else {}),
-                **{key: value for key, value in fields.items() if key not in _OWNER_FIELDS
+                **{key: value for key, value in fields.items() if self.policy == "full" and key not in _OWNER_FIELDS
                    and key not in {"requested_url", "resolved_url", "observed_at", "status_code",
                                    "content_type", "content_encoding", "method"}},
             },
@@ -1308,6 +1361,10 @@ class CaptureEvidence:
         return self._record_capture(
             response,
             request_body=request_body,
+            local_archive_receipt=(
+                _local_archive_fields({}, response_headers=response_headers)
+                if self.private_custody and self.policy == "hash_only" and status_code == 200 else None
+            ),
             metadata={
                 "stage": stage,
                 "requested_url": requested_url,
@@ -1350,6 +1407,8 @@ class CaptureEvidence:
         )
         if policy_decision_id is not None:
             receipt["policy_decision_id"] = policy_decision_id
+        if self.private_custody and effective_policy == "hash_only" and metadata["status_code"] == 200:
+            local_archive_receipt = local_archive_receipt or _local_archive_fields({})
         key = self._append_event("capture", receipt, local_archive_receipt=local_archive_receipt)
         if key is not None:
             receipt["archive_receipt_key"] = key
@@ -1448,6 +1507,13 @@ class CaptureEvidence:
         """
         raw = path.read_bytes()
         body = json.dumps(without_local_paths(json.loads(raw)), sort_keys=True, separators=(",", ":")).encode()
+        if self.family == "irs-form990" and stage == "irs990-population-summary":
+            # Incremental builds read the prior year's aggregate counts and source pins.
+            return self._retained(
+                self._body_for_policy(body, policy="full", raw_source=False),
+                stage=stage, fields={"local_sha256": "sha256:" + hashlib.sha256(raw).hexdigest()},
+                policy_override="full", policy_decision_id="irs990-population-summary/1",
+            )
         return self.retain_bytes(body, stage=stage, original_location=path.name,
                                  local_sha256="sha256:" + hashlib.sha256(raw).hexdigest(), **fields)
 
@@ -1491,6 +1557,8 @@ class CaptureEvidence:
         )
         if policy_decision_id is not None:
             receipt["policy_decision_id"] = policy_decision_id
+        if self.private_custody and effective_policy == "hash_only" and raw_source:
+            local_archive_receipt = _local_archive_fields(fields, name=name)
         key = self._append_event("retained-file", receipt, local_archive_receipt=local_archive_receipt)
         if key is not None:
             receipt["archive_receipt_key"] = key
@@ -1687,7 +1755,7 @@ class CaptureEvidence:
                     request_body=self.request_body,
                     **({"response_headers": [
                         (name, value) for name in response_header_names for value in self.response.headers.get_list(name)
-                    ]} if response_header_names and evidence.policy == "full" else {}),
+                    ]} if response_header_names and (evidence.policy == "full" or evidence.private_custody) else {}),
                 )
                 check = _StreamCheck(
                     evidence,
@@ -2015,7 +2083,8 @@ class CaptureEvidence:
         if len(pins) > 1:
             raise self._failure("Managed prior names more than one source-evidence input")
         self._prior_evidence = (public_url, pins[0]) if pins else None
-        receipt = self._blob(raw, raw_source=False)
+        # Private runs inherit the immutable generation pin without republishing its body.
+        receipt = None if self.private_custody else self._blob(raw, raw_source=False)
         self.event(
             "lineage",
             prior_generation=prior,
@@ -2368,6 +2437,10 @@ class SourceEvidenceContext:
     @property
     def artifact(self):
         return self.root.artifact
+
+    @property
+    def private_custody(self):
+        return self.root.private_custody
 
     @property
     def credential(self):

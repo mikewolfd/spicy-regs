@@ -68,10 +68,6 @@ jobs:
       - name: Install pinned dependencies
         run: uv sync --frozen
 
-      - name: Set large source files aside
-        if: ${{ !inputs.skip_upload }}
-        run: echo "RAW_COPY_DIR=$RUNNER_TEMP/raw-copies" >> "$GITHUB_ENV"
-
       - name: Retain invocation scope
         env:
           WORKFLOW_INPUTS: ${{ toJSON(inputs) }}
@@ -335,6 +331,7 @@ jobs:
             --max-zips "$MAX_ZIPS"
           )
           if [ "$SKIP_UPLOAD" = "true" ]; then
+            echo "::warning::Dry run retains private originals only on this runner."
             export SPICYGOV_RAW_ROOT="$WORK_DIR/raw-archive"
             SYNC_ARGS+=(--archive-root "$WORK_DIR/raw-archive")
           else
@@ -414,6 +411,16 @@ jobs:
           fi
           df -h /
 
+      - name: Verify private custody before publishing
+        if: inputs.skip_upload == false
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+        run: |
+          raw_root=$(uv run --frozen python -c 'from spicy_docs.storage.raw_archive import default_raw_archive_root; print(default_raw_archive_root())')
+          uv run --frozen python -m spicy_regs.source_catalog.hosted_receipts "$raw_root" --require-receipts --parallel-transfer
+
       - name: Publish candidate generation
         if: inputs.skip_upload == false
         env:
@@ -485,14 +492,3 @@ jobs:
             output/publish-receipt/
           if-no-files-found: ignore
           retention-days: 30
-
-      - name: Keep the large source files privately
-        # Published evidence leaves these files out. A failure here never undoes or stops the refresh.
-        if: ${{ !cancelled() && env.RAW_COPY_DIR != '' }}
-        continue-on-error: true
-        timeout-minutes: 90
-        env:
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-        run: TMPDIR="$RUNNER_TEMP" uv run --frozen raw-copies upload "$RAW_COPY_DIR"

@@ -1,8 +1,7 @@
 """Exchange committed hosted acquisitions, separately from table publication.
 
-Receipts retain the central archive's content-addressed layout. Originals use
-the existing source-evidence CAS: a successful generation, a refusal and a
-probe can all refer to the same bytes without storing another R2 copy.
+Transfer both originals and their acquisition receipts only to private storage.
+The serving bucket is never a custody destination, even on failed runs.
 """
 
 import hashlib
@@ -20,6 +19,7 @@ from rulespec_artifacts import canonical_json_bytes
 from spicy_docs.storage.raw_archive import ACQUISITION_FORMAT, ACQUISITION_PREFIX, CentralRawArchiveStore
 from spicy_docs.storage.raw_archive import iter_acquisition_receipts
 
+from spicy_regs.raw_copies import BUCKET
 from spicy_regs.sources import publication, r2
 
 HOSTED_PREFIX = "raw-source-originals/"
@@ -31,7 +31,7 @@ _TRANSFER_WORKERS = 4
 
 
 def _blob_key(digest: str) -> str:
-    return f"{publication.EVIDENCE_PREFIX}/blobs/sha256/{digest}"
+    return f"{HOSTED_PREFIX}objects/sha256/{digest[:2]}/{digest}"
 
 
 def _persist(client, bucket: str, key: str, open_body, size: int, digest: str) -> None:
@@ -69,6 +69,8 @@ def persist_hosted_receipts(
     ``"unchanged"`` (along with any probe-only originals referenced solely by
     them) are skipped so passing/unchanged rollup polls do not bloat R2.
     """
+    if bucket != BUCKET:
+        raise publication.PublicationError("Hosted originals require the private raw bucket")
     if not root.exists():
         return 0
     store = CentralRawArchiveStore(root, create=False)
@@ -173,7 +175,9 @@ def _originals(document: dict) -> dict[str, int]:
 
 
 def _read_original(client, bucket: str, digest: str) -> Iterator[bytes]:
-    result = client.get_object(Bucket=bucket, Key=_blob_key(digest))
+    # Explicit historical imports remain readable. New transfers always require BUCKET.
+    key = _blob_key(digest) if bucket == BUCKET else f"source-evidence/blobs/sha256/{digest}"
+    result = client.get_object(Bucket=bucket, Key=key)
     with result["Body"] as stream:
         while block := stream.read(_CHUNK):
             yield block
@@ -209,9 +213,9 @@ def hosted_connection():
     """Use explicit authenticated R2 settings; a refused listing is not an empty archive."""
     import os
 
-    if not all(os.environ.get(key) for key in ("R2_ENDPOINT", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET_NAME")):
-        raise ValueError("Hosted acquisitions require R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_BUCKET_NAME")
-    return r2.get_r2_client(), os.environ["R2_BUCKET_NAME"]
+    if not all(os.environ.get(key) for key in ("R2_ENDPOINT", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY")):
+        raise ValueError("Hosted acquisitions require R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY")
+    return r2.get_r2_client(), BUCKET
 
 
 def main() -> None:

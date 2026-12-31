@@ -254,3 +254,25 @@ def test_prose_preserves_literal_braces_unrelated_json_and_malformed_delimiters(
                     "{{" * 20000, "{%" * 20000, "<a" * 20000, "&amp" * 20000):
         assert clean_prose(literal) == literal
     assert clean_prose('<!-- wp:paragraph {"className":"intro"} --><p>Yes</p><!-- /wp:paragraph -->') == "Yes"
+
+
+@pytest.mark.parametrize("publisher,value,expected", [
+    ("alaska_wilderness_action", "-58", "percentage_out_of_range"),
+    ("alaska_wilderness_action", "171", "percentage_out_of_range"),
+    ("ipaa", "-1%", "percentage_out_of_range"),
+    ("other", "101%", "percentage_out_of_range"),
+    ("other", "SCOREGOESHERE", "publisher_placeholder"),
+    ("other", "-99", "publisher_placeholder"),
+])
+def test_rating_anomalies_are_qualified_without_losing_the_observation(publisher, value, expected):
+    table = "scorecard_member_ratings"
+    entry = row(table, scorecard_id=publisher, value_text=value, value_number=value.rstrip("%"))
+    mapped = map_source_row(table, entry)
+    assert mapped["value_status_text"] == expected and mapped["value_number"] is mapped["value_text"] is None
+    assert mapped["publisher_member_key"] == entry["publisher_member_key"]
+
+
+def test_member_placeholders_and_html_entities():
+    for name, expected in [("Fixture &amp; Co.", "Fixture & Co."), ("Array", None), ("null", None), ("-99", None)]:
+        table = "scorecard_members"
+        assert map_source_row(table, row(table, member_name=name))["member_name"] == expected

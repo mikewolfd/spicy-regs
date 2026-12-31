@@ -767,3 +767,49 @@ def test_a_build_that_lost_published_rows_is_refused(refresh, monkeypatch):
     pq.write_table(pa.Table.from_pylist(refused, house.SCHEMAS[house.REPORTS]), reports)
     with pytest.raises(ValueError, match=r"publish: 1 published readings lost, such as \(2026, '20030591'\)$"):
         house.check_tables(build / "candidate", refresh.read_index)
+
+
+def test_carried_trades_are_masked_deduplicated_and_date_qualified():
+    row = dict(report_id="r", filing_id="f", page_number=1, page_end=1, owner_raw="SP",
+               asset_raw="Brokerage Account # X00-000000", transaction_date_raw="05/02/2025",
+               notification_date_raw="05/01/2025", details_raw="Acct. No. 00000001", fragments_json="[]")
+    child = dict(row, page_number=2, page_end=2, owner_raw="DC", asset_raw="Fixture Minor Name",
+                 details_raw="Fixture Minor Name", fragments_json='["Fixture Minor Name"]',
+                 transaction_date_raw="04/01/1901", notification_date_raw="01/01/2999")
+    late = dict(row, transaction_date_raw="01/01/2026", notification_date_raw="01/03/2026")
+    tables = {
+        house.INDEX: [dict(filing_id="f", filing_date=date(2025, 6, 1))],
+        house.REPORTS: [dict(report_id="r", transaction_count=4)],
+        house.PAGES: [dict(report_id="r", page_number=1, native_text=row["asset_raw"]),
+                      dict(report_id="r", page_number=2, native_text=child["details_raw"])],
+        house.TRANSACTIONS: [row, dict(row, row_number=2), child, late],
+    }
+    house._protect_readings(tables)
+    assert len(tables[house.TRANSACTIONS]) == tables[house.REPORTS][0]["transaction_count"] == 3
+    assert row["transaction_date"] is None and row["transaction_date_status"] == "after_notification"
+    assert row["transaction_date_raw"] == "05/02/2025"
+    assert child["transaction_date_status"] == child["notification_date_status"] == "out_of_range"
+    assert late["transaction_date_status"] == "after_filing"
+    assert all(value not in str(tables) for value in ("Fixture Minor Name", "X00-000000", "00000001"))
+    assert house._mask_text("DC: Fixture Name") == "[redacted]"
+
+
+def test_uncapped_refresh_replaces_stale_reading_and_only_emits_digests(refresh, monkeypatch):
+    published = house.published_rows(refresh.read_index)
+    stale = next(row for row in published[house.REPORTS] if row["doc_id"] == "20030591")
+    stale["parser_version"] = "house-ptr-native-v3"
+    monkeypatch.setattr(house, "published_rows", lambda _: published)
+    index = _synthetic_index_zip(2026, [(*SCHNEIDER, "7/1/2026", "20030591"),
+                                        ("Zed", "Paper", "P", "CA01", "6/1/2026", "8220747")])
+    clerk = Clerk({2026: index}, {(2026, "20030591"): READABLE})
+    run = refresh.root / "backfill"
+    selection = house.acquire_indexes([2026], run / "indexes", archive_root=refresh.raw, transport=clerk)
+    selection = house.acquire(selection, [], run / "ptr", all_unsaved=True, read_index=refresh.read_index,
+                              archive_root=refresh.raw, transport=clerk)
+    assert clerk.asked == ["2026FD.zip", "20030591.pdf"]
+    house.build(selection, run / "build", archive_root=refresh.raw, read_index=refresh.read_index)
+    refreshed = rows(run / "build", house.REPORTS)
+    assert len(refreshed) == 2 and all(row["parser_version"] == "house-ptr-native-v4" for row in refreshed)
+    journals = list(run.glob("*/source-evidence/*/artifact/journal.jsonl"))
+    assert len(journals) == 3
+    assert all("blob_member" not in path.read_text() for path in journals)

@@ -403,3 +403,6 @@ def test_remote_stream_or_membership_failure_closes_body_and_never_publishes(tmp
     assert all(body.closed for body in opened) and len(opened) == (failure == "interrupted-body")
     assert pub.INDEX_V2_KEY not in store.objects
     assert not any(key.startswith("generations/") for key in store.writes)
+
+
+pytestmark = pytest.mark.usefixtures("cleared_synthetic_bodies")

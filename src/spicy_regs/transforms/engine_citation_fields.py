@@ -96,9 +96,6 @@ TEXT_FIELDS = {
     "house_disbursement_pdf_rows": "description",
     "house_disbursements": "description",
     "house_disbursements_summary": "description",
-    "house_disclosure_amendment_links": "source_statement",
-    "house_disclosure_pages": "native_text",
-    "house_disclosure_transactions": "details_raw",
     "house_financial_summary_pages": "native_text",
     "house_mailing_summary_pages": "native_text",
     "irs527_expenditures": "expenditure_purpose",
@@ -129,23 +126,16 @@ TEXT_FIELDS = {
         "official_position_text publisher_action_text publisher_credit_text publisher_eligibility_text "
         "publisher_target_text"
     ),
-    "scorecard_items": (
-        "amendment_citation_text bill_citation_text publisher_position_text references[].amendment_citation_text "
-        "references[].bill_citation_text references[].citation_text title"
-    ),
     "scorecard_member_item_results": (
         "action_text adjustment_text contribution_text eligibility_text reason_text result_text"
     ),
     "scorecard_member_ratings": "notes_text",
     "scorecard_members": "eligibility_text notes_text",
-    "scorecard_methodologies": "methodology_text",
     "scorecard_metric_components": "combination_rule_text",
     "scorecard_metric_items": "contribution_rule_text publisher_position_text",
-    "scorecards": "title",
     "sec_reported_facts": "description",
     "senate_disbursement_pages": "native_text",
     "senate_disbursements": "description group_notes",
-    "senate_disclosure_reports": "report_title",
     "senate_expenditures": "section_heading",
     "senate_financial_summary_pages": "native_text",
     "statute_compilation_sections": "body heading hierarchy[].heading",

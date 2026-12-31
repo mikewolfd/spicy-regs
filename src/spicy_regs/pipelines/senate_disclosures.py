@@ -100,7 +100,7 @@ def capture_year(output, *, year, accepted_terms=False, prior=None, reader=None,
     """Fresh complete listing; reuse immutable reports only against the same literal listing row."""
     output = Path(output)
     output.mkdir(parents=True, exist_ok=False)
-    evidence = CaptureEvidence(output, FAMILY, archive_root=archive_root)
+    evidence = CaptureEvidence(output, FAMILY, archive_root=archive_root, policy="hash_only")
     manifest = {
         "format": "senate-ptr-captures",
         "version": 1,
@@ -253,7 +253,7 @@ def build(captures, output, *, archive_root=None, read_index=None, local_partial
     )
     years = [manifest["filing_year"] for _, manifest in manifests]
     require_published_years(read_index, years)
-    evidence = CaptureEvidence(output, FAMILY, archive_root=archive_root)
+    evidence = CaptureEvidence(output, FAMILY, archive_root=archive_root, policy="hash_only")
     try:
         read_snapshot = inherit_read_index(evidence, read_index)
         rows, held, source_counts = [], {}, {}
@@ -289,6 +289,7 @@ def build(captures, output, *, archive_root=None, read_index=None, local_partial
                 key = (filing["first_name"].casefold(), filing["last_name"].casefold(), filing["report_date"])
                 originals.setdefault(key, []).append(filing["report_id"])
         reports, transactions = [], []
+        duplicates = 0
         for filing in rows:
             item = held.get(filing["report_id"])
             common = {k: filing[k] for k in ("filing_year", "report_id", "source_url")}
@@ -341,7 +342,14 @@ def build(captures, output, *, archive_root=None, read_index=None, local_partial
                 parsed = parse_electronic_ptr(body, filing)
                 retain(evidence, body, item, native_id=filing["report_id"], period=filing["filing_year"])
                 report.update({k: parsed[k] for k in ("filer_heading", "filed_at_raw", "transaction_count")})
+                seen = set()
                 for transaction in parsed["transactions"]:
+                    # First cell is the printed row number. Keep matching trades in other reports.
+                    identity = tuple(transaction["raw_cells"][1:])
+                    if identity in seen:
+                        duplicates += 1
+                        continue
+                    seen.add(identity)
                     lower, upper, inclusive, status = amount_range(transaction["amount_raw"])
                     transactions.append(
                         {
@@ -355,6 +363,11 @@ def build(captures, output, *, archive_root=None, read_index=None, local_partial
                             "amount_parse_status": status,
                         }
                     )
+                report["transaction_count"] = len(seen)
+            # The raw listing keeps the role. A role alone identifies no filer.
+            for field in ("filer_heading", "filer_label", "first_name", "last_name"):
+                if str(report[field] or "").strip().casefold() == "senator":
+                    report[field] = None
             reports.append(report)
         selected = [
             (f"ptr-search:{manifest['filing_year']}:{d['start']}", d, "json-body")
@@ -379,6 +392,7 @@ def build(captures, output, *, archive_root=None, read_index=None, local_partial
             "senate-population",
             filing_years=years,
             listed_reports=len(reports),
+            duplicate_transactions=duplicates,
             electronic_reports=len(electronic_ids),
             parsed_electronic_reports=len(held_ids),
             unrequested_electronic_reports=len(missing_ids),

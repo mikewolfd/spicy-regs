@@ -287,3 +287,6 @@ def test_relative_mirror_root_is_resolved_to_an_absolute_path(tmp_path, monkeypa
     assert Path(published.mirror["root"]).is_absolute()
     assert Path(published.mirror["root"]) == (tmp_path / "rel-mirror").resolve()
 
+
+
+pytestmark = pytest.mark.usefixtures("cleared_synthetic_bodies")

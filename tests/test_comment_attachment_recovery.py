@@ -299,17 +299,41 @@ def test_below_the_retention_floor_the_digest_is_recorded_and_the_text_still_ext
     summary = run(inputs, Source(), retain_floor=1 << 60)
     assert summary["distinct_files"]["retained"] == 0 and summary["distinct_files"]["digest_only"] == 4
     assert not list((inputs["raw_root"] / "objects").rglob("*")) if (inputs["raw_root"] / "objects").exists() else True
-    assert list((inputs["work"] / "spool").iterdir()) == []
+    assert len(list((inputs["work"] / "spool").iterdir())) == 4
     assert outcomes(inputs)[("2", 0, 0)]["outcome"] == "usable_text"
     receipts = [json.loads(path.read_bytes())["receipt"] for path in (inputs["raw_root"] / "acquisitions").rglob("*") if path.is_file()]
     captures = [receipt for receipt in receipts if receipt.get("event") == "capture"]
     assert captures and all(receipt["evidence_policy"] == "hash_only" and not receipt["body_retained"] for receipt in captures)
     assert {receipt["policy_decision_id"] for receipt in captures} == {recovery.DISK_FLOOR_DECISION}
+    source = Source()
+    result = recovery.retain(inputs["work"], raw_root=inputs["raw_root"], stop_floor=0, transport=source)
+    assert result["retained"] == 4 and not source.requests
+    assert not list((inputs["work"] / "spool").iterdir())
+
+
+def test_failed_custody_preserves_the_only_copy(inputs, monkeypatch):
+    from spicy_regs import source_evidence
+
+    build(inputs)
+    with pytest.warns(RuntimeWarning, match="custody pending"):
+        fetch(inputs, Source(), retain_floor=1 << 60, workers=1)
+    spool = inputs["work"] / "spool"
+    held = set(spool.iterdir())
+
+    def refuse(*args):
+        raise source_evidence.SourceEvidenceError("unverified")
+
+    monkeypatch.setattr(source_evidence, "verify_custody", refuse)
+    with pytest.raises(source_evidence.SourceEvidenceError, match="unverified"):
+        recovery.retain(inputs["work"], raw_root=inputs["raw_root"], stop_floor=0, transport=Source())
+    assert held and set(spool.iterdir()) == held
 
 
 def test_digest_only_files_can_be_kept_later_if_the_publisher_still_serves_the_same_bytes(inputs: dict) -> None:
     build(inputs)
     run(inputs, Source(), retain_floor=1 << 60)
+    # Simulate a legacy digest-only run whose spool was already lost.
+    (inputs["work"] / "spool").rename(inputs["work"] / "legacy-spool")
     changed = dict(SERVED) | {f"{HOST}/X-2020-0001-0003/attachment_4.pdf": (200, SCAN + b"%appended")}
     source = Source(changed)
     wanted = [hashlib.sha256(body).hexdigest() for body in (LETTER, SCAN)]
@@ -333,6 +357,8 @@ def test_digest_only_files_can_be_kept_later_if_the_publisher_still_serves_the_s
 def test_retain_falls_back_to_next_url_and_stops_on_throttling(inputs: dict) -> None:
     build(inputs)
     run(inputs, Source(), retain_floor=1 << 60)
+    # Simulate a legacy digest-only run whose spool was already lost.
+    (inputs["work"] / "spool").rename(inputs["work"] / "legacy-spool")
     letter_sha = hashlib.sha256(LETTER).hexdigest()
     # First URL in sorted order fails with 404; retain falls back to the second URL and skips the remaining two.
     fallback_served = dict(SERVED) | {f"{HOST}/X-2020-0001-0002/attachment_1.doc": (404, b"NoSuchKey")}
@@ -369,6 +395,8 @@ def test_retain_falls_back_to_next_url_and_stops_on_throttling(inputs: dict) -> 
 def test_retrying_a_failed_digest_only_file_keeps_its_first_result(inputs: dict) -> None:
     build(inputs)
     run(inputs, Source(), retain_floor=1 << 60)
+    # Simulate a legacy digest-only run whose spool was already lost.
+    (inputs["work"] / "spool").rename(inputs["work"] / "legacy-spool")
     db = recovery.connect(inputs["work"])
     before = db.execute("SELECT sha256, state, cause FROM objects ORDER BY 1").fetchall()
     result = recovery.extract(inputs["work"], raw_root=inputs["raw_root"], workers=1, retry_failed=True, settings=recovery.ExtractSettings(ocr=False))
@@ -645,6 +673,8 @@ def test_stop_clean_shutdown_across_fetch_retain_and_extract(inputs: dict, monke
     (inputs["work"] / "work.sqlite").unlink()
     build(inputs)
     fetch(inputs, Source(), retain_floor=1 << 60, workers=1)
+    # Simulate a legacy digest-only run whose spool was already lost.
+    (inputs["work"] / "spool").rename(inputs["work"] / "legacy-spool")
 
     # 2. retain stops cleanly on STOP after one digest, keeping that digest retained.
     class StopRetainAfterOne(Source):
@@ -660,6 +690,7 @@ def test_stop_clean_shutdown_across_fetch_retain_and_extract(inputs: dict, monke
     assert stopped_retain["stopped"] is not None and "stop requested" in stopped_retain["stopped"]
     recovery.STOP.clear()
 
+    (inputs["work"] / "legacy-spool").rename(inputs["work"] / "spool")
     # 3. extract flushes cleanly in finally on STOP and leaves unfinished files for the next run.
     original_wait = recovery.wait
 

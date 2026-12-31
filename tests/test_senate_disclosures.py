@@ -302,3 +302,31 @@ def test_build_refuses_to_drop_a_published_year(tmp_path, monkeypatch):
     senate_disclosures.require_published_years(tmp_path / "index.json", [2025, 2026, 2027])
     with pytest.raises(SenateDisclosureError, match=r"drop published filing years \[2025\]"):
         senate_disclosures.require_published_years(tmp_path / "index.json", [2026])
+
+
+def test_duplicate_printed_trades_and_bare_heading_preserve_report_links(tmp_path, monkeypatch):
+    archive = tmp_path / "raw"
+    source = reader([])
+    try:
+        captures = capture_year(tmp_path / "capture", year=2025, reader=source, archive_root=archive)
+    finally:
+        source.close()
+    parse = senate_disclosures.parse_electronic_ptr
+
+    def duplicate(body, filing):
+        parsed = parse(body, filing)
+        trade = parsed["transactions"][0]
+        duplicate_row = {**trade, "raw_cells": ["2", *trade["raw_cells"][1:]]}
+        return {**parsed, "transactions": [trade, duplicate_row], "transaction_count": 2, "filer_heading": "Senator"}
+
+    monkeypatch.setattr(senate_disclosures, "parse_electronic_ptr", duplicate)
+    build(captures, tmp_path / "built", archive_root=archive)
+    generation = tmp_path / "built/generation"
+    reports = pq.read_table(generation / "senate_disclosure_reports.parquet").to_pylist()
+    trades = pq.read_table(generation / "senate_disclosure_transactions.parquet").to_pylist()
+    assert {r["report_id"] for r in trades} == set(IDS[:2]) and len(trades) == 2
+    assert all(r["filer_heading"] is None and r["filer_label"] is None for r in reports)
+    assert all("Senator" in r["raw_search_cells_json"] for r in reports)
+    assert sum(r["transaction_count"] or 0 for r in reports) == 2
+    journals = list(tmp_path.glob("*/source-evidence/*/artifact/journal.jsonl"))
+    assert len(journals) == 2 and all("blob_member" not in path.read_text() for path in journals)

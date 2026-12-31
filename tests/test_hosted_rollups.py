@@ -684,11 +684,13 @@ def test_shared_rollup_output_artifact_excludes_audit_directories():
     assert audit["if"].startswith("always() &&")
     audit_paths = audit["with"]["path"].splitlines()
     assert "output/source-evidence/" in audit_paths
-    assert "output/raw-source-originals/" in audit_paths
+    assert "output/raw-source-originals/" not in audit_paths
+    assert "inputs.cfr_custody_qualification && 'output/raw-source-originals/'" in audit["with"]["path"]
     assert outputs["with"]["path"].splitlines() == [
         "output/",
         "!output/source-evidence/**",
         "!output/raw-source-originals/**",
+        "!output/fara-downloads/**",
     ]
 
 

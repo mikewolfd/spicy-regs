@@ -1345,6 +1345,9 @@ def _dry_run_metadata_only(
     for ev_dir, ev_item in zip(evidence_dirs, evidence, strict=True):
         ev_source = EvidenceMemberSource(ev_dir)
         ev_members = {m.object_key: m for m in iter_member_descriptors(ev_item, ev_source)}
+        publication._require_public_bodies(
+            ev_source, ev_item, ev_members, [key for key in ev_source.keys() if publication._BLOB_KEY.fullmatch(key)]
+        )
         for key in ev_source.keys():
             if publication._BLOB_KEY.fullmatch(key) and key in ev_members:
                 if key not in seen_blobs:

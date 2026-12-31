@@ -91,7 +91,12 @@ def test_wave_b_workflows_have_valid_structure_permissions_concurrency_and_safe_
     # Every run step must pass bash syntax validation and keep temp files under $RUNNER_TEMP.
     job = doc["jobs"]["run"]
     assert job["runs-on"] == "ubuntu-latest"
-    assert isinstance(job["timeout-minutes"], int) and 0 < job["timeout-minutes"] <= 120
+    if path == HOUSE_WORKFLOW:
+        assert job["timeout-minutes"] == (
+            "${{ github.event_name == 'workflow_dispatch' && inputs.backfill && inputs.uncapped && 360 || 60 }}"
+        )
+    else:
+        assert isinstance(job["timeout-minutes"], int) and 0 < job["timeout-minutes"] <= 120
     steps = _steps_by_name(doc)
     for name, step in steps.items():
         if "run" in step:
@@ -115,9 +120,12 @@ def test_wave_b_workflows_have_valid_structure_permissions_concurrency_and_safe_
     assert f"--family {expected_family}" in publish["run"]
     assert "publish-local-generation" in publish["run"]
 
-    # R2 write credentials are scoped only to the guarded publish step.
+    # Only live custody and publication can write to R2.
     for name, step in steps.items():
-        if name != "Publish candidate generation":
+        if name == "Verify private custody before publishing":
+            assert step["if"] == publish["if"] and "--require-receipts" in step["run"]
+            assert list(steps).index(name) < list(steps).index("Publish candidate generation")
+        elif name != "Publish candidate generation":
             step_env = step.get("env", {})
             assert "R2_ACCESS_KEY_ID" not in step_env
             assert "R2_SECRET_ACCESS_KEY" not in step_env
@@ -831,3 +839,11 @@ def test_fec_research_profiles_acquire_step_constructs_exact_quoted_cli(tmp_path
     else:
         assert "--archive-root" not in cmd
 
+
+
+def test_uncapped_house_reads_require_manual_backfill_without_named_documents(tmp_path):
+    result, outputs = _validate_house_inputs(tmp_path, HOUSE_BACKFILL="true", HOUSE_UNCAPPED="true")
+    assert result.returncode == 0 and outputs["max_ptrs"] == "-1"
+    for options in ({"HOUSE_BACKFILL": "false"}, {"HOUSE_BACKFILL": "true", "HOUSE_DOC_IDS": "123"}):
+        result, _ = _validate_house_inputs(tmp_path, HOUSE_UNCAPPED="true", **options)
+        assert result.returncode and "uncapped requires backfill" in result.stderr

@@ -65,6 +65,7 @@ class SourceRefreshRollup(RollupPipeline):
 class OfacSanctionsRollup(SourceRefreshRollup):
     """Publish the current OFAC SDN and consolidated exports as the family's two snapshots."""
 
+    evidence_policy = "hash_only"
     name = "ofac-sanctions"
     outputs = tuple(f"{table}.parquet" for table in build_ofac.SCHEMAS)
 
@@ -84,6 +85,7 @@ class OfacSanctionsRollup(SourceRefreshRollup):
 class GrantsOpportunitiesRollup(SourceRefreshRollup):
     """Publish the newest Grants.gov daily export as the family's one snapshot."""
 
+    evidence_policy = "hash_only"
     name = "grants-opportunities"
     output = build_grants_opportunities.OUTPUT
 
@@ -113,6 +115,7 @@ class GrantsOpportunitiesRollup(SourceRefreshRollup):
 class AdministrationPolicyRollup(SourceRefreshRollup):
     """Rebuild administration-policy statements from the community archive's current commit."""
 
+    evidence_policy = "hash_only"
     name = "administration-policy"
     outputs = tuple(f"{table}.parquet" for table in retained_collections.SCHEMAS)
     force_publish: bool = False
@@ -226,6 +229,7 @@ class HouseDisbursementsRollup(SourceRefreshRollup):
     from the House again; every published quarter is normalized again with the new ones.
     """
 
+    evidence_policy = "hash_only"
     name = house_disbursements.FAMILY
     outputs = tuple(f"{table}.parquet" for table in HOUSE_TABLES.values())
     partitioned = {key: HOUSE_PARTITIONS for key in outputs}
@@ -245,7 +249,7 @@ class HouseDisbursementsRollup(SourceRefreshRollup):
             raise Unchanged("the House lists no CSV the published generation lacks")
         restore_originals(evidence.store, [item["source_sha256"] for item in files],
                           getenv("R2_PUBLIC_URL", r2.VERIFIED_PUBLIC_URL), max_bytes=HouseDisbursementsBudget().max_bytes,
-                          transport=self.transport)
+                          transport=self.transport, private_fallback=True)
         return house_disbursements.refresh(files, added, output_dir, store=evidence.store, evidence=evidence,
                                            transport=self.transport)
 
@@ -326,11 +330,12 @@ class AmendmentCosponsorsRollup(SourceRefreshRollup):
 class FecFinancialProfilesRollup(SourceRefreshRollup):
     """Publish the FEC's current candidate and committee summary CSVs of a cycle as the family's profiles.
 
-    FEC overwrites both files every day, so the day's bytes are captured and their evidence sent to R2 before
+    FEC overwrites both files every day, so the day's bytes are captured and sent to private storage before
     anything parses them: a refused build keeps them. A run whose two downloads are the published bytes
     publishes nothing; a file that lost more than ``MAX_ROW_LOSS`` of its published rows refuses.
     """
 
+    evidence_policy = "hash_only"
     name = fec_financial_profiles.FAMILY
     output = build_fec_financial_profiles.OUTPUT
     #: The one cycle the family holds (``select`` builds from one cycle's pair).
@@ -373,6 +378,7 @@ class CongressSessionsRollup(SourceRefreshRollup):
 class SectorComparisonsRollup(SourceRefreshRollup):
     """Rebuild sector comparisons when published FEC profiles, LDA profiles, LDA activities, or mappings change."""
 
+    evidence_policy = "hash_only"
     name = sector_comparisons.FAMILY
     inputs = (
         "fec_financial_profiles.parquet",
@@ -495,6 +501,7 @@ class FaraRollup(SourceRefreshRollup):
     """
 
     name = fara.FAMILY
+    evidence_policy = "hash_only"
     outputs = tuple(f"{table}.parquet" for table in build_fara.SCHEMAS)
     added_tables = ("fara_short_forms.parquet",)
     _live_table_keys: frozenset[str] = frozenset()
@@ -516,6 +523,9 @@ class FaraRollup(SourceRefreshRollup):
             transport=self.transport,
             policy=fara.EVIDENCE_POLICY,
         )
+        for scope in scopes:
+            capture = scope["capture"]
+            evidence.require_custody(capture["response_sha256"], capture["byte_size"])
         current_parser = fara.parser_version()
         prior_root = getattr(evidence, "prior_root", None)
         prior_policy = evidence.inherited_event("source-policy", publisher_id=fara.FAMILY)

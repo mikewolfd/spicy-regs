@@ -419,6 +419,7 @@ class RollupPipeline(Pipeline):
     publication_family: ClassVar[str | None] = None
     generation_tables: ClassVar[bool] = True
     retain_source_evidence: ClassVar[bool] = False
+    evidence_policy: ClassVar[str] = "full"
     #: Explicit policies for every output. Builders write one shared receipt member in build_dir.
     receipt_policies: ClassVar[tuple] = ()
     #: Tables this rollup adds to its published family: the explicit migration publication requires before a
@@ -500,7 +501,9 @@ class RollupPipeline(Pipeline):
             return
 
         if self.retain_source_evidence:
-            self.source_evidence = _RollupEvidence(output_dir, self.publication_family or self.name)
+            self.source_evidence = _RollupEvidence(
+                output_dir, self.publication_family or self.name, policy=self.evidence_policy
+            )
         self._resume_checked = True
         try:
             self._run_tables(output_dir)

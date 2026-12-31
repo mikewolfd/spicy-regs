@@ -231,7 +231,7 @@ def acquire(
     from spicy_docs.sources.fara import MAX_ZIP_BYTES, document_url, read_export
 
     output_dir = Path(output_dir)
-    evidence = CaptureEvidence(output_dir, FAMILY, archive_root=archive_root)
+    evidence = CaptureEvidence(output_dir, FAMILY, archive_root=archive_root, policy=evidence_policy)
     try:
         with TemporaryDirectory(dir=evidence.directory, prefix="fara-download-") as scratch:
             scopes, zip_paths = capture_bulk(
@@ -300,7 +300,7 @@ def build(
     scopes = [validate_scope(value) for value in selection["releases"]]
     documents = _documents(selection)
     store = open_raw(archive_root)
-    evidence = CaptureEvidence(output_dir, FAMILY, archive_root=archive_root)
+    evidence = CaptureEvidence(output_dir, FAMILY, archive_root=archive_root, policy=evidence_policy)
     try:
         read_snapshot = inherit_read_index(evidence, read_index)
         owner = _source_context(evidence, policy=evidence_policy)

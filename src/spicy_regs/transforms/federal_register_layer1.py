@@ -185,8 +185,12 @@ def layer1_schemas() -> dict[str, pa.Schema]:
 def normalized_document(record: dict, sha256: str, locator: str) -> dict:
     from spicy_docs.sources.federal_register.native import classify_document, federal_register_source_record_id
 
+    from spicy_regs.transforms.public_contacts import clean_public_text
+
     classified = classify_document(record)
     row = dict(classified)
+    if row.get("abstract"):
+        row["abstract"] = clean_public_text(row["abstract"])
     for name in DATES:
         row[name] = _date(record.get(name))
     number = record.get("executive_order_number")
@@ -382,6 +386,11 @@ def _fetch_r2_blob_http(
                 if response.status_code in _RETRYABLE_STATUSES and attempt + 1 < attempts:
                     sleep(0.5 * (2**attempt))
                     continue
+                if response.status_code == 404:
+                    from spicy_regs.source_catalog.hosted_receipts import hosted_connection
+
+                    raw_client, raw_bucket = hosted_connection()
+                    return _fetch_r2_blob_s3(raw_client, raw_bucket, sha256, max_bytes=max_bytes)
                 response.raise_for_status()
                 chunks: list[bytes] = []
                 total = 0
@@ -407,9 +416,18 @@ def _fetch_r2_blob_http(
 
 def _fetch_r2_blob_s3(s3_client: Any, bucket: str, sha256: str, *, max_bytes: int) -> bytes:
     """Fetch one immutable R2 source-evidence blob via S3 API with byte-bound and SHA-256 verification."""
+    from botocore.exceptions import ClientError
+    from spicy_regs.source_catalog.hosted_receipts import BUCKET, _blob_key
+    from spicy_regs.sources.publication import _missing
+
     digest_hex = _validate_sha256(sha256).removeprefix("sha256:")
-    key = f"source-evidence/blobs/sha256/{digest_hex}"
-    resp = s3_client.get_object(Bucket=bucket, Key=key)
+    key = _blob_key(digest_hex) if bucket == BUCKET else f"source-evidence/blobs/sha256/{digest_hex}"
+    try:
+        resp = s3_client.get_object(Bucket=bucket, Key=key)
+    except ClientError as error:
+        if bucket == BUCKET or not _missing(error):
+            raise
+        resp = s3_client.get_object(Bucket=BUCKET, Key=_blob_key(digest_hex))
     body = resp["Body"]
     try:
         raw = body.read(max_bytes + 1)

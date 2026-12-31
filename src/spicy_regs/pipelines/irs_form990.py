@@ -49,7 +49,7 @@ DEFAULT_USER_AGENT = "SpicyGov/1.0 (https://spicygov.ai; contact@spicygov.ai)"
 MIN_REQUEST_INTERVAL_SECONDS = 1.5
 MIN_FREE_DISK_BYTES = 20 * 1024**3
 INDEX_PUBLISHER_ID = "irs-form990-index"
-INDEX_POLICY_DECISION = "ss-umeo-irs990-annual-index-full"
+INDEX_POLICY_DECISION = "irs990-annual-index-private/1"
 XML_ARCHIVES_PUBLISHER_ID = "irs-form990-xml-archives"
 XML_ARCHIVES_POLICY_DECISION = "ss-umeo-irs990-teos-zip-hash-only"
 LEGACY_INDEX_MATCHING = "2019-2020-archive-membership-v1"
@@ -540,6 +540,15 @@ def _validate_generation_keys(candidate_dir: Path) -> None:
                     f"Missing IRS key in {table} (filing_id, ein, submission_year{ordinal_column})={invalid_key}"
                 )
 
+        # Recheck carried partitions too. Private recipient details belong only in the enclave.
+        exposed = con.execute("""
+            SELECT 1 FROM irs990_pf_grants WHERE privacy_segregation IS DISTINCT FROM 'public_org'
+            AND coalesce(grantee_organization_name, grantee_city, grantee_state, grantee_country,
+                         grantee_relationship, grantee_foundation_status, grant_purpose) IS NOT NULL LIMIT 1
+        """).fetchone()
+        if exposed:
+            raise ValueError("Private IRS grantee fields in public generation")
+
         duplicate = con.execute(f"""
             SELECT filing_id, min(submission_year), max(submission_year)
             FROM {FILINGS} GROUP BY filing_id HAVING count(*) > 1 LIMIT 1
@@ -785,7 +794,7 @@ def _latest_capture_event(evidence: CaptureEvidence, *, stage: str, url: str) ->
     return matched[-1]
 
 
-def _stream_download_full_index(
+def _stream_download_private_index(
     index_owner,
     evidence: CaptureEvidence,
     entry: Mapping[str, Any],
@@ -795,7 +804,7 @@ def _stream_download_full_index(
     user_agent: str,
     allow_unprobed: bool = False,
 ) -> tuple[Path, dict[str, Any]]:
-    """Download an annual index CSV under policy='full' directly into CentralRawArchiveStore."""
+    """Download the annual index into private custody and journal its digest."""
     import httpx
     from spicy_docs.sources import irs_form990 as source
 
@@ -808,19 +817,8 @@ def _stream_download_full_index(
     if not allow_unprobed and expected_size is None and not expected_etag:
         raise source.IRS990Error(f"IRS index manifest omitted both Content-Length and ETag for {url}")
 
-    from spicy_regs.source_evidence import BULK_ARCHIVE_HASH_ONLY_BYTES
-
     pacer.wait()
-    # Small annual index CSVs (<=50 MiB) retain under the bound full index publisher;
-    # >50 MiB (or unprobed) annual indexes use root evidence transport so local
-    # CentralRawArchiveStore retains the CSV while >50 MiB payloads journal hash_only
-    # instead of duplicating into R2 source-evidence/blobs/.
-    transport_owner = (
-        index_owner
-        if expected_size is not None and expected_size <= BULK_ARCHIVE_HASH_ONLY_BYTES
-        else evidence
-    )
-    retained = transport_owner.transport(
+    retained = index_owner.transport(
         transport,
         stage="irs-form990-index",
         max_bytes=source.MAX_INDEX_BYTES,
@@ -955,8 +953,20 @@ def _stream_download_hash_only_zip(
         receipt = _latest_capture_event(evidence, stage="irs-form990-archive", url=url)
         if receipt["sha256"] != sha256 or receipt["byte_size"] != byte_size:
             raise source.IRS990Error(f"IRS archive receipt digest differs from streamed bytes for {url}")
+        evidence.require_custody(sha256, byte_size)
     except BaseException:
-        dest_path.unlink(missing_ok=True)
+        # TemporaryDirectory will remove the spool on unwind. Preserve a completed
+        # download privately if its receipt could not be verified.
+        if dest_path.is_file():
+            if dest_path.stat().st_size:
+                pending = evidence.store.root / "pending-custody"
+                pending.mkdir(mode=0o700, exist_ok=True)
+                dest_path.chmod(0o600)
+                with dest_path.open("rb") as spool:
+                    actual = hashlib.file_digest(spool, "sha256").hexdigest()
+                shutil.move(dest_path, pending / actual)
+            else:
+                dest_path.unlink()
         raise
 
     return {
@@ -1059,11 +1069,8 @@ def sync_build(
 ) -> tuple[Any, Path, dict[str, Any]]:
     """Build a multi-year submission_year-partitioned, receipts-free IRS Form 990 generation.
 
-    Uses dual-tier evidence: ``policy="full"`` for annual index CSVs (reusing exact retained
-    blobs in ``CentralRawArchiveStore``) and ``policy="hash_only"`` for sequentially streamed
-    TEOS ZIPs (one private temp file at a time, unlinked immediately after Parquet flush;
-    already-retained local ZIPs are also reused under ``policy="hash_only"`` so bulk ZIPs are
-    not uploaded to R2 evidence). Unchanged closed years from ``carry_forward_generation`` are
+    Annual indexes and ZIPs use private archive custody with digest-only public evidence.
+    The temporary ZIP is a processing copy. Unchanged closed years from ``carry_forward_generation`` are
     copied forward byte-for-byte (requiring prior summary metadata/fingerprints) so R2 publish
     executes server-side ``copy_object`` without re-downloading. Per-ZIP ``checkpoints/<year>.json``
     files record progress audit state; resume operates at the submission-year boundary via
@@ -1101,7 +1108,7 @@ def sync_build(
 
     started = time.monotonic()
     peak_temp_zip_bytes = 0
-    evidence = CaptureEvidence(output_dir, FAMILY, archive_root=archive_root)
+    evidence = CaptureEvidence(output_dir, FAMILY, archive_root=archive_root, policy="hash_only")
     pacer = _RequestPacer(min_interval, clock=clock, sleeper=sleeper)
     parser_ver = _parser_version()
     enclave_stack = ExitStack()
@@ -1132,7 +1139,7 @@ def sync_build(
 
         index_owner = evidence.for_source(
             INDEX_PUBLISHER_ID,
-            "full",
+            "hash_only",
             parser_version=parser_ver,
             policy_decision_id=INDEX_POLICY_DECISION,
         )
@@ -1152,7 +1159,7 @@ def sync_build(
         def acquire_index(
             index_entry: Mapping[str, Any], *, legacy: bool = False, allow_unprobed: bool = False,
         ) -> tuple[Path, dict[str, Any]]:
-            """Acquire or reuse the annual index CSV under policy="full"."""
+            """Acquire or reuse the annual index CSV under private custody."""
             index_url = str(index_entry.get("url") or index_entry.get("request_url"))
             source.validate_url(index_url)
             local_index = _find_local_raw_match(
@@ -1184,7 +1191,7 @@ def sync_build(
                     raise FileNotFoundError(
                         f"Offline IRS Form 990 build missing retained annual index in raw archive: {index_url}"
                     )
-                index_path, index_descriptor = _stream_download_full_index(
+                index_path, index_descriptor = _stream_download_private_index(
                     index_owner,
                     evidence,
                     index_entry,
@@ -1782,7 +1789,7 @@ def build(selection, output_dir, *, archive_root=None, read_index=None, enclave_
     if (output_dir / "generation").exists() or (output_dir / "candidate").exists():
         raise ValueError("Use a fresh output directory for each IRS generation")
     store = CentralRawArchiveStore(archive_root or default_raw_archive_root(), create=False)
-    evidence = CaptureEvidence(output_dir, FAMILY, archive_root=archive_root)
+    evidence = CaptureEvidence(output_dir, FAMILY, archive_root=archive_root, policy="hash_only")
     enclave_stack = ExitStack()
     active_enclave = None
     try:
@@ -1824,7 +1831,7 @@ def build(selection, output_dir, *, archive_root=None, read_index=None, enclave_
             summary_out=summary_path,
             enclave_writer=active_enclave,
         )
-        evidence.retain_control(summary_path, stage="irs990-population-summary")
+        evidence.retain_control(summary_path, stage="irs990-selected-filings-summary")
         evidence.declare_used_inputs(
             [
                 {

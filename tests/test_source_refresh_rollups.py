@@ -117,9 +117,9 @@ def test_ofac_keeps_its_exports_in_evidence_and_skips_published_ones(tmp_path, m
     generation, events = published(tmp_path / "first")
     entities = pq.read_table(generation / "ofac_entity_observations.parquet").to_pylist()
     assert sorted(row["entity_id"] for row in entities) == ["36", "9640"]
-    # The transport's capture is the retained original: its bytes are an evidence member bound for R2.
+    # The transport's capture identifies the private original by digest.
     assert digest in [event["sha256"] for event in events
-                      if event["event"] == "capture" and event.get("blob_store") == "central-raw"]
+                      if event["event"] == "capture" and event.get("body_retained") is False]
     assert [event["collection_outcome"]["requestedScope"]["selected_list"] for event in events
             if event["event"] == "ofac-source-release"] == ["sdn", "consolidated"]
 
@@ -156,7 +156,7 @@ def test_fec_profiles_build_from_the_days_summaries_and_skip_published_ones(tmp_
         ("candidate", "H6CA04230"), ("committee", "C00880898")]
     assert {row["source_sha256"] for row in rows} == set(digests.values()) == {
         event["sha256"] for event in events if event.get("stage") == "fec-summary-capture"
-        and event.get("blob_store") == "central-raw"}
+        and event.get("body_retained") is False}
     assert not json.loads((generation / "artifact.json").read_text())["spec"].get("parents")
 
     # Nothing new only when both files are published bytes: either file alone changing rebuilds.
@@ -193,7 +193,11 @@ def test_fec_profiles_keep_the_days_files_in_r2_evidence_when_the_build_refuses(
     with pytest.raises(ValueError, match="candidate summary CSV holds 0 rows"):
         rollups.FecFinancialProfilesRollup(output_dir=tmp_path / "refused", skip_upload=False).run()
     for body in bodies.values():
-        assert store.objects["source-evidence/blobs/sha256/" + hashlib.sha256(body).hexdigest()] == body
+        from spicy_regs.source_catalog.hosted_receipts import _blob_key
+
+        digest = hashlib.sha256(body).hexdigest()
+        assert store.objects[_blob_key(digest)] == body
+        assert "source-evidence/blobs/sha256/" + digest not in store.objects
     assert any(key.startswith("source-evidence/indexes/fec-summaries/") for key in store.objects)
     assert generations(tmp_path / "refused") == []
 
@@ -218,7 +222,7 @@ def test_grants_takes_the_newest_export_and_skips_a_published_date(tmp_path, mon
         ("00123", newest), ("00456", newest)]
     assert len(probed) >= 2  # today and yesterday hold no export yet
     assert ["sha256:" + hashlib.sha256(archive).hexdigest()] == [
-        event["sha256"] for event in events if event["event"] == "capture" and event.get("blob_store") == "central-raw"]
+        event["sha256"] for event in events if event["event"] == "capture" and event.get("body_retained") is False]
 
     publish_as_prior(monkeypatch, lambda event, fields: {
         "collection_outcome": {"requestedScope": {"snapshot_date": newest}}})
@@ -265,7 +269,7 @@ def test_administration_policy_rebuilds_at_the_head_commit_and_skips_an_unchange
         policy_fixture.NOVEMBER]
     changed = "sha256:" + hashlib.sha256(policy_fixture.TRUMP_LATER).hexdigest()
     assert changed in [event["sha256"] for event in events
-                       if event["event"] == "capture" and event.get("blob_store") == "central-raw"]
+                       if event["event"] == "capture" and event.get("body_retained") is False]
 
     monkeypatch.setattr(administration_policy, "head_commit", lambda: "c" * 40)
     policy_fixture.FILES.update({("c" * 40, name): policy_fixture.FILES[policy_fixture.OCTOBER, name]
@@ -580,6 +584,30 @@ def test_published_evidence_restores_the_originals_a_runner_lacks(tmp_path):
         restore_originals(store, ["sha256:" + "0" * 64], "https://data.example", max_bytes=64, transport=transport)
 
 
+def test_private_restore_checks_the_requested_digest_after_a_public_miss(tmp_path, monkeypatch):
+    from io import BytesIO
+    from botocore.response import StreamingBody
+    from spicy_docs.storage.raw_archive import CentralRawArchiveStore
+    from spicy_regs.source_catalog import hosted_receipts
+
+    page = b"private fixture"
+    digest = "sha256:" + hashlib.sha256(page).hexdigest()
+
+    class Private:
+        def get_object(self, *, Bucket, Key):
+            assert Bucket == "spicy-regs-raw" and Key.startswith("raw-source-originals/objects/sha256/")
+            return {"Body": StreamingBody(BytesIO(page), len(page))}
+
+    monkeypatch.setattr(hosted_receipts, "hosted_connection", lambda: (Private(), "spicy-regs-raw"))
+    store = CentralRawArchiveStore(tmp_path / "runner-raw")
+    transport = httpx.MockTransport(lambda request: httpx.Response(404))
+    assert restore_originals(store, [digest], "https://data.example", max_bytes=64, transport=transport,
+                             private_fallback=True) == 1
+    with pytest.raises(ValueError, match="differs from its address"):
+        restore_originals(store, ["sha256:" + "0" * 64], "https://data.example", max_bytes=64,
+                          transport=transport, private_fallback=True)
+
+
 def test_house_rebuilds_from_restored_originals_when_the_house_lists_a_quarter(tmp_path, monkeypatch):
     """A runner's raw archive starts empty: the published originals come back from R2 evidence, the new quarter
     from the House, and the published quarter rebuilds value for value."""
@@ -629,7 +657,7 @@ def test_house_rebuilds_from_restored_originals_when_the_house_lists_a_quarter(t
             for row in fixture._table_rows(tmp_path / "first" / "generation", table)]
     stages = {event.get("stage") for event in events}
     assert {"house-acquisition-journal", "house-csv-original"} <= stages
-    assert sum(event.get("blob_store") == "central-raw" for event in events) == 4
+    assert sum(event.get("stage") == "house-csv-original" and not event["body_retained"] for event in events) == 4
 
 
 def test_congress_sessions_rollup_builds_and_skips_published_pages(tmp_path, monkeypatch):
@@ -768,7 +796,7 @@ def test_sector_comparisons_rollup_builds_and_skips_unchanged_inputs(tmp_path, m
         sc_transform.issue_views(FIXTURE["lda"], FIXTURE["activities"], source_generation="sha256:x")
     )
     inputs_event = next(e for e in events if e["event"] == "sector-comparison-inputs")
-    assert sum(e.get("blob_store") == "central-raw" for e in events) == len(patched_config["classification_captures"])
+    assert sum(e.get("stage", "").startswith("sector-primary-") and not e["body_retained"] for e in events) == len(patched_config["classification_captures"])
 
     unchanged_dir = tmp_path / "unchanged"
     write_inputs(unchanged_dir)

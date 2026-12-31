@@ -82,10 +82,13 @@ def _id(*values):
 
 
 def _date(raw):
-    if not raw.strip():
+    if not raw or not raw.strip():
         return None, "blank"
     try:
-        return datetime.strptime(raw.strip(), "%m/%d/%Y").date(), "parsed"
+        parsed = datetime.strptime(raw.strip(), "%m/%d/%Y").date()
+        if not 1978 <= parsed.year <= datetime.now(UTC).year + 1:
+            return None, "out_of_range"
+        return parsed, "parsed"
     except ValueError:
         return None, "unparsed"
 
@@ -226,7 +229,7 @@ def acquire_indexes(years, output_dir, *, max_requests=None, archive_root=None, 
     today = today or datetime.now(UTC).date()
     selected_years = index_years(refresh_years(today) if years is None else years)
     budget = DEFAULT_MAX_REQUESTS if max_requests is None else max_requests
-    evidence = CaptureEvidence(Path(output_dir), FAMILY, archive_root=archive_root)
+    evidence = CaptureEvidence(Path(output_dir), FAMILY, archive_root=archive_root, policy="hash_only")
     indexes = []
     try:
         retained = evidence.transport(transport, stage="house-index", max_bytes=MAX_BYTES)
@@ -286,13 +289,15 @@ def _named_ptrs(rows, doc_ids):
 def _unsaved_ptrs(loaded, rows, published):
     """Index lines of the PTRs that have no published report, newest first.
 
-    A report belongs to the line it was read under, so it is read again once the House corrects that line. A report
-    that a reviewed amendment link names stays as it was reviewed.
+    A corrected line or a stale parser requires another reading. Current reviewed versions stay pinned.
     """
+    from spicy_docs.reading.house_ptr import PARSER_VERSION
+
     lines, _ = _filing_rows(loaded, rows, published[INDEX])
-    saved = {report["filing_id"] for report in published[REPORTS]}
+    current = [report for report in published[REPORTS] if report.get("parser_version") == PARSER_VERSION]
+    saved = {report["filing_id"] for report in current}
     linked = {link[side] for link in published[LINKS] for side in ("original_report_id", "amended_report_id")}
-    reviewed = {_filing_key(report) for report in published[REPORTS] if report["report_id"] in linked}
+    reviewed = {_filing_key(report) for report in current if report["report_id"] in linked}
     printed = Counter(map(_filing_key, lines))
     unsaved = [line for line in lines if line["filing_type"] == "P" and line["filing_id"] not in saved
                and printed[_filing_key(line)] == 1 and _filing_key(line) not in reviewed]
@@ -300,7 +305,7 @@ def _unsaved_ptrs(loaded, rows, published):
 
 
 def acquire(selection: dict, doc_ids, output_dir: Path, *, newest: int | None = None, read_index: Path | None = None,
-            max_requests: int | None = None, archive_root=None, transport=None):
+            max_requests: int | None = None, archive_root=None, transport=None, all_unsaved=False):
     """Acquire the PTRs that ``doc_ids`` name or, given ``newest``, up to that many that ``read_index`` has no report of.
 
     A caller checks the source catalog before this operation. Existing entries
@@ -328,12 +333,13 @@ def acquire(selection: dict, doc_ids, output_dir: Path, *, newest: int | None = 
         if key in held or key[0] not in years or source["url"] != report_url(key[0], key[1], ptr=True):
             raise ValueError("Ambiguous or mismatched House report selection")
         held[key] = source
-    unsaved = [] if newest is None else _unsaved_ptrs(loaded, rows, published_rows(read_index))
-    lines = {_filing_key(line): line for line in unsaved[:newest]}
-    wanted = _named_ptrs(rows, doc_ids) if newest is None else sorted(lines)
-    budget = DEFAULT_MAX_REQUESTS if max_requests is None else max_requests
+    automatic = all_unsaved or newest is not None
+    unsaved = _unsaved_ptrs(loaded, rows, published_rows(read_index)) if automatic else []
+    lines = {_filing_key(line): line for line in (unsaved if all_unsaved else unsaved[:newest])}
+    wanted = sorted(lines) if automatic else _named_ptrs(rows, doc_ids)
+    budget = max(1, len(wanted)) if all_unsaved else (DEFAULT_MAX_REQUESTS if max_requests is None else max_requests)
     statuses, left_out = [], []
-    evidence = CaptureEvidence(Path(output_dir), FAMILY, archive_root=archive_root)
+    evidence = CaptureEvidence(Path(output_dir), FAMILY, archive_root=archive_root, policy="hash_only")
     try:
         retained = evidence.transport(transport, stage="house-ptr-pdf", max_bytes=MAX_BYTES)
         with HouseDisclosureAcquirer(max_requests=budget, transport=retained) as acquirer:
@@ -373,7 +379,7 @@ def acquire(selection: dict, doc_ids, output_dir: Path, *, newest: int | None = 
         evidence.finish(error)
         raise
     evidence.finish()
-    outcome = {} if newest is None else {"left_out": left_out, "waiting": len(unsaved) - len(lines)}
+    outcome = {} if not automatic else {"left_out": left_out, "waiting": len(unsaved) - len(lines)}
     return {**selection, "reports": [held[key] for key in sorted(held, key=lambda item: (item[1], item[0]))], **outcome}
 
 
@@ -447,9 +453,78 @@ def _contradiction(reading, filing):
     return None
 
 
+_ACCOUNT = re.compile(
+    r"\b(?:brokerage(?:[ \t]+(?:account|acct))?|account|acct|a/c)\.?[ \t]*"
+    r"(?:(?:number|no\.?|num\.?|ending(?: in)?)[ \t]*)?[:#-]?[ \t]*"
+    r"(?=[a-z*\d-]{4,32}\b)(?=[a-z*-]{0,10}\d)[a-z*\d-]{4,32}\b", re.I,
+)
+_BROKER_ID = re.compile(r"(?<![\w-])(?:[A-Z]\d{2}-?\d{6}|\d{3,4}-\d{4,8}|\d{3}-\d{2,4}-\d{3,5})(?![\w-])")
+_CHILD = re.compile(
+    r"\b(?:dependent child|minor(?: child)?|DC)\b(?:\s*[:(\-]\s*|[ \t]+(?=[a-z]))[^\n;]{1,128}", re.I,
+)
+_TRADE_FIELDS = ("owner_raw", "asset_raw", "action_raw", "transaction_date_raw", "notification_date_raw",
+                 "amount_raw", "filing_status_raw", "details_raw", "native_transaction_id")
+
+
+def _mask_text(text):
+    if not text:
+        return text
+    return _CHILD.sub("[redacted]", _BROKER_ID.sub("[redacted]", _ACCOUNT.sub("[redacted]", text)))
+
+
+def _protect_readings(tables):
+    """Apply the same rules to new and carried readings. Preserve source locators and literal dates."""
+    filings = {r["filing_id"]: r["filing_date"] for r in tables[INDEX]}
+    counts, seen, child_pages = Counter(), set(), set()
+    kept = []
+    for row in tables[TRANSACTIONS]:
+        report = row["report_id"]
+        identity = (report, *(row.get(k) for k in _TRADE_FIELDS))
+        # Previously masked trades can look identical after their asset and details are withheld.
+        if "[redacted]" in identity:
+            identity += (row.get("transaction_id"),)
+        if identity in seen:
+            continue
+        seen.add(identity)
+        counts[report] += 1
+        tx, status = _date(row["transaction_date_raw"])
+        notified, notice_status = _date(row["notification_date_raw"])
+        filed = filings.get(row["filing_id"])
+        if tx and filed and tx > filed:
+            tx, status = None, "after_filing"
+        elif tx and notified and tx > notified:
+            tx, status = None, "after_notification"
+        row.update(transaction_date=tx, transaction_date_status=status,
+                   notification_date=notified, notification_date_status=notice_status)
+        child = bool(re.search(r"\b(?:DC|dependent child)\b", (row.get("owner_raw") or "").strip(), re.I))
+        if child:
+            child_pages.update((report, p) for p in range(row["page_number"], (row["page_end"] or row["page_number"]) + 1))
+        masked = False
+        for key in _TRADE_FIELDS:
+            value = row.get(key)
+            replacement = _mask_text(value)
+            if child and key in {"owner_raw", "asset_raw", "details_raw"}:
+                replacement = "DC" if key == "owner_raw" else "[redacted]"
+            masked |= value != replacement
+            row[key] = replacement
+        # PDF words can split an account or name across adjacent tokens.
+        if child or masked or _mask_text(row["fragments_json"]) != row["fragments_json"]:
+            row["fragments_json"] = "[]"
+        kept.append(row)
+    tables[TRANSACTIONS] = kept
+    for page in tables[PAGES]:
+        if (page["report_id"], page["page_number"]) in child_pages:
+            page["native_text"] = "[redacted]"
+        else:
+            page["native_text"] = _mask_text(page["native_text"])
+    for report in tables[REPORTS]:
+        report["transaction_count"] = counts[report["report_id"]]
+
+
 def _keep_published(tables, published, unmatched):
     """Add every published row that this build did not replace, in the published order.
 
+    Stale readings remain eligible for retry until a successful replacement arrives.
     A report stays until its filing is read again, and a filing stays when the House no longer lists it. A filing whose
     line the House corrected gives way to the corrected line, but not before its report has been read under that line.
     The House lists some DocIDs more than once. When more of a DocID's lines are gone than are new, some were withdrawn
@@ -541,15 +616,11 @@ def candidate(selection, output_dir, evidence, *, store, published=None):
                                   "page_number": number, "page_status": page["status"], "native_text": page["native_text"],
                                   "page_locator": source["url"] + f"#page={number}"})
         for transaction in reading["transactions"]:
-            date, date_status = _date(transaction["transaction_date_raw"])
-            notified, notified_status = _date(transaction["notification_date_raw"])
             lower, upper, amount_status, currency = amount_range(transaction["amount_raw"])
             fragments = transaction["fragments"]
             row = {**{name: value for name, value in transaction.items() if name != "fragments"},
                    "transaction_id": _id(report_id, transaction["row_number"]), "report_id": report_id,
                    "filing_id": indexed[key]["filing_id"], "doc_id": doc,
-                   "transaction_date": date, "transaction_date_status": date_status,
-                   "notification_date": notified, "notification_date_status": notified_status,
                    "amount_lower_usd": lower, "amount_upper_usd": upper, "amount_status": amount_status,
                    "currency": currency, "source_uri": source["url"], "source_sha256": source["sha256"],
                    "page_locator": source["url"] + f"#page={transaction['page_number']}",
@@ -616,6 +687,11 @@ def candidate(selection, output_dir, evidence, *, store, published=None):
             tables[LINKS].append(row)
     read, listed = list(tables[REPORTS]), {row["filing_id"] for row in tables[INDEX]}
     _keep_published(tables, published, unmatched)
+    before = len(tables[TRANSACTIONS])
+    _protect_readings(tables)
+    evidence.event("house-transaction-review", duplicates=before - len(tables[TRANSACTIONS]),
+                   date_statuses=dict(Counter(row["transaction_date_status"] for row in tables[TRANSACTIONS])),
+                   notification_statuses=dict(Counter(row["notification_date_status"] for row in tables[TRANSACTIONS])))
     report_ids = {row["report_id"] for row in tables[REPORTS]}
     if any(link[side] not in report_ids for link in tables[LINKS] for side in ("original_report_id", "amended_report_id")):
         raise ValueError("A published amendment link names a report the House has replaced; select a new review of it")
@@ -696,7 +772,7 @@ def build(selection, output_dir, *, archive_root=None, read_index=None):
     output_dir = Path(output_dir)
     if (output_dir / "candidate").exists() or (output_dir / "generation").exists():
         raise ValueError("Use a fresh output directory for each House generation")
-    evidence = CaptureEvidence(output_dir, FAMILY, archive_root=archive_root)
+    evidence = CaptureEvidence(output_dir, FAMILY, archive_root=archive_root, policy="hash_only")
     try:
         snapshot = inherit_read_index(evidence, read_index)
         # The selection is derived control, never a publisher original.
@@ -745,6 +821,7 @@ def main():
         if command == "acquire":
             reports = sub.add_mutually_exclusive_group(required=True)
             reports.add_argument("--doc-id", action="append", help="PTR DocID or YEAR:DOCID, repeatable")
+            reports.add_argument("--all-unsaved", action="store_true", help="Read the entire selected backlog")
             reports.add_argument("--newest", type=int, help="Up to this many of the newest PTRs without a published report")
         if command != "build":
             sub.add_argument("--max-requests", type=int)
@@ -760,7 +837,7 @@ def main():
                                    archive_root=args.archive_root)
     else:
         selected = acquire(json.loads(args.selection.read_text()), [_parse_doc_arg(item) for item in args.doc_id or ()],
-                           args.output_dir, newest=args.newest, read_index=args.read_index,
+                           args.output_dir, newest=args.newest, read_index=args.read_index, all_unsaved=args.all_unsaved,
                            max_requests=args.max_requests, archive_root=args.archive_root)
     args.captures_out.write_text(_json(selected) + "\n")
     print(_json({"captures": str(args.captures_out), "reports": len(selected["reports"])}))

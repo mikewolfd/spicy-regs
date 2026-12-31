@@ -32,6 +32,7 @@ class FederalRegisterRollup(RollupPipeline):
 
     name: ClassVar[str] = "federal-register"
     retain_source_evidence: ClassVar[bool] = True
+    evidence_policy: ClassVar[str] = "hash_only"
     inputs: ClassVar[tuple[str, ...]] = ()
     output: ClassVar[str] = "federal_register.parquet"
 

@@ -176,7 +176,8 @@ def published_before(evidence, stage: str, sha256: str) -> bool:
 
 
 def restore_originals(
-    store, digests, base_url: str, *, max_bytes: int, transport=None, verify_bytes: bool = False
+    store, digests, base_url: str, *, max_bytes: int, transport=None, verify_bytes: bool = False,
+    private_fallback: bool = False,
 ) -> int:
     """Fetch each original ``store`` lacks from published source evidence, held to its digest; returns the count.
 
@@ -200,8 +201,18 @@ def restore_originals(
                     pass
             url = f"{base_url.rstrip('/')}/source-evidence/blobs/sha256/{digest.removeprefix('sha256:')}"
             with client.stream("GET", url) as response:
-                response.raise_for_status()
-                written = store.put_stream(response.iter_bytes(), max_bytes=max_bytes)
+                if private_fallback and response.status_code == 404:
+                    from contextlib import closing
+
+                    from spicy_regs.source_catalog.hosted_receipts import _blob_key, hosted_connection
+
+                    raw, bucket = hosted_connection()
+                    key = _blob_key(digest.removeprefix("sha256:"))
+                    with closing(raw.get_object(Bucket=bucket, Key=key)["Body"]) as body:
+                        written = store.put_stream(body.iter_chunks(), max_bytes=max_bytes)
+                else:
+                    response.raise_for_status()
+                    written = store.put_stream(response.iter_bytes(), max_bytes=max_bytes)
             if written.blob_ref != digest:
                 raise ValueError(f"Published evidence blob differs from its address: {digest}")
             fetched += 1

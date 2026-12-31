@@ -29,7 +29,7 @@ from spicy_regs.sources import publication, r2
 from spicy_regs.sources.disk_store import DiskStore
 from tests.generation_fakes import Store
 
-pytestmark = pytest.mark.usefixtures("ample_disk_space")
+pytestmark = pytest.mark.usefixtures("ample_disk_space", "cleared_synthetic_bodies")
 
 FAMILY = "irs-form990"
 
@@ -1222,12 +1222,11 @@ def test_allow_empty_table_publish_stale_rejection_and_descriptions_oserror(tmp_
     def boom():
         raise OSError(f"cannot read {data_dict.DEFAULT_DESCRIPTIONS}")
 
-    monkeypatch.setattr(data_dict, "load_curated_descriptions", boom)
-    with pytest.raises(publication.PublicationError) as os_exc:
+    with monkeypatch.context() as patch, pytest.raises(publication.PublicationError) as os_exc:
+        patch.setattr(data_dict, "load_curated_descriptions", boom)
         run(tmp_path, "desc-oserror", second, second_ev, *dry, family=family)
     assert "data_dictionary/descriptions.yaml" in str(os_exc.value)
     assert str(odcs_contracts.REPO_ROOT.resolve()) not in str(os_exc.value)
-    monkeypatch.undo()
 
     # Real publish() path with mocked R2 store: --added-table + --allow-empty-table succeeds; stale flag refuses.
     store = Store()

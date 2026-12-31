@@ -34,6 +34,7 @@ class FccFilingsRollup(GovernmentTableRollup):
     """FCC filings (comment equivalents) ingested from ECFS (api.data.gov key)."""
 
     name: ClassVar[str] = "fcc-filings"
+    evidence_policy: ClassVar[str] = "hash_only"
     retain_source_evidence: ClassVar[bool] = True
     inputs: ClassVar[tuple[str, ...]] = ()
     output: ClassVar[str] = "fcc_filings.parquet"

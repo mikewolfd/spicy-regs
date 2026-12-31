@@ -15,14 +15,13 @@ What happens, as four resumable stages over one work directory:
     minutes drew a block on 2026-12-13), so a rejection pauses the run instead of failing every later file.
     Each body is retained through :class:`~spicy_regs.source_evidence.CaptureEvidence` before anything
     parses it. Below the retention floor the same writer records the digest only and the bytes wait in a
-    bounded spool for extraction.
+    private spool through extraction until the archive verifies custody.
 ``extract``
     Read each distinct file once, keyed by its SHA-256. PDFs keep their native text layer page by page and
     send pages without a usable layer to Tesseract; ``.doc`` and ``.docx`` use the shared Word reader. Magic
     decides the reader because the extension is a publisher claim.
 ``retain``
-    Optional. Read digest-only files again and keep them, accepting a file only if it still hashes to the
-    recorded digest.
+    Promote spooled originals to the private archive. Reacquire legacy missing files only on an exact digest match.
 ``report``
     Give every format, position and post exactly one outcome and reconcile the totals with the inventory.
 
@@ -52,6 +51,7 @@ import shutil
 import signal
 import sqlite3
 import time
+import warnings
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing, contextmanager
@@ -496,7 +496,8 @@ class _Retention:
     def __init__(self, work: Path, raw_root: Path, *, retain_floor: int) -> None:
         self.work, self.raw_root, self.retain_floor = work, raw_root, retain_floor
         self.spool = work / "spool"
-        self.spool.mkdir(exist_ok=True)
+        self.spool.mkdir(mode=0o700, exist_ok=True)
+        self.warned = False
         self._evidence: Any = None
 
     def _open(self) -> Any:
@@ -519,11 +520,19 @@ class _Retention:
                 PUBLISHER, "hash_only", parser_version=version("spicy-docs"), policy_decision_id=DISK_FLOOR_DECISION
             )
             receipt = context.capture(capture, stage=STAGE)
+            if not self.warned:
+                warnings.warn("Private custody pending under disk pressure. Run retain to archive the spool.",
+                              RuntimeWarning, stacklevel=2)
+                self.warned = True
             target = self.spool / receipt["sha256"].removeprefix("sha256:")
             if not target.exists():
                 partial = target.with_suffix(".partial")
-                partial.write_bytes(capture.body)
-                partial.rename(target)
+                with partial.open("wb") as stream:
+                    os.fchmod(stream.fileno(), 0o600)
+                    stream.write(capture.body)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                partial.replace(target)
         headers = {name.lower(): value for name, value in capture.response_headers or ()}
         return {
             "sha256": receipt["sha256"].removeprefix("sha256:"),
@@ -706,7 +715,7 @@ def fetch(
                     stopped = "stop requested; resume with the same command"
                     break
                 if retention.spool_bytes() > spool_limit:
-                    stopped = "spool stayed full; run extract to drain it"
+                    stopped = "spool stayed full; run retain to archive it"
                     break
                 chunk = queue[position : position + batch]
                 position += len(chunk)
@@ -767,7 +776,7 @@ def retain(
     transport: Any = None,
     sleep: Callable[[float], None] = _sleep_stop,
 ) -> dict:
-    """Read digest-only files again and keep their bytes, but only if they still hash to the recorded digest.
+    """Archive the local spool first. Reacquire legacy missing files only on an exact digest match.
 
     Use it when space returns, or with ``digests`` to keep exactly the originals that later work relies on.
     Each distinct ``sha256`` is fetched at most once, falling back to another URL for the same digest only if
@@ -826,7 +835,28 @@ def retain(
                 break
             retained_digest = False
             saw_changed = False
-            for row in candidates:
+            spooled = retention.spool / sha
+            if spooled.is_file():
+                from spicy_regs.source_evidence import verify_custody
+
+                if spooled.stat().st_size != byte_size:
+                    raise ValueError("Spool size differs from the recorded attachment")
+                with spooled.open("rb") as stream:
+                    if hashlib.file_digest(stream, "sha256").hexdigest() != sha:
+                        raise ValueError("Spool digest differs from the recorded attachment")
+                evidence = retention._open()
+                receipt = evidence.retain_file(spooled, stage=STAGE, raw_source=True, source_url=candidates[0]["url"])
+                key = receipt["archive_receipt_key"]
+                verify_custody(raw_root, key, sha, byte_size)
+                db.execute(
+                    "UPDATE fetches SET retained=1, receipt_key=?, evidence_run=? WHERE sha256=? AND state='ok'",
+                    [key, evidence.run_id, sha],
+                )
+                db.commit()
+                spooled.unlink()
+                counts["retained"] += 1
+                retained_digest = True
+            for row in ([] if retained_digest else candidates):
                 if STOP.is_set():
                     stopped = "stop requested; resume with the same command"
                     break
@@ -1184,13 +1214,6 @@ _PART_SCHEMA_FIELDS = (
 )
 
 
-def _keep_spool(state: str, cause: str | None) -> bool:
-    """Keep a spooled digest-only copy when extraction aborted before reading the file."""
-    return state == "failed_extraction" and (
-        cause == "extractor_process_died" or (cause is not None and cause.startswith("timeout_after_"))
-    )
-
-
 def _write_part(work: Path, rows: list[tuple]) -> str:
     import pyarrow as pa
     from spicy_regs.parquet_layout import write_table
@@ -1259,9 +1282,6 @@ def extract(
                          round(seconds, 3), (prior["attempts"] + 1) if prior else 1],
                     )
                 db.execute("COMMIT")
-            for digest, result, _ in pending:
-                if not _keep_spool(result.state, result.cause):  # drop digest-only body once extraction has a real result
-                    (spool / digest).unlink(missing_ok=True)
         pending, pending_bytes = [], 0
 
     def done(digest: str, result: ObjectText, seconds: float) -> None:
@@ -1295,17 +1315,6 @@ def extract(
                 retry_failed, query = False, query.replace(retry, "")
             if not tasks and not any(worker.task for worker in pool):
                 flush()
-                # The same bytes can arrive again under another URL after their text was already read.
-                finished = {
-                    row[0]
-                    for row in db.execute(
-                        "SELECT sha256 FROM objects WHERE NOT (state='failed_extraction' AND "
-                        "(cause='extractor_process_died' OR cause LIKE 'timeout_after_%'))"
-                    )
-                }
-                for leftover in spool.iterdir():
-                    if leftover.name in finished:
-                        leftover.unlink(missing_ok=True)
                 if not follow or STOP.is_set() or time.monotonic() - idle_since > idle_exit:
                     break
                 _sleep_stop(10)
