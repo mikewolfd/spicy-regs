@@ -361,6 +361,18 @@ def test_generated_page_carries_coverage_and_data_quality():
     assert "**Data quality.**" in page
 
 
+def test_reference_limitations_reach_docs_and_catalog():
+    descriptions = dd.load_descriptions()
+    schemas = dd.expected_schemas()
+    catalog = {entry["table"]: entry for entry in dd.build_catalog(descriptions, schemas)["classes"]}
+    for table in ("cms_provider_owners", "sec_filings", "sam_entities", "state_business_charters"):
+        note = descriptions[table]["limitations"]
+        assert note and catalog[table]["limitations"] == note
+        assert note in (dd.DEFAULT_DOCS_TABLES_DIR / f"{table}.md").read_text()
+    descriptions["sec_filings"] = {**descriptions["sec_filings"], "limitations": " "}
+    assert any("limitations" in error for error in dd.check_descriptions(schemas, descriptions))
+
+
 def test_catalog_declares_every_published_class():
     """The consumer cannot import this package, so the file is the interface."""
     descriptions = dd.load_descriptions()

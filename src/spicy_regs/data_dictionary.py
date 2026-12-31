@@ -226,7 +226,7 @@ def data_quality_prose_errors(table: str, data_quality: str) -> list[str]:
 
 def _prose_sentences(entry: dict | None) -> list[tuple[str, str]]:
     """``(field, sentence)`` for each sentence of one entry's prose; ``field`` as ``pinned_sentences`` names it."""
-    fields = {name: (entry or {}).get(name) for name in ("summary", "technical_notes", "coverage", "data_quality")}
+    fields = {name: (entry or {}).get(name) for name in ("summary", "technical_notes", "coverage", "data_quality", "limitations")}
     fields |= {f"columns.{name}": text for name, text in ((entry or {}).get("columns") or {}).items()}
     return [
         (field, sentence)
@@ -2029,6 +2029,8 @@ def check_descriptions(
                 errors.append(f"[{table}] 'measured_on' is not an ISO date: {measured_on!r}")
         if "data_quality" in entry and not (entry.get("data_quality") or "").strip():
             errors.append(f"[{table}] has an empty 'data_quality' note in descriptions.yaml")
+        if "limitations" in entry and (not isinstance(entry["limitations"], str) or not entry["limitations"].strip()):
+            errors.append(f"[{table}] 'limitations' must be nonempty text in descriptions.yaml")
         desc_cols = list((entry.get("columns") or {}).keys())
         identity = entry.get("identity_columns", [])
         if not isinstance(identity, list) or any(column not in schema_cols for column in identity):
@@ -2192,6 +2194,8 @@ def _render_table_page(
         lines += [summary, ""]
     if grain := (entry.get("grain") or "").strip():
         lines += [f"**One row.** {grain}", ""]
+    if limitations := (entry.get("limitations") or "").strip():
+        lines += [f"**Limitations.** {limitations}", ""]
     if technical_notes := (entry.get("technical_notes") or "").strip():
         lines += [f"**Technical notes.** {technical_notes}", ""]
     coverage = (entry.get("coverage") or "").strip()
@@ -2484,6 +2488,7 @@ def build_catalog(descriptions: dict, schemas: dict[str, list[tuple[str, str]]])
                 "summary": coverage[table]["summary"],
                 "grain": coverage[table]["grain"],
                 "technical_notes": coverage[table]["technical_notes"] or None,
+                **({"limitations": descriptions[table]["limitations"]} if descriptions[table].get("limitations") else {}),
                 "coverage": coverage[table]["coverage"],
                 "kind": coverage_kind(coverage[table]["coverage"]),
                 "measured_on": coverage[table]["measured_on"],

@@ -8,6 +8,8 @@ Notices of contracts the federal government wants to award, from SAM.gov. Update
 
 **One row.** One version of one notice.
 
+**Limitations.** Search text masks consumer mailboxes and formatted phone numbers. The underlying notice text can still contain contact details.
+
 **Technical notes.** SAM contract opportunity observations with exact original evidence and complete native cells. Grain: One selected capture and native CSV record ordinal.
 
 **Coverage.** Not a range. Either all rows of an explicitly selected public active-opportunities CSV (all-rows-in-public-extract) or one declared agency and inclusive posted-date window. All matching rows and revisions remain; API-only attachments and all-version history are explicitly omitted pending SAM API access (ss-vf7b). Source deadlines retain their original precision and time zone spelling; non-ASCII text fields are staged reversibly under latin-1 with explicit text_interpretation_status and unqualified_text_fields_json markers. *(measured 2026-11-27)*

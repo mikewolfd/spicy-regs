@@ -241,6 +241,9 @@ def build_openstates_people(records: Iterable[Mapping[str, Any]], output_dir: Pa
         else:
             raise ValueError(f"Unsupported OpenStates record_kind: {kind!r}")
 
+    # Committee files can precede their members in the archive. Resolve the
+    # foreign keys only after reading the full person inventory.
+    role_rows = [role for role in role_rows if role["ocd_person_id"] in seen_people]
     for item in buffered_person_roles:
         role = item["role"]
         rtype = (role.get("type") or "").lower() or None

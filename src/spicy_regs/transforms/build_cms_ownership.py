@@ -14,6 +14,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 import pyarrow as pa
@@ -159,7 +160,7 @@ _OWNER_FLAG_COLUMNS: dict[str, str] = {
 
 @dataclass
 class QuarantineStats:
-    """Exact row counts quarantined during fail-closed CMS ownership normalization."""
+    """Counts of flagged rows, omitted duplicates and inconsistent direct ownership groups."""
 
     counts: Counter[str] = field(default_factory=Counter)
 
@@ -315,9 +316,18 @@ def normalize_owner_record(
             quarantine.record("owner_missing_enrollment_id")
         return None
 
+    if enrollment_lookup is not None and (provider_type, enrollment_id) not in enrollment_lookup:
+        if quarantine is not None:
+            quarantine.record("owner_missing_enrollment")
+        return None
+
     assoc_raw = raw.get("ASSOCIATION DATE - OWNER", "")
     try:
         association_date = parse_cms_date(assoc_raw)
+        if association_date is not None and association_date > date.today():
+            if quarantine is not None:
+                quarantine.record("owner_future_association_date")
+            association_date = None
     except ValueError:
         if quarantine is not None:
             quarantine.record("owner_invalid_association_date")
@@ -356,6 +366,7 @@ def normalize_owner_record(
         "raw_enrollee_pac_id": raw_enrollee_pac,
         "raw_owner_pac_id": raw_owner_pac if public_org else None,
         "raw_percentage_ownership": pct_raw,
+        **({"raw_association_date": assoc_raw} if assoc_raw and association_date is None else {}),
         "raw_flags": raw_flags,
     }
     # Keep the validated ID in the digest input so withholding does not rekey existing rows.
@@ -481,6 +492,10 @@ def normalize_chow_record(
         "seller_enrollment_id": _clean_opt(raw.get("ENROLLMENT ID - SELLER")),
         "buyer_enrollment_id": _clean_opt(raw.get("ENROLLMENT ID - BUYER")),
     }
+    if seller_pac_id and seller_pac_id == buyer_pac_id:
+        locator["same_party_pac_id"] = True
+        if quarantine is not None:
+            quarantine.record("chow_same_party_pac_id")
     chow_id = _digest_id(
         [
             selection["dataset_id"],
@@ -568,17 +583,15 @@ def build_cms_enrollments(
     enrollment_lookup: dict[tuple[str, str], tuple[str | None, str | None]] = {}
 
     def _rows() -> Iterable[dict[str, Any]]:
-        seen_ids: set[tuple[str, str]] = set()
         for record in records:
             row = normalize_enrollment_record(record, quarantine=quarantine)
             if row is None:
                 continue
             key = (row["provider_type"], row["enrollment_id"])
-            if key in seen_ids:
+            if key in enrollment_lookup:
                 if quarantine is not None:
                     quarantine.record("enrollment_duplicate_id")
                 continue
-            seen_ids.add(key)
             enrollment_lookup[key] = (row["ccn"], row["npi"])
             yield row
 
@@ -597,13 +610,42 @@ def build_cms_owners(
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
+    # Keep source rows and raw percentages intact. Withhold a whole inconsistent
+    # direct group rather than choosing a winner or prorating the reported shares.
+    import duckdb
+
+    from spicy_regs.transforms.government_source_shapes import write_duckdb_native
+
     def _rows() -> Iterable[dict[str, Any]]:
         for record in records:
             row = normalize_owner_record(record, enrollment_lookup=enrollment_lookup, quarantine=quarantine)
             if row is not None:
                 yield row
 
-    return write_rows(_rows(), output_dir / OUTPUT_OWNERS, OWNERS_SCHEMA)
+    destination = output_dir / OUTPUT_OWNERS
+    with TemporaryDirectory(dir=output_dir) as scratch, duckdb.connect() as con:
+        source = write_rows(_rows(), Path(scratch) / "owners.parquet", OWNERS_SCHEMA)
+        con.read_parquet(str(source)).create_view("owners")
+        con.execute("""
+            CREATE TEMP TABLE inconsistent AS
+            SELECT provider_type, enrollment_id, release_date, dataset_kind, owner_role_code
+            FROM owners WHERE owner_role_code = '34'
+            GROUP BY ALL HAVING sum(percentage_ownership) > 100.50
+        """)
+        [(count,)] = con.execute("SELECT count(*) FROM inconsistent").fetchall()
+        if not count:
+            return source.replace(destination)
+        if quarantine is not None:
+            quarantine.counts["owner_excess_direct_share_groups"] += count
+        return write_duckdb_native(con, """
+            SELECT * REPLACE (
+                CASE WHEN EXISTS (
+                    SELECT 1 FROM inconsistent i WHERE i.provider_type = o.provider_type
+                        AND i.enrollment_id = o.enrollment_id AND i.release_date = o.release_date
+                        AND i.dataset_kind = o.dataset_kind AND i.owner_role_code = o.owner_role_code
+                ) THEN NULL ELSE percentage_ownership END AS percentage_ownership
+            ) FROM owners o
+        """, destination, OWNERS_SCHEMA)
 
 
 def build_cms_chows(
@@ -617,10 +659,19 @@ def build_cms_chows(
     output_dir.mkdir(parents=True, exist_ok=True)
 
     def _rows() -> Iterable[dict[str, Any]]:
+        seen_self: set[str] = set()
         for record in records:
             row = normalize_chow_record(record, quarantine=quarantine)
-            if row is not None:
-                yield row
+            if row is None:
+                continue
+            if row["seller_pac_id"] and row["seller_pac_id"] == row["buyer_pac_id"]:
+                key = _digest_id([row["provider_type"], record["selection"]["dataset_id"], record["raw"]])
+                if key in seen_self:
+                    if quarantine is not None:
+                        quarantine.record("chow_duplicate_same_party")
+                    continue
+                seen_self.add(key)
+            yield row
 
     return write_rows(_rows(), output_dir / OUTPUT_CHOWS, CHOWS_SCHEMA)
 

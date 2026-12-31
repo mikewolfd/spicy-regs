@@ -4776,3 +4776,22 @@ def test_schedule_j_filters_officer_addresses_before_deriving_public_fields():
     transform._detail_fields(transform.SCHEDULE_J, item, node)
     assert item["title"] == "Director [redacted]" and item["person_name"] == "Example Officer"
     assert "PRIVATE ADDRESS" not in item["native_entry_json"] and "juno.com" not in item["native_entry_json"]
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+def test_officer_bare_digits_are_scoped_to_person_fields(streaming):
+    digits = "000" + "00" + "0001"
+    xml = _make_xml(part_vii=(
+        f'<Form990PartVIISectionAGrp referenceID="000000002">'
+        f"<PersonNm>Fixture {digits} A{digits}Z</PersonNm>"
+        f"<SSN>{digits}</SSN><EmployerEIN>000000003</EmployerEIN>"
+        "<ReportableCompFromOrgAmt>100000000</ReportableCompFromOrgAmt>"
+        "</Form990PartVIISectionAGrp>"
+    ))
+    _, [officer], _ = transform.interpret(record(xml, streaming=streaming))
+    assert officer["person_name"] == f"Fixture [redacted] A{digits}Z"
+    native = officer["native_entry_json"]
+    assert native.count(digits) == 1 and native.count("[redacted]") == 2
+    assert "000000003" in native and "000000002" in native
+    assert officer["compensation_raw"] == "100000000"
+    assert transform._public_officer_text(f"ID 000000002 SSN: {digits}") == "ID 000000002 [redacted]"

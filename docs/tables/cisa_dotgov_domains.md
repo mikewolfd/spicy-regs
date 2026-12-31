@@ -8,6 +8,8 @@ Canonical lowercase .gov domains from CISA cisagov/dotgov-data with security con
 
 **One row.** One canonical lowercase .gov domain keyed by domain_name.
 
+**Limitations.** The contact flag records whether a security email was supplied. It does not verify that the mailbox works.
+
 **Coverage.** Not a range. Pinned snapshot of CISA GetGov cisagov/dotgov-data current-full.csv with security_contact_email PII stripped. *(measured 2026-12-23)*
 
 - **Parquet file:** `cisa_dotgov_domains.parquet`

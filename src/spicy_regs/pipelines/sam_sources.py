@@ -58,7 +58,7 @@ def build(kind, filename, capture, selection, output_dir, *, archive_root=None, 
     output_dir = Path(output_dir)
     if (output_dir / "generation").exists():
         raise ValueError("Use a new SAM generation output directory")
-    evidence = CaptureEvidence(output_dir, "sam-" + kind, archive_root=archive_root)
+    evidence = CaptureEvidence(output_dir, "sam-" + kind, archive_root=archive_root, policy="hash_only")
     store = open_raw(archive_root)
     try:
         original = store.describe_blob(capture["response_sha256"], capture["byte_size"])

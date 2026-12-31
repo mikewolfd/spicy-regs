@@ -8,6 +8,8 @@ Shares that directors, officers and owners of more than 10% of a company bought,
 
 **One row.** One trade in one report.
 
+**Limitations.** The build leaves zero share counts and prices above $1 million per share blank. Check the original report before estimating a trade value.
+
 **Technical notes.** From the SEC's quarterly Insider Transactions Data Sets (Forms 3, 4 and 5 and their amendments) and, for the days after the last of them, from each Form 4 and 5 in the SEC's daily lists. Non-derivative transactions only. Options and other derivatives, holdings without a trade, footnotes and home addresses are left out. Trades reported jointly in separate filings appear once per filing.
 
 **Coverage.** Window. Reports filed since 2023-01-01, through the last business day the update read. It runs Tuesday to Saturday mornings, so a trade appears the day after its report. Insiders have two business days to report a trade. *(measured 2026-12-27)*
@@ -33,8 +35,8 @@ Shares that directors, officers and owners of more than 10% of a company bought,
 | `trade_code` | `VARCHAR` | The SEC's transaction code, such as P for a purchase and S for a sale on the market or privately, A for a grant from the company, F for shares withheld to pay tax, M for an option exercise and G for a gift. |
 | `acquired_or_disposed` | `VARCHAR` | A when the insider gained the shares, D when the insider gave them up. |
 | `security_title` | `VARCHAR` | Kind of share, as typed in the report. |
-| `shares` | `DOUBLE` | Number of shares in the trade. |
-| `price_per_share` | `DOUBLE` | Price for one share, as typed in the report. Some reports give the total price here by mistake, so a product of shares and price can be far too high. Often 0 for grants and gifts. |
+| `shares` | `DOUBLE` | Number of shares in the trade. The build leaves zero counts blank. |
+| `price_per_share` | `DOUBLE` | Reported price per share up to $1 million. Some reports give the total price here by mistake. Grants and gifts can have a zero price. |
 | `price_may_be_per_depositary_share` | `BOOLEAN` | Whether the price's footnote speaks of American depositary shares while the row counts ordinary shares. One depositary share can stand for thousands of shares, so don't multiply the two. |
 | `shares_owned_after` | `DOUBLE` | Shares of this kind the insider held after the trade, in the same form of ownership. |
 | `ownership` | `VARCHAR` | D for shares held directly, I for shares held through someone or something else, such as a trust. |

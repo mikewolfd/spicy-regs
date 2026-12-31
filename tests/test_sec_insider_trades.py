@@ -120,3 +120,19 @@ def test_a_skipped_quarter_or_a_missing_column_stops_the_build(tmp_path):
         archive.writestr("SUBMISSION.tsv", "ACCESSION_NUMBER\n")
     with pytest.raises(ValueError, match="lacks"):
         build(folder, tmp_path / "bad", archive_root=tmp_path / "raw")
+
+
+def test_suspect_trade_values_are_null_without_losing_filings_or_gifts(tmp_path):
+    quarter(
+        tmp_path / "files", "2023q2",
+        [(A, "12-MAY-2023", "", "4", "0000000001", "Fixture", "FIX", "0")],
+        [(A, "9", "Fixture", "Officer", "CFO", "", "")],
+        [trade(A, "1", shares="0", price="5"), trade(A, "2", price="1000000.01"),
+         trade(A, "3", price="1000000"), trade(A, "4", code="G", price="0")],
+    )
+    _, _, count = build(tmp_path / "files", tmp_path / "out", archive_root=tmp_path / "raw")
+    rows = pq.read_table(tmp_path / "out/generation/sec_insider_trades.parquet").to_pylist()
+    assert count == 4
+    assert {r["trade_number"]: (r["shares"], r["price_per_share"]) for r in rows} == {
+        1: (None, 5), 2: (100, None), 3: (100, 1000000), 4: (100, 0),
+    }

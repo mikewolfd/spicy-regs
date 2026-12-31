@@ -1610,6 +1610,9 @@ tables:
       label: "Literal printed docket label verbatim from `federal_register_documents.docket_ids`."
       docket_id: "Normalized Regulations.gov docket identifier candidate returned by SpicyDocs' shared plural normalizer; distinct from `regulations_dot_gov_info.docket_id`."
   sam_entities:
+    limitations: >-
+      Registration dates before 1996 fall outside the supported history. The build leaves them blank
+      and ignores activation dates before 1996 when choosing among updates.
     identity_columns: [uei, entity_eft_indicator]
     label: "Organizations registered to do business with the government"
     subject: spending
@@ -13250,6 +13253,9 @@ tables:
       member_role: Native member role within its edition, including carried appendices.
       metadata_json: Native edition/member metadata retained as JSON.
   uscode_edition_sections:
+    limitations: >-
+      Section numbers can recur across titles and editions. Use the edition and native identifier
+      when comparing text.
     label: "Text of the U.S. Code"
     subject: reference
     summary: >-
@@ -13845,6 +13851,8 @@ tables:
       vocabulary_source_sha256: Digest of the official Grants.gov code page parsed by the pinned RefSpec implementation.
 
   executive_order_observations:
+    limitations: >-
+      Search text omits embedded control characters. It can differ from the original order text.
     label: "Executive orders since 1994"
     subject: reference
     summary: >-
@@ -14099,6 +14107,9 @@ tables:
         in witnesses_json.
       debts_owed_native_field: Original FEC field name behind this friendly measure label.
   ofac_entity_observations:
+    limitations: >-
+      The same name can refer to several parties. Check the list, snapshot and entity identifier
+      before interpreting a match.
     label: "People and organizations under U.S. sanctions"
     subject: reference
     identity_columns:
@@ -16656,6 +16667,9 @@ tables:
         whole US dollars as exact decimal(38,0); no scaling, currency conversion or
         invented zero.
   irs990_officers:
+    limitations: >-
+      The same person can appear on several returns. Name matching alone cannot establish identity.
+      The build redacts nine-digit numbers in personal name fields.
     label: "Pay of nonprofit leaders"
     subject: reference
     summary: >-
@@ -16685,7 +16699,7 @@ tables:
       ein: Filing organization EIN as nine-character text with leading zeros retained.
       source_xpath: Namespace-independent positional XPath of the complete repeated
         entry in the original XML member.
-      person_name: Reported officer name with consumer emails and dashed Social Security numbers redacted.
+      person_name: Reported officer name with consumer emails and dashed or undashed Social Security numbers redacted.
         Corporate trustees use business_name instead.
       business_name: BusinessName lines joined with a space for corporate trustees and management companies.
         The public XML entry retains separate lines with the same redactions. NULL for individuals.
@@ -16703,7 +16717,7 @@ tables:
       other_compensation_status: exact, absent or empty. Only exact supplies a numeric
         amount; unknown amount syntax quarantines or refuses the build.
       native_entry_json: Public XML entry with source positions preserved. Omits address elements and
-        redacts consumer emails and dashed Social Security numbers in text and attributes.
+        redacts consumer emails, dashed Social Security numbers and nine-digit numbers in personal name and SSN fields.
       source_locator_json: Same archive descriptor, member name, and byte digests as the
         parent filing. For 2019–2020, index_match is same_year or adjacent_year with the
         actual CSV and row ordinal, or xml_only_unindexed with JSON null for index,
@@ -16723,6 +16737,8 @@ tables:
       other_compensation_usd: Part VII other compensation in reported whole US dollars
         as exact decimal(38,0); no scaling, currency conversion or invented zero.
   irs990_grants:
+    limitations: >-
+      Grant purposes contain filer-supplied text and can include contact details.
     label: "Grants made by nonprofits"
     subject: reference
     summary: >-
@@ -16975,6 +16991,9 @@ tables:
       source_pointer: Location within the retained file. Uses /filings for root submissions, /accessionNumber for
         a history page, /facts for company facts and "#" for the whole response or archive when facts are absent.
   sec_enforcement_actions:
+    limitations: >-
+      Litigation release numbers can recur on different dates or links.
+      The build collapses only exact repeats of a listed litigation release.
     label: SEC enforcement actions
     subject: reference
     identity_columns:
@@ -17007,6 +17026,9 @@ tables:
       source_url: Address of that list page. Rows move to later pages as the SEC adds releases.
       observed_at: When the list pages were read.
   sec_insider_trades:
+    limitations: >-
+      The build leaves zero share counts and prices above $1 million per share blank.
+      Check the original report before estimating a trade value.
     label: Stock trades by company insiders
     subject: reference
     identity_columns:
@@ -17043,9 +17065,9 @@ tables:
         a grant from the company, F for shares withheld to pay tax, M for an option exercise and G for a gift.
       acquired_or_disposed: A when the insider gained the shares, D when the insider gave them up.
       security_title: Kind of share, as typed in the report.
-      shares: Number of shares in the trade.
-      price_per_share: Price for one share, as typed in the report. Some reports give the total price here by mistake,
-        so a product of shares and price can be far too high. Often 0 for grants and gifts.
+      shares: Number of shares in the trade. The build leaves zero counts blank.
+      price_per_share: Reported price per share up to $1 million. Some reports give the total price here
+        by mistake. Grants and gifts can have a zero price.
       price_may_be_per_depositary_share: Whether the price's footnote speaks of American depositary shares while the row
         counts ordinary shares. One depositary share can stand for thousands of shares, so don't multiply the two.
       shares_owned_after: Shares of this kind the insider held after the trade, in the same form of ownership.
@@ -17066,6 +17088,9 @@ tables:
       source_url: Address of that file, which is the SEC's ZIP for the quarter or, for newer days, the report itself.
       observed_at: When the file was read.
   sec_filings:
+    limitations: >-
+      A Form 6-K can show a report date after its filing date. Use filing_date for filing windows.
+      The build preserves report_date_raw as supplied.
     label: "Reports by public companies"
     subject: reference
     identity_columns:
@@ -17092,7 +17117,7 @@ tables:
       form: Source form code, including /A amendments.
       is_amendment: Whether the source form ends in /A. Does not infer which accession is replaced.
       filing_date: Publisher filing date, retained as YYYY-MM-DD.
-      report_date_raw: Literal report date; empty string and JSON null remain distinct.
+      report_date_raw: Report date as filed. Empty strings and JSON nulls remain distinct.
       acceptance_datetime_raw: Literal submissions acceptanceDateTime, without inferring or correcting time zone.
       filing_url: Official accession index locator. Link retention does not establish downloaded filing-body content.
       primary_document_url: Official primary-document locator, including publisher stylesheet directories; missing/blank
@@ -18026,6 +18051,9 @@ tables:
       source_line_start: First physical line of the native CSV record, one-based including the header.
       source_line_end: Final physical line of the native CSV record, preserving multiline fields.
   sam_opportunity_observations:
+    limitations: >-
+      Search text masks consumer mailboxes and formatted phone numbers.
+      The underlying notice text can still contain contact details.
     label: "Federal contract opportunities"
     subject: reference
     identity_columns:
@@ -20184,6 +20212,8 @@ tables:
       observed_at: UTC capture timestamp with timezone.
 
   cms_provider_enrollments:
+    limitations: >-
+      Enrollment identifiers need the provider type. Release dates can differ across provider types.
     label: CMS PECOS healthcare provider enrollments
     subject: reference
     identity_columns:
@@ -20215,17 +20245,18 @@ tables:
       source_locator_json: JSON provenance locator retaining raw_pac_id, raw_ccn, raw_npi, csv_record, and
         response_sha256.
   cms_provider_owners:
+    limitations: >-
+      Each provider type uses one release shared with enrollments. Historical owner lists can overlap
+      current lists. For direct role 34, groups above 100.5% retain the reported values only in source_locator_json.
     label: CMS PECOS healthcare provider ownership and managerial control
     subject: reference
     identity_columns:
     - ownership_record_id
-    summary: Pinned CMS PECOS All-Owners and historical change-of-ownership owner disclosures across
-      Hospitals, SNFs, HHAs, and Hospices, preserving publisher PE, REIT, holding, and chain flags and
-      nullable ownership percentages while withholding individual owner PII. Filter to active All-Owners
-      rows before joining enrollments or summing ownership percentages.
-    coverage: Not a range. Combines active All-Owners ('owner') and historical CHOW-Owner ('chow_owner')
-      releases distinguished by dataset_kind. Only named organizations have public owner identifiers
-      and locations.
+    summary: Ownership and managerial control disclosures for enrolled hospitals, skilled nursing
+      facilities, home health agencies and hospices. Only named organizations have public owner
+      identifiers and locations.
+    coverage: Not a range. The build matches owners to enrollments by provider type, release and enrollment ID.
+      It prefers All-Owners over historical change-of-ownership lists. Older releases can contain both lists.
     measured_on: '2026-12-23'
     grain: One PECOS ownership or managerial control disclosure row keyed by ownership_record_id
       (distinguished by dataset_kind in {'owner', 'chow_owner'}). Blank percentages stay NULL and
@@ -20245,9 +20276,8 @@ tables:
       owner_role_code: Literal PECOS owner role code (e.g. 34 direct, 35 indirect, 43 operational/managerial
         control, 72 SNF ADP).
       owner_role_text: Literal PECOS owner role description.
-      association_date: Ownership or managerial association effective date.
-      percentage_ownership: Nullable stated ownership percentage; blank cells stay NULL and are never coerced
-        to 0.00.
+      association_date: Ownership or managerial association effective date. The build withholds future dates.
+      percentage_ownership: Reported share. Missing or inconsistent values stay blank.
       is_private_equity: Nullable publisher PRIVATE EQUITY COMPANY - OWNER flag.
       is_reit: Nullable publisher REIT - OWNER flag.
       is_holding_company: Nullable publisher HOLDING COMPANY - OWNER flag.
@@ -20267,6 +20297,9 @@ tables:
       source_locator_json: JSON provenance locator with the enrollee PAC ID, raw flags and CSV record coordinates.
         The raw owner PAC ID is present only for named organizations.
   cms_provider_chows:
+    limitations: >-
+      A matching seller and buyer PAC ID can accompany different provider numbers.
+      Check same_party_pac_id in source_locator_json before counting transfers between parties.
     label: CMS PECOS healthcare provider changes of ownership (CHOW)
     subject: reference
     identity_columns:
@@ -20357,6 +20390,9 @@ tables:
       snapshot_date: UTC date of the coherent 08:00 UTC Golden Copy publish.
       source_locator_json: Compact JSON locator naming archive member, SHA-256, and CSV record number.
   gleif_relationships:
+    limitations: >-
+      The build omits self-links and relationships whose parent identifier is absent from the same
+      entity snapshot. Missing links do not establish independence.
     label: GLEIF Golden Copy Level 2 RR-CDF relationships
     subject: reference
     identity_columns:
@@ -20955,6 +20991,8 @@ tables:
       observed_at: UTC capture timestamp.
       source_locator_json: JSON archive, quarter, accession, and row locator.
   cisa_dotgov_domains:
+    limitations: >-
+      The contact flag records whether a security email was supplied. It does not verify that the mailbox works.
     label: CISA GetGov (.gov) domains
     subject: reference
     identity_columns:
@@ -21028,6 +21066,8 @@ tables:
       parent_organization_id: Parent chamber or legislature ocd_organization_id when nested.
       source_locator_json: JSON provenance locator retaining pinned git commit, YAML path, and SHA-256.
   openstates_roles:
+    limitations: >-
+      Committee memberships require a matching person in the selected archive. Some memberships may be absent.
     label: OpenStates legislative and committee roles
     subject: reference
     identity_columns:
@@ -21206,6 +21246,9 @@ tables:
       source_format: Ingested source format (opm_spa_csv, opm_spa_json, or govinfo_pdf).
       source_locator_json: JSON provenance locator retaining source URL, SHA-256, page or row index.
   state_business_charters:
+    limitations: >-
+      The build withholds addresses with residential unit markers and ambiguous unit numbers.
+      An address shared by several companies does not establish common ownership.
     label: U.S. state business charters
     subject: reference
     identity_columns:
@@ -21235,10 +21278,10 @@ tables:
         blank status always stays 'unknown'.
       formation_date: Date of initial state charter formation or registration.
       dissolution_date: Date of dissolution, withdrawal, or termination when reported.
-      principal_address_norm: USPS building-level normalized principal office address ('STREET | CITY | ST',
-        suite/unit stripped). Withholds copies of private agent addresses and scrubs consumer emails.
+      principal_address_norm: Normalized office address. The build masks consumer email and withholds
+        residential units and copies of private agent addresses.
       principal_zip5: 5-digit US ZIP code for the principal office address (placeholders 00000/99999 nulled).
-      mailing_address_norm: Normalized mailing address with consumer emails and copies of private agent addresses withheld.
+      mailing_address_norm: Normalized mailing address with the same privacy filters as the principal address.
       registered_agent_name_raw: Known commercial agent or recurring corporate agent name with consumer email
         addresses removed. NULL for other agents.
       registered_agent_name_norm: Normalized public agent name. NULL for other agents.

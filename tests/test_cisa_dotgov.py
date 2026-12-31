@@ -8,6 +8,7 @@ from pathlib import Path
 import pyarrow.parquet as pq
 import pytest
 
+from tests.private_evidence import assert_private_originals
 from spicy_regs.pipelines.cisa_dotgov import build as build_cisa_pipeline
 from spicy_regs.transforms.build_cisa_dotgov import TABLE, build_cisa_dotgov
 
@@ -25,6 +26,7 @@ def test_cisa_dotgov_pipeline_builds_generation_and_strips_pii(tmp_path: Path, m
     )
     out_dir = tmp_path / "out"
     artifact, evidence_dir = build_cisa_pipeline(csv_path, out_dir, source_url=SOURCE_URL, observed_at=OBSERVED_AT)
+    assert_private_originals(evidence_dir)
     assert artifact.pin.artifact_digest
     assert evidence_dir.is_dir()
 

@@ -8,7 +8,7 @@ stay untouched; hygiene runs strictly inside search/citation projections.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 import hashlib
 import json
@@ -16,7 +16,7 @@ import re
 from typing import Any
 
 from spicy_regs.transforms.html_text import html_text, strip_html_xml
-from spicy_regs.transforms.public_contacts import clean_public_text
+from spicy_regs.transforms.public_contacts import clean_public_text, redact_phones
 from spicy_regs.transforms.native_publication_fields import (
     FIELD_DATES,
     SOURCE_DATES,
@@ -202,33 +202,6 @@ def extract_ofac_primary_names(primary_names_json: str | None) -> tuple[str, ...
     return tuple(names)
 
 
-def clean_ofac_primary_names(primary_names_json: str | None) -> str | None:
-    """Join ``extract_ofac_primary_names`` into one display string."""
-    return "; ".join(extract_ofac_primary_names(primary_names_json)) or None
-
-
-def clean_ofac_section(section_json: str | None) -> str | None:
-    """Return the source text of an ``ofac_entity_observations`` section column, without its markup.
-
-    ``build_ofac`` stores each section as XML element nodes (``name``, ``attributes``, ``content``).
-    Only strings under ``content`` are source text; tag names and reference ids are not. Nor are flags such
-    as ``isPrimary``, which would put ``true`` and ``false`` in every record.
-    """
-
-    def text(node: Any) -> Iterator[str]:
-        if isinstance(node, str):
-            yield from () if node in {"true", "false"} else node.split()
-        elif isinstance(node, Mapping):
-            yield from text(node.get("content"))
-        elif isinstance(node, list):
-            for child in node:
-                yield from text(child)
-
-    if not section_json:
-        return None
-    return " ".join(text(json.loads(section_json))) or None
-
-
 def clean_unified_agenda_abstract(value: str | None) -> str | None:
     """Strip full HTML document markup and entities from ``unified_agenda.abstract``."""
     return strip_html_xml(value)
@@ -270,24 +243,23 @@ def clean_comment_body(comment_text: str | None, comment_html: str | None = None
     return None
 
 
-#: ``ofac_entity_observations`` columns holding XML element nodes that people search by.
-_OFAC_SECTIONS: tuple[str, ...] = (
-    "names_json",
-    "list_memberships_json",
-    "programs_json",
-    "sanction_types_json",
-    "legal_authorities_json",
-    "addresses_json",
-    "identifiers_json",
-    "features_json",
-)
-
-#: Canonical per-(table, field) Lane B hygiene normalizers: markup and JSON to source text.
 def _public_contact_text(value: str | None) -> str | None:
     return clean_public_text(value) if value else value
 
 
+def _opportunity_text(value: str | None) -> str | None:
+    """Mask consumer contacts while keeping official agency email addresses."""
+    return redact_phones(clean_public_text(value), preserve_agency_lines=True) if value else value
+
+
+# These public fields also feed the independent citation document builder.
+REFERENCE_TEXT_CLEANERS = {
+    ("executive_order_observations", "body_text"): _public_contact_text,
+    ("sam_opportunity_observations", "description_raw"): _opportunity_text,
+}
+
 TABLE_FIELD_CLEANERS: dict[tuple[str, str], Callable[[str | None], str | None]] = {
+    **REFERENCE_TEXT_CLEANERS,
     ("documents", "title"): _public_contact_text,
     ("federal_register", "abstract"): _public_contact_text,
     ("federal_register_documents", "abstract"): _public_contact_text,
@@ -306,8 +278,6 @@ TABLE_FIELD_CLEANERS: dict[tuple[str, str], Callable[[str | None], str | None]] 
     ("grants_opportunity_observations", "eligibility_text"): clean_entity_prose,
     ("grants_opportunity_observations", "close_date_explanation"): clean_entity_prose,
     ("gao_reports", "abstract"): clean_entity_prose,
-    ("ofac_entity_observations", "primary_names_json"): clean_ofac_primary_names,
-    **{("ofac_entity_observations", column): clean_ofac_section for column in _OFAC_SECTIONS},
 }
 
 

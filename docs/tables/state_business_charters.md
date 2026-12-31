@@ -8,6 +8,8 @@ One row per jurisdiction-scoped state corporate charter filing, partitioned by j
 
 **One row.** One row per composite state_charter_id (US-<STATE>|<charter_number>) in the latest verified state bulk snapshot.
 
+**Limitations.** The build withholds addresses with residential unit markers and ambiguous unit numbers. An address shared by several companies does not establish common ownership.
+
 **Coverage.** Not a range. Pinned public Secretary of State bulk registry snapshot starting with the Connecticut Socrata canary (US-CT) and expanding to additional free bulk states; a state whose site blocks automated downloads is left out, since the build does not bypass WAF or CAPTCHA gates. *(measured 2026-12-24)*
 
 - **Parquet file:** `state_business_charters.parquet`
@@ -29,9 +31,9 @@ One row per jurisdiction-scoped state corporate charter filing, partitioned by j
 | `status_norm` | `VARCHAR` | Normalized status ('active', 'dissolved', 'forfeited', 'merged', 'withdrawn', 'unknown'); blank status always stays 'unknown'. |
 | `formation_date` | `DATE` | Date of initial state charter formation or registration. |
 | `dissolution_date` | `DATE` | Date of dissolution, withdrawal, or termination when reported. |
-| `principal_address_norm` | `VARCHAR` | USPS building-level normalized principal office address ('STREET \| CITY \| ST', suite/unit stripped). Withholds copies of private agent addresses and scrubs consumer emails. |
+| `principal_address_norm` | `VARCHAR` | Normalized office address. The build masks consumer email and withholds residential units and copies of private agent addresses. |
 | `principal_zip5` | `VARCHAR` | 5-digit US ZIP code for the principal office address (placeholders 00000/99999 nulled). |
-| `mailing_address_norm` | `VARCHAR` | Normalized mailing address with consumer emails and copies of private agent addresses withheld. |
+| `mailing_address_norm` | `VARCHAR` | Normalized mailing address with the same privacy filters as the principal address. |
 | `registered_agent_name_raw` | `VARCHAR` | Known commercial agent or recurring corporate agent name with consumer email addresses removed. NULL for other agents. |
 | `registered_agent_name_norm` | `VARCHAR` | Normalized public agent name. NULL for other agents. |
 | `registered_agent_address_norm` | `VARCHAR` | Known commercial building or recurring office of a commercial agent. NULL for individual agents, unverified addresses and residential unit markers. |

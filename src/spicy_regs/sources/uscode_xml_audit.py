@@ -19,7 +19,6 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 import pyarrow as pa
-import pyarrow.parquet as pq
 
 from spicy_docs.sources.uscode import ReleasePoint, UsCodeSourceError
 
@@ -30,7 +29,8 @@ from spicy_regs.sources.uscode_editions_audit import (
     public,
     reader_pins,
     require,
-    rows,
+    checked_outputs,
+    subject_rows,
     sha,
 )
 
@@ -255,20 +255,11 @@ def audit(candidate: Path, selection: Path):
     require(rebuild["generation"] == generation, "generation differs")
     require(set(rebuild["outputs"]) == set(SCHEMAS), "output table inventory differs")
     evidence = [selection, source, Path(__file__), candidate / "rebuild.json", candidate / "selection.json"]
-    for table, entry in rebuild["outputs"].items():
-        require(entry["path"] == f"{table}/{table}.parquet", "output path differs")
-        path = candidate / entry["path"]
-        require(sha(path) == entry["sha256"], "subject hash differs")
-        parquet = pq.ParquetFile(path)
-        require(
-            parquet.schema_arrow == SCHEMAS[table] and parquet.metadata.num_rows == entry["rows"],
-            "subject schema/count differs",
-        )
-        evidence.append(path)
+    subjects = checked_outputs(candidate, rebuild["outputs"], evidence)
     before = {str(p): sha(p) for p in evidence}
     counts = Counter()
-    editions = rows(candidate / rebuild["outputs"]["uscode_editions"]["path"])
-    observed = {t: rows(candidate / rebuild["outputs"][t]["path"]) for t in ("uscode_edition_structure", "uscode_edition_sections")}
+    editions = subject_rows(subjects["uscode_editions"])
+    observed = {t: subject_rows(subjects[t]) for t in ("uscode_edition_structure", "uscode_edition_sections")}
 
     def checked(table, row):
         public(row, table)

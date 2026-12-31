@@ -846,11 +846,15 @@ _OFFICER_ADDRESS_FIELDS = frozenset({
     "USAddress", "ForeignAddress", "AddressLine1Txt", "AddressLine2Txt", "AddressLine1", "AddressLine2",
 })
 _OFFICER_SSN = re.compile(r"(?<![\w-])\d{3}-\d{2}-\d{4}(?![\w-])")
+# Bare digits are ambiguous outside a person's name or a Social Security field.
+_OFFICER_DIGITS = re.compile(r"(?<![\w-])\d{9}(?![\w-])")
+_LABELED_SSN = re.compile(r"\b(?:SSN|Social Security Number)\b[ \t:#-]*+\d{9}(?![\w-])", re.I)
 
 
-def _public_officer_text(value: str) -> str:
-    if "-" in value:
-        value = _OFFICER_SSN.sub("[redacted]", value)
+def _public_officer_text(value: str, field: str = "") -> str:
+    value = _LABELED_SSN.sub("[redacted]", _OFFICER_SSN.sub("[redacted]", value))
+    if field.endswith(("PersonNm", "PersonName", "SSN", "SocialSecurityNumber")):
+        value = _OFFICER_DIGITS.sub("[redacted]", value)
     return redact_consumer_emails(value)
 
 
@@ -864,9 +868,9 @@ def _public_officer_node(node: Mapping[str, Any]) -> dict[str, Any]:
         ]
     for field in ("text", "tail"):
         if value := node.get(field):
-            public[field] = _public_officer_text(value)
+            public[field] = _public_officer_text(value, node["tag"] if field == "text" else "")
     if attributes := node.get("attributes"):
-        public["attributes"] = {key: _public_officer_text(value) for key, value in attributes.items()}
+        public["attributes"] = {key: _public_officer_text(value, key) for key, value in attributes.items()}
     return public
 
 

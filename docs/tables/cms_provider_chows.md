@@ -8,6 +8,8 @@ Historical and active CMS Change of Ownership transitions linking seller and buy
 
 **One row.** One PECOS change-of-ownership seller-to-buyer transition event keyed by chow_id.
 
+**Limitations.** A matching seller and buyer PAC ID can accompany different provider numbers. Check same_party_pac_id in source_locator_json before counting transfers between parties.
+
 **Coverage.** Not a range. Preserves identical facility CCN slots across distinct seller and buyer legal operators so downstream graphs bound CCN intervals without merging operators. *(measured 2026-12-23)*
 
 - **Parquet file:** `cms_provider_chows.parquet`

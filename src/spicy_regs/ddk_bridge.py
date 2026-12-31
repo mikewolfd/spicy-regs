@@ -1079,15 +1079,16 @@ _DATASET_ID_PREFIX = "urn:spicy-regs:dataset:"
 
 @cache
 def _table_data_quality() -> dict[str, str]:
-    """Load non-empty per-table ``data_quality`` warnings from ``table_metadata.json``."""
+    """Load table limitations and data quality warnings from the generated dictionary."""
     meta, _ = odcs_contracts.load_table_metadata()
     result: dict[str, str] = {}
     for table_name, entry in meta.items():
         if not isinstance(entry, Mapping):
             continue
-        dq = entry.get("data_quality")
-        if isinstance(dq, str) and dq.strip():
-            result[table_name] = dq.strip()
+        for note in ("limitations", "data_quality"):
+            text = entry.get(note)
+            if isinstance(text, str) and text.strip():
+                result[table_name] = _append_section(result.get(table_name), text)
     return result
 
 
@@ -1527,9 +1528,12 @@ def _normalize_dataset_alias(table_name: str) -> str:
     return cleaned
 
 
-# Keep docket parties, AO-10 disclosures (including addenda) and comment
-# text out of public search, including keys and optional shard receipts.
+# Keep personal records and free-text disclosures out of public search,
+# including keys, aliases and optional shard receipts.
 PUBLIC_SEARCH_EXCLUSIONS = frozenset({
+    "irs990_officers",
+    "irs990_grants",
+    "ofac_entity_observations",
     *(alias.replace("-", "_") for alias in _CONGRESSIONAL_DISCLOSURES),
     "scorecard_members",
     "scorecard_member_ratings",

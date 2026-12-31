@@ -86,3 +86,13 @@ def test_build_keeps_names_numbers_and_links(tmp_path):
 def test_a_short_shifted_or_changed_list_stops_the_build(tmp_path, changes, message):
     with pytest.raises(ValueError, match=message):
         build(pages(tmp_path, **changes), tmp_path / "out", observed_at=STAMP, archive_root=tmp_path / "raw")
+
+
+def test_only_exact_litigation_repeats_collapse_after_publisher_counts_match(tmp_path):
+    first = "May 3, 2026|" + release("/lr-1", "Fixture", "LR-1")
+    other = "May 4, 2026|" + release("/lr-1-update", "Fixture", "LR-1")
+    source = pages(tmp_path, litigation_releases_0=page(3, first), litigation_releases_1=page(3, first, other))
+    _, _, counts = build(source, tmp_path / "out", observed_at=STAMP, archive_root=tmp_path / "raw")
+    assert counts["litigation_release"] == 2
+    rows = pq.read_table(tmp_path / "out/generation/sec_enforcement_actions.parquet").to_pylist()
+    assert [r["release_date"] for r in rows if r["release_number"] == "LR-1"] == ["2026-05-04", "2026-05-03"]

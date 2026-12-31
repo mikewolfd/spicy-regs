@@ -8,6 +8,8 @@ Officers, directors, trustees and key employees listed on nonprofits' Form 990 t
 
 **One row.** One person or trustee listed on one return.
 
+**Limitations.** The same person can appear on several returns. Name matching alone cannot establish identity. The build redacts nine-digit numbers in personal name fields.
+
 **Technical notes.** Repeated Part VII Section A officer, director, trustee, key-employee, and corporate-trustee entries with separately reported compensation, partitioned by submission_year. Grain: One source-ordered repeated Part VII Section A entry in a Form 990 filing.
 
 **Coverage.** Window. Multi-year Form 990 streaming population across official IRS TEOS annual indexes and bulk XML archives for visually qualified schema cohorts (2016v3.* through 2025v4.*), partitioned by submission_year. Form 990-EZ, 990-PF, 990-T, 990-N, and Section 527 (irs-527) are excluded. *(measured 2026-11-28)*
@@ -22,7 +24,7 @@ Officers, directors, trustees and key employees listed on nonprofits' Form 990 t
 | `filing_id` | `VARCHAR` | Exact 18-digit IRS member OBJECT_ID from the parent filing, which is unique across all filing partitions. Each child entry matches its parent's filing_id, ein, and submission_year. |
 | `ein` | `VARCHAR` | Filing organization EIN as nine-character text with leading zeros retained. |
 | `source_xpath` | `VARCHAR` | Namespace-independent positional XPath of the complete repeated entry in the original XML member. |
-| `person_name` | `VARCHAR` | Reported officer name with consumer emails and dashed Social Security numbers redacted. Corporate trustees use business_name instead. |
+| `person_name` | `VARCHAR` | Reported officer name with consumer emails and dashed or undashed Social Security numbers redacted. Corporate trustees use business_name instead. |
 | `business_name` | `VARCHAR` | BusinessName lines joined with a space for corporate trustees and management companies. The public XML entry retains separate lines with the same redactions. NULL for individuals. |
 | `title` | `VARCHAR` | Reported title with consumer emails and dashed Social Security numbers redacted. |
 | `compensation_raw` | `VARCHAR` | Literal XML spelling of Part VII reportable compensation from the filing organization; NULL may mean absent or empty as its status records. |
@@ -31,7 +33,7 @@ Officers, directors, trustees and key employees listed on nonprofits' Form 990 t
 | `related_compensation_status` | `VARCHAR` | exact, absent or empty. Only exact supplies a numeric amount; unknown amount syntax quarantines or refuses the build. |
 | `other_compensation_raw` | `VARCHAR` | Literal XML spelling of Part VII other compensation; NULL may mean absent or empty as its status records. |
 | `other_compensation_status` | `VARCHAR` | exact, absent or empty. Only exact supplies a numeric amount; unknown amount syntax quarantines or refuses the build. |
-| `native_entry_json` | `VARCHAR` | Public XML entry with source positions preserved. Omits address elements and redacts consumer emails and dashed Social Security numbers in text and attributes. |
+| `native_entry_json` | `VARCHAR` | Public XML entry with source positions preserved. Omits address elements and redacts consumer emails, dashed Social Security numbers and nine-digit numbers in personal name and SSN fields. |
 | `source_locator_json` | `VARCHAR` | Same archive descriptor, member name, and byte digests as the parent filing. For 2019–2020, index_match is same_year or adjacent_year with the actual CSV and row ordinal, or xml_only_unindexed with JSON null for index, index_year, and index_row. XML-only parent filings have SQL NULL for return_id and index_native_json. |
 | `submission_year` | `INTEGER` | Year under which the IRS lists the XML archive for 2019–2020. For 2021 onward, the archive and matched annual index share the same year. This partition column is distinct from the tax year and tax period. |
 | `entry_ordinal` | `INTEGER` | One-based occurrence within this filing; repeated names and recipients remain distinct entries. |

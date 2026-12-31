@@ -832,11 +832,11 @@ def test_an_archive_scores_with_the_staged_statistics(tmp_path: Path, pack_tool:
 @pytest.mark.parametrize("shard_count", [1, 2])
 def test_the_tool_checks_the_statistics_a_pack_names(tmp_path: Path, pack_tool: Any, shard_count: int) -> None:
     """A title stands in for missing text there too. The second half shows that agreement was not for want of a check."""
-    grants = {"filing_id": ["F1", "F2"], "entry_ordinal": [1, 1], "recipient_name": [None, "Food Bank"]}
-    result = _build(tmp_path, "nonprofit_irs990", {"irs990_grants": grants}, shard_count=shard_count)
+    filings = {"filing_id": ["1", "2"], "ein": ["F1", "F2"], "organization_name": [None, "Food Bank"]}
+    result = _build(tmp_path, "nonprofit_irs990", {"irs990_filings": filings}, shard_count=shard_count)
     assert {row["title"]: (row["text"], row["doc_len"]) for row in _docs(result)}["F1"] == ("", 1)
     with _open(_pack(pack_tool, result)) as reader:
-        assert list(_matches(reader, "f1")) == ["irs990_grants:F1@1"]
+        assert list(_matches(reader, "f1")) == ["irs990_filings:1"]
 
     stats = json.loads(result.global_stats_path.read_text())
     stats["total_doc_len"] += 2

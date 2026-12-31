@@ -18,19 +18,23 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+from itertools import groupby
 from pathlib import Path
 import sqlite3
 import stat
 
 import pyarrow.parquet as pq
-from rulespec_artifacts import ArtifactInput, ArtifactPin
+from rulespec_artifacts import ArtifactInput, ArtifactPin, LocalMemberSource, iter_member_descriptors
 
+from spicy_regs.parquet_rows import stage_partition
 from spicy_regs.parquet_layout import ROW_GROUP_BYTES, BufferedParquetWriter
 from spicy_regs import generations
 from spicy_regs.native_types import described_schema
 from spicy_regs.source_evidence import CaptureEvidence, PRIOR_ROLE
 from spicy_regs.sources import publication
-from spicy_regs.sources.uscode_editions import CAPTURE_STAGE, FAMILY, POLICIES, SECTION_GROUP_BYTES, SECTION_LAYOUT
+from spicy_regs.sources.uscode_editions import (
+    CAPTURE_STAGE, FAMILY, POLICIES, SECTION_GROUP_BYTES, SECTION_LAYOUT, SECTION_SHARD_BYTES, output_members,
+)
 
 # Match the bounded dictionary writer's 128-row batches. Smaller input chunks
 # also split the large text pages earlier, reducing compression.
@@ -96,9 +100,10 @@ def _union(paths, schema, target, *, identities=None, dataset=None):
                     raise ValueError(f"Overlapping or duplicate U.S. Code identity: {dataset}") from error
             yield batch
 
-    # The generation adopts one file per table. Pack small reads into bounded
-    # groups while keeping indivisible rows intact and preserving input order.
     sections = dataset == "uscode_edition_sections"
+    # Avoid materializing a whole extra copy when the inputs already exceed the cap.
+    if sections and sum(path.stat().st_size for path in paths) > SECTION_SHARD_BYTES:
+        return _stage_sections(target.with_suffix(""), physical, checked_batches())
     with BufferedParquetWriter(
         target,
         physical,
@@ -109,6 +114,44 @@ def _union(paths, schema, target, *, identities=None, dataset=None):
     ) as writer:
         for batch in checked_batches():
             writer.write_batch(batch, row_group_size=ROW_GROUP_ROWS)
+    if sections and target.stat().st_size > SECTION_SHARD_BYTES:
+        parts = _stage_sections(target.with_suffix(""), physical, _batches([target], physical))
+        target.unlink()
+        return parts
+    return [target]
+
+
+def _section_runs(batches):
+    """Keep consecutive runs in source order even when an input batch straddles editions."""
+    for batch in batches:
+        start = 0
+        for kind, values in groupby(batch.column("source_kind").to_pylist()):
+            count = sum(1 for _ in values)
+            yield kind, batch.slice(start, count)
+            start += count
+
+
+def _stage_sections(root: Path, schema, batches) -> list[Path]:
+    """Partition by an existing column. Global part numbers preserve the order across source kinds."""
+    root.mkdir()
+    paths = []
+    for kind, runs in groupby(_section_runs(batches), key=lambda run: run[0]):
+        if kind not in {"annual", "release-point-corpus", "release-point-title"}:
+            raise ValueError("Unexpected U.S. Code section source kind")
+        directory = root / f"source_kind={kind}"
+        directory.mkdir(exist_ok=True)
+        scratch = root / "run.parquet"
+        with BufferedParquetWriter(
+            scratch, schema, compression="zstd", compression_level=12,
+            layout=SECTION_LAYOUT, max_bytes=SECTION_GROUP_BYTES,
+        ) as writer:
+            for _, batch in runs:
+                writer.write_batch(batch, row_group_size=ROW_GROUP_ROWS)
+        staged = root / "parts"
+        for part in stage_partition(scratch, staged, max_shard_bytes=SECTION_SHARD_BYTES, layout=SECTION_LAYOUT):
+            paths.append(part.rename(directory / f"part-{len(paths):06d}.parquet"))
+        staged.rmdir()
+    return paths
 
 
 def _check_ordered_union(paths, target, schema):
@@ -116,7 +159,8 @@ def _check_ordered_union(paths, target, schema):
     physical = pq.read_schema(paths[0])
     if not physical.equals(schema):
         raise ValueError("Held schema differs from its policy")
-    expected, actual = iter(_batches(paths, physical)), iter(_batches([target], physical))
+    expected = _batches(paths, physical)
+    actual = _batches([target] if isinstance(target, Path) else target, physical)
     left, right = next(expected, None), next(actual, None)
     while left is not None and right is not None:
         count = min(left.num_rows, right.num_rows)
@@ -174,9 +218,12 @@ def prepare_addition(
     old = generations.verify_generation(prior_directory, expected_pin=ArtifactPin(prior["logicalId"], expected_prior))
     if old.root["spec"]["family"] != FAMILY or old.root["spec"]["publicationStatus"] != "complete-family":
         raise ValueError("Held prior is not the complete selected U.S. Code family")
-    for key, descriptor in old.root["spec"]["tables"].items():
-        if descriptor != {k: v for k, v in prior["tables"][key].items() if k not in {"sha256", "byteSize"}}:
-            raise ValueError("Selected prior schema or population differs")
+    previous_entry = publication.generation_entry(
+        old, iter_member_descriptors(old, LocalMemberSource(prior_directory)),
+        inline_members=any("members" in table for table in prior["tables"].values()),
+    )
+    if previous_entry["tables"] != prior["tables"]:
+        raise ValueError("Selected prior schema or population differs")
     audit = _json(Path(audit_pin["path"]), audit_pin["sha256"], audit_pin["bytes"])
     if audit.get("verdict") != "APPROVE" or not str(audit.get("status", "")).startswith("verified-complete-selected-"):
         raise ValueError("Candidate requires accepted complete independent audit")
@@ -192,16 +239,20 @@ def prepare_addition(
         raise ValueError("Accepted candidate selection differs")
     held, pins = {}, {}
     for name in POLICIES:
-        path = candidate_directory / build["outputs"][name]["path"]
-        if not path.resolve().is_relative_to(candidate_directory.resolve()):
-            raise ValueError("Candidate member escaped its accepted directory")
-        held[name] = (prior_directory / (name + ".parquet"), path)
-        for member, expected in zip(held[name], (prior["tables"][name + ".parquet"], build["outputs"][name])):
+        previous = publication.resolve_table_member_descriptors(prior, name + ".parquet", generation_dir=prior_directory)
+        # Member manifests sort by partition directory. The global part number records input order.
+        previous.sort(key=lambda part: Path(part["key"]).name)
+        members = [(prior_directory / part["key"], part) for part in previous]
+        for part in output_members(name, build["outputs"][name]):
+            path = candidate_directory / part["path"]
+            if evidence_pins[str(path)] != part["sha256"]:
+                raise ValueError("Candidate subject is not bound by accepted audit")
+            members.append((path, part))
+        held[name] = [member for member, _ in members]
+        for member, expected in members:
             before = _stat(member)
             if _digest(member) != expected["sha256"] or _stat(member) != before:
                 raise ValueError("Held subject differs from its selected or accepted pin")
-            if member == path and evidence_pins[str(member)] != expected["sha256"]:
-                raise ValueError("Candidate subject is not bound by accepted audit")
             if "byteSize" in expected and before[2] != expected["byteSize"]:
                 raise ValueError("Selected subject size differs")
             if not pq.read_schema(member).equals(POLICIES[name].subject_schema):
@@ -214,12 +265,18 @@ def prepare_addition(
     output.mkdir(parents=True)
     materialized = output / "union"
     materialized.mkdir()
+    files, partitioned = [], {}
     with sqlite3.connect(output / "identities.sqlite") as identities:
         identities.execute("CREATE TABLE identities (dataset TEXT, identity TEXT, PRIMARY KEY(dataset, identity))")
         for name, policy in POLICIES.items():
             target = materialized / (name + ".parquet")
-            _union(held[name], policy.subject_schema, target, identities=identities, dataset=name)
-            _check_ordered_union(held[name], target, policy.subject_schema)
+            parts = _union(held[name], policy.subject_schema, target, identities=identities, dataset=name)
+            _check_ordered_union(held[name], parts, policy.subject_schema)
+            if parts == [target]:
+                files.append(target)
+            else:
+                partitioned[target.name] = ["source_kind"]
+                files.append(target.with_suffix(""))
     source_evidence = CaptureEvidence(output, FAMILY)
     source_evidence.read_snapshot = read_snapshot
     source_evidence.prior_input = ArtifactInput(PRIOR_ROLE, prior["logicalId"], expected_prior)
@@ -241,10 +298,9 @@ def prepare_addition(
                           sources=[{k: v for k, v in source.items() if k != "path"} for source in selection["sources"]],
                           source_reads=len(originals), new_capture_claim=False,
                           evidence_status="Prior rows held unchanged; the addition's originals retained above.")
-    files = [materialized / (name + ".parquet") for name in POLICIES]
-    adopted = {p.name: (p.stat().st_dev, p.stat().st_ino) for p in files}
+    adopted = {p.relative_to(materialized): (p.stat().st_dev, p.stat().st_ino) for p in materialized.rglob("*.parquet")}
     artifact = generations.build_generation(
-        output / "generation", family=FAMILY, files=files, expected_keys=sorted(keys),
+        output / "generation", family=FAMILY, files=files, expected_keys=sorted(keys), partitioned=partitioned,
         schemas={name: described_schema(policy.subject_schema) for name, policy in POLICIES.items()},
         read_snapshot=read_snapshot, inputs=source_evidence.inputs(), owned_output_root=output,
     )

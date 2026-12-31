@@ -77,7 +77,7 @@ def annual(config, phase, candidate, output):
         names = {"selection.json", "rebuild.json", "progress.jsonl"}
         for table, rows in expected["expected_rows"].items():
             require(rebuild["outputs"][table]["rows"] == rows, "Rebuild counts differ: " + table)
-            names.add(table + "/" + table + ".parquet")
+            names.update(part["path"] for part in builder.output_members(table, rebuild["outputs"][table]))
         require(set(rebuild["outputs"]) == set(expected["expected_rows"]), "Rebuild output tables differ")
         actual = {path.relative_to(candidate).as_posix() for path in candidate.rglob("*") if path.is_file()}
         require(actual == names, "Candidate extra/missing files")

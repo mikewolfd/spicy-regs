@@ -4,11 +4,13 @@
 
 **CMS PECOS healthcare provider ownership and managerial control**
 
-Pinned CMS PECOS All-Owners and historical change-of-ownership owner disclosures across Hospitals, SNFs, HHAs, and Hospices, preserving publisher PE, REIT, holding, and chain flags and nullable ownership percentages while withholding individual owner PII. Filter to active All-Owners rows before joining enrollments or summing ownership percentages.
+Ownership and managerial control disclosures for enrolled hospitals, skilled nursing facilities, home health agencies and hospices. Only named organizations have public owner identifiers and locations.
 
 **One row.** One PECOS ownership or managerial control disclosure row keyed by ownership_record_id (distinguished by dataset_kind in {'owner', 'chow_owner'}). Blank percentages stay NULL and individual owner PII is segregated.
 
-**Coverage.** Not a range. Combines active All-Owners ('owner') and historical CHOW-Owner ('chow_owner') releases distinguished by dataset_kind. Only named organizations have public owner identifiers and locations. *(measured 2026-12-23)*
+**Limitations.** Each provider type uses one release shared with enrollments. Historical owner lists can overlap current lists. For direct role 34, groups above 100.5% retain the reported values only in source_locator_json.
+
+**Coverage.** Not a range. The build matches owners to enrollments by provider type, release and enrollment ID. It prefers All-Owners over historical change-of-ownership lists. Older releases can contain both lists. *(measured 2026-12-23)*
 
 - **Parquet file:** `cms_provider_owners.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -29,8 +31,8 @@ Pinned CMS PECOS All-Owners and historical change-of-ownership owner disclosures
 | `owner_org_name` | `VARCHAR` | Organization owner legal name; strictly NULL when type_owner = 'I'. |
 | `owner_role_code` | `VARCHAR` | Literal PECOS owner role code (e.g. 34 direct, 35 indirect, 43 operational/managerial control, 72 SNF ADP). |
 | `owner_role_text` | `VARCHAR` | Literal PECOS owner role description. |
-| `association_date` | `DATE` | Ownership or managerial association effective date. |
-| `percentage_ownership` | `DECIMAL(6,2)` | Nullable stated ownership percentage; blank cells stay NULL and are never coerced to 0.00. |
+| `association_date` | `DATE` | Ownership or managerial association effective date. The build withholds future dates. |
+| `percentage_ownership` | `DECIMAL(6,2)` | Reported share. Missing or inconsistent values stay blank. |
 | `is_private_equity` | `BOOLEAN` | Nullable publisher PRIVATE EQUITY COMPANY - OWNER flag. |
 | `is_reit` | `BOOLEAN` | Nullable publisher REIT - OWNER flag. |
 | `is_holding_company` | `BOOLEAN` | Nullable publisher HOLDING COMPANY - OWNER flag. |

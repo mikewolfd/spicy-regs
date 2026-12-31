@@ -433,3 +433,17 @@ def test_annual2000_expected_year_mismatch_refuses(tmp_path, expected):
     candidate, selection, _ = fixture(tmp_path, year=2000)
     with pytest.raises(AssertionError):
         auditor.audit(candidate, selection, annual_year=expected)
+
+
+def test_audit_checks_every_ordered_section_part_and_rejects_tampering(tmp_path, monkeypatch):
+    assert builder.SECTION_SHARD_BYTES == 180 * 1024 * 1024
+    monkeypatch.setattr(builder, "SECTION_SHARD_BYTES", 4100)
+    candidate, selection, _ = fixture(tmp_path)
+    parts = sorted((candidate / "uscode_edition_sections").rglob("*.parquet"))
+    assert len(parts) > 1 and all(path.stat().st_size <= 4100 for path in parts)
+    result = auditor.audit(candidate, selection, annual_year=1995)
+    assert result["rows"]["uscode_edition_sections"] == 8
+    assert all(result["evidence_sha256"][str(path)] == auditor.sha(path) for path in parts)
+    parts[-1].write_bytes(b"changed")
+    with pytest.raises(AssertionError, match="output digest differs"):
+        auditor.audit(candidate, selection, annual_year=1995)

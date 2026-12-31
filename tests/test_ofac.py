@@ -20,7 +20,7 @@ from spicy_regs.pipelines import ofac as pipeline
 from spicy_regs.sources import publication
 from spicy_regs.transforms import build_ofac as module
 from tests.generation_fakes import Store
-from tests.private_evidence import private_receipt
+from tests.private_evidence import assert_private_originals, private_receipt
 from tests.published_paths import local_paths
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures/ofac/enhanced-excerpts.json").read_text())
@@ -238,6 +238,7 @@ def test_ordinary_publication_metadata_and_exact_identifier_lookup(tmp_path, mon
     ref = reader.collection_outcome["requestedScope"]["capture"]["response_sha256"]
     output = tmp_path / "build"
     artifact, evidence = pipeline.build([reader], output, archives={ref: archive})
+    assert_private_originals(evidence)
     index = publication.publish_generation(
         output / "generation", client=Store(), bucket="fixture",
         prior_index=publication.empty_index(), evidence_directories=(evidence,),

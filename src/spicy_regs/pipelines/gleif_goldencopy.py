@@ -108,6 +108,7 @@ def build(
             iter_rr_records(Path(rr_path), expected_sha256=triplet_meta["rr"]["sha256"]),
             output_dir,
             snapshot_date=snapshot_date,
+            entities_path=lei2_out,
         )
         files.append(rr_out)
         table_schemas[TABLE_RELATIONSHIPS] = described_schema(SCHEMAS[TABLE_RELATIONSHIPS])

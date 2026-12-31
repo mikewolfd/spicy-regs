@@ -36,8 +36,21 @@ STOPLIST_TABLE = "state_statutory_agent_stoplist"
 
 FANOUT_THRESHOLD = 20
 MIN_ADDRESS_CHARTERS = 10
-# Commercial suites and mail drops also use "#". Require an explicit residential marker.
-_UNIT_MARKER = re.compile(r"\b(?:APT|APARTMENT|UNIT|CONDO|TRAILER|LOT)(?:\b|(?=\d))", re.I)
+_UNIT_MARKER = re.compile(r"\b(?:APT|APARTMENT|UNIT|CONDO(?:MINIUM)?|TRAILER|TRLR|LOT|PENTHOUSE)(?:\b|(?=\d))", re.I)
+
+# A bare unit number is ambiguous. Keep labeled suites, mail drops and
+# recurring commercial offices. Explicit residential markers always win.
+_NUMBERED_UNIT = re.compile(r"#\s*+[A-Z0-9]", re.I)
+_OFFICE_NUMBER = re.compile(r"\b(?:SUITES?|STE|OFFICE|OFC|ROOM|RM|FLOOR|FLR?|DEPT|BUILDING|BLDG|PMB|BOX)\.?\s*+#", re.I)
+
+
+def _private_unit(address: str, offices: set[str]) -> bool:
+    if _UNIT_MARKER.search(address):
+        return True
+    if "#" not in address or address in offices:
+        return False
+    return bool(_NUMBERED_UNIT.search(_OFFICE_NUMBER.sub("", address)))
+
 
 CHARTERS_SCHEMA = pa.schema(
     [
@@ -481,10 +494,13 @@ def build_state_charters(
             row["registered_agent_name_raw"] = row["registered_agent_name_norm"] = None
         if not (commercial and known):
             row["registered_agent_address_norm"] = None
-            if agent:
-                for col in ("principal_address_norm", "mailing_address_norm"):
-                    if row[col] == agent:
-                        row[col] = None
+        for col in ("principal_address_norm", "mailing_address_norm"):
+            address = row[col]
+            if address and (
+                (address == agent and not row["registered_agent_address_norm"])
+                or _private_unit(address, flagged_addrs)
+            ):
+                row[col] = None
 
     # Strict corporate-only manager filter: strip natural persons AND statutory agents at transform boundary!
     validated_managers: list[dict[str, Any]] = []

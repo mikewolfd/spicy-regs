@@ -2128,6 +2128,8 @@ def build_table_schema_object(
             "value": verified_parquet_schema is not None,
         },
     ]
+    if limitations := str(table_meta.get("limitations") or "").strip():
+        table_custom.append({"vendor": "spicy-regs", "property": "limitations", "value": limitations})
     if technical_notes := str(table_meta.get("technical_notes") or "").strip():
         table_custom.append({"vendor": "spicy-regs", "property": "technicalNotes", "value": technical_notes})
     if identity_cols:

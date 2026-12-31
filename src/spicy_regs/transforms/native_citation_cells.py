@@ -17,6 +17,7 @@ import pyarrow.parquet as pq
 from spicy_regs.transforms.court_privacy import read_cluster_flags, require_cluster_flags
 from spicy_regs.transforms.engine_citation_fields import CIVIC_FIELDS, CIVIC_IDENTITIES, TEXT_FIELDS
 from spicy_regs.transforms.html_text import strip_html_xml
+from spicy_regs.transforms.search_hygiene import REFERENCE_TEXT_CLEANERS
 from spicy_regs.transforms.native_publication_fields import (
     SOURCE_LOCATOR_COLUMNS,
     field_columns,
@@ -216,9 +217,11 @@ def _admitted_values(table: str, row: Mapping, paths: Mapping, counts: Counter):
                 continue
             rendered = (table, field) in HTML_FIELDS
             display = strip_html_xml(text) if rendered else text
+            if cleaner := REFERENCE_TEXT_CLEANERS.get((table, field)):
+                display = cleaner(display)
             if display:
                 role = "rendered_html" if rendered else ROLES.get((table, field), "publication_text")
-                yield path, display, role, not rendered or display == text
+                yield path, display, role, display == text
 
 
 def iter_cells(

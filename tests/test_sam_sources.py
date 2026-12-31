@@ -12,6 +12,7 @@ import pytest
 
 from spicy_docs.sources.sam_public import REQUIRED, csv_records, download_url
 from spicy_docs.storage.raw_archive import CentralRawArchiveStore
+from tests.private_evidence import assert_private_originals
 from spicy_regs import data_dictionary, mcp_server
 from spicy_regs.contract_types import described_schema
 from spicy_regs.explorer_metadata import build_bundle
@@ -226,11 +227,13 @@ def test_full_public_extract_opportunities_retains_all_agencies_and_omits_api_on
     store=CentralRawArchiveStore(raw)
     descriptor=capture(body,"opportunities","ContractOpportunitiesFullCSV.csv")
     store.put_blob(descriptor["response_sha256"],len(body),[body])
+    monkeypatch.setenv("SPICYGOV_RAW_ROOT", str(raw))
     output=tmp_path/"full-extract"
     artifact,summary=pipeline.build(
         "opportunities","ContractOpportunitiesFullCSV.csv",descriptor,
         {"population":"all-rows-in-public-extract"},output,archive_root=raw,encoding="latin-1")
     assert artifact.pin.artifact_digest.startswith("sha256:")
+    assert_private_originals(next((output / "source-evidence").glob("*/artifact")))
     assert summary["source_rows"]==summary["selected_rows"]==summary["distinct_native_ids"]==3
     assert summary["unqualified_text_rows"]==2
     assert summary["snapshot_date"] is None

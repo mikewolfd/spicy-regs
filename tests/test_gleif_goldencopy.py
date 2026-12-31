@@ -265,6 +265,10 @@ def test_build_relationships_and_ra_entity_scrub_literal_null_sentinels(tmp_path
     assert _clean_gleif_ra_entity("RA000599|US-DE| null ", "RA000599", "US-DE", "12345") is None
     assert _clean_gleif_ra_entity("RA000599|US-DE|12345", "RA000599", "US-DE", "12345") == "RA000599|US-DE|12345"
 
+    import pyarrow as pa
+
+    entities = tmp_path / "entities.parquet"
+    pq.write_table(pa.table({"lei": ["7H6GLXDRUGQFU57RNE97"]}), entities)
     path = build_relationships(
         [
             {
@@ -292,6 +296,7 @@ def test_build_relationships_and_ra_entity_scrub_literal_null_sentinels(tmp_path
         ],
         tmp_path,
         snapshot_date=date(2026, 12, 4),
+        entities_path=entities,
     )
     [row] = pq.read_table(path).to_pylist()
     for field in (
@@ -311,3 +316,20 @@ def test_build_relationships_and_ra_entity_scrub_literal_null_sentinels(tmp_path
         assert row[field] is None, field
     assert row["accounting_period_start"] == "2025-01-01T00:00:00Z"
     assert row["last_update_date"] == "2026-11-01T00:00:00Z"
+
+
+def test_relationship_parent_must_exist_and_differ_from_child(tmp_path):
+    from datetime import date
+    import pyarrow as pa
+    from spicy_regs.transforms.build_gleif_goldencopy import build_relationships
+
+    entities = tmp_path / "entities.parquet"
+    pq.write_table(pa.table({"lei": ["A", "B", "B"]}), entities)
+    common = {"child_lei": "A", "child_node_type": "LEI", "parent_node_type": "LEI",
+              "relationship_type": "IS_DIRECTLY_CONSOLIDATED_BY", "relationship_status": "ACTIVE",
+              "registration_status": "PUBLISHED", "source_locator": {}}
+    path = build_relationships(
+        [dict(common, parent_lei=parent) for parent in ("A", "B", "C")],
+        tmp_path, entities_path=entities, snapshot_date=date(2026, 12, 4),
+    )
+    assert pq.read_table(path)["parent_lei"].to_pylist() == ["B"]

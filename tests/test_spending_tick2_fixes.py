@@ -24,6 +24,7 @@ from spicy_regs.pipelines import hospital_cost_reports as hcr_pipeline
 from spicy_regs.pipelines.raw_releases import open_raw, snapshot_readers
 from spicy_regs.pipelines.rollups import sam_entities as sam_rollup
 from spicy_regs.source_evidence import CaptureEvidence
+from tests.private_evidence import assert_private_originals
 from spicy_regs.transforms import build_foreign_assistance as fa
 from spicy_regs.transforms import build_hospital_cost_reports as hcr
 from spicy_regs.transforms import build_sam_entities as sam_build
@@ -391,7 +392,9 @@ def test_sam_public_v2_keyless_double_zip_discovery_and_dedup(tmp_path, monkeypa
         assert str(request.url) == v2.public_v2_download_url(filename)
         return httpx.Response(200, content=archive_bytes)
 
-    evidence = CaptureEvidence(tmp_path, "sam-entities")
+    rollup = sam_rollup.SamEntitiesRollup
+    assert rollup.evidence_policy == "hash_only"
+    evidence = CaptureEvidence(tmp_path, rollup.name, policy=rollup.evidence_policy)
     orig_transport = evidence.transport
     monkeypatch.setattr(evidence, "transport", lambda *a, **kw: orig_transport(httpx.MockTransport(handler), **kw))
 
@@ -419,6 +422,8 @@ def test_sam_public_v2_keyless_double_zip_discovery_and_dedup(tmp_path, monkeypa
     assert by_uei["OLDYEAR00001"]["exclusion_status_flag"] == "Y"
     assert "EXPIRED00001" not in by_uei
     assert len(seen_headers) == 2
+    evidence.finish()
+    assert_private_originals(evidence.artifact_dir)
 
 
 def test_sam_public_v2_probe_and_negative_controls(tmp_path):

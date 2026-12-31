@@ -561,6 +561,11 @@
         },
         {
           "vendor": "spicy-regs",
+          "property": "limitations",
+          "value": "Registration dates before 1996 fall outside the supported history. The build leaves them blank and ignores activation dates before 1996 when choosing among updates."
+        },
+        {
+          "vendor": "spicy-regs",
           "property": "technicalNotes",
           "value": "One row per active SAM.gov registration, ingested from the Entity Management API v4 bulk extract (`/entities?format=json`) by `build_sam_entities`. The authoritative federal entity registry, the directory of organizations registered to do business with or receive assistance from the U.S. government. Its UEI is the identity `usaspending_recipients.uei` joins on. Comments carry no UEI, so a commenting organization reaches this table only by a name match on `legal_business_name` or `dba_name`, which is not an identity. Filtered to public active registrations (`registrationStatus=A`); list-level fields only."
         },
@@ -606,7 +611,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "2b40f4f96e18f31768a66cc9d9e7815b97bb852518a9c16a16574d9ebdee1bab"
+      "value": "a62c4ee438b04fb33cd9f9d94ea315e0ea3049e4bc89b8a6dcdd4617d68f9849"
     },
     {
       "vendor": "spicy-regs",

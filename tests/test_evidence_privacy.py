@@ -25,6 +25,8 @@ def publish(store, evidence):
 
 @pytest.mark.parametrize("family", [
     "house-disclosures", "senate-disclosures", "executive-disclosures", "courtlistener-reference",
+    "cms-ownership", "openstates-people", "cisa-dotgov", "state-charters", "ofac-sanctions",
+    "sam-opportunities", "sam-entities", "sam-exclusions",
     "fcc-filings", "regulations-mirrulations", "state-comments", "irs-form990", "unknown",
 ])
 def test_sanitized_table_and_size_override_cannot_clear_a_raw_body(tmp_path, family):
