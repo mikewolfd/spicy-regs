@@ -526,6 +526,18 @@ def map_record(dataset: str, row: Mapping[str, Any]) -> MappedRecord:
     for name in PROMOTED.get(dataset, ()):
         value = row.get(name)
         subject[name] = integer(value) if name in INTEGERS.get(dataset, ()) else value
+    if dataset == "public_activity_events" and subject["event_type"] == "version_added":
+        from spicy_regs.legislative_documents import printing_date, printing_id
+
+        # The checkpoint retains the joined native key. Use the same printable
+        # key as bill_versions for the public event, without delimiter collisions.
+        key = subject["subject_id"]
+        if key and "\x1f" in key:
+            parts = key.split("\x1f")
+            if len(parts) != 3 or parts[0] != subject["bill_id"]:
+                raise ValueError("Version event has an invalid printing key")
+            subject["subject_id"] = printing_id(*parts)
+        subject["occurred_at"] = printing_date(subject["bill_id"], subject["occurred_at"]) or raw.get("detected_at")
     schema = subject_schema(dataset)
     for field in schema:
         _check_native(subject[field.name], field.type, f"{dataset}.{field.name}")

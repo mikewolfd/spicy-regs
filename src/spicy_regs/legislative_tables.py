@@ -94,6 +94,9 @@ RECEIPT_CHECKPOINT_DATASETS = frozenset({"laws", "law_sections", "hearing_transc
 
 #: Bounded batch size matching ``legislative_receipts`` (keeps wide text tables such as ``hearing_transcripts`` small).
 _BATCH = 2_000
+# Citation rows are narrow. Amortize footer statistics and repeated rule
+# metadata across more rows without increasing the batch for wide transcripts.
+_CITATION_BATCH = 16_000
 _PRINT_CONTEXT = b"spicy_regs.print_source_context.v1."
 _PRINT_CONTEXT_MAX_BYTES = 16 * 1024 * 1024
 
@@ -233,6 +236,7 @@ def _write_mapped_member(
     if cp_target is not None:
         cp_target.parent.mkdir(parents=True, exist_ok=True)
     fields = _print_context_fields(dataset)
+    batch_limit = _CITATION_BATCH if dataset == "document_citations" else _BATCH
     # Print subjects attach per-row-group source context keyed by physical RG index,
     # so keep explicit ParquetWriter group boundaries only when ``fields`` is non-empty.
     writer_cls = ParquetWriter if fields else BufferedParquetWriter
@@ -299,7 +303,7 @@ def _write_mapped_member(
                 if fields:
                     context.append(raw)
                 ordinal += 1
-                if len(batch_rows) >= _BATCH:
+                if len(batch_rows) >= batch_limit:
                     flush(writer, checkpoint)
             if batch_rows:
                 flush(writer, checkpoint)

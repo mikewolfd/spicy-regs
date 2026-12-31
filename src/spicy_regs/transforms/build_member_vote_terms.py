@@ -32,8 +32,7 @@ once per distinct printed date and per distinct id pair in Python, and joined ba
 Python loop this replaces held every row as a dict, so the daily rebuild's memory grew with every
 Congress backfilled: 0.73 GB for the 119th's 382,536 rows and 9.46 GB (26 s) for 7.65 million,
 about the 108th-119th. This pass took 0.41 GB and 2.52 GB (6 s), bounded by DuckDB's memory limit,
-and wrote byte-identical files at both sizes (receipt
-``~/Work/corpora/fork-execution-2026-09-21/votes-backfill-2026-09-26/mvt-bench/``).
+and wrote byte-identical files at both sizes in the September 2026 vote backfill benchmark.
 """
 
 from __future__ import annotations
