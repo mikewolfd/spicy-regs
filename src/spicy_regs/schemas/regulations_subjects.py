@@ -6,6 +6,15 @@ Source spelling and conversion evidence are retained by regulations_shape.
 
 from spicy_regs.schemas.regulations_original import DETAIL_TABLES, SOURCE_SHA256
 
+# The source reader excludes the representative's combined address field too.
+# City, state, country, ZIP and the representative's name remain public.
+def excluded_attribute(dataset: str, name: str) -> bool:
+    return dataset in {"comment_attributes", "document_attributes"} and (
+        name in {"address1", "address2", "fax", "submitter_rep_city_state"}
+        or name.startswith("submitter_rep_address")
+    )
+
+
 SOURCE_COLUMNS = {
     "agency_lifecycle_stats": [
         ("agency_code", "VARCHAR"),
@@ -76,8 +85,6 @@ SOURCE_COLUMNS = {
     ],
     "comment_attributes": [
         ("comment_id", "VARCHAR"),
-        ("address1", "VARCHAR"),
-        ("address2", "VARCHAR"),
         ("city", "VARCHAR"),
         ("country", "VARCHAR"),
         ("display_properties_json", "VARCHAR"),
@@ -96,8 +103,6 @@ SOURCE_COLUMNS = {
         ("restrict_reason_type", "VARCHAR"),
         ("state_province_region", "VARCHAR"),
         ("submitter_rep", "VARCHAR"),
-        ("submitter_rep_address", "VARCHAR"),
-        ("submitter_rep_city_state", "VARCHAR"),
         ("tracking_nbr", "VARCHAR"),
         ("withdrawn", "BOOLEAN"),
         ("zip", "VARCHAR"),
@@ -190,8 +195,6 @@ SOURCE_COLUMNS = {
     ],
     "document_attributes": [
         ("document_id", "VARCHAR"),
-        ("address1", "VARCHAR"),
-        ("address2", "VARCHAR"),
         ("allow_late_comments", "BOOLEAN"),
         ("author_date", "TIMESTAMP WITH TIME ZONE"),
         ("authors", "VARCHAR[]"),
@@ -205,7 +208,6 @@ SOURCE_COLUMNS = {
         ("effective_date", "TIMESTAMP WITH TIME ZONE"),
         ("exhibit_location", "VARCHAR"),
         ("exhibit_type", "VARCHAR"),
-        ("fax", "VARCHAR"),
         ("field1", "VARCHAR"),
         ("field2", "VARCHAR"),
         ("first_name", "VARCHAR"),

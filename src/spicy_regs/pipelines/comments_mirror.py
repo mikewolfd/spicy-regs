@@ -28,6 +28,7 @@ from spicy_regs.transforms.build_docket_daily_comment_volume import OUTPUT as DA
 from spicy_regs.transforms.partition_comments import agency_comments
 
 FORMAT_VERSION = 1
+PUBLIC_COMMENTS_VERSION = 2  # Re-export older snapshots once for contact and date cleanup.
 RECEIPT_KEY = "comments-publication.json"
 MIN_EXPECTED_ROWS = 1_000_000
 _AGENCY_KEY = re.compile(r"comments/agency/agency_code=[A-Za-z0-9_-]+/part-0\.parquet\Z")
@@ -311,6 +312,9 @@ def _receipt_matches(receipt: Mapping | None, base_url: str, *, record_type: Rec
     receipt files, selected generation ``artifactDigest``, and compaction-only comments-table movement under
     the declared schema (ignoring receipt-table-only commits, ss-juz8), plus storage and public byte identities.
     """
+    # An older export can still be fresh, but must be rebuilt under the new policy.
+    if not receipt or receipt.get("public_comments_version") != PUBLIC_COMMENTS_VERSION:
+        return False
     binding = bind_comments_receipt(
         receipt,
         base_url,
@@ -326,7 +330,7 @@ def _receipt_matches(receipt: Mapping | None, base_url: str, *, record_type: Rec
     if not binding.is_bound or family is None or not set(TABLES).issubset(family.get("tables", {})):
         return False
 
-    verify_daily_file(receipt or {}, family, base_url, check_storage=True)
+    verify_daily_file(receipt, family, base_url, check_storage=True)
     return True
 
 
@@ -437,6 +441,7 @@ def publish_comments_mirror(output_dir: Path, *, resources: ExportResources | No
     )
     family = published_index["families"]["comments"]
     receipt = {"format_version": FORMAT_VERSION, "source": asdict(snapshot), "files": descriptors,
+               "public_comments_version": PUBLIC_COMMENTS_VERSION,
                "generation": family, "daily_etag": _daily_etag(family, base_url)}
     receipt_path = output_dir / RECEIPT_KEY
     receipt_path.write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n")

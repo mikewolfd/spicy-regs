@@ -412,3 +412,114 @@ def test_fcc_date_closed_sentinel_scrubbed_in_structured_fields_and_kept_in_raw_
     assert subject_filing["proceedings"][0]["date_closed"] is None
     assert subject_filing["proceedings"][1]["date_closed"] == "2026-09-09T00:00:00Z"
     assert subject_filing["proceedings"][2] is None
+
+
+@pytest.mark.parametrize("flag", [1, True, "1", "true", "True"])
+def test_only_express_text_redacts_contacts_and_preserves_public_agency_details(flag):
+    official = "45 L Street NE, 445 12th Street SW, public@fcc.gov and contact@agency.gov"
+    text = ("I support 47 CFR § 1.2. Email sample+tag@example.invalid or call +1 (202) 555-0101. "
+            "Mail to 123 Example Avenue, Apt 6. " + official)
+    assert _shape_filing({"express_comment": flag, "text_data": text})["text_data"] == (
+        "I support 47 CFR § 1.2. Email [redacted] or call [redacted]. Mail to [redacted]. " + official
+    )
+    for other in (0, False, "0", "false", None):
+        assert _shape_filing({"express_comment": other, "text_data": text})["text_data"] == text
+
+
+def test_a_nearby_number_cannot_swallow_prose_or_fcc_headquarters():
+    prefix = "I use 5G in a different way. Cite 47 CFR 1.2 at 45 L St. N.E. or 445 12th Street, SW. "
+    text = prefix + "I have 5 devices. I live at 123-45 West 10th St, Apt #6."
+    assert _shape_filing({"express_comment": True, "text_data": text})["text_data"] == (
+        prefix + "I have 5 devices. I live at [redacted]."
+    )
+
+
+@pytest.mark.parametrize("text", [
+    "1000000000 dollars",
+    "Filing ID 1012345678",
+    "In 2024 the Supreme Court ruled on Chevron",
+    "In 1996 the Telecommunications Act paved the way for broadband",
+    "FCC 20-123 Order took place yesterday",
+    "2026 when the Court",
+    "2021 federal court",
+    "1996 telecom act is way",
+    "23 recognizes that any activity that takes place",
+    "40 years because there is no other way",
+    "5G on a lightpole across the street",
+    "500 feet from the road",
+    "8 mile up the road",
+    "10 people on my road",
+    "2 mile off the main rd",
+])
+def test_express_text_preserves_prose_amounts_and_filing_ids(text):
+    assert _shape_filing({"express_comment": True, "text_data": text})["text_data"] == text
+
+
+@pytest.mark.parametrize("contact", [
+    "123 Main St", "742 Evergreen Terrace", "4500 Oakwood Drive", "1600 Oak Lane",
+    "(202)555-0101", "202-555-0101", "+1 202 555 0101 ext. 12",
+])
+def test_express_text_still_masks_formatted_contacts(contact):
+    text = f"Contact me at {contact}."
+    assert _shape_filing({"express_comment": True, "text_data": text})["text_data"] == "Contact me at [redacted]."
+
+
+def test_long_express_text_without_contact_matches_is_unchanged():
+    text = "a" * 250_000 + "@" + "b" * 250_000 + " 123 Example" * 10_000
+    assert _shape_filing({"express_comment": 1, "text_data": text})["text_data"] == text
+
+
+def test_fcc_existing_express_filings_are_redacted_even_without_fresh_rows(tmp_path, monkeypatch):
+    import importlib
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    fcc = importlib.import_module("spicy_regs.transforms.build_fcc_ecfs")
+    text = "Call 202.555.0123 or write sample@example.invalid"
+    rows = [
+        fcc.map_subject("fcc_filings", _shape_filing({"id_submission": str(i), "express_comment": i}),
+                        generation_id="old") | {"text_data": text}
+        for i in (0, 1)
+    ]
+    prior = tmp_path / "_fcc_filings_prior.parquet"
+    pq.write_table(pa.Table.from_pylist(rows, schema=fcc.SUBJECT_SCHEMAS["fcc_filings"]), prior)
+    monkeypatch.setattr(fcc, "_fetch_fcc", lambda *args, **kwargs: (row for row in ()))
+    result = pq.read_table(fcc.build_fcc_filings(tmp_path)).to_pylist()
+    assert [row["text_data"] for row in result] == [text, "Call [redacted] or write [redacted]"]
+
+
+def test_fcc_proceedings_null_out_of_range_years_only_in_public_dates():
+    from spicy_regs.transforms.government_source_shapes import map_subject
+
+    raw = _shape_proceeding({**_RAW_PROCEEDING, "date_closed": "3000-04-21", "date_nprm": "2098-12-31",
+                             "date_proceeding_created": "0000-12-30", "date_reporting_and_order": "1008-07-14"})
+    result = map_subject("fcc_proceedings", raw)
+    assert result["date_closed"] is None and result["date_nprm"] == "2098-12-31"
+    assert result["date_created"] is result["date_reporting_and_order"] is None
+    assert raw["date_closed"] == "3000-04-21"
+
+
+
+def test_fcc_prior_proceedings_keep_nested_values_except_invalid_close_dates(tmp_path, monkeypatch):
+    import importlib
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    fcc = importlib.import_module("spicy_regs.transforms.build_fcc_ecfs")
+    schema = fcc.SUBJECT_SCHEMAS["fcc_filings"]
+    fields = schema.field("proceedings").type.value_type
+    record = {field.name: f"kept-{field.name}" for field in fields}
+    valid = [{"date_closed": "1900-01-01"}, None, {"date_closed": "2098-12-31T23:59:59Z"}]
+    dates = ["2099-12-31", "2100-01-31", "0000-12-30", "1008-07-14", "2099 "]
+    proceedings = [record | {"date_closed": value} for value in dates] + valid
+    raw = [dict(id_submission=str(i), express_comment=False, proceedings=value, generation_id="prior")
+           for i, value in enumerate((None, [], proceedings))]
+    prior = tmp_path / "_fcc_filings_prior.parquet"
+    held = pa.Table.from_pylist(raw, schema=schema)
+    pq.write_table(held, prior)
+    monkeypatch.setattr(fcc, "_fetch_fcc", lambda *args, **kwargs: (row for row in ()))
+    merged = pq.read_table(fcc.build_fcc_filings(tmp_path, generation_id="new"))
+    expected = [row | {"generation_id": "new"} for row in held.to_pylist()]
+    for i in range(len(dates)):
+        expected[2]["proceedings"][i]["date_closed"] = None
+    assert merged.to_pylist() == expected

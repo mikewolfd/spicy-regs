@@ -298,7 +298,7 @@ def restore_catalog(subjects: Path, receipts: Path, destination: Path, *, genera
                                 raw.append(promoted if promoted is not None else _retained_processor_input('comments', values, legacy_comments=legacy))
                             if any(not isinstance(value, Mapping) for value in raw):
                                 raise etl_bulk.NotBulkEligible('Comments exact retained processor input is required')
-                            shaped = [shape_record('comments', value) for value in raw]
+                            shaped = [shape_record('comments', value, private_comments=True) for value in raw]
                             reproduced = etl_bulk.mapper_table(shaped, selected.subject_schema, 'Comments reproduction')
                             actual = table.select(selected.subject_schema.names).cast(selected.subject_schema)
                             if not reproduced.equals(actual):

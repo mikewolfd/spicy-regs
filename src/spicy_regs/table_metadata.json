@@ -337,7 +337,7 @@
     "coverage": "True range, floored and open-ended. Posted dates are stated from 1990-01-01 rather than from the raw minimum of year 0000, on the same publisher defect as `documents`; the mirror is rebuilt from the catalog, so the latest posted date is a query (`SELECT max(posted_date)`), not a stated bound. See the data-quality note.",
     "kind": "true_range",
     "measured_on": "2026-10-03",
-    "data_quality": "Rows with a `posted_date` before 1990 carry the same publisher defect as `documents` (`WHERE posted_date < '1990'` counts them); filter on the date when recency matters. A comment on a posting Regulations.gov removed stays here, and where the publisher moved the posting it re-posted the comments under new ids, so one comment can appear twice: on 2026-10-03 FNA-2026-0301-0006 to -0009, on the removed FNA-2026-0301-0004, are FNA-2026-0313-0002 to -0005, body for body. `agency_stats` and `feed_summary` leave them out; to do the same, keep rows `WHERE comment_on_document_id IS NULL OR comment_on_document_id NOT IN (SELECT document_id FROM documents WHERE publisher_status = 'removed')`. Zero-byte objects returned by the upstream Mirrulations mirror (such as `raw-data/FWS/FWS-R8-ES-2014-0041/text-FWS-R8-ES-2014-0041/comments/FWS-R8-ES-2014-0041-0443.json`, which serves `Content-Length: 0` with ETag `d41d8cd98f00b204e9800998ecf8427e`) are rejected as `requested-empty`, kept out of `comments` and `manifest.parquet`, and retried through the `regulatory-checkpoints` `failed_keys` checkpoint rather than relabeled as successful.",
+    "data_quality": "The public export masks email addresses in names and organizations. Posting, receipt and modification dates outside 1900–2098 appear as NULL. Rows with a `posted_date` before 1990 carry the same publisher defect as `documents` (`WHERE posted_date < '1990'` counts them); filter on the date when recency matters. A comment on a posting Regulations.gov removed stays here, and where the publisher moved the posting it re-posted the comments under new ids, so one comment can appear twice: on 2026-10-03 FNA-2026-0301-0006 to -0009, on the removed FNA-2026-0301-0004, are FNA-2026-0313-0002 to -0005, body for body. `agency_stats` and `feed_summary` leave them out; to do the same, keep rows `WHERE comment_on_document_id IS NULL OR comment_on_document_id NOT IN (SELECT document_id FROM documents WHERE publisher_status = 'removed')`. Zero-byte objects returned by the upstream Mirrulations mirror (such as `raw-data/FWS/FWS-R8-ES-2014-0041/text-FWS-R8-ES-2014-0041/comments/FWS-R8-ES-2014-0041-0443.json`, which serves `Content-Length: 0` with ETag `d41d8cd98f00b204e9800998ecf8427e`) are rejected as `requested-empty`, kept out of `comments` and `manifest.parquet`, and retried through the `regulatory-checkpoints` `failed_keys` checkpoint rather than relabeled as successful.",
     "columns": [
       {
         "column_name": "comment_id",
@@ -377,17 +377,17 @@
       {
         "column_name": "first_name",
         "column_type": "VARCHAR",
-        "description": "Commenter's first name, where the row's read carried it. NULL where the publisher's record states none or where the row's read did not carry the field; `count(first_name)` by `agency_code` is the measure."
+        "description": "Commenter's first name, where the row's read carried it. NULL where the publisher's record states none or where the row's read did not carry the field; `count(first_name)` by `agency_code` is the measure. The public export masks email addresses."
       },
       {
         "column_name": "last_name",
         "column_type": "VARCHAR",
-        "description": "Commenter's last name, where the row's read carried it. NULL where the publisher's record states none or where the row's read did not carry the field; `count(last_name)` by `agency_code` is the measure."
+        "description": "Commenter's last name, where the row's read carried it. NULL where the publisher's record states none or where the row's read did not carry the field; `count(last_name)` by `agency_code` is the measure. The public export masks email addresses."
       },
       {
         "column_name": "organization",
         "column_type": "VARCHAR",
-        "description": "The organization the commenter stated, where the row's read carried it. NULL where the publisher's record states none (FDA and EPA state none; EPA classifies submitters in `subtype` instead) and where the row's read did not carry the field. A campaign record carries it where the publisher states it: on receipt sha256:77a08369… (2026-10-03) FWS states it on 340 of its 408 `Mass Mail Campaign` and 10 of its 13 `Late Mass Mail Campaign` records, EPA on none of 7,842. `count(organization)` by `agency_code` is the measure."
+        "description": "The organization the commenter stated, where the row's read carried it. NULL where the publisher's record states none (FDA and EPA state none; EPA classifies submitters in `subtype` instead) and where the row's read did not carry the field. A campaign record carries it where the publisher states it: on receipt sha256:77a08369… (2026-10-03) FWS states it on 340 of its 408 `Mass Mail Campaign` and 10 of its 13 `Late Mass Mail Campaign` records, EPA on none of 7,842. `count(organization)` by `agency_code` is the measure. The public export masks email addresses."
       },
       {
         "column_name": "category",
@@ -412,17 +412,17 @@
       {
         "column_name": "posted_date",
         "column_type": "VARCHAR",
-        "description": "When the comment was posted, as the publisher stamps it (ISO 8601 string): a date at Eastern midnight written in UTC (`T04:00:00Z` or `T05:00:00Z`) on most records, a bare date label at `T00:00:00Z` on others. Read the date part as the publisher's date; converting a `T00:00:00Z` label to Eastern moves it a day early."
+        "description": "When the comment was posted, as the publisher stamps it (ISO 8601 string): a date at Eastern midnight written in UTC (`T04:00:00Z` or `T05:00:00Z`) on most records, a bare date label at `T00:00:00Z` on others. Read the date part as the publisher's date; converting a `T00:00:00Z` label to Eastern moves it a day early. Years outside 1900–2098 appear as NULL."
       },
       {
         "column_name": "modify_date",
         "column_type": "VARCHAR",
-        "description": "Timestamp the comment was last modified (ISO 8601 string)."
+        "description": "Timestamp the comment was last modified (ISO 8601 string). Years outside 1900–2098 appear as NULL."
       },
       {
         "column_name": "receive_date",
         "column_type": "VARCHAR",
-        "description": "The agency's stated receipt date, stamped as `posted_date` is (ISO 8601 string). It can follow `posted_date` (late or mailed submissions), so compare on the date part."
+        "description": "The agency's stated receipt date, stamped as `posted_date` is (ISO 8601 string). It can follow `posted_date` (late or mailed submissions), so compare on the date part. Years outside 1900–2098 appear as NULL."
       },
       {
         "column_name": "attachments",
@@ -637,7 +637,7 @@
     "coverage": "Derived. Counts posted records in the same SpicyGov `comments` generation for dockets with a usable UTC posting date. Local fixtures verify the grouping rules. See the selected generation for actual coverage.",
     "kind": "derived",
     "measured_on": "2026-12-15",
-    "data_quality": "The monthly `comments_index` keeps missing docket and date groups and out-of-range dates, including the year-zero sentinel. The daily table omits those rows. An explicit time offset can shift a posting into a different UTC month from the month as written in the index. Both summaries count retained comments on removed postings.",
+    "data_quality": "The monthly `comments_index` includes missing docket and date groups. The daily table requires a docket and a UTC date from 1990 through 2098. An explicit time offset can shift a posting into a different UTC month from the month as written in the index. Both summaries count retained comments on removed postings.",
     "columns": [
       {
         "column_name": "docket_id",
@@ -652,7 +652,7 @@
       {
         "column_name": "day",
         "column_type": "DATE",
-        "description": "UTC calendar day of `comments.posted_date`, from 1900 through 9999. Dates without an offset keep their stated day."
+        "description": "UTC calendar day of `comments.posted_date`, from 1990 through 2098. Dates without an offset keep their stated day."
       },
       {
         "column_name": "comment_count",
@@ -1835,7 +1835,7 @@
       {
         "column_name": "abstract",
         "column_type": "VARCHAR",
-        "description": "Agency-written abstract describing the planned action. Often null."
+        "description": "Visible text of the agency’s abstract, with HTML tags removed and character references decoded. Often NULL."
       },
       {
         "column_name": "rin_status",
@@ -2095,7 +2095,7 @@
     "label": "White House reviews of federal rules",
     "summary": "Rules sent to the White House regulatory office, OIRA, for review under Executive Order 12866, with how each review ended. Runs from 1981 and includes reviews still under way. A rule can be reviewed more than once.",
     "grain": "One review of one rule.",
-    "technical_notes": "One row per Executive Order 12866 regulatory review conducted by OMB's Office of Information and Regulatory Affairs (OIRA), ingested from reginfo.gov bulk XML exports via `spicy_docs.sources.oira` and `build_oira_reviews`. Covers both concluded reviews and rules currently pending at OIRA (`review_status = 'Under Review'`), filling the lifecycle stage between agency drafting and Federal Register publication. Use `review_key` to find one row in this release. It can change when OIRA updates a review or moves it to a different file. Use `rin` when available to join to `unified_agenda`, `federal_register`, and `oira_meetings`. Several reviews can share a RIN. Each row's `source_sha256` identifies the original XML in the shared raw archive.",
+    "technical_notes": "One row per Executive Order 12866 regulatory review conducted by OMB's Office of Information and Regulatory Affairs (OIRA), ingested from reginfo.gov bulk XML exports via `spicy_docs.sources.oira` and `build_oira_reviews`. Covers both concluded reviews and rules currently pending at OIRA (`review_status = 'Under Review'`), filling the lifecycle stage between agency drafting and Federal Register publication. Use `review_key` to find one row in this release. It can change when OIRA updates a review or moves it to a different file. Use `rin` when available to join to `unified_agenda`, `federal_register`, and `oira_meetings`. Identical rows from the same XML file appear once. Distinct reviews can share a RIN, stage and receipt date. Each row's `source_sha256` identifies the original XML in the shared raw archive.",
     "coverage": "True range. RegInfo.gov bulk XML exports of EO 12866 reviews from 1981 through the current year-to-date file plus rules currently under review; `source_file` names each XML export and `source_sha256` pins its retained bytes. Rebuilt in full on each run because reviews carry no publisher ID and reginfo.gov backfills `published_date` after review concludes.",
     "kind": "true_range",
     "measured_on": "2026-11-25",
@@ -2144,7 +2144,7 @@
       {
         "column_name": "review_days",
         "column_type": "BIGINT",
-        "description": "Calendar days from `received_date` to `concluded_date`. Null while `Under Review`."
+        "description": "Calendar days from `received_date` to `concluded_date`. NULL for pending reviews, missing dates or a conclusion before receipt. Both source dates remain available for completed reviews."
       },
       {
         "column_name": "review_outcome",
@@ -2164,7 +2164,7 @@
       {
         "column_name": "legal_deadline",
         "column_type": "VARCHAR",
-        "description": "Whether the rule faced a deadline (`None`, `Statutory`, or `Judicial`)."
+        "description": "Deadline type, such as `Statutory` or `Judicial`. A source value of `None` appears as NULL."
       },
       {
         "column_name": "review_extended",
@@ -2194,7 +2194,7 @@
       {
         "column_name": "review_key",
         "column_type": "VARCHAR",
-        "description": "Unique row key within this release. SpicyRegs prefixes the first 24 hexadecimal digits of the row's SHA-256 digest with `rev:`. The digest includes `source_file` and excludes `source_sha256`. Repeated copies get suffixes starting at `-2`."
+        "description": "Unique row key within this release. SpicyRegs prefixes the first 24 hexadecimal digits of the row's SHA-256 digest with `rev:`. The digest includes `source_file` and excludes `source_sha256`. Distinct records with the same digest get suffixes starting at `-2`."
       }
     ],
     "subject": "rulemaking",
@@ -2619,7 +2619,7 @@
     "coverage": "Derived, and bounded by its inputs: every `federal_register` record with a `comments_close_on`, every `documents` row with a comment end date, and every Register record such a document copies lands in exactly one period, anchored or not. Left out are windows that close before they open, placeholder closes (see data quality), and legacy Regulations.gov documents that state a comment end but neither a comment start nor a posting date (all closing by 2011); the builder logs each count. Live row counts come from `describe_table`.",
     "kind": "derived",
     "measured_on": "2026-09-28",
-    "data_quality": "For date-range discovery, test all three date columns (`close_date`, `register_close_date` and `regulations_gov_close_date`). They can concern different purposes, including comments, replies, objections, hearings or petitions; the builder does not classify legal submission purpose. `close_date` is the maximum normalized close among grouped records, not the legally controlling/current deadline. The source-specific columns retain each source's maximum; a difference is not resolved by choosing the later value. Base Federal Register dates remain historical statements of each dated publication, not current status, and Regulations.gov records can update independently. Inspect source filing instructions and later notices; neither title matching nor a shared docket/RIN proves legal effect. Extension/correction documents with NULL dates can exist outside these windows, and NULL does not establish no deadline. A close on or after 2050-01-01 is a placeholder and states nothing: the inputs hold no close from 2033 to 2049, and every later one is a stand-in (Regulations.gov's 2099 and 2100 dates, FDA's 2050-02-21 open dockets, Register year typos such as 3008 for 2008). A record whose only close is a placeholder, or whose window closes before it opens, adds no dates; it is listed only as its notice's Register record when a copy states a window. The formal rulespec export is the anchored rows (`anchor_kind <> 'none'`), since rulespec's CommentPeriod needs a proceeding or docket anchor; no export exists yet. A Regulations.gov document is a notice's copy only when its `fr_doc_num` says so, so a copy that omits it stands as its own notice: on the 2026-09-28 inputs about 2,950 such documents share a docket, close day and opening (within three days) with a Register notice. An extension stays its own period when it names its notice by neither page nor RIN, when its title says \"extension of time for comments\" (the title matcher misses that phrasing), or when its page or RINs name more than one open notice: one extension of two proposals (2022-13209 extends 2022-08993 and 2022-08994 under RINs 0910-AI28 and 0910-AI60) links to neither. A legacy Regulations.gov document whose posting date is decades early (see `documents`) opens its period that early.",
+    "data_quality": "Dates outside 1900–2098 appear as NULL. The evidence for each accepted window keeps its original dates. For date-range discovery, test all three date columns (`close_date`, `register_close_date` and `regulations_gov_close_date`). They can concern different purposes, including comments, replies, objections, hearings or petitions; the builder does not classify legal submission purpose. `close_date` is the maximum normalized close among grouped records, not the legally controlling/current deadline. The source-specific columns retain each source's maximum; a difference is not resolved by choosing the later value. Base Federal Register dates remain historical statements of each dated publication, not current status, and Regulations.gov records can update independently. Inspect source filing instructions and later notices; neither title matching nor a shared docket/RIN proves legal effect. Extension/correction documents with NULL dates can exist outside these windows, and NULL does not establish no deadline. A close on or after 2050-01-01 is a placeholder and states nothing: the inputs hold no close from 2033 to 2049, and every later one is a stand-in (Regulations.gov's 2099 and 2100 dates, FDA's 2050-02-21 open dockets, Register year typos such as 3008 for 2008). A record whose only close is a placeholder, or whose window closes before it opens, adds no dates; it is listed only as its notice's Register record when a copy states a window. The formal rulespec export is the anchored rows (`anchor_kind <> 'none'`), since rulespec's CommentPeriod needs a proceeding or docket anchor; no export exists yet. A Regulations.gov document is a notice's copy only when its `fr_doc_num` says so, so a copy that omits it stands as its own notice: on the 2026-09-28 inputs about 2,950 such documents share a docket, close day and opening (within three days) with a Register notice. An extension stays its own period when it names its notice by neither page nor RIN, when its title says \"extension of time for comments\" (the title matcher misses that phrasing), or when its page or RINs name more than one open notice: one extension of two proposals (2022-13209 extends 2022-08993 and 2022-08994 under RINs 0910-AI28 and 0910-AI60) links to neither. A legacy Regulations.gov document whose posting date is decades early (see `documents`) opens its period that early.",
     "columns": [
       {
         "column_name": "comment_period_id",
@@ -2644,12 +2644,12 @@
       {
         "column_name": "open_date",
         "column_type": "VARCHAR",
-        "description": "Eastern day the period opens: the earliest opening among its records (a document's comment start, else its posting; a Register record's publication), `YYYY-MM-DD`."
+        "description": "Eastern day the period opens: the earliest opening among its records (a document's comment start, else its posting; a Register record's publication), `YYYY-MM-DD`. Years outside 1900–2098 appear as NULL."
       },
       {
         "column_name": "close_date",
         "column_type": "VARCHAR",
-        "description": "Maximum non-placeholder normalized close among grouped records, YYYY-MM-DD: the later of register_close_date and regulations_gov_close_date. Not a legally controlling/current deadline or a submission-purpose classification. Search all three dates; see data_quality."
+        "description": "Maximum non-placeholder normalized close among grouped records, YYYY-MM-DD: the later of register_close_date and regulations_gov_close_date. Not a legally controlling/current deadline or a submission-purpose classification. Search all three dates; see data_quality. Years outside 1900–2098 appear as NULL."
       },
       {
         "column_name": "source",
@@ -50087,7 +50087,7 @@
     "label": "Federal Communications Commission proceedings",
     "summary": "Dockets opened by the Federal Communications Commission, which runs its own system outside Regulations.gov. Covers proceedings created from 1991. The few with no creation date are left out.",
     "grain": "One FCC docket.",
-    "technical_notes": "One FCC ECFS docket, keyed by its name, with native proceeding ID retained separately. Full validated creation-date walks refresh its status. Where ECFS has several documents for a name, selection prefers the original docket and then the latest edited record. Unnamed or undated records are excluded. ECFS is separate from Regulations.gov and requires an api.data.gov key. Titles are not complete topic descriptions; open dockets may have placeholder close dates.",
+    "technical_notes": "One FCC ECFS docket, keyed by its name, with native proceeding ID retained separately. Full validated creation-date walks refresh its status. Where ECFS has several documents for a name, selection prefers the original docket and then the latest edited record. Unnamed or undated records are excluded. ECFS is separate from Regulations.gov and requires an api.data.gov key. Titles are not complete topic descriptions; open dockets may have placeholder close dates. Years outside 1900–2098 appear as NULL.",
     "coverage": "True range: every proceeding ECFS dates, created from 1991 on, re-read whole each run so later closings and status changes are current. A proceeding with no created date is left out, because the API's date-range queries cannot reach it.",
     "kind": "true_range",
     "measured_on": "2026-09-28",
@@ -50136,7 +50136,7 @@
       {
         "column_name": "date_closed",
         "column_type": "VARCHAR",
-        "description": "ECFS-recorded closure timestamp. NULL or a future date can be used only as a record-level open convention; placeholders include 2099-12-31T23:59:59.999Z and 2100-01-31T05:00:00.000Z. Neither this convention nor a recorded closure establishes current legal effect, filing acceptance or an active comment period. Check filing_status and the specific notice's comment/reply instructions separately."
+        "description": "ECFS closure timestamp. Years outside 1900–2098 appear as NULL. This includes the open-case placeholder 2099-12-31. Check filing_status and the notice for filing instructions."
       },
       {
         "column_name": "filed_by",
@@ -50174,7 +50174,7 @@
     "label": "Comments and filings sent to the Federal Communications Commission",
     "summary": "Comments, replies, letters and other papers sent to the Federal Communications Commission. Covers filings received from August 24, 2026. Older ones appear only for some proceedings.",
     "grain": "One filing.",
-    "technical_notes": "One FCC ECFS submission, including comments, replies, ex-parte notices and letters, keyed by `id_submission`. The public API requires an api.data.gov key. Incremental received-date windows reconcile unique filing IDs with FCC's total response header; crowded selections use reconciled submission-timestamp partitions. A first run defaults to the trailing 30 days; earlier history requires an explicit date or proceeding scope.",
+    "technical_notes": "One FCC ECFS submission, including comments, replies, ex-parte notices and letters, keyed by `id_submission`. The public API requires an api.data.gov key. Incremental received-date windows reconcile unique filing IDs with FCC's total response header; crowded selections use reconciled submission-timestamp partitions. A first run defaults to the trailing 180 days. Earlier history requires an explicit date or proceeding scope.",
     "coverage": "Window. FCC ECFS filings received from 2026-08-24 onward, extended daily; earlier filings appear only in explicitly backfilled proceedings. Daily runs reread the trailing seven received-date days, so later dissemination can be missed. The newest day is partial. Proceedings reflect the last read and may retain a placeholder later reassigned by ECFS. PDF text extraction covers selected documents only; a held proceeding's count is not its ECFS total.",
     "kind": "window",
     "measured_on": "2026-09-28",
@@ -50188,7 +50188,7 @@
       {
         "column_name": "proceedings",
         "column_type": "STRUCT(\"name\" VARCHAR, id_proceeding VARCHAR, bureau_code VARCHAR, bureau_name VARCHAR, created_date VARCHAR, date_closed VARCHAR, description VARCHAR, description_display VARCHAR, sunshine_start_date VARCHAR, sunshine_end_date VARCHAR, filing_status VARCHAR)[]",
-        "description": "Source-listed FCC proceedings with their names and identifiers; repeated occurrences remain distinct. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        "description": "Source-listed FCC proceedings with their names and identifiers; repeated occurrences remain distinct. Stored as native nested values; list order, repeated values, null and empty collections remain distinct. For `date_closed`, years outside 1900–2098 appear as NULL."
       },
       {
         "column_name": "submission_type",
@@ -50253,7 +50253,7 @@
       {
         "column_name": "text_data",
         "column_type": "VARCHAR",
-        "description": "The filing's inline text — for express comments this is the full comment text. Null for document-only filings."
+        "description": "Inline filing text. For express comments only, the export masks recognized personal emails, US phone numbers and street addresses. Government emails and FCC headquarters addresses remain visible. NULL for document-only filings."
       },
       {
         "column_name": "total_page_count",
@@ -55423,7 +55423,7 @@
     "coverage": "True range: dated records published from 1994-01-03 on, the whole span the API serves.",
     "kind": "true_range",
     "measured_on": "2026-09-23",
-    "data_quality": "Document numbers are not globally unique: `00-111` names different records on 2000-01-14 and 2000-01-18. Current merging preserves both dates and replaces only the same dated record on a later successful fetch. This code correction does not restore historical records already lost from published files; those require a pinned historical replay and publication. A number-only source reference remains ambiguous when its input generation supplies multiple dated candidates. One RIN, docket and title can cover a rule and its later corrections, effective-date delays and confirmations, all typed `Rule` since 2008 with `subtype` NULL, so a RIN or title match picks a document family, not a document; `action` tells them apart (`Final rule; correction.`) where the Register states one. The API lists no RIN on a large share of `Rule` documents every year, some of which state one in the printed text or inside `docket_ids`. A row not read since the Register's regulations.gov link and `action` were first requested (2026-10-03) is NULL in all nine of those columns, which means not read: test `regulations_dot_gov_info_json`, which a row read since holds as `'{}'` at least. The scheduled run re-reads the last 120 days, so a relayed comment count follows the Register's own checks to about the comment period's close. `html_url`, `pdf_url`, `body_html_url` and `regulations_dot_gov_info_json` are the last columns: they were held beside the table until 2026-11 and are as the Register stated them, its nulls included: `pdf_url` is NULL on about 33,500 rows, mostly 1994, where it serves no PDF. `source_sha256` names the retained API page a row was last read from and is NULL on a row not read since it was added, which is every document published before the 120-day window of that first run. It changes nightly on every row in the window, so compare generations without it. The `agencies` array preserves one element per publisher `<SUBAGY>`/`<AGENCY>` entry (distinct `raw_name`), so canonical `name`, `id`, and `slug` can legitimately repeat across elements on the same document and are not deduplicated.",
+    "data_quality": "The public text omits Unicode replacement characters. Optional date fields show NULL for years outside 1900–2098. The publication date identifies a record, so an invalid publication date stops the build. Retained API pages preserve the source values. Document numbers are not globally unique: `00-111` names different records on 2000-01-14 and 2000-01-18. Current merging preserves both dates and replaces only the same dated record on a later successful fetch. This code correction does not restore historical records already lost from published files; those require a pinned historical replay and publication. A number-only source reference remains ambiguous when its input generation supplies multiple dated candidates. One RIN, docket and title can cover a rule and its later corrections, effective-date delays and confirmations, all typed `Rule` since 2008 with `subtype` NULL, so a RIN or title match picks a document family, not a document; `action` tells them apart (`Final rule; correction.`) where the Register states one. The API lists no RIN on a large share of `Rule` documents every year, some of which state one in the printed text or inside `docket_ids`. A row not read since the Register's regulations.gov link and `action` were first requested (2026-10-03) is NULL in all nine of those columns, which means not read: test `regulations_dot_gov_info_json`, which a row read since holds as `'{}'` at least. The scheduled run re-reads the last 120 days, so a relayed comment count follows the Register's own checks to about the comment period's close. `html_url`, `pdf_url`, `body_html_url` and `regulations_dot_gov_info_json` are the last columns: they were held beside the table until 2026-11 and are as the Register stated them, its nulls included: `pdf_url` is NULL on about 33,500 rows, mostly 1994, where it serves no PDF. `source_sha256` names the retained API page a row was last read from and is NULL on a row not read since it was added, which is every document published before the 120-day window of that first run. It changes nightly on every row in the window, so compare generations without it. The `agencies` array preserves one element per publisher `<SUBAGY>`/`<AGENCY>` entry (distinct `raw_name`), so canonical `name`, `id`, and `slug` can legitimately repeat across elements on the same document and are not deduplicated.",
     "columns": [
       {
         "column_name": "document_number",
@@ -55453,17 +55453,17 @@
       {
         "column_name": "effective_on",
         "column_type": "VARCHAR",
-        "description": "The `effective_on` date the Federal Register API states for the document. On a rule it is usually the effective date; the API also states one on some proposed rules and notices (a comment-period extension can carry the original proposal's date), so a date here does not by itself show that anything took effect. NULL where the API states none, as on most notices."
+        "description": "The `effective_on` date the Federal Register API states for the document. On a rule it is usually the effective date; the API also states one on some proposed rules and notices (a comment-period extension can carry the original proposal's date), so a date here does not by itself show that anything took effect. NULL where the API states none, as on most notices. Years outside 1900–2098 appear as NULL."
       },
       {
         "column_name": "comments_close_on",
         "column_type": "VARCHAR",
-        "description": "The public comment deadline, for a document that opens a comment period; often NULL."
+        "description": "The public comment deadline, for a document that opens a comment period; often NULL. Years outside 1900–2098 appear as NULL."
       },
       {
         "column_name": "signing_date",
         "column_type": "VARCHAR",
-        "description": "The date a presidential document was signed; NULL for other documents."
+        "description": "The date a presidential document was signed; NULL for other documents. Years outside 1900–2098 appear as NULL."
       },
       {
         "column_name": "agencies",
@@ -56867,7 +56867,7 @@
     "label": "Extra details for rulemaking documents",
     "summary": "More about each Regulations.gov document: its abstract, exact type, authors, topics, dates and page count. Use it with Documents in rulemaking dockets.",
     "grain": "One document posted to a docket.",
-    "technical_notes": "One row per Regulations.gov document, keyed by `document_id`, with the attributes the thin `documents` table does not carry: abstract, `subtype` (e.g. NPRM, Extension of Comment Period, Interim Final Rule, Withdrawal), authors, topics, dates, page count, comment-window flags, the submitter's stated contact details (decision 66) and the agency's display properties. Typed where the value is (decision 67): flags BOOLEAN, `page_count` INTEGER, dates TIMESTAMPTZ, authors and topics string lists. Projected from each record's API attributes by SpicyDocs' contract.",
+    "technical_notes": "One row per Regulations.gov document, keyed by `document_id`, with the attributes the thin `documents` table does not carry: abstract, `subtype` (e.g. NPRM, Extension of Comment Period, Interim Final Rule, Withdrawal), authors, topics, dates, page count, comment-window flags and agency display properties. The public table omits street addresses and fax numbers. It keeps city, state or region, country and ZIP. Comment text omits HTML and masks personal email addresses. Dates outside 1900–2098 appear as NULL. Typed where the value is (decision 67): flags BOOLEAN, `page_count` INTEGER, dates TIMESTAMPTZ, authors and topics string lists. Projected from each record's API attributes by SpicyDocs' contract.",
     "coverage": "True range. Every document record in the Mirrulations mirror, read whole by `run-attributes-sweep` and kept current by the daily regulations ETL. DocSpec's API capture of 2026-09-02 is the input baseline (receipt `regulations-attributes-20260926/`); the published count is the live pin.",
     "kind": "true_range",
     "measured_on": "2026-09-27",
@@ -56877,16 +56877,6 @@
         "column_name": "document_id",
         "column_type": "VARCHAR",
         "description": "The document's id; its API record is https://api.regulations.gov/v4/documents/{document_id}."
-      },
-      {
-        "column_name": "address1",
-        "column_type": "VARCHAR",
-        "description": "The submitter's street address, first line, as stated."
-      },
-      {
-        "column_name": "address2",
-        "column_type": "VARCHAR",
-        "description": "The submitter's street address, second line, as stated."
       },
       {
         "column_name": "allow_late_comments",
@@ -56921,7 +56911,7 @@
       {
         "column_name": "comment",
         "column_type": "VARCHAR",
-        "description": "The record's comment text as stated, markup included."
+        "description": "Visible comment text with HTML removed and personal email addresses masked. Government email addresses remain visible."
       },
       {
         "column_name": "country",
@@ -56952,11 +56942,6 @@
         "column_name": "exhibit_type",
         "column_type": "VARCHAR",
         "description": "The exhibit's type."
-      },
-      {
-        "column_name": "fax",
-        "column_type": "VARCHAR",
-        "description": "The submitter's fax number."
       },
       {
         "column_name": "field1",
@@ -57156,7 +57141,7 @@
       {
         "column_name": "effective_date",
         "column_type": "TIMESTAMP WITH TIME ZONE",
-        "description": "Mostly the docket's close date (usually labelled “Docket Close Date”), a UTC instant."
+        "description": "Mostly the docket's close date (usually labelled “Docket Close Date”), a UTC instant. Years outside 1900–2098 appear as NULL."
       },
       {
         "column_name": "field1",
@@ -57235,9 +57220,9 @@
   "comment_attributes": {
     "table": "comment_attributes",
     "label": "Extra details for public comments",
-    "summary": "More about each public comment: the commenter's stated address or representative, tracking numbers, page counts and whether the comment was withdrawn. Email, phone and fax fields are left out.",
+    "summary": "Each comment’s reported location, representative, tracking number, page count and withdrawal status.",
     "grain": "One comment posted on Regulations.gov.",
-    "technical_notes": "Additional source attributes for each Regulations.gov comment, linked by `comment_id`: address, representative, government body, tracking and legacy identifiers, page/postmark details, withdrawal/restriction state and content-file renditions. Direct email, phone and fax attributes are deliberately excluded. Text entered into other published fields remains as stated. Fields absent from the retained source stay NULL; native and legacy representations use their declared types.",
+    "technical_notes": "Additional source attributes for each Regulations.gov comment, linked by `comment_id`: city, state or region, country, ZIP, representative, government body, tracking and legacy identifiers, page/postmark details, withdrawal/restriction state and content-file renditions. The public table omits street addresses, representative locations, direct email, phone and fax fields. Dates outside 1900–2098 appear as NULL.",
     "coverage": "True range. Every comment object the ETL manifest lists, read whole by the comment re-read (`fill-comment-fields read`, owner decision 2026-09-28) and kept current by the daily regulations ETL's comment passes. Fields absent from a source object remain NULL.",
     "kind": "true_range",
     "measured_on": "2026-09-30",
@@ -57247,16 +57232,6 @@
         "column_name": "comment_id",
         "column_type": "VARCHAR",
         "description": "The comment's id; its API record is https://api.regulations.gov/v4/comments/{comment_id}."
-      },
-      {
-        "column_name": "address1",
-        "column_type": "VARCHAR",
-        "description": "The submitter's street address, first line, as stated."
-      },
-      {
-        "column_name": "address2",
-        "column_type": "VARCHAR",
-        "description": "The submitter's street address, second line, as stated."
       },
       {
         "column_name": "city",
@@ -57347,16 +57322,6 @@
         "column_name": "submitter_rep",
         "column_type": "VARCHAR",
         "description": "The name of the submitter's representative."
-      },
-      {
-        "column_name": "submitter_rep_address",
-        "column_type": "VARCHAR",
-        "description": "The street address of the submitter's representative, as stated; rarely stated."
-      },
-      {
-        "column_name": "submitter_rep_city_state",
-        "column_type": "VARCHAR",
-        "description": "The city, state and postal code of the submitter's representative, as stated; rarely stated."
       },
       {
         "column_name": "tracking_nbr",

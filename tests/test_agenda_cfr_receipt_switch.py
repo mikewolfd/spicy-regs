@@ -109,11 +109,14 @@ def test_the_unified_agenda_night_is_the_receipt_routes_night(tmp_path):
     assert len(rows) == MANIFEST["unified_agenda"]["rows"] + 1
     assert rows[labelled["edited_title"], "202510"]["title"].endswith("(edited for the switch test)")
     assert (labelled["added"], "202510") in rows
-    # Not in the night's read: the row stands as published, read back and mapped again.
+    # The held row keeps its source values except for the HTML wrapper around its abstract.
     published = {(row["rin"], row["agenda_edition"]): row
                  for row in pq.read_table(FIXTURE / "unified_agenda/unified_agenda.parquet").to_pylist()}
+    assert published[labelled["not_reread"], "202510"]["abstract"].startswith("<!DOCTYPE html>")
     assert rows[labelled["not_reread"], "202510"] == {
         **published[labelled["not_reread"], "202510"],
+        "abstract": ("The Office of the National Cyber Director will propose a rule to implement the "
+                     "Freedom of Information Act and Privacy Act."),
         "legal_deadlines": None,
         "parent_rin": None,
         "child_rins": None,

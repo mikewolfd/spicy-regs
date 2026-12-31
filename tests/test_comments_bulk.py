@@ -21,7 +21,8 @@ def context(raw, ordinal):
 
 def test_complete_comments_bundle_equals_catalog_row_writer(tmp_path, monkeypatch):
     rows = [
-        {'comment_id': 'plain', 'comment': ' plain\u00a0text ', 'attachments_json': None, 'duplicate_comments': '007'},
+        {'comment_id': 'plain', 'comment': ' plain\u00a0text ', 'attachments_json': None, 'duplicate_comments': '007',
+         'posted_date': '0000-12-30', 'organization': 'Test sample@example.invalid'},
         {'comment_id': 'html', 'comment': '<p>One&amp;#39;<br/>two</p>', 'attachments_json': '[]', 'duplicate_comments': '-3'},
         {'comment_id': 'nested', 'comment': 'é😀', 'attachments_json': '[{"title":"t","formats":[{"url":"u","format":"PDF","size":4}],"restrictReason":"r"}]'},
         {'comment_id': 'escaped', 'attachments_json': json.dumps([{'title': 'a\nb\t\x1bc\\d', 'formats': [{'url': 'u\nv\\w', 'format': 'P\tDF', 'size': 4}], 'restrictReason': '\x00'}])},
@@ -48,6 +49,8 @@ def test_complete_comments_bundle_equals_catalog_row_writer(tmp_path, monkeypatc
     count = comments_bulk.write_bundle(source, *actual, policy=policy('comments'), generation_id='g',
                                        source_label='source', row_attempt=attempt)
     assert count == len(routed)
+    private = pq.read_table(actual[0], columns=['posted_date', 'organization']).to_pylist()[0]
+    assert private == {'posted_date': '0000-12-30', 'organization': 'Test sample@example.invalid'}
     assert set(routed) >= {3, 4, 5, 6, 7}
     for expected, got in zip(reference, actual):
         assert pq.read_table(expected).equals(pq.read_table(got))
@@ -138,8 +141,9 @@ def test_restore_failure_keeps_existing_destination(tmp_path, monkeypatch):
     before = destination.read_bytes()
     from spicy_regs.transforms import regulations_shape
     real = regulations_shape.shape_record
-    def altered(dataset, row):
-        shaped = real(dataset, row)
+    def altered(dataset, row, *, private_comments):
+        assert private_comments
+        shaped = real(dataset, row, private_comments=private_comments)
         shaped['comment_text'] = 'different from selected subject'
         return shaped
     monkeypatch.setattr(regulations_shape, 'shape_record', altered)
@@ -173,7 +177,10 @@ def test_mapper_output_the_schema_cannot_hold_goes_to_the_row_reader_not_a_failu
                          project=lambda row: normalize_source_record('comments', row))
     from spicy_regs.transforms import regulations_shape
     real = regulations_shape.shape_record
-    monkeypatch.setattr(regulations_shape, 'shape_record', lambda dataset, row: dict(real(dataset, row), comment_text=5))
+    def invalid_text(dataset, row, *, private_comments):
+        assert private_comments
+        return dict(real(dataset, row, private_comments=private_comments), comment_text=5)
+    monkeypatch.setattr(regulations_shape, 'shape_record', invalid_text)
     with pytest.raises(etl_bulk.NotBulkEligible, match='does not fit its schema'):
         comments_bulk.restore_catalog(*pair, tmp_path / 'out.parquet', generation_id='g')
 

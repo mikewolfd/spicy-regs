@@ -35,4 +35,6 @@ jobs:
     needs: run
     if: ${{ !inputs.skip_upload }}
     uses: ./.github/workflows/materialize-rulemaking.yml
+    with:
+      upstream_unchanged: ${{ needs.run.outputs.changed == 'false' }}
     secrets: inherit

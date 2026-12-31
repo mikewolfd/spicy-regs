@@ -22,10 +22,12 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from spicy_regs.schemas.regulations_original import DETAIL_TABLES, SOURCE_SHA256, detail_sha256
+from spicy_regs.schemas.regulations_subjects import excluded_attribute
 from spicy_regs.transforms.base import Transform
 
 if TYPE_CHECKING:
@@ -195,6 +197,55 @@ def newest_copy_sql(source: str, table: str, *, retained_columns: tuple[str, ...
     )
 
 
+def safe_attribute_prior(table: str, prior: Path, target: Path, schema: pa.Schema) -> Path:
+    """Read only current columns from a staged or native prior, in bounded batches.
+
+    A pre-link generation may lack source_sha256. Refuse any other loss or
+    type change before writing. Never propagate old file or field metadata.
+    """
+    import pyarrow as pa
+    import pyarrow.compute as pc
+    import pyarrow.parquet as pq
+
+    from spicy_regs.parquet_layout import BufferedParquetWriter
+    from spicy_regs.transforms.regulations_quality import document_comment
+    from spicy_regs.transforms.regulations_shape import current_attributes
+
+    with pq.ParquetFile(prior) as reader:
+        held = reader.schema_arrow
+        # Only native merges can reuse their input path. Staged parts always
+        # need a separate file, including an in-place empty merge.
+        if schema.metadata and current_attributes(held, schema):
+            return prior
+        names = [name for name in schema.names if name in held.names]
+        unexpected = [name for name in held.names if name not in names and not excluded_attribute(table, name)]
+        if (unexpected or len(set(held.names)) != len(held)
+                or set(schema.names) - set(names) - {SOURCE_SHA256}
+                or any(held.field(name).type != schema.field(name).type for name in names)):
+            raise ValueError(f"{table}: unexpected prior schema, refusing attribute carry-forward")
+
+        with BufferedParquetWriter(target, schema, compression="zstd") as writer:
+            for batch in reader.iter_batches(columns=names, batch_size=2048):
+                columns = []
+                for field in schema:
+                    if field.name not in names:
+                        columns.append(pa.nulls(batch.num_rows, field.type))
+                        continue
+                    values = batch.column(field.name)
+                    if pa.types.is_timestamp(field.type):
+                        years = pc.call_function("year", [values])
+                        valid = pc.call_function("and", [
+                            pc.call_function("greater_equal", [years, 1900]),
+                            pc.call_function("less_equal", [years, 2098]),
+                        ])
+                        values = pc.call_function("if_else", [valid, values, pa.scalar(None, field.type)])
+                    elif field.name == "comment":
+                        values = pa.array([document_comment(text) for text in values.to_pylist()], field.type)
+                    columns.append(values)
+                writer.write_batch(pa.RecordBatch.from_arrays(columns, schema=schema), row_group_size=ROW_GROUP_ROWS)
+    return target
+
+
 def merge_attribute_parts(table: str, parts: Path, prior: Path | None, out: Path, *, keep_order: bool = False) -> int:
     """Merge the part files under ``parts`` over ``prior`` into ``out`` by the contract's identity; the fresh row wins.
 
@@ -204,26 +255,37 @@ def merge_attribute_parts(table: str, parts: Path, prior: Path | None, out: Path
     id's copies at once, because the margin is measured from the newest copy, which may be in another shard.
     Returns the rows written.
     """
-    import duckdb
     import pyarrow.parquet as pq
 
-    from spicy_regs.parquet_layout import write_query, write_table
-    from spicy_regs.transforms.table_merge import merge_local_prior
+    from spicy_regs.parquet_layout import write_table
 
     if keep_order and prior is not None:
         raise ValueError("keep_order writes a whole table; it takes no prior")
+    if prior is not None:
+        # Stage beside the output so even an in-place, empty run replaces it atomically.
+        with TemporaryDirectory(dir=out.parent, prefix=".attributes-") as temporary:
+            clean = safe_attribute_prior(table, prior, Path(temporary) / "prior.parquet", attribute_part_schema(table))
+            if not any(parts.glob("*.parquet")):
+                clean.replace(out)
+                return pq.ParquetFile(out).metadata.num_rows
+            return _merge_parts(table, parts, clean, out, keep_order=False)
+    if not any(parts.glob("*.parquet")):
+        schema = attribute_part_schema(table)
+        write_table((_with_order_columns(schema) if keep_order else schema).empty_table(), out, compression="zstd")
+        return 0
+    return _merge_parts(table, parts, None, out, keep_order=keep_order)
+
+
+def _merge_parts(table: str, parts: Path, prior: Path | None, out: Path, *, keep_order: bool) -> int:
+    import duckdb
+    import pyarrow.parquet as pq
+
+    from spicy_regs.parquet_layout import write_query
+    from spicy_regs.transforms.table_merge import merge_local_prior
+
     table_contract = contract(table)
     links = body_link_columns(table)
     keys = ", ".join(f'"{column}"' for column in table_contract.identity)
-    if not any(parts.glob("*.parquet")):
-        # No record projected: an empty table on first write, else the prior unchanged.
-        if prior is None:
-            schema = attribute_part_schema(table)
-            write_table((_with_order_columns(schema) if keep_order else schema).empty_table(), out,
-                           compression="zstd")
-        elif prior != out:
-            out.write_bytes(prior.read_bytes())
-        return pq.ParquetFile(out).metadata.num_rows
     source = f"read_parquet('{str(parts / '*.parquet').replace(chr(39), chr(39) * 2)}', union_by_name=true)"
     with duckdb.connect() as con:
         con.execute("SET preserve_insertion_order=false")

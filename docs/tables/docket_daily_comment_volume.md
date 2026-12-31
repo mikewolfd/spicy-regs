@@ -12,7 +12,7 @@ How many public comments Regulations.gov posted to each docket each day. Agencie
 
 **Coverage.** Derived. Counts posted records in the same SpicyGov `comments` generation for dockets with a usable UTC posting date. Local fixtures verify the grouping rules. See the selected generation for actual coverage. *(measured 2026-12-15)*
 
-**Data quality.** The monthly `comments_index` keeps missing docket and date groups and out-of-range dates, including the year-zero sentinel. The daily table omits those rows. An explicit time offset can shift a posting into a different UTC month from the month as written in the index. Both summaries count retained comments on removed postings.
+**Data quality.** The monthly `comments_index` includes missing docket and date groups. The daily table requires a docket and a UTC date from 1990 through 2098. An explicit time offset can shift a posting into a different UTC month from the month as written in the index. Both summaries count retained comments on removed postings.
 
 - **Parquet file:** `docket_daily_comment_volume.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -23,5 +23,5 @@ How many public comments Regulations.gov posted to each docket each day. Agencie
 | --- | --- | --- |
 | `docket_id` | `VARCHAR` | Source docket identifier with surrounding double quotes removed. |
 | `agency_code` | `VARCHAR` | Agency code on the counted records. If codes differ on a docket and day, the first in lexical order represents the group. |
-| `day` | `DATE` | UTC calendar day of `comments.posted_date`, from 1900 through 9999. Dates without an offset keep their stated day. |
+| `day` | `DATE` | UTC calendar day of `comments.posted_date`, from 1990 through 2098. Dates without an offset keep their stated day. |
 | `comment_count` | `BIGINT` | Posted records for that docket and day, counting each row once regardless of `duplicate_comments`. |

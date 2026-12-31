@@ -8,7 +8,7 @@ Comments, replies, letters and other papers sent to the Federal Communications C
 
 **One row.** One filing.
 
-**Technical notes.** One FCC ECFS submission, including comments, replies, ex-parte notices and letters, keyed by `id_submission`. The public API requires an api.data.gov key. Incremental received-date windows reconcile unique filing IDs with FCC's total response header; crowded selections use reconciled submission-timestamp partitions. A first run defaults to the trailing 30 days; earlier history requires an explicit date or proceeding scope.
+**Technical notes.** One FCC ECFS submission, including comments, replies, ex-parte notices and letters, keyed by `id_submission`. The public API requires an api.data.gov key. Incremental received-date windows reconcile unique filing IDs with FCC's total response header; crowded selections use reconciled submission-timestamp partitions. A first run defaults to the trailing 180 days. Earlier history requires an explicit date or proceeding scope.
 
 **Coverage.** Window. FCC ECFS filings received from 2026-08-24 onward, extended daily; earlier filings appear only in explicitly backfilled proceedings. Daily runs reread the trailing seven received-date days, so later dissemination can be missed. The newest day is partial. Proceedings reflect the last read and may retain a placeholder later reassigned by ECFS. PDF text extraction covers selected documents only; a held proceeding's count is not its ECFS total. *(measured 2026-09-28)*
 
@@ -20,7 +20,7 @@ Comments, replies, letters and other papers sent to the Federal Communications C
 | Column | Type | Description |
 | --- | --- | --- |
 | `id_submission` | `VARCHAR` | ECFS submission id (e.g. `26109947027`). Primary key / dedup key. The filing's page on fcc.gov is `https://www.fcc.gov/ecfs/filing/<id_submission>`: the former `filing_url` column, which this table does not hold. |
-| `proceedings` | `STRUCT("name" VARCHAR, id_proceeding VARCHAR, bureau_code VARCHAR, bureau_name VARCHAR, created_date VARCHAR, date_closed VARCHAR, description VARCHAR, description_display VARCHAR, sunshine_start_date VARCHAR, sunshine_end_date VARCHAR, filing_status VARCHAR)[]` | Source-listed FCC proceedings with their names and identifiers; repeated occurrences remain distinct. Stored as native nested values; list order, repeated values, null and empty collections remain distinct. |
+| `proceedings` | `STRUCT("name" VARCHAR, id_proceeding VARCHAR, bureau_code VARCHAR, bureau_name VARCHAR, created_date VARCHAR, date_closed VARCHAR, description VARCHAR, description_display VARCHAR, sunshine_start_date VARCHAR, sunshine_end_date VARCHAR, filing_status VARCHAR)[]` | Source-listed FCC proceedings with their names and identifiers; repeated occurrences remain distinct. Stored as native nested values; list order, repeated values, null and empty collections remain distinct. For `date_closed`, years outside 1900–2098 appear as NULL. |
 | `submission_type` | `VARCHAR` | ECFS submission type description, e.g. `COMMENT`, `REPLY TO COMMENTS`, `NOTICE OF EXPARTE`. |
 | `express_comment` | `BOOLEAN` | Publisher express-comment flag, normalized to BOOLEAN. NULL means the publisher omitted the flag or supplied null; retained native evidence distinguishes those states. The flag alone does not establish document availability. |
 | `date_received` | `VARCHAR` | Timestamp ECFS records the filing as received (ISO 8601 string). Incremental cursor and sort key. |
@@ -33,7 +33,7 @@ Comments, replies, letters and other papers sent to the Federal Communications C
 | `authors` | `STRUCT("name" VARCHAR)[]` | Native list of author names on the filing, when distinct from the filers. Often empty. Stored as native nested values; list order, repeated values, null and empty collections remain distinct. |
 | `lawfirms` | `STRUCT("name" VARCHAR)[]` | Native list of law-firm names on the filing. Often empty. Stored as native nested values; list order, repeated values, null and empty collections remain distinct. |
 | `bureaus` | `STRUCT("name" VARCHAR, code VARCHAR, edocs_bureau_code VARCHAR)[]` | Native list of FCC bureau names the filing was routed to. Often empty. Stored as native nested values; list order, repeated values, null and empty collections remain distinct. |
-| `text_data` | `VARCHAR` | The filing's inline text — for express comments this is the full comment text. Null for document-only filings. |
+| `text_data` | `VARCHAR` | Inline filing text. For express comments only, the export masks recognized personal emails, US phone numbers and street addresses. Government emails and FCC headquarters addresses remain visible. NULL for document-only filings. |
 | `total_page_count` | `BIGINT` | Total page count across the filing's attached documents, as a numeric string. |
 | `documents` | `STRUCT(filename VARCHAR, description VARCHAR, src VARCHAR)[]` | Native list of attached documents as `{filename, src}` objects, where `src` is the fcc.gov download URL. Stored as native nested values; list order, repeated values, null and empty collections remain distinct. |
 | `generation_id` | `VARCHAR` | Selected main filing generation. Binds retained result observations to this filing version; it is not the original attempt time. |

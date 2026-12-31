@@ -389,3 +389,35 @@ def test_combine_refuses_shards_written_without_the_ordering_columns(tmp_path):
                            read_factory=lambda consumed: lambda agency, kind: _Reader(served.get((agency, kind.name), [])))
     with pytest.raises(RuntimeError, match="lack"):
         attributes_sweep.combine([plain], tmp_path / "out")
+
+
+@pytest.mark.parametrize("table,key", [("document_attributes", "document_id"), ("comment_attributes", "comment_id")])
+@pytest.mark.parametrize("incremental", [False, True])
+def test_prior_part_cannot_reintroduce_private_columns(tmp_path, table, key, incremental):
+    prior = tmp_path / "prior.parquet"
+    schema = attribute_part_schema(table)
+    row = {key: "old", "city": "Town", "zip": "00000", "country": "US", "state_province_region": "DC"}
+    if table == "document_attributes":
+        row["comment"] = "<p>Write to test&#64;example.invalid</p>"
+    planted = pa.Table.from_pylist([row], schema=schema)
+    for name in ("address1", "address2", "fax", "submitter_rep_address", "submitter_rep_city_state"):
+        planted = planted.append_column(name, pa.array(["excluded-value"]))
+    pq.write_table(planted.replace_schema_metadata({"private": "excluded-value"}), prior)
+    if incremental:
+        _parts(tmp_path, table, [{"data": {"id": "new", "attributes": {"city": "Other"}}}])
+    assert merge_attribute_parts(table, tmp_path / table, prior, prior) == 1 + int(incremental)
+    result = _published(prior, table)
+    assert b"excluded-value" not in prior.read_bytes()
+    old = next(r for r in result.to_pylist() if r[key] == "old")
+    assert [old[k] for k in ("city", "zip", "country", "state_province_region")] == ["Town", "00000", "US", "DC"]
+    if table == "document_attributes":
+        assert old["comment"] == "Write to [redacted]"
+
+
+def test_unexpected_prior_type_refuses_before_replacing_the_part(tmp_path):
+    prior = tmp_path / "prior.parquet"
+    pq.write_table(pa.table({"comment_id": [123]}), prior)
+    original = prior.read_bytes()
+    with pytest.raises(ValueError, match="unexpected prior schema"):
+        merge_attribute_parts("comment_attributes", tmp_path / "empty", prior, prior)
+    assert prior.read_bytes() == original

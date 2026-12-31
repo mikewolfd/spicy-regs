@@ -4,7 +4,8 @@ The fixture's rows are real: each is a published row's contract-shape copy as it
 (``raw_conversion_inputs``), taken by range from receipt row groups across the file (2,506 prior rows, six of them
 with file formats; 600 fresh: 300 changed, 100 refetched unchanged, 200 new). ``expected/`` is what main 45e278f0's
 receipt route made of them, as ``finish_attribute_dataset`` does: each file through ``write_held_dataset``, the prior
-published cold, then the fresh pair upserted over it with ``native_merge``.
+published cold, then the fresh pair upserted over it with ``native_merge``. The expected files retain the
+original row order and values for the 22 current public columns. The input files keep the old schema.
 
 What these cannot see: the whole table (the full-size check is in docs/comment-attributes-receipt-archive.md), and
 Parquet layout beyond rows and their order.

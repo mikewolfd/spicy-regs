@@ -444,7 +444,7 @@ def _check_primary_key(table: pa.Table, family: str, key: str) -> None:
     assert all(re.fullmatch(r"[a-z]+:[a-z0-9-]+", value) for value in keys)
 
 
-def test_review_keys_keep_exact_copies_and_publication_date_ties(tmp_path: Path):
+def test_review_keys_collapse_exact_copies_and_keep_publication_date_ties(tmp_path: Path):
     # The old seven-column locator collapses all three rows. Two are identical even in the XML.
     record = b"<REGACT><RIN>Unknown</RIN><DATE_RECEIVED>1981-07-13</DATE_RECEIVED><TITLE>Rule @ EPA</TITLE>"
     original = record + b"</REGACT>"
@@ -459,9 +459,10 @@ def test_review_keys_keep_exact_copies_and_publication_date_ties(tmp_path: Path)
 
     table = build(original * 2 + updated)
     _check_primary_key(table, "oira-reviews", "review_key")
-    assert table.num_rows == table["rin"].null_count == 3
-    first, second = sorted(row["review_key"] for row in table.to_pylist() if row["published_date"] is None)
-    assert re.fullmatch(r"rev:[0-9a-f]{24}", first) and second == f"{first}-2"
+    assert table.num_rows == table["rin"].null_count == 2
+    assert set(table["published_date"].to_pylist()) == {None, "1981-08-01"}
+    assert all(re.fullmatch(r"rev:[0-9a-f]{24}", key) for key in table["review_key"].to_pylist())
+    assert table.drop(["source_sha256"]).equals(build(original + updated).drop(["source_sha256"]))
     assert table.equals(build(original * 2 + updated))
     shuffled = build(updated + original * 2)
     assert not table["source_sha256"].equals(shuffled["source_sha256"])
@@ -497,3 +498,22 @@ def test_meeting_keys_keep_missing_and_repeated_publisher_ids(tmp_path: Path):
 def test_oira_rejects_missing_unsafe_or_duplicate_keys(bad_key):
     with pytest.raises(ValueError, match="OIRA meeting_key"):
         _validate_keys([{"meeting_key": "mid:42"}, {"meeting_key": bad_key}], "meeting_key")
+
+
+def test_oira_inverted_review_retains_dates_and_only_exact_rows_collapse(tmp_path):
+    from unittest.mock import Mock
+
+    review = {"rin": "1000-AA00", "received_date": "1999-05-06", "concluded_date": "1999-05-01",
+              "legal_deadline": " None ", "source_file": "one.xml"}
+    reader = Mock(agencies={}, file_counts={}, file_sha256={})
+    reader.iter_records.return_value = [
+        review, dict(review), review | {"source_file": "two.xml"},
+        review | {"concluded_date": "1999-05-06", "legal_deadline": "Judicial"},
+    ]
+    rows = pq.read_table(build_oira_reviews(tmp_path, reader=reader)).to_pylist()
+    assert len(rows) == 3
+    inverted = [row for row in rows if row["concluded_date"] == "1999-05-01"]
+    assert {row["source_file"] for row in inverted} == {"one.xml", "two.xml"}
+    assert all(row["received_date"] == "1999-05-06" and row["review_days"] is row["legal_deadline"] is None
+               for row in inverted)
+    assert next(row for row in rows if row["legal_deadline"] == "Judicial")["review_days"] == 0

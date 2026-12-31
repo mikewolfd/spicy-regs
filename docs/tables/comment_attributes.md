@@ -4,11 +4,11 @@
 
 **Extra details for public comments**
 
-More about each public comment: the commenter's stated address or representative, tracking numbers, page counts and whether the comment was withdrawn. Email, phone and fax fields are left out.
+Each comment’s reported location, representative, tracking number, page count and withdrawal status.
 
 **One row.** One comment posted on Regulations.gov.
 
-**Technical notes.** Additional source attributes for each Regulations.gov comment, linked by `comment_id`: address, representative, government body, tracking and legacy identifiers, page/postmark details, withdrawal/restriction state and content-file renditions. Direct email, phone and fax attributes are deliberately excluded. Text entered into other published fields remains as stated. Fields absent from the retained source stay NULL; native and legacy representations use their declared types.
+**Technical notes.** Additional source attributes for each Regulations.gov comment, linked by `comment_id`: city, state or region, country, ZIP, representative, government body, tracking and legacy identifiers, page/postmark details, withdrawal/restriction state and content-file renditions. The public table omits street addresses, representative locations, direct email, phone and fax fields. Dates outside 1900–2098 appear as NULL.
 
 **Coverage.** True range. Every comment object the ETL manifest lists, read whole by the comment re-read (`fill-comment-fields read`, owner decision 2026-09-28) and kept current by the daily regulations ETL's comment passes. Fields absent from a source object remain NULL. *(measured 2026-09-30)*
 
@@ -20,8 +20,6 @@ More about each public comment: the commenter's stated address or representative
 | Column | Type | Description |
 | --- | --- | --- |
 | `comment_id` | `VARCHAR` | The comment's id; its API record is https://api.regulations.gov/v4/comments/{comment_id}. |
-| `address1` | `VARCHAR` | The submitter's street address, first line, as stated. |
-| `address2` | `VARCHAR` | The submitter's street address, second line, as stated. |
 | `city` | `VARCHAR` | The submitter's city. |
 | `country` | `VARCHAR` | The submitter's country, spelled as stated (United States, US, ...). |
 | `display_properties` | `STRUCT("name" VARCHAR, "label" VARCHAR, tooltip VARCHAR)[]` | The agency's labels for this record's fields: a Native list of {label, name, tooltip}, name being the attribute it labels; json_column spelling. Stored as native nested values; list order, repeated values, null and empty collections remain distinct. |
@@ -40,8 +38,6 @@ More about each public comment: the commenter's stated address or representative
 | `restrict_reason_type` | `VARCHAR` | The restriction's kind: Copyrighted, Confidential Business Information, Personally Identifiable Information or Other. |
 | `state_province_region` | `VARCHAR` | The submitter's state, province or region. |
 | `submitter_rep` | `VARCHAR` | The name of the submitter's representative. |
-| `submitter_rep_address` | `VARCHAR` | The street address of the submitter's representative, as stated; rarely stated. |
-| `submitter_rep_city_state` | `VARCHAR` | The city, state and postal code of the submitter's representative, as stated; rarely stated. |
 | `tracking_nbr` | `VARCHAR` | The portal's tracking number. |
 | `withdrawn` | `BOOLEAN` | Whether the comment has been withdrawn, as the publisher stated it on the record's latest version. |
 | `zip` | `VARCHAR` | The submitter's postal code. |

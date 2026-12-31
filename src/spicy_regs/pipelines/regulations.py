@@ -736,9 +736,17 @@ class RegulationsPipeline(Pipeline):
         the day's rows; :func:`finish_attribute_dataset` upserts them over the selected native table.
         """
         parts = staging_dir / table
+        selected = self._selected_inputs.select(table) if self._selected_inputs is not None else None
         if not any(parts.glob("*.parquet")):
-            return False
-        if self._selected_inputs is None or self._selected_inputs.select(table) is None:
+            import pyarrow.parquet as pq
+
+            from spicy_regs.transforms.regulations_shape import current_attributes, subject_schema
+
+            # An idle day still needs to retire an unsafe pre-migration table.
+            if selected is None or (len(selected.subjects) == 1 and
+                                    current_attributes(pq.read_schema(selected.subjects[0]), subject_schema(table))):
+                return False
+        if selected is None:
             seeder = (
                 "fill-comment-fields attributes" if table == ATTRIBUTE_TABLES["comments"] else "run-attributes-sweep"
             )

@@ -291,3 +291,38 @@ def test_agency_slugs_read_back_as_the_projection_spells_them(tmp_path):
     text = published_as_source("federal_register", tmp_path / "published.parquet", tmp_path / "text.parquet")
     back = [row["agency_slugs"] for row in shape_records("federal_register", pq.read_table(text).to_pylist())]
     assert back == [*slugs[:3], [""]]
+
+
+def test_public_contacts_and_dates_preserve_other_prose_and_source_evidence():
+    from datetime import UTC, datetime
+
+    raw = {"first_name": "Name <sample@example.invalid>", "last_name": "O’Neill",
+           "organization": "Community @ Work", "posted_date": "0000-12-30", "modify_date": "4014-05-09",
+           "receive_date": "1982-09-02T00:00:00Z"}
+    comment = shape_record("comments", raw)
+    assert comment["first_name"] == "Name <[redacted]>"
+    assert comment["last_name"] == "O’Neill" and comment["organization"] == "Community @ Work"
+    assert comment["posted_date"] is comment["modify_date"] is None
+    assert comment["receive_date"] == raw["receive_date"] and comment["raw_source_record"] == raw
+    source = {"comment": "<p>Keep 40 CFR § 52 &amp; email <b>sample</b>@example.invalid.</p>",
+              "author_date": datetime(2912, 1, 1, tzinfo=UTC), "receive_date": datetime(1900, 1, 1, tzinfo=UTC)}
+    document = shape_record("document_attributes", source)
+    assert document["comment"] == "Keep 40 CFR § 52 & email [redacted]."
+    assert document["author_date"] is None and document["receive_date"] == source["receive_date"]
+    assert document["raw_conversion_inputs"] == source
+    docket = shape_record("docket_attributes", {"effective_date": datetime(3000, 4, 21, tzinfo=UTC)})
+    assert docket["effective_date"] is None
+    period = shape_record("comment_periods", {"open_date": "1753-01-01", "close_date": "3019-01-01"})
+    assert period["open_date"] is period["close_date"] is None
+
+
+def test_comment_scrub_preserves_quotes_and_handles_blank_html_and_padded_years():
+    from spicy_regs.transforms.regulations_quality import document_comment, public_date, redact_emails
+
+    assert redact_emails("'sample@example.invalid'") == "'[redacted]'"
+    assert redact_emails("o'neill@example.invalid") == "[redacted]"
+    assert document_comment("<p>'sample@example.invalid'</p>") == "'[redacted]'"
+    assert document_comment("<!DOCTYPE html><html><body></body></html>") is None
+    assert document_comment("<p>&nbsp;</p>") is None
+    assert public_date("2099 ") is None
+    assert public_date(" 2098 ") == " 2098 "

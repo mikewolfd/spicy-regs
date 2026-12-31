@@ -8,6 +8,10 @@ name: Rollup (reusable)
 # passes --no-skip-upload for real runs; callers can flip it back for dry runs.
 on:
   workflow_call:
+    outputs:
+      changed:
+        description: Whether the rollup produced a generation
+        value: ${{ jobs.rollup.outputs.changed }}
     inputs:
       command:
         description: 'The run-rollup-* console script to run (e.g. run-rollup-feed-summary)'
@@ -294,6 +298,8 @@ permissions:
 
 jobs:
   rollup:
+    outputs:
+      changed: ${{ steps.rollup_outcome.outputs.changed }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.timeout_minutes }}
     concurrency:

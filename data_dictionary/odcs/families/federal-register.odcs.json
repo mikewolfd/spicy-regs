@@ -133,7 +133,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The `effective_on` date the Federal Register API states for the document. On a rule it is usually the effective date; the API also states one on some proposed rules and notices (a comment-period extension can carry the original proposal's date), so a date here does not by itself show that anything took effect. NULL where the API states none, as on most notices."
+          "description": "The `effective_on` date the Federal Register API states for the document. On a rule it is usually the effective date; the API also states one on some proposed rules and notices (a comment-period extension can carry the original proposal's date), so a date here does not by itself show that anything took effect. NULL where the API states none, as on most notices. Years outside 1900–2098 appear as NULL."
         },
         {
           "name": "comments_close_on",
@@ -146,7 +146,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The public comment deadline, for a document that opens a comment period; often NULL."
+          "description": "The public comment deadline, for a document that opens a comment period; often NULL. Years outside 1900–2098 appear as NULL."
         },
         {
           "name": "signing_date",
@@ -159,7 +159,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The date a presidential document was signed; NULL for other documents."
+          "description": "The date a presidential document was signed; NULL for other documents. Years outside 1900–2098 appear as NULL."
         },
         {
           "name": "agencies",
@@ -1129,12 +1129,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "7b215ac99ca855d1e8fae0da0c9a3ace31267572c5b6a9b21fde155fbf42621e"
+      "value": "4125408c7bca3a86e4f10fb1ebc35e3191d9c6252c2c0056861c36bd04e4e658"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "da9ace332b37e7b265f3d1c07b8e79652b33124aa7db9708e604c67259c8156f"
+      "value": "37c206e1551113f76a66833d1439cfbadfdf973177dd2370feea1e3a7e036ccd"
     }
   ]
 }

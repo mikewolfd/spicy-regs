@@ -352,3 +352,66 @@ def test_standalone_checkpoint_writers_preserve_sibling_checkpoint(tmp_path, mon
     unresolved_index_only = UnresolvedKeys(fresh_failed_idx, index=live_index)
     unresolved_index_only.update([fws_failed["key"]], {})
     assert restore_checkpoint(fresh_failed_idx, "pending_comment_text") == [pending_row]
+
+
+@pytest.mark.parametrize("dataset,key", [("document_attributes", "document_id"), ("comment_attributes", "comment_id")])
+def test_old_native_attributes_are_safe_on_restore_and_incremental_publication(tmp_path, dataset, key):
+    from spicy_regs.pipelines.regulatory_publication import finish_attribute_dataset
+    from spicy_regs.selected_generations import SelectedDataset, SelectedInputs, remember_selection
+    from spicy_regs.transforms.regulations_attributes import attribute_part_schema
+    from spicy_regs.transforms.regulations_shape import subject_schema
+
+    schema = subject_schema(dataset)
+    row = {key: "old", "city": "Town", "zip": "00000", "submitter_rep": "Representative"}
+    if dataset == "document_attributes":
+        row["comment"] = "<b>Retain</b> words and remove sample@example.invalid"
+        row["source_sha256"] = "sha256:" + "a" * 64
+    planted = pa.Table.from_pylist([row], schema=schema)
+    excluded = {"address1", "address2", "fax", "submitter_rep_address", "submitter_rep_address2",
+                "submitter_rep_city_state"}
+    for name in sorted(excluded):
+        planted = planted.append_column(name, pa.array(["excluded-value"]))
+    prior = tmp_path / "prior.parquet"
+    pq.write_table(planted, prior)
+    remember_selection(tmp_path, [SelectedDataset(dataset, (prior,), None, None)])
+    inputs = SelectedInputs(tmp_path, tmp_path / "selected", public_url="")
+    restored = tmp_path / "restored.parquet"
+    assert restore_dataset(tmp_path, dataset, restored, inputs=inputs)
+    assert not excluded.intersection(pq.read_schema(restored).names)
+    fresh = tmp_path / "fresh.parquet"
+    pq.write_table(pa.Table.from_pylist([{key: "new"}], schema=attribute_part_schema(dataset)), fresh)
+    result = finish_attribute_dataset(tmp_path, dataset, fresh, publish=False, inputs=inputs)
+    table = pq.read_table(result)
+    assert table.schema == schema and not excluded.intersection(schema.names)
+    assert table[key].to_pylist() == ["new", "old"]
+    assert b"excluded-value" not in result.read_bytes()
+    old = table.to_pylist()[1]
+    assert (old["city"], old["zip"], old["submitter_rep"]) == ("Town", "00000", "Representative")
+    if dataset == "document_attributes":
+        assert old["comment"] == "Retain words and remove [redacted]"
+        assert old["source_sha256"] == row["source_sha256"]
+    assert pq.read_table(prior).equals(planted)
+
+
+def test_idle_day_migrates_unmarked_native_values_once(tmp_path, monkeypatch):
+    from datetime import UTC, datetime
+
+    from spicy_regs.pipelines.regulations import RegulationsPipeline
+    from spicy_regs.pipelines.regulatory_publication import finish_attribute_dataset
+    from spicy_regs.selected_generations import SelectedDataset, SelectedInputs, remember_selection
+    from spicy_regs.transforms.regulations_shape import subject_schema
+
+    dataset = "document_attributes"
+    prior = tmp_path / "legacy.parquet"
+    row = {"document_id": "old", "comment": "<p>A &amp;amp; B</p>", "receive_date": datetime(3019, 1, 1, tzinfo=UTC)}
+    pq.write_table(pa.Table.from_pylist([row], schema=subject_schema(dataset)), prior)
+    remember_selection(tmp_path, [SelectedDataset(dataset, (prior,), None, None)])
+    inputs = SelectedInputs(tmp_path, tmp_path / "selected", public_url="")
+    pipeline = RegulationsPipeline(output_dir=tmp_path)
+    monkeypatch.setattr(pipeline, "_selected_inputs", inputs)
+    staging = tmp_path / "staging"
+    assert pipeline._merge_attributes(staging, tmp_path, dataset)
+    result = finish_attribute_dataset(tmp_path, dataset, tmp_path / f"{dataset}.parquet", publish=False, inputs=inputs)
+    old, = pq.read_table(result).to_pylist()
+    assert old["comment"] == "A &amp; B" and old["receive_date"] is None
+    assert not pipeline._merge_attributes(staging, tmp_path, dataset)

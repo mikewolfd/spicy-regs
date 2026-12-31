@@ -133,6 +133,17 @@ def test_all_tables_have_a_schema():
         assert cols, "schema should be non-empty"
 
 
+def test_comment_descriptions_agree_for_shared_source_and_public_columns():
+    source = dd.load_curated_descriptions()
+    subjects = json.loads((dd.DICTIONARY_INPUTS / "subject_descriptions.json").read_text())
+    for name in ("comments", "comment_periods"):
+        inline = source[name]["columns"]
+        public = subjects[name]["columns"]
+        shared = inline.keys() & public.keys()
+        assert shared
+        assert {key: inline[key] for key in shared} == {key: public[key] for key in shared}
+
+
 def test_descriptions_match_schema():
     """The shipped descriptions.yaml must fully cover the in-code schema."""
     descriptions = dd.load_descriptions()
@@ -715,6 +726,9 @@ def test_hosted_prose_is_the_contract_prose_not_a_copy():
     from spicy_docs.schemas import TABLE_CONTRACTS
 
     enriched_fields = {
+        "document_attributes": {"comment"},
+        "docket_attributes": {"effective_date"},
+        "federal_register": {"effective_on", "comments_close_on", "signing_date"},
         "house_communications": {"record_package_id", "record_granule_id", "record_entry_text"},
         "native_legal_reference_reads": {"source_bytes", "occurrence_count"},
         "committee_assignments": {"congress_basis", "chamber", "is_subcommittee", "bioguide_id", "lis_id", "party",

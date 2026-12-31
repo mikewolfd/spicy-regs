@@ -1173,6 +1173,17 @@ def contract_schemas() -> dict[str, list[tuple[str, str]]]:
 def contract_column_prose(table: str) -> dict[str, str]:
     """Source column prose, including this repository's added Record enrichment."""
     descriptions = dict(_contracts()[table].descriptions)
+    # The reader describes source values. These fields change during public export.
+    if table == "document_attributes":
+        descriptions["comment"] = (
+            "Visible comment text with HTML removed and personal email addresses masked. "
+            "Government email addresses remain visible."
+        )
+    if table == "docket_attributes":
+        descriptions["effective_date"] += " Years outside 1900–2098 appear as NULL."
+    if table == "federal_register":
+        for field in ("effective_on", "comments_close_on", "signing_date"):
+            descriptions[field] += " Years outside 1900–2098 appear as NULL."
     if table == "native_legal_reference_reads":
         # The producer spells these counts as text; the public main table uses
         # exact integers. Keep that storage meaning beside the source prose.

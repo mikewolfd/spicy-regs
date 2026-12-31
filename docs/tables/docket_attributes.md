@@ -22,7 +22,7 @@ More about each Regulations.gov docket: keywords, short title, program, status a
 | `docket_id` | `VARCHAR` | The docket's id; its API record is https://api.regulations.gov/v4/dockets/{docket_id}. |
 | `category` | `VARCHAR` | The docket's status (labelled “Disposition”): Pending, Closed and others. |
 | `display_properties` | `STRUCT("name" VARCHAR, "label" VARCHAR, tooltip VARCHAR)[]` | The agency's labels for this docket's fields: a Native list of {label, name, tooltip}; [] when none; json_column spelling. Stored as native nested values; list order, repeated values, null and empty collections remain distinct. |
-| `effective_date` | `TIMESTAMP WITH TIME ZONE` | Mostly the docket's close date (usually labelled “Docket Close Date”), a UTC instant. |
+| `effective_date` | `TIMESTAMP WITH TIME ZONE` | Mostly the docket's close date (usually labelled “Docket Close Date”), a UTC instant. Years outside 1900–2098 appear as NULL. |
 | `field1` | `VARCHAR` | An agency-defined field (“Related Docket's RIN”, “Related To”, …); see display_properties. |
 | `field2` | `VARCHAR` | An agency-defined field (usually “Docket Status”); see display_properties. |
 | `generic` | `VARCHAR` | An agency program code (“Docket Item Code”, “Location”, “Program Area”). |

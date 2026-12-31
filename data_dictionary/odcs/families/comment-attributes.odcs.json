@@ -24,7 +24,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Extra details for public comments",
-      "description": "More about each public comment: the commenter's stated address or representative, tracking numbers, page counts and whether the comment was withdrawn. Email, phone and fax fields are left out.",
+      "description": "Each comment’s reported location, representative, tracking number, page count and withdrawal status.",
       "properties": [
         {
           "name": "comment_id",
@@ -65,32 +65,6 @@
           "primaryKey": true,
           "primaryKeyPosition": 1,
           "description": "The comment's id; its API record is https://api.regulations.gov/v4/comments/{comment_id}."
-        },
-        {
-          "name": "address1",
-          "logicalType": "string",
-          "physicalType": "Utf8",
-          "customProperties": [
-            {
-              "vendor": "spicy-regs",
-              "property": "duckdbType",
-              "value": "VARCHAR"
-            }
-          ],
-          "description": "The submitter's street address, first line, as stated."
-        },
-        {
-          "name": "address2",
-          "logicalType": "string",
-          "physicalType": "Utf8",
-          "customProperties": [
-            {
-              "vendor": "spicy-regs",
-              "property": "duckdbType",
-              "value": "VARCHAR"
-            }
-          ],
-          "description": "The submitter's street address, second line, as stated."
         },
         {
           "name": "city",
@@ -378,32 +352,6 @@
           "businessName": "Submitter's representative"
         },
         {
-          "name": "submitter_rep_address",
-          "logicalType": "string",
-          "physicalType": "Utf8",
-          "customProperties": [
-            {
-              "vendor": "spicy-regs",
-              "property": "duckdbType",
-              "value": "VARCHAR"
-            }
-          ],
-          "description": "The street address of the submitter's representative, as stated; rarely stated."
-        },
-        {
-          "name": "submitter_rep_city_state",
-          "logicalType": "string",
-          "physicalType": "Utf8",
-          "customProperties": [
-            {
-              "vendor": "spicy-regs",
-              "property": "duckdbType",
-              "value": "VARCHAR"
-            }
-          ],
-          "description": "The city, state and postal code of the submitter's representative, as stated; rarely stated."
-        },
-        {
           "name": "tracking_nbr",
           "logicalType": "string",
           "physicalType": "Utf8",
@@ -503,7 +451,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "e7d6e87230e374d16e700a322730c5dbecc2d7183530618a88b8e1a923825758"
+          "value": "0050fe7b10811b63c2a61389df54ce873cb0fe21a3f0b529305110043ba310b1"
         },
         {
           "vendor": "spicy-regs",
@@ -513,7 +461,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "Additional source attributes for each Regulations.gov comment, linked by `comment_id`: address, representative, government body, tracking and legacy identifiers, page/postmark details, withdrawal/restriction state and content-file renditions. Direct email, phone and fax attributes are deliberately excluded. Text entered into other published fields remains as stated. Fields absent from the retained source stay NULL; native and legacy representations use their declared types."
+          "value": "Additional source attributes for each Regulations.gov comment, linked by `comment_id`: city, state or region, country, ZIP, representative, government body, tracking and legacy identifiers, page/postmark details, withdrawal/restriction state and content-file renditions. The public table omits street addresses, representative locations, direct email, phone and fax fields. Dates outside 1900–2098 appear as NULL."
         },
         {
           "vendor": "ddk",
@@ -554,12 +502,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "7b215ac99ca855d1e8fae0da0c9a3ace31267572c5b6a9b21fde155fbf42621e"
+      "value": "4125408c7bca3a86e4f10fb1ebc35e3191d9c6252c2c0056861c36bd04e4e658"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "da9ace332b37e7b265f3d1c07b8e79652b33124aa7db9708e604c67259c8156f"
+      "value": "37c206e1551113f76a66833d1439cfbadfdf973177dd2370feea1e3a7e036ccd"
     }
   ]
 }

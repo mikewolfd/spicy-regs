@@ -112,7 +112,7 @@
               "value": "STRUCT(\"name\" VARCHAR, id_proceeding VARCHAR, bureau_code VARCHAR, bureau_name VARCHAR, created_date VARCHAR, date_closed VARCHAR, description VARCHAR, description_display VARCHAR, sunshine_start_date VARCHAR, sunshine_end_date VARCHAR, filing_status VARCHAR)[]"
             }
           ],
-          "description": "Source-listed FCC proceedings with their names and identifiers; repeated occurrences remain distinct. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+          "description": "Source-listed FCC proceedings with their names and identifiers; repeated occurrences remain distinct. Stored as native nested values; list order, repeated values, null and empty collections remain distinct. For `date_closed`, years outside 1900–2098 appear as NULL."
         },
         {
           "name": "submission_type",
@@ -328,7 +328,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The filing's inline text — for express comments this is the full comment text. Null for document-only filings."
+          "description": "Inline filing text. For express comments only, the export masks recognized personal emails, US phone numbers and street addresses. Government emails and FCC headquarters addresses remain visible. NULL for document-only filings."
         },
         {
           "name": "total_page_count",
@@ -500,7 +500,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "One FCC ECFS submission, including comments, replies, ex-parte notices and letters, keyed by `id_submission`. The public API requires an api.data.gov key. Incremental received-date windows reconcile unique filing IDs with FCC's total response header; crowded selections use reconciled submission-timestamp partitions. A first run defaults to the trailing 30 days; earlier history requires an explicit date or proceeding scope."
+          "value": "One FCC ECFS submission, including comments, replies, ex-parte notices and letters, keyed by `id_submission`. The public API requires an api.data.gov key. Incremental received-date windows reconcile unique filing IDs with FCC's total response header; crowded selections use reconciled submission-timestamp partitions. A first run defaults to the trailing 180 days. Earlier history requires an explicit date or proceeding scope."
         },
         {
           "vendor": "ddk",
@@ -541,12 +541,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "7b215ac99ca855d1e8fae0da0c9a3ace31267572c5b6a9b21fde155fbf42621e"
+      "value": "4125408c7bca3a86e4f10fb1ebc35e3191d9c6252c2c0056861c36bd04e4e658"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "da9ace332b37e7b265f3d1c07b8e79652b33124aa7db9708e604c67259c8156f"
+      "value": "37c206e1551113f76a66833d1439cfbadfdf973177dd2370feea1e3a7e036ccd"
     }
   ]
 }

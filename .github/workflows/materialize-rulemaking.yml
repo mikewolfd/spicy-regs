@@ -11,6 +11,10 @@ name: Materialize — rulemaking join surface
 on:
   workflow_call:
     inputs:
+      upstream_unchanged:
+        description: Skip when the calling rollup confirmed an unchanged generation
+        type: boolean
+        default: false
       skip_upload:
         type: boolean
         default: false
@@ -37,6 +41,7 @@ concurrency:
 
 jobs:
   materialize:
+    if: ${{ !inputs.upstream_unchanged }}
     runs-on: ubuntu-latest
     timeout-minutes: 360
 

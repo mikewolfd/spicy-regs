@@ -46,12 +46,15 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from loguru import logger
 
-from spicy_regs.parquet_layout import ParquetWriter, write_query
+from spicy_regs.parquet_layout import BufferedParquetWriter, ParquetWriter, write_query
+from spicy_regs.transforms.html_text import register_strip_html_xml, strip_html_xml
 from spicy_regs.transforms.parquet_rows import str_or_none
 from spicy_regs.sources import r2
 from spicy_regs.sources.unified_agenda import DEFAULT_EDITION, UnifiedAgendaReader, newest_edition
 
 OUTPUT = "unified_agenda.parquet"
+ABSTRACT_VERSION = b"unified_agenda_visible_text_v1"
+ROW_GROUP_ROWS = 32_768
 
 #: Unpublished spring editions. Exact retained 2004 originals are readable
 #: through the shared, hash-qualified repair; changed malformed originals refuse.
@@ -173,7 +176,7 @@ def _shape(doc: dict) -> dict:
         "agency_code": str_or_none(doc.get("agency_code")),
         "agency_name": str_or_none(doc.get("agency_name")),
         "title": str_or_none(doc.get("title")),
-        "abstract": str_or_none(doc.get("abstract")),
+        "abstract": strip_html_xml(str_or_none(doc.get("abstract"))) or None,
         "rin_status": str_or_none(doc.get("rin_status")),
         "rule_stage": str_or_none(doc.get("rule_stage")),
         "priority_category": str_or_none(doc.get("priority_category")),
@@ -300,8 +303,13 @@ def build_unified_agenda(
     # current edition plus a bounded backfill of editions the prior table lacks.
     held: set[str] = set()
     prior_names: set[str] = set()
+    clean_prior = False
     if have_prior:
-        prior_names = set(pq.read_schema(prior_file).names)
+        prior_schema = pq.read_schema(prior_file)
+        prior_names = set(prior_schema.names)
+        # Identical XML can still require a one-time migration of all held
+        # abstracts and the physical layout. Never decode a clean prior twice.
+        clean_prior = (prior_schema.metadata or {}).get(ABSTRACT_VERSION) == b"1"
         if {"related_rins_json", "legal_deadlines_json"} <= prior_names:
             held = {
                 row[0]
@@ -347,7 +355,7 @@ def build_unified_agenda(
             total_new += len(rows)
     logger.info("Unified Agenda: fetched {:,} entries this run", total_new)
 
-    if skip_if_unchanged and have_prior and not source_only:
+    if skip_if_unchanged and clean_prior and not source_only:
         with duckdb.connect() as check_con:
             unchanged = _editions_unchanged(check_con, prior_file, prior_names, held, editions, source_receipts)
         if unchanged:
@@ -384,7 +392,13 @@ def build_unified_agenda(
             raise ValueError("Source-only Unified Agenda rebuild requires unique non-null native identities")
     if have_prior:
         # A prior written before a column existed (a 17-column table) merges with that column NULL.
-        prior_cols = ", ".join(c if c in prior_names else f"NULL AS {c}" for c in COLUMNS)
+        prior_values = {c: c if c in prior_names else f"NULL AS {c}" for c in COLUMNS}
+        if "abstract" in prior_names:
+            if not clean_prior:
+                register_strip_html_xml(con)
+            visible = "abstract" if clean_prior else "strip_html_xml(abstract)"
+            prior_values["abstract"] = f"nullif({visible}, '') AS abstract"
+        prior_cols = ", ".join(prior_values.values())
         union = (
             f"SELECT {prior_cols}, 0 AS _src FROM read_parquet('{prior_file}') "
             f"UNION ALL BY NAME "
@@ -403,7 +417,7 @@ def build_unified_agenda(
             )
             WHERE _rn = 1
             ORDER BY agenda_edition DESC, rin
-    """), out_file, row_group_size=50_000)
+    """), out_file, metadata={ABSTRACT_VERSION: b"1"}, row_group_size=ROW_GROUP_ROWS)
     unread = con.execute(
         f"SELECT count(*) FROM read_parquet('{out_file}') "
         "WHERE (related_rins_json IS NULL OR legal_deadlines_json IS NULL) AND agenda_edition IN "
@@ -422,6 +436,7 @@ def build_unified_agenda(
         encoded = (json.dumps(source_receipts, sort_keys=True, separators=(",", ":")) + "\n").encode()
         (output_dir / "unified_agenda_source_inputs.json").write_bytes(encoded)
         metadata = {
+            ABSTRACT_VERSION: b"1",
             b"unified_agenda_source_inputs_sha256": hashlib.sha256(encoded).hexdigest().encode(),
             b"unified_agenda_source_only": json.dumps(source_only).encode(),
             b"unified_agenda_repairs": json.dumps(
@@ -434,9 +449,9 @@ def build_unified_agenda(
         # preserving every value and adding compact provenance.
         parsed = pq.ParquetFile(out_file)
         annotated = output_dir / "_ua_annotated.parquet"
-        with ParquetWriter(annotated, parsed.schema_arrow.with_metadata(metadata), compression="zstd") as writer:
+        with BufferedParquetWriter(annotated, parsed.schema_arrow.with_metadata(metadata), compression="zstd") as writer:
             for batch in parsed.iter_batches(batch_size=1000):
-                writer.write_batch(batch)
+                writer.write_batch(batch, row_group_size=ROW_GROUP_ROWS)
         annotated.replace(out_file)
 
     # Housekeeping: drop scratch files so they aren't mistaken for outputs.

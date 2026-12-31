@@ -90,11 +90,11 @@ def test_a_column_described_as_the_key_is_in_the_declared_identity():
 # --------------------------------------------------------------------------- #
 # Join declarations.
 # --------------------------------------------------------------------------- #
-def test_rule_targets_reach_cfr_sections_on_the_structural_part():
-    """The printed cfr_ref missed parts held only as sections (50 CFR 622); rule_targets keys are part-level."""
-    (join,) = [join for join in table_joins.JOINS if join.child == "rule_targets" and join.parent == "cfr_sections"]
-    assert (join.child_columns, join.parent_columns, join.kind) == (("cfr_title", "cfr_part"), ("title", "part"), "scope")
-    assert "chapter" in join.reason and "Title 41" in join.reason
+def test_rule_targets_do_not_expand_parts_into_every_section():
+    assert not any(join.child == "rule_targets" and join.parent == "cfr_sections"
+                   for join in table_joins.JOINS)
+    reason = table_joins.REMOVED_JOINS["rule_targets.cfr_title+cfr_part -> cfr_sections.title+part"]
+    assert "refspec:cfr-parts" in reason and "56,400,498" in reason
 
 
 @pytest.mark.parametrize(("child", "parent"), [("lobbying_activities", "lobbying_filings"),
