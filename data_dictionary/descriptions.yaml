@@ -663,6 +663,8 @@ tables:
       The `child_routes` inventory separates the detail's advertised links and counts
       from child observations and their page pins. A detail's `cosponsor_count` is a
       declaration. Its acquired cosponsor population requires a separate read.
+      On rebuilt tables, `action_count` counts the rows in `bill_actions` after
+      removing exact repeats. A bill with no action list can have a NULL count.
       Main identifiers support navigation. Source method and processing evidence are
       inspected separately.
     data_quality: >-
@@ -4515,7 +4517,9 @@ tables:
     grain: >-
       One step in one bill's history.
     technical_notes: >-
-      One row per entry of the bill's own action list, in publisher order.
+      Rebuilt tables keep one copy of an identical action from the same source.
+      The publisher's positions can have gaps. Distinct source systems, API page
+      positions, committee references, calendar entries and votes remain separate.
       Committee, calendar and roll call references appear under the action
       that states them. Amendment actions have a separate scope. API rows
       carry the exact page digest, observation time and zero-based page
@@ -4613,6 +4617,10 @@ tables:
       section claims. The `publication_dates` array carries publisher date
       observations with source locators and digests. See docs/bill-source-detail.md
       for printing evidence and historical archive access.
+      Rebuilt tables suppress a `version_date` before the start of the modern
+      Congress or at least 365 days before introduction. Shorter leads within
+      the term can reflect advance printing. The processing checkpoint preserves
+      the original value with the printing's source and locator.
     columns_from: spicy_docs
 
   bill_sections:
@@ -5337,11 +5345,14 @@ tables:
     grain: >-
       One version of one hearing's transcript.
     technical_notes: >-
-      One row per dated revision of a captured GovInfo hearing transcript. bill_id is always NULL:
-      a hearing can concern several bills, represented in hearing_bill_links.
+      A hearing can concern several bills. Join `hearing_bill_links` on
+      `package_id` and `last_modified` to find the bills on the cover.
     data_quality: >-
       last_modified is the publisher package addition/update time, including metadata-only
-      updates. Dated revisions remain in this table; date_issued and held_date do not
+      updates. Rebuilt tables keep the newest equivalent revision when only
+      capture times or the detail response digest change. A package with text
+      replaces its missing-text placeholders. Distinct facts and cover links
+      keep their dated revisions. date_issued and held_date do not
       replace that coordinate. A latest-package query selects one revision before
       current-document joins (see govinfo-revisions.md). Same-date rereads replace
       that revision explicitly; retained receipts and original captures keep prior evidence.
@@ -6720,8 +6731,7 @@ tables:
     coverage: >-
       Sampled: cosponsors from the BILLSTATUS archives replayed for the held
       bill edition; some Congresses are not yet replayed, and a bill outside a
-      replay has no rows here. Every native field reconciles, including positive
-      withdrawal dates.
+      replay has no rows here.
     summary: >-
       Members who signed on to each bill, including those who later
       withdrew. Some Congresses haven't been added yet, so a bill missing
@@ -6729,9 +6739,15 @@ tables:
     grain: >-
       One cosponsor on one bill.
     technical_notes: >-
-      One cosponsor occurrence in one retained BILLSTATUS observation, keyed by the bill, the
-      input digest and the list ordinal. A member listed twice keeps two rows; a successfully
-      read absent or empty list replaces the bill's prior rows.
+      Rebuilt tables keep the first of identical active entries in one BILLSTATUS
+      list. Different sponsorship dates and withdrawal histories stay separate.
+      The list positions can have gaps. A successful read of an absent or empty
+      list replaces the bill's prior rows.
+    data_quality: >-
+      Original cosponsors can sign on before introduction. The table keeps
+      those dates as filed. Rebuilt tables show a withdrawal date earlier than
+      sponsorship as NULL and retain the original XML and its location. A missing
+      withdrawal date alone cannot establish active status.
     columns_from: spicy_docs
 
   member_party_affiliations:

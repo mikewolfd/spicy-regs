@@ -144,6 +144,7 @@ from spicy_regs.transforms.bill_family_bodies import (
     version_from_row,
     supported_package,
 )
+from spicy_regs.transforms.bill_family_hygiene import clean_cosponsors, reconcile_actions
 from spicy_regs.transforms.congress_scope import (
     BULK_STATUS_FLOOR,
     DEFAULT_BILL_TYPES,
@@ -443,9 +444,9 @@ FAMILY_TABLES: tuple[tuple[str, str], ...] = (
     ("cbo_estimate_cards", "cbo_estimate_cards"),
 )
 
-#: Contracts stored one file per partition (multi-file design §4.2): ``bill_sections`` by the Congress its
+#: Tables stored in bounded parts (multi-file design §4.2): ``bill_sections`` by the Congress its
 #: ``bill_id`` names, derived by the contract's own ``bill_congress``. A nightly run then rewrites the sitting
-#: Congress's file, and publication copies the rest. The rollup declares these to ``build_generation``.
+#: Congress's parts and carries the rest. The rollup declares these to ``build_generation``.
 PARTITIONED: Mapping[str, Partitioning] = {"bill_sections": Partitioning("congress", "bill_id", bill_congress)}
 
 
@@ -653,7 +654,7 @@ def _download_prior(
 ) -> tuple[dict[str, Path | None], PriorReplayRequired | None]:
     """Fetch each single-file prior table this run reads before merging, to the path the merge reuses in place.
 
-    ``bill_sections`` is stored one file per Congress and comes through ``published_members`` instead. A
+    ``bill_sections`` is split by Congress and comes through ``published_members`` instead. A
     replay-required ``REPLAYED_FROM_STATUS`` prior is absent here and returned, so the run can rebuild it whole.
     """
     paths: dict[str, Path | None] = {}
@@ -2891,7 +2892,13 @@ def build_bill_family(
                      cbo_estimate_cards=tuple(cards))
     # Each scope names parents whose prior child rows this run replaces --
     # emptying them where the run publishes none.
+    # Bulk BILLSTATUS has no child-route record. A complete new list also
+    # retires stale trailing ordinals when the publisher shortens that list.
+    action_sizes = Counter(row["bill_id"] for row in folded.bill_actions)
     complete_actions = {
+        row["bill_id"] for row in folded.bills
+        if row["bill_id"] in votes_restated and _int_or_none(row.get("action_count")) == action_sizes[row["bill_id"]]
+    } | {
         identifier
         for row in folded.bills
         if (identifier := row["bill_id"]) is not None and (routes_json := row.get("child_routes_json")) and any(
@@ -2899,6 +2906,7 @@ def build_bill_family(
             for route in json.loads(routes_json)
         )
     }
+    complete_actions.difference_update(ref.identity[0] for ref in folded.refusals if ref.table == "bill_actions")
     replaced: dict[str, ReplacementScope] = {
         "bill_actions": ("bill_id", complete_actions),
         "bill_cosponsors": (
@@ -2967,6 +2975,7 @@ def build_bill_family(
 
     paths = [publish(contract, getattr(folded, attr)) for contract, attr in FAMILY_TABLES]
     merged = dict(zip((contract for contract, _ in FAMILY_TABLES), paths, strict=True))
+    removed_actions = reconcile_actions(merged["congress_bills"], merged["bill_actions"], only=child_bill_ids)
     if publication_package_ids:
         from spicy_regs.transforms.bill_publication import refresh_bill_publication
 
@@ -3002,6 +3011,7 @@ def build_bill_family(
                 section_diffs=cleaned_diffs,
                 bill_cosponsors=cleaned_cosponsors,
             )
+        clean_cosponsors(merged["bill_cosponsors"], evidence)
     if budget is not None:
         logger.info("Bill family: model step spent ${:.4f} of ${} in {:,} requests{}", budget.spent_usd,
                     budget.max_budget_usd, budget.requests, ", then stopped at its cap" if budget.stopped else "")
@@ -3043,6 +3053,15 @@ def build_bill_family(
     )
     paths.append(references)
     swept = _latest_capture_only(references)
+    if removed_actions:
+        import pyarrow.parquet as pq
+
+        table = pq.read_table(references)
+        keep = [key not in removed_actions for key in zip(
+            table["bill_id"].to_pylist(), table["action_index"].to_pylist(), strict=True
+        )]
+        if not all(keep):
+            write_in_place(table.filter(keep), references)
     if swept:
         logger.info("Bill family: {:,} recorded-vote references from superseded captures swept", swept)
     if evidence is not None:

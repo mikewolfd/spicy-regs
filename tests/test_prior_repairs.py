@@ -46,6 +46,61 @@ class DetailSource:
         }, "2026-09-30T06:00:00Z"
 
 
+def test_missing_bills_repairs_a_split_native_prior_and_rebuilds_its_checkpoints(tmp_path, monkeypatch):
+    from contextlib import nullcontext
+
+    from spicy_regs import congress_tables
+    from spicy_regs.generations import build_generation, verify_generation
+    from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors
+    from spicy_regs.processing_checkpoints import KIND_SOURCE_COLUMNS, CheckpointMember, sidecar_key, sidecar_path
+    from spicy_regs.sources import congress_bills, publication
+    from spicy_regs.transforms import build_bill_family
+    from tests.generation_fakes import Store
+    from tests.test_processing_checkpoints import _wire_remote_store
+
+    store = Store()
+    _wire_remote_store(monkeypatch, store)
+    monkeypatch.setattr(congress_bills, "_resolve_api_key", lambda: "fixture")
+    source = DetailSource()
+    monkeypatch.setattr(build_bill_family, "CongressListBackfill", lambda *a, **kw: nullcontext(source))
+
+    # Two old HR parts will fit in one after the repair. The new resolution gets its own part.
+    dataset = "congress_bills"
+    checks = []
+    for i in (1, 2):
+        prior = _table(
+            tmp_path / f"source-{i}.parquet",
+            [{"bill_id": f"119-hr-{i}", "congress": "119", "bill_type": "hr", "bill_number": str(i),
+              "title": f"Keep {i}", "url": f"https://example.test/{i}"}],
+            columns=TABLE_CONTRACTS[dataset].columns,
+        )
+        target = f"congress_bills/bill_type=hr/part-{i - 1:06d}.parquet"
+        congress_tables.to_public(dataset, prior, tmp_path / target)
+        checks.append(CheckpointMember(sidecar_key(target), sidecar_path(tmp_path / target),
+                                       dataset, KIND_SOURCE_COLUMNS, target))
+    sibling = _table(tmp_path / "bill_family_document_file_outcomes.parquet", [{"witness": "unchanged"}])
+    seed = tmp_path / "seed"
+    build_generation(seed, family="bill-family", files=[tmp_path / dataset, sibling],
+                     expected_keys=["congress_bills.parquet", sibling.name],
+                     partitioned={"congress_bills.parquet": ("bill_type",)}, checkpoint_members=checks)
+    publication.publish_generation(seed, client=store, bucket="spicy-regs", prior_index=publication.empty_index())
+    root = tmp_path / "repaired"
+    repairs.missing_bills_rollup(["119-hr-2", "102-hres-258"])(output_dir=root, skip_upload=True).run()
+    [generation] = (root / "generations").iterdir()
+    spec = verify_generation(generation).root["spec"]
+    assert (generation / sibling.name).read_bytes() == sibling.read_bytes()
+    assert spec["tables"]["congress_bills.parquet"]["partitionColumns"] == ["bill_type"]
+    assert set(spec["processingCheckpoints"]) == {
+        sidecar_key(f"congress_bills/bill_type={kind}/part-000000.parquet") for kind in ("hr", "hres")
+    }
+    restored = SelectedPriors(tmp_path / "readback", root=generation, public_url="").get(dataset)
+    by_id = {row["bill_id"]: row for row in pq.read_table(restored).to_pylist()}
+    assert by_id["119-hr-1"]["url"] == "https://example.test/1"
+    assert by_id["119-hr-2"]["title"] == "Keep 2"
+    assert by_id["102-hres-258"]["title"] == "Source-stated title"
+    assert len(source.calls) == 1
+
+
 def test_missing_bills_preserves_rows_and_keeps_unread_fields_null(tmp_path):
     from spicy_regs.transforms.build_bill_family import BACKFILL_UNSUBSTANTIATED
 

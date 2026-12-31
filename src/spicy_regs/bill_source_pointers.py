@@ -2,12 +2,13 @@
 
 from contextlib import ExitStack
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs.etl_bulk import bulk_connection
+from spicy_regs.parquet_layout import BufferedParquetWriter, ParquetWriter
 from spicy_regs.processing_checkpoints import open_checkpoint_file, resolve_checkpoint_path, sidecar_key
 
 POINTER = pa.field("source_sha256", pa.string())
@@ -205,6 +206,21 @@ def write_pointers(
         staged.unlink(missing_ok=True)
 
 
+def _one_prior(paths: tuple[Path, ...], scratch: Path) -> Path | None:
+    """Keep full-row matching independent of where the previous build cut a part."""
+    if len(paths) < 2:
+        return paths[0] if paths else None
+    schema = pq.read_schema(paths[0]).remove_metadata()
+    with BufferedParquetWriter(scratch, schema, compression="zstd") as writer:
+        for path in paths:
+            with pq.ParquetFile(path) as reader:
+                if not schema.equals(reader.schema_arrow):
+                    raise ValueError("Selected source pointer members differ in schema")
+                for batch in reader.iter_batches(batch_size=2048):
+                    writer.write_batch(batch)
+    return scratch
+
+
 def retain_pointers(
     dataset: str,
     target: Path,
@@ -216,19 +232,24 @@ def retain_pointers(
     if prior_checkpoints and len(prior_checkpoints) != len(subjects):
         raise ValueError(f"{dataset}: selected checkpoint member count differs from subject member count")
     if target.is_file():
-        if len(subjects) > 1:
-            raise ValueError(f"{dataset}: expected one selected native member")
-        write_pointers(
-            dataset,
-            target,
-            target,
-            prior=subjects[0] if subjects else None,
-            prior_checkpoint=prior_checkpoints[0] if prior_checkpoints else None,
-        )
+        with TemporaryDirectory(dir=target.parent) as scratch:
+            write_pointers(
+                dataset, target, target,
+                prior=_one_prior(subjects, Path(scratch) / "prior.parquet"),
+                prior_checkpoint=_one_prior(prior_checkpoints, Path(scratch) / "checkpoint.parquet"),
+            )
         return
     prior_members = {path.relative_to(path.parent.parent): path for path in subjects}
     if len(prior_members) != len(subjects):
         raise ValueError(f"{dataset}: duplicate selected native member path")
+    if dataset == "bill_sections":
+        for partition in sorted(target.glob("congress=*")):
+            with TemporaryDirectory(dir=target.parent) as scratch:
+                held = tuple(path for path in subjects if path.parent.name == partition.name)
+                prior = _one_prior(held, Path(scratch) / "prior.parquet")
+                for member in sorted(partition.glob("*.parquet")):
+                    write_pointers(dataset, member, member, prior=prior)
+        return
     prior_cp_map = (
         {
             subj.relative_to(subj.parent.parent): cp

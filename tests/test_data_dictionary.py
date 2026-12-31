@@ -759,6 +759,10 @@ def test_hosted_prose_is_the_contract_prose_not_a_copy():
         "native_legal_reference_reads": {"source_bytes", "occurrence_count"},
         "committee_assignments": {"congress_basis", "chamber", "is_subcommittee", "bioguide_id", "lis_id", "party",
                                   "position", "file_date"},
+        "congress_bills": {"action_count"},
+        "bill_actions": {"action_index"},
+        "bill_versions": {"version_date"},
+        "bill_cosponsors": {"sponsorship_date", "sponsorship_withdrawn_date"},
         "bill_summaries": {"version_code", "summary", "audience", "money_bill_kind"},
         "diff_summaries": {"headline"},
     }

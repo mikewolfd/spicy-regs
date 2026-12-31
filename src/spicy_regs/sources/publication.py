@@ -1320,7 +1320,8 @@ def verify_member(base_url: str, member: Member, label: str | None = None) -> in
 
 
 _HIVE_TYPE_RE = re.compile(r"[A-Za-z][A-Za-z0-9_(), ]*\Z")
-_HIVE_NULL_SENTINELS = frozenset({"NULL", "__HIVE_DEFAULT_PARTITION__"})
+HIVE_DEFAULT_PARTITION = "__HIVE_DEFAULT_PARTITION__"
+_HIVE_NULL_SENTINELS = frozenset({"NULL", HIVE_DEFAULT_PARTITION})
 
 
 def _hive_paths_compatible(paths: Sequence[str], partition_types: Mapping[str, str]) -> bool:
@@ -3682,7 +3683,10 @@ def _verify_compacted_table_partitions(
         raise PublicationError(f"Compacted {key} could not be read as Parquet: {exc}") from exc
     actual_partitions: dict[tuple[tuple[str, str], ...], int] = {}
     for row in rows:
-        part_key = tuple(sorted(zip(part_cols, row[:-1], strict=True)))
+        if HIVE_DEFAULT_PARTITION in row[:-1]:
+            raise PublicationError(f"Compacted {key} contains the literal Hive null marker")
+        values = (HIVE_DEFAULT_PARTITION if value is None else value for value in row[:-1])
+        part_key = tuple(sorted(zip(part_cols, values, strict=True)))
         actual_partitions[part_key] = int(row[-1])
     missing_or_shrunk = [
         "/".join(f"{c}={dict(p)[c]}" for c in part_cols)

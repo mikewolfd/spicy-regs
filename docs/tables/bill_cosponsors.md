@@ -8,9 +8,11 @@ Members who signed on to each bill, including those who later withdrew. Some Con
 
 **One row.** One cosponsor on one bill.
 
-**Technical notes.** One cosponsor occurrence in one retained BILLSTATUS observation, keyed by the bill, the input digest and the list ordinal. A member listed twice keeps two rows; a successfully read absent or empty list replaces the bill's prior rows.
+**Technical notes.** Rebuilt tables keep the first of identical active entries in one BILLSTATUS list. Different sponsorship dates and withdrawal histories stay separate. The list positions can have gaps. A successful read of an absent or empty list replaces the bill's prior rows.
 
-**Coverage.** Sampled: cosponsors from the BILLSTATUS archives replayed for the held bill edition; some Congresses are not yet replayed, and a bill outside a replay has no rows here. Every native field reconciles, including positive withdrawal dates. *(measured 2026-09-28)*
+**Coverage.** Sampled: cosponsors from the BILLSTATUS archives replayed for the held bill edition; some Congresses are not yet replayed, and a bill outside a replay has no rows here. *(measured 2026-09-28)*
+
+**Data quality.** Original cosponsors can sign on before introduction. The table keeps those dates as filed. Rebuilt tables show a withdrawal date earlier than sponsorship as NULL and retain the original XML and its location. A missing withdrawal date alone cannot establish active status.
 
 - **Parquet file:** `bill_cosponsors.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -23,9 +25,9 @@ Members who signed on to each bill, including those who later withdrew. Some Con
 | `cosponsor_index` | `BIGINT` | Zero-based position in the source cosponsors list, including repeated members. |
 | `bioguide_id` | `VARCHAR` | Source member identifier; its presence does not prove target resolution. |
 | `full_name` | `VARCHAR` | The source's fullName literal. |
-| `sponsorship_date` | `VARCHAR` | Normalized sponsorshipDate; NULL when absent or present empty (see sponsorship_date_status and source_xml). |
+| `sponsorship_date` | `VARCHAR` | Date the member signed on, as filed. Original cosponsors can sign on before introduction. |
 | `is_original` | `BOOLEAN` | Literal isOriginalCosponsor text, without Boolean coercion. |
-| `sponsorship_withdrawn_date` | `VARCHAR` | Normalized sponsorshipWithdrawnDate; NULL when absent or present empty (see sponsorship_withdrawn_date_status and source_xml); retained BILLSTATUS source observations include positive dates. |
+| `sponsorship_withdrawn_date` | `VARCHAR` | Date the member withdrew. Missing and empty dates appear as NULL. Rebuilt tables also show NULL when the reported withdrawal precedes sponsorship. The processing checkpoint retains the source XML. |
 | `party` | `VARCHAR` | Party as the cosponsor entry states it. |
 | `state` | `VARCHAR` | State as the cosponsor entry states it. |
 | `district` | `VARCHAR` | District as the cosponsor entry states it; NULL when absent or present empty. |
