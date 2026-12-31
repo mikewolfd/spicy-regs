@@ -19,9 +19,12 @@ from typing import Any, cast
 
 import pyarrow as pa
 
-from spicy_regs.parquet_layout import ParquetWriter, TableLayoutPolicy, write_query
+from spicy_regs.parquet_layout import BufferedParquetWriter, ParquetWriter, TableLayoutPolicy, write_query
 from spicy_regs.schemas.regulations_original import DETAIL_TABLES, SHA256_PATTERN, SOURCE_SHA256
-from spicy_regs.schemas.regulations_subjects import SOURCE_COLUMNS, RECEIPT_COLUMNS
+from spicy_regs.schemas.regulations_subjects import SOURCE_COLUMNS, RECEIPT_COLUMNS, excluded_attribute
+from spicy_regs.transforms.regulations_quality import (
+    COMMENT_DATES, CONTACT_FIELDS, PERIOD_DATES, document_comment, public_date, redact_emails,
+)
 
 S = pa.string()
 STRINGS = pa.list_(S)
@@ -497,7 +500,7 @@ def _validate(value, dtype, path):
         raise RegulationsShapeError(f"{path}: expected boolean")
 
 
-def _shape_record(dataset, row):
+def _shape_record(dataset, row, *, private_comments=False):
     """Return native fields plus explicitly declared receipt-only input fields.
 
     An omitted source field stays omitted in the retained input; SQL NULL,
@@ -507,7 +510,9 @@ def _shape_record(dataset, row):
     """
     known = {c for c, _ in SOURCE_COLUMNS[dataset]}
     if unknown := set(row) - known:
-        raise RegulationsShapeError(f"{dataset}: undeclared fields {sorted(unknown)}")
+        if unexpected := {name for name in unknown if not excluded_attribute(dataset, name)}:
+            raise RegulationsShapeError(f"{dataset}: undeclared fields {sorted(unexpected)}")
+        row = {name: value for name, value in row.items() if name in known}
     if dataset in DETAIL_TABLES and (pointer := row.get(SOURCE_SHA256)) is not None and (
         not isinstance(pointer, str) or re.fullmatch(SHA256_PATTERN, pointer) is None
     ):
@@ -536,6 +541,21 @@ def _shape_record(dataset, row):
             if value < 0:
                 raise RegulationsShapeError(f"{dataset}.{name}: negative count")
         shaped[target] = value
+    if dataset in {"document_attributes", "docket_attributes", "comment_attributes"}:
+        for name, kind in SOURCE_COLUMNS[dataset]:
+            if kind == "TIMESTAMP WITH TIME ZONE":
+                shaped[name] = public_date(shaped[name])
+        if dataset == "document_attributes":
+            shaped["comment"] = document_comment(shaped["comment"])
+    if dataset == "comments" and not private_comments:
+        for name in CONTACT_FIELDS:
+            if isinstance(shaped[name], str):
+                shaped[name] = redact_emails(shaped[name])
+        for name in COMMENT_DATES:
+            shaped[name] = public_date(shaped[name])
+    if dataset == "comment_periods":
+        for name in PERIOD_DATES:
+            shaped[name] = public_date(shaped[name])
     if dataset in DERIVED_IDENTITIES:
         key, columns = DERIVED_IDENTITIES[dataset]
         literal = json.dumps(
@@ -589,14 +609,14 @@ def _shape_record(dataset, row):
     return shaped
 
 
-def shape_record(dataset, row):
+def shape_record(dataset, row, *, private_comments=False):
     """Shape one source row and check Arrow range/date rules with the reference schema."""
-    shaped = _shape_record(dataset, row)
+    shaped = _shape_record(dataset, row, private_comments=private_comments)
     pa.Table.from_pylist([shaped], schema=subject_schema(dataset))
     return shaped
 
 
-def shape_records(dataset, rows):
+def shape_records(dataset, rows, *, private_comments=False):
     """Apply the same mapper and Arrow checks once for a bounded source batch.
 
     Unproven batches replay the row function, preserving its first exception
@@ -604,10 +624,10 @@ def shape_records(dataset, rows):
     """
     rows = list(rows)
     try:
-        shaped = [_shape_record(dataset, row) for row in rows]
+        shaped = [_shape_record(dataset, row, private_comments=private_comments) for row in rows]
         pa.Table.from_pylist(shaped, schema=subject_schema(dataset))
     except (ValueError, TypeError, OverflowError, RecursionError, pa.ArrowException):
-        return [shape_record(dataset, row) for row in rows]
+        return [shape_record(dataset, row, private_comments=private_comments) for row in rows]
     return shaped
 
 
@@ -667,6 +687,15 @@ def _own_metadata(schema: pa.Schema) -> dict[str, str]:
             if not key.startswith((b"ARROW:", b"pandas"))}
 
 
+# Stamp only the result of shaping every row or merging two safe native inputs.
+# A matching set of columns alone says nothing about the values of old rows.
+ATTRIBUTE_METADATA = {b"spicy_regs.public_attributes": b"1"}
+
+
+def current_attributes(held: pa.Schema, schema: pa.Schema) -> bool:
+    return held.metadata == ATTRIBUTE_METADATA and held.equals(schema)
+
+
 def mapped_table(dataset: str, text: Path, destination: Path, *, row_group_rows: int | None = None,
                  preserve_metadata: bool = True, validate_identities: bool = False,
                  layout: TableLayoutPolicy | None = None) -> Path:
@@ -682,7 +711,9 @@ def mapped_table(dataset: str, text: Path, destination: Path, *, row_group_rows:
 
     source = pq.ParquetFile(text)
     schema = subject_schema(dataset)
-    if preserve_metadata and (kept := _own_metadata(source.schema_arrow)):
+    if dataset in {"document_attributes", "docket_attributes", "comment_attributes"}:
+        schema = schema.with_metadata(ATTRIBUTE_METADATA)
+    elif preserve_metadata and (kept := _own_metadata(source.schema_arrow)):
         schema = schema.with_metadata(kept)
     identity_fields, required_offsets = (), ()
     seen: set[tuple] = set()
@@ -696,7 +727,13 @@ def mapped_table(dataset: str, text: Path, destination: Path, *, row_group_rows:
     effective_rows = layout.row_group_rows if row_group_rows is None and layout else row_group_rows
     # Whole row groups per batch, so every group but the last holds ``effective_rows``.
     rows = 10_000 if effective_rows is None else effective_rows * max(1, 10_000 // effective_rows)
-    with ParquetWriter(destination, schema, compression="zstd", layout=layout) as writer:
+    # Coalesce small batches for wide agenda rows without holding a full
+    # 32K group of nested Python objects in memory.
+    writer_type = ParquetWriter
+    if dataset == "unified_agenda":
+        rows = 2_000
+        writer_type = BufferedParquetWriter
+    with writer_type(destination, schema, compression="zstd", layout=layout) as writer:
         for batch in source.iter_batches(batch_size=rows):
             shaped = shape_records(dataset, batch.to_pylist())
             if identity_fields:

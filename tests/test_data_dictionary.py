@@ -715,6 +715,9 @@ def test_hosted_prose_is_the_contract_prose_not_a_copy():
     from spicy_docs.schemas import TABLE_CONTRACTS
 
     enriched_fields = {
+        "document_attributes": {"comment"},
+        "docket_attributes": {"effective_date"},
+        "federal_register": {"effective_on", "comments_close_on", "signing_date"},
         "house_communications": {"record_package_id", "record_granule_id", "record_entry_text"},
         "native_legal_reference_reads": {"source_bytes", "occurrence_count"},
         "committee_assignments": {"congress_basis", "chamber", "is_subcommittee", "bioguide_id", "lis_id", "party",

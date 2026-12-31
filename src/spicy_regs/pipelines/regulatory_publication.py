@@ -22,7 +22,8 @@ from spicy_regs.transforms.regulations_checkpoints import (
     read_checkpoint_table,
     write_checkpoint_table,
 )
-from spicy_regs.transforms.regulations_receipts import ReceiptInput, materialize_internal
+from spicy_regs.transforms.regulations_attributes import safe_attribute_prior
+from spicy_regs.transforms.regulations_receipts import ATTRIBUTE_DATASETS, ReceiptInput, materialize_internal
 
 
 def restore_dataset(root: Path, dataset: str, destination: Path, *, index=None, inputs=None) -> bool:
@@ -37,7 +38,14 @@ def restore_dataset(root: Path, dataset: str, destination: Path, *, index=None, 
         if selected is None:
             return False
         if dataset in retired_receipt_datasets():
-            published_as_source(dataset, selected.subjects, destination)
+            members = selected.subjects
+            if dataset in ATTRIBUTE_DATASETS:
+                from spicy_regs.transforms.regulations_shape import ATTRIBUTE_METADATA, subject_schema
+
+                schema = subject_schema(dataset).with_metadata(ATTRIBUTE_METADATA)
+                members = tuple(safe_attribute_prior(dataset, path, Path(temporary) / f"{i}.parquet", schema)
+                                for i, path in enumerate(members))
+            published_as_source(dataset, members, destination)
             return True
         receipts = selected.required_receipts("the regulatory restore")
         materialize_internal(ReceiptInput(dataset, selected.subjects, receipts, selected.generation_id),
@@ -90,7 +98,7 @@ def finish_dataset(
     from spicy_regs.schemas.regulations_original import DETAIL_TABLES
     from spicy_regs.subject_catalog import retired_receipt_datasets
     from spicy_regs.transforms.regulations_receipts import policy
-    from spicy_regs.transforms.regulations_shape import mapped_table
+    from spicy_regs.transforms.regulations_shape import ATTRIBUTE_METADATA, mapped_table
 
     if dataset not in retired_receipt_datasets():
         raise ValueError(f'{dataset}: ETL receipts must be retired before publishing without receipts')
@@ -135,8 +143,12 @@ def finish_dataset(
             if (prior := selected.select(dataset)) is not None:
                 if len(prior.subjects) != 1:
                     raise ValueError(f'{dataset}: detail link carry requires one selected member')
+                prior_path = prior.subjects[0]
+                if dataset in ATTRIBUTE_DATASETS:
+                    schema = declared.subject_schema.with_metadata(ATTRIBUTE_METADATA)
+                    prior_path = safe_attribute_prior(dataset, prior_path, work / "prior.parquet", schema)
                 subjects = carry_detail_links(
-                    subjects, prior.subjects[0], declared.subject_schema,
+                    subjects, prior_path, declared.subject_schema,
                     identity=declared.identity_fields[0], target=work / f'{dataset}.parquet',
                     layout=layout,
                 )
@@ -159,16 +171,15 @@ def finish_attribute_dataset(root: Path, dataset: str, fresh: Path, *, publish: 
     """Upsert the day's attribute rows (``fresh``, in the contract's columns) over the selected native table.
 
     The day's rows are shaped directly through ``mapped_table`` (without emitting receipts). Rows untouched by the
-    current batch are carried directly from the selected prior table via ``upsert_subjects``, and the published
-    generation omits receipts.
+    current batch pass through the same public field and value rules before ``upsert_subjects`` merges them.
     """
     from spicy_regs.native_merge import upsert_subjects
     from spicy_regs.native_types import described_schema
-    from spicy_regs.regulations_source_pointers import align_legacy_prior, carry_detail_links, legacy_schema
+    from spicy_regs.regulations_source_pointers import carry_detail_links
     from spicy_regs.schemas.regulations_original import DETAIL_TABLES
     from spicy_regs.subject_catalog import retired_receipt_datasets
-    from spicy_regs.transforms.regulations_receipts import ATTRIBUTE_DATASETS, policy
-    from spicy_regs.transforms.regulations_shape import mapped_table
+    from spicy_regs.transforms.regulations_receipts import policy
+    from spicy_regs.transforms.regulations_shape import ATTRIBUTE_METADATA, mapped_table
 
     if dataset not in ATTRIBUTE_DATASETS:
         raise ValueError('Attribute upsert requires an attribute dataset')
@@ -180,12 +191,6 @@ def finish_attribute_dataset(root: Path, dataset: str, fresh: Path, *, publish: 
     prior = inputs.select(dataset)
     if prior is None or len(prior.subjects) != 1:
         raise ValueError(f'{dataset}: the selected native table is required to upsert the day\'s rows')
-    prior_path = prior.subjects[0]
-    selected_schema = pq.read_schema(prior_path)
-    if not selected_schema.equals(declared.subject_schema) and not (
-        dataset in DETAIL_TABLES and selected_schema.equals(legacy_schema(declared.subject_schema))
-    ):
-        raise ValueError(f'{dataset}: the selected native table has another schema than its policy; convert it first')
     index = inputs.index if inputs.index is not None else publication.empty_index()
     owner = publication.table_owner(index, dataset + ".parquet")
     family = owner[0] if owner else dataset.replace("_", "-")
@@ -202,13 +207,14 @@ def finish_attribute_dataset(root: Path, dataset: str, fresh: Path, *, publish: 
             raise ValueError(
                 f'{dataset}: native conversion refused; checkpoint remains unadvanced ({error})'
             ) from error
+        schema = declared.subject_schema.with_metadata(ATTRIBUTE_METADATA)
+        prior_path = safe_attribute_prior(dataset, prior.subjects[0], work / "prior.parquet", schema)
         if dataset in DETAIL_TABLES:
             fresh_subjects = carry_detail_links(
                 fresh_subjects, prior_path, declared.subject_schema,
                 identity=declared.identity_fields[0], target=work / "selected-source-links.parquet",
             )
-            prior_path = align_legacy_prior(prior_path, work / "legacy-prior.parquet", declared.subject_schema)
-        merged = upsert_subjects(declared.subject_schema, identity=declared.identity_fields, fresh=fresh_subjects,
+        merged = upsert_subjects(schema, identity=declared.identity_fields, fresh=fresh_subjects,
                                  prior=prior_path, order_by=declared.identity_fields, subjects=work / f'{dataset}.parquet')
         logger.info('{}: {:,} rows kept, {:,} replaced, {:,} added', dataset, merged.kept, merged.replaced, merged.added)
         build_generation(

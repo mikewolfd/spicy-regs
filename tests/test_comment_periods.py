@@ -570,3 +570,12 @@ def test_a_document_stating_a_close_but_no_opening_is_left_out_and_counted(tmp_p
         logger.remove(sink)
     assert periods == []
     assert any("skipped undated source windows (documents.comment_end_date=1)" in m for m in messages)
+
+
+def test_sentinel_open_is_null_without_losing_the_stated_close_or_window_evidence(tmp_path):
+    periods = _build(tmp_path, dockets=[("DOT-1", "Legacy")],
+                     documents=[_document("DOT-1-A", "DOT-1", "1753-01-01", "2006-03-30T04:59:59Z")])
+    period, = periods
+    assert period["open_date"] is None
+    assert period["close_date"] == "2006-03-29"
+    assert json.loads(period["evidence_occurrences_json"])[0]["open_date"].startswith("175")

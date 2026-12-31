@@ -23,7 +23,7 @@ Rules that federal agencies said they were working on or planning, from the gove
 | `agency_code` | `VARCHAR` | Short code of the agency that owns the RIN. |
 | `agency_name` | `VARCHAR` | Full name of the agency that owns the RIN. |
 | `title` | `VARCHAR` | Title of the planned rulemaking. |
-| `abstract` | `VARCHAR` | Agency-written abstract describing the planned action. Often null. |
+| `abstract` | `VARCHAR` | Visible text of the agency’s abstract, with HTML tags removed and character references decoded. Often NULL. |
 | `rin_status` | `VARCHAR` | Status of the RIN in this edition (e.g. `Active`, `Completed`, `Long-Term`). |
 | `rule_stage` | `VARCHAR` | Stage of the rulemaking in this edition (e.g. `Prerule`, `Proposed Rule`, `Final Rule`). |
 | `priority_category` | `VARCHAR` | OIRA priority classification (e.g. `Economically Significant`, `Other Significant`, `Substantive, Nonsignificant`). |

@@ -28,6 +28,7 @@ from spicy_regs.transforms.build_docket_daily_comment_volume import OUTPUT as DA
 from spicy_regs.transforms.partition_comments import agency_comments
 
 FORMAT_VERSION = 1
+PUBLIC_COMMENTS_VERSION = 2  # Re-export older snapshots once for contact and date cleanup.
 RECEIPT_KEY = "comments-publication.json"
 MIN_EXPECTED_ROWS = 1_000_000
 _AGENCY_KEY = re.compile(r"comments/agency/agency_code=[A-Za-z0-9_-]+/part-0\.parquet\Z")
@@ -320,6 +321,8 @@ def _receipt_matches(receipt: Mapping | None, base_url: str, *, record_type: Rec
         check_public=True,
         short_circuit=True,
     )
+    if not receipt or receipt.get("public_comments_version") != PUBLIC_COMMENTS_VERSION:
+        return False
     # A matching older receipt still proves mirror freshness. It cannot
     # satisfy the first build that also publishes the daily summary.
     family = binding.family
@@ -437,6 +440,7 @@ def publish_comments_mirror(output_dir: Path, *, resources: ExportResources | No
     )
     family = published_index["families"]["comments"]
     receipt = {"format_version": FORMAT_VERSION, "source": asdict(snapshot), "files": descriptors,
+               "public_comments_version": PUBLIC_COMMENTS_VERSION,
                "generation": family, "daily_etag": _daily_etag(family, base_url)}
     receipt_path = output_dir / RECEIPT_KEY
     receipt_path.write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n")

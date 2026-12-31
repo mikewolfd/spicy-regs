@@ -844,7 +844,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Eastern day the period opens: the earliest opening among its records (a document's comment start, else its posting; a Register record's publication), `YYYY-MM-DD`."
+          "description": "Eastern day the period opens: the earliest opening among its records (a document's comment start, else its posting; a Register record's publication), `YYYY-MM-DD`. Years outside 1900–2098 appear as NULL."
         },
         {
           "name": "close_date",
@@ -857,7 +857,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Maximum non-placeholder normalized close among grouped records, YYYY-MM-DD: the later of register_close_date and regulations_gov_close_date. Not a legally controlling/current deadline or a submission-purpose classification. Search all three dates; see data_quality."
+          "description": "Maximum non-placeholder normalized close among grouped records, YYYY-MM-DD: the later of register_close_date and regulations_gov_close_date. Not a legally controlling/current deadline or a submission-purpose classification. Search all three dates; see data_quality. Years outside 1900–2098 appear as NULL."
         },
         {
           "name": "source",
@@ -2380,55 +2380,6 @@
       ],
       "relationships": [
         {
-          "id": "fk-rule_targets-cfr_title_cfr_part-to-cfr_sections-title_part",
-          "type": "foreignKey",
-          "from": [
-            "rule_targets.cfr_title",
-            "rule_targets.cfr_part"
-          ],
-          "to": [
-            "cfr_sections.title",
-            "cfr_sections.part"
-          ],
-          "customProperties": [
-            {
-              "vendor": "spicy-regs",
-              "property": "joinKind",
-              "value": "scope"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "expectedCardinality",
-              "value": "unspecified"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "baselineKeys",
-              "value": 6146
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "baselineMissing",
-              "value": 812
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "floorPct",
-              "value": 86.7881
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "targetFamily",
-              "value": "cfr-sections"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "reason",
-              "value": "rule_targets holds part-level keys, so the join is on title and part, which a part held only as section rows also has; the printed cfr_ref missed 12 such parts (50 CFR 622 among them). cfr_sections holds the 2025 edition of every title and the 2026 edition of titles 5, 7, 9-12 and 14-16 only, so a part can be missing either way: 679 of the 799 missing keys were last cited before 2025, which fits a part removed or redesignated since; a key first cited later can name a part created after the held edition (41 CFR 105-9 and 105-10 are new in 2026) or one a proposed rule would create, which no edition holds (2 CFR 6100, 10 CFR 57, 21 CFR 1108 and 43 CFR 1700 are in no eCFR version of 2025-01-01 or 2026-09-30). Title 41 matches at chapter level only: the Federal Register cuts a compound part at the hyphen (41 CFR 60-1.4 is part 60), so 13 of its 14 Title 41 keys (chapters 50, 51, 60, 61, 101, 102, 105, 128, 201 and 300-303) name chapters, which no cfr_sections part matches once its Title 41 structural rows carry their compound parts; they are counted missing (the 14th, 41-74, names no Title 41 chapter and is among the 799). A Register reference that names a chapter and no part (FR 2026-00929, chapters 300-304) yields no edge. Measured 2026-10-03 on rule_targets snapshot_448e6d9a… and cfr_sections eab08a3f…: 6,146 keys, 799 missing, plus those 13; the same counts on snapshot_55d396ee…. Receipts mcp-chaos-2026-10-02/round4/joins-measured-2026-10-03.json and mcp-chaos-2026-10-02/round5/scout-A/m1b_rt_missing.out."
-            }
-          ]
-        },
-        {
           "id": "fk-rule_targets-docket_id-to-dockets-docket_id",
           "type": "foreignKey",
           "from": "rule_targets.docket_id",
@@ -3278,12 +3229,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "7b215ac99ca855d1e8fae0da0c9a3ace31267572c5b6a9b21fde155fbf42621e"
+      "value": "114c8290fa631de1929ff3083ecc82803600703f8494ec47b00aafb545783edb"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "da9ace332b37e7b265f3d1c07b8e79652b33124aa7db9708e604c67259c8156f"
+      "value": "37c206e1551113f76a66833d1439cfbadfdf973177dd2370feea1e3a7e036ccd"
     }
   ]
 }

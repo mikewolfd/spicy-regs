@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import json
 import hashlib
+import re
 from collections.abc import Generator, Hashable, Iterable, Iterator, Mapping
 from contextlib import closing
 from datetime import UTC, date, datetime, timedelta
@@ -52,6 +53,7 @@ from spicy_regs.transforms.government_source_shapes import (
     write_duckdb_native,
 )
 from spicy_regs.transforms.parquet_rows import str_or_none, write_rows
+from spicy_regs.transforms.regulations_quality import redact_emails
 from spicy_regs.transforms.table_merge import merge_local_prior
 
 if TYPE_CHECKING:
@@ -123,6 +125,34 @@ def _shape_proceeding(raw: dict) -> dict:
     }
 
 
+# ECFS express comments can be long. Bound both the number and width of
+# address tokens, and never let phone separators consume arbitrary prose.
+_PHONE = re.compile(
+    r"(?<!\d)(?:\+?1[ .-]{0,3})?(?:\(\d{3}\)|\d{3})[ .-]{0,3}\d{3}[ .-]{0,3}\d{4}(?!\d)"
+    r"(?:[ \t]{0,3}(?:ext\.?|x)[ \t]{0,3}\d{1,6})?", re.I
+)
+_STREET = re.compile(
+    r"(?<![\w.])\d{1,6}(?:-\d{1,5})?[a-z]?"
+    # A separate house number or the end of a sentence starts a new match.
+    # In particular, never eat an earlier docket number on the way to FCC HQ.
+    r"(?:[ \t]{1,4}(?!(?:in|at|and|or|all|to|of|cfr)\b)"
+    r"(?:[a-z'’-]{1,40}|\d{1,4}(?:st|nd|rd|th)|(?:st|mt|[nsew])\.)){1,6}?[ \t]{1,4}"
+    r"(?:st(?:reet)?|ave(?:nue)?|blvd|boulevard|rd|road|dr(?:ive)?|lane|ln|way|ct|court|cir(?:cle)?|"
+    r"pl(?:ace)?|ter(?:race)?|pkwy|parkway|hwy|highway|trail|trl|square|sq|loop|turnpike|cove)\b"
+    r"(?:\.?[ ,\t]{1,4}(?:n\.?[ew]?|s\.?[ew]?|[ew])\b)?"
+    r"(?:\.?[ ,\t]{1,4}(?:apt\.?|unit|suite|ste\.?|#)[ \t#]{0,3}[\w-]{1,12})?", re.I
+)
+_FCC_HQ = re.compile(
+    r"(?:45[ \t]+L[ \t]+St(?:reet)?\.?[ ,\t]+N\.?E|445[ \t]+12th[ \t]+St(?:reet)?\.?[ ,\t]+S\.?W)\b", re.I
+)
+
+
+def _express_text(text: str) -> str:
+    text = redact_emails(text, keep_government=True)
+    text = _PHONE.sub("[redacted]", text)
+    return _STREET.sub(lambda m: m[0] if _FCC_HQ.match(m[0]) else "[redacted]", text)
+
+
 def _shape_filing(raw: dict) -> dict:
     """Map one raw ECFS filing onto the published column shape."""
     native_fields = json.dumps(
@@ -135,6 +165,10 @@ def _shape_filing(raw: dict) -> dict:
     submissiontype = _dict_field(raw, "submissiontype")
     filingstatus = _dict_field(raw, "filingstatus")
     viewingstatus = _dict_field(raw, "viewingstatus")
+    express = str_or_none(raw.get("express_comment"))
+    text = raw.get("text_data")
+    if express in ("1", "true", "True") and isinstance(text, str):
+        text = _express_text(text)
     raw_documents = raw.get("documents")
     documents = raw_documents if isinstance(raw_documents, list) else []
     return {
@@ -145,7 +179,7 @@ def _shape_filing(raw: dict) -> dict:
         "native_fields_sha256": "sha256:" + hashlib.sha256(native_fields.encode()).hexdigest(),
         "proceeding_names_json": json.dumps(_names(raw.get("proceedings"))),
         "submission_type": submissiontype.get("description"),
-        "express_comment": str_or_none(raw.get("express_comment")),
+        "express_comment": express,
         "date_received": raw.get("date_received"),
         "date_submission": raw.get("date_submission"),
         "date_disseminated": raw.get("date_disseminated"),
@@ -156,7 +190,7 @@ def _shape_filing(raw: dict) -> dict:
         "authors_json": json.dumps(_names(raw.get("authors"))),
         "lawfirms_json": json.dumps(_names(raw.get("lawfirms"))),
         "bureaus_json": json.dumps(_names(raw.get("bureaus"))),
-        "text_data": raw.get("text_data"),
+        "text_data": text,
         "total_page_count": str_or_none(raw.get("total_page_count")),
         "documents_json": json.dumps(
             [
@@ -438,8 +472,17 @@ def _merge_incremental(
                         )
                     else:
                         fresh_sql = f"SELECT {cols} FROM read_parquet('{new_path}')"
+                    # The overlap fetch cannot clean older submissions. Apply the same
+                    # rule to the prior's typed Boolean, including empty fetches.
+                    prior_cols = cols
+                    if output == FILINGS_OUTPUT:
+                        con.create_function("express_text", _express_text, ["VARCHAR"], "VARCHAR")
+                        prior_cols = ", ".join(
+                            "CASE WHEN express_comment THEN express_text(text_data) ELSE text_data END AS text_data"
+                            if c == "text_data" else f'"{c}"' for c in columns
+                        )
                     union_sql = (
-                        f"SELECT {cols}, 0 AS _src FROM read_parquet('{prior_path}') "
+                        f"SELECT {prior_cols}, 0 AS _src FROM read_parquet('{prior_path}') "
                         f"UNION ALL BY NAME SELECT {cols}, 1 AS _src FROM ({fresh_sql})"
                     )
                 else:

@@ -973,7 +973,8 @@ def test_build_unified_agenda_short_circuits_unchanged_when_editions_match_prior
         for stem in module.edition_series("202510")
     ]
     prior_path = tmp_path / "seed_prior.parquet"
-    pq.write_table(pa.Table.from_pylist(prior_rows, schema=module._SCHEMA), prior_path)
+    clean_schema = module._SCHEMA.with_metadata({module.ABSTRACT_VERSION: b"1"})
+    pq.write_table(pa.Table.from_pylist(prior_rows, schema=clean_schema), prior_path)
     monkeypatch.setattr(module, "newest_edition", lambda: "202510")
 
     def copy_prior(_key, dest):
@@ -994,6 +995,17 @@ def test_build_unified_agenda_short_circuits_unchanged_when_editions_match_prior
     assert not (tmp_path / "_ua_prior.parquet").exists()
     assert not (tmp_path / "_ua_new.parquet").exists()
     assert not (tmp_path / "unified_agenda.parquet").exists()
+
+    # Same XML, but the old public table still holds markup in a different edition.
+    legacy = [*prior_rows]
+    legacy[0] = {**legacy[0], "abstract": "<!DOCTYPE html><html><head><title>Ignore</title></head>"
+                 "<body><p>Air &amp; water, 40 CFR § 52.</p></body></html>"}
+    pq.write_table(pa.Table.from_pylist(legacy, schema=module._SCHEMA), prior_path)
+    migrated = module.build_unified_agenda(tmp_path, download_prior=copy_prior, skip_if_unchanged=True)
+    assert "Air & water, 40 CFR § 52." in pq.read_table(migrated)["abstract"].to_pylist()
+    assert pq.read_metadata(migrated).metadata[module.ABSTRACT_VERSION] == b"1"
+    migrated.unlink()
+    pq.write_table(pa.Table.from_pylist(prior_rows, schema=clean_schema), prior_path)
 
     # 2. Negative control: changed XML digest rebuilds normally.
     monkeypatch.setattr(module, "UnifiedAgendaReader", make_reader("b" * 64, 1))
@@ -1035,7 +1047,7 @@ def test_build_unified_agenda_short_circuits_unchanged_when_editions_match_prior
             "source_sha256": None,
         }
     )
-    pq.write_table(pa.Table.from_pylist(mixed_rows, schema=module._SCHEMA), prior_path)
+    pq.write_table(pa.Table.from_pylist(mixed_rows, schema=clean_schema), prior_path)
     monkeypatch.setattr(module, "UnifiedAgendaReader", make_reader(digest, 2))
     rebuilt = module.build_unified_agenda(tmp_path, download_prior=copy_prior, skip_if_unchanged=True)
     assert pq.read_table(rebuilt).num_rows == 62
@@ -1174,3 +1186,35 @@ def test_unified_agenda_workflow_is_weekly_and_short_circuits():
     assert "cron: '0 20 * * 1'" in wf
     assert "cron: '0 20 * * *'" not in wf
     assert UnifiedAgendaRollup.retain_source_evidence is True
+
+
+def test_agenda_visible_text_and_published_group_size(tmp_path):
+    import pyarrow.parquet as pq
+
+    from spicy_regs.pipelines.rollups.unified_agenda import UnifiedAgendaRollup
+    from spicy_regs.transforms.build_unified_agenda import build_unified_agenda, ROW_GROUP_ROWS
+
+    assert ROW_GROUP_ROWS == 32_768
+    raw = "<!DOCTYPE html><html><head><style>hidden</style></head><body>§ 2(a) &amp; 3 &lt; 5.</body></html>"
+    assert _shape({"abstract": raw})["abstract"] == "§ 2(a) & 3 < 5."
+    output = UnifiedAgendaRollup(output_dir=tmp_path).build_table(
+        tmp_path, build_unified_agenda, editions=("202510",), download_prior=lambda *_: False,
+        records=lambda edition: ({"rin": str(i), "agenda_edition": edition} for i in range(ROW_GROUP_ROWS + 1)),
+    )
+    meta = pq.read_metadata(output)
+    assert [meta.row_group(i).num_rows for i in range(meta.num_row_groups)] == [ROW_GROUP_ROWS, 1]
+
+
+def test_unchanged_rollup_skips_downstream_rulemaking():
+    from pathlib import Path
+    import yaml
+
+    workflows = Path(__file__).resolve().parents[1] / ".github/workflows"
+    rollup = yaml.safe_load((workflows / "_rollup.yml").read_text())
+    assert rollup["jobs"]["rollup"]["outputs"]["changed"] == "${{ steps.rollup_outcome.outputs.changed }}"
+    assert rollup[True]["workflow_call"]["outputs"]["changed"]["value"] == "${{ jobs.rollup.outputs.changed }}"
+    agenda = yaml.safe_load((workflows / "rollup-unified-agenda.yml").read_text())
+    assert agenda["jobs"]["rulemaking"]["with"]["upstream_unchanged"] == "${{ needs.run.outputs.changed == 'false' }}"
+    materialize = yaml.safe_load((workflows / "materialize-rulemaking.yml").read_text())
+    assert materialize[True]["workflow_call"]["inputs"]["upstream_unchanged"]["default"] is False
+    assert materialize["jobs"]["materialize"]["if"] == "${{ !inputs.upstream_unchanged }}"

@@ -210,7 +210,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Commenter's first name, where the row's read carried it. NULL where the publisher's record states none or where the row's read did not carry the field; `count(first_name)` by `agency_code` is the measure."
+          "description": "Commenter's first name, where the row's read carried it. NULL where the publisher's record states none or where the row's read did not carry the field; `count(first_name)` by `agency_code` is the measure. The public export masks email addresses."
         },
         {
           "name": "last_name",
@@ -223,7 +223,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Commenter's last name, where the row's read carried it. NULL where the publisher's record states none or where the row's read did not carry the field; `count(last_name)` by `agency_code` is the measure."
+          "description": "Commenter's last name, where the row's read carried it. NULL where the publisher's record states none or where the row's read did not carry the field; `count(last_name)` by `agency_code` is the measure. The public export masks email addresses."
         },
         {
           "name": "organization",
@@ -236,7 +236,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The organization the commenter stated, where the row's read carried it. NULL where the publisher's record states none (FDA and EPA state none; EPA classifies submitters in `subtype` instead) and where the row's read did not carry the field. A campaign record carries it where the publisher states it: on receipt sha256:77a08369… (2026-10-03) FWS states it on 340 of its 408 `Mass Mail Campaign` and 10 of its 13 `Late Mass Mail Campaign` records, EPA on none of 7,842. `count(organization)` by `agency_code` is the measure."
+          "description": "The organization the commenter stated, where the row's read carried it. NULL where the publisher's record states none (FDA and EPA state none; EPA classifies submitters in `subtype` instead) and where the row's read did not carry the field. A campaign record carries it where the publisher states it: on receipt sha256:77a08369… (2026-10-03) FWS states it on 340 of its 408 `Mass Mail Campaign` and 10 of its 13 `Late Mass Mail Campaign` records, EPA on none of 7,842. `count(organization)` by `agency_code` is the measure. The public export masks email addresses."
         },
         {
           "name": "category",
@@ -344,7 +344,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "When the comment was posted, as the publisher stamps it (ISO 8601 string): a date at Eastern midnight written in UTC (`T04:00:00Z` or `T05:00:00Z`) on most records, a bare date label at `T00:00:00Z` on others. Read the date part as the publisher's date; converting a `T00:00:00Z` label to Eastern moves it a day early."
+          "description": "When the comment was posted, as the publisher stamps it (ISO 8601 string): a date at Eastern midnight written in UTC (`T04:00:00Z` or `T05:00:00Z`) on most records, a bare date label at `T00:00:00Z` on others. Read the date part as the publisher's date; converting a `T00:00:00Z` label to Eastern moves it a day early. Years outside 1900–2098 appear as NULL."
         },
         {
           "name": "modify_date",
@@ -357,7 +357,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Timestamp the comment was last modified (ISO 8601 string)."
+          "description": "Timestamp the comment was last modified (ISO 8601 string). Years outside 1900–2098 appear as NULL."
         },
         {
           "name": "receive_date",
@@ -370,7 +370,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The agency's stated receipt date, stamped as `posted_date` is (ISO 8601 string). It can follow `posted_date` (late or mailed submissions), so compare on the date part."
+          "description": "The agency's stated receipt date, stamped as `posted_date` is (ISO 8601 string). It can follow `posted_date` (late or mailed submissions), so compare on the date part. Years outside 1900–2098 appear as NULL."
         },
         {
           "name": "attachments",
@@ -1025,7 +1025,7 @@
           ],
           "primaryKey": true,
           "primaryKeyPosition": 2,
-          "description": "UTC calendar day of `comments.posted_date`, from 1900 through 9999. Dates without an offset keep their stated day."
+          "description": "UTC calendar day of `comments.posted_date`, from 1990 through 2098. Dates without an offset keep their stated day."
         },
         {
           "name": "comment_count",
@@ -1155,12 +1155,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "7b215ac99ca855d1e8fae0da0c9a3ace31267572c5b6a9b21fde155fbf42621e"
+      "value": "114c8290fa631de1929ff3083ecc82803600703f8494ec47b00aafb545783edb"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "da9ace332b37e7b265f3d1c07b8e79652b33124aa7db9708e604c67259c8156f"
+      "value": "37c206e1551113f76a66833d1439cfbadfdf973177dd2370feea1e3a7e036ccd"
     }
   ]
 }

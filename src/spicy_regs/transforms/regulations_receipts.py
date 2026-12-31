@@ -71,9 +71,9 @@ def policy(dataset: str) -> DatasetPolicy:
         (*RECEIPT_COLUMNS[dataset], "raw_conversion_inputs", "input_metadata", "raw_source_record"),
         policy_version=(
             "regulations-native-v4" if dataset == "unified_agenda" else
-            "regulations-native-v3" if dataset in {"comments", "documents", "federal_register"} else
+            "regulations-native-v3" if dataset in {"comments", "documents", "federal_register", "document_attributes"} else
             "regulations-native-v2" if dataset in {
-                "comment_periods", "lifecycle_events", "dockets", "docket_attributes", "document_attributes",
+                "comment_periods", "lifecycle_events", "dockets", "docket_attributes", "comment_attributes",
                 "agenda_item_proceedings", "rule_targets", "proceedings", "regulatory_agenda_items", "fr_docket_links",
             } else "regulations-native-v1"),
         nullable_identity_fields=NULLABLE_IDENTITIES.get(dataset, ()),
@@ -210,7 +210,7 @@ def _processor_input(dataset, row, *, processor=None, selected=None):
     if legacy_comments:
         schema = selected.subject_schema
     value = _retained_processor_input(dataset, row, processor=processor, legacy_comments=legacy_comments)
-    shaped = shape_record(dataset, value)
+    shaped = shape_record(dataset, value, private_comments=True)
     reproduced = pa.Table.from_pylist([shaped], schema=schema).to_pylist()[0]
     # A pair selected under an earlier policy holds that policy's columns. One promoted since under a new name
     # (a list its receipt held as JSON text) has no selected value to compare: it is reproduced from the retained
@@ -254,7 +254,7 @@ def _processor_inputs(dataset, rows):
         raw = [_retained_processor_input(dataset, row) for row in rows]
         if any(not isinstance(value, Mapping) for value in raw):
             raise ValueError("Exact retained processor input is required")
-        shaped = shape_records(dataset, raw)
+        shaped = shape_records(dataset, raw, private_comments=True)
         reproduced = pa.Table.from_pylist(shaped, schema=schema)
         selected = pa.Table.from_pylist(rows, schema=schema)
         if not reproduced.equals(selected):
@@ -369,7 +369,9 @@ def _shape_regulations_attempt(dataset: str, row: Mapping, context: ReceiptConte
     """Shape one exact source attempt using the row writer's refusal and diagnostic rules."""
     declared = policy(dataset)
     try:
-        shaped = shape_record(dataset, project(row) if project is not None else row)
+        # The private Iceberg pair must still reproduce historical rows exactly.
+        # Public comments are scrubbed when partitioning the pinned snapshot.
+        shaped = shape_record(dataset, project(row) if project is not None else row, private_comments=True)
         if project is not None:
             if dataset == "comments":
                 converted = shaped["raw_source_record"]

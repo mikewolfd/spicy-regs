@@ -19,6 +19,7 @@ import pyarrow.parquet as pq
 from loguru import logger
 from spicy_docs_citations import find_federal_register_citations
 
+from spicy_regs.transforms.regulations_quality import public_date
 from spicy_regs.ontology.citations import action_evidence_rin, normalize_regsgov_identifier, normalize_rin
 from spicy_regs.ontology.rins import proceeding_rins
 from spicy_regs.ontology.common import (
@@ -536,7 +537,7 @@ def build_comment_periods(
         key=lambda row: (
             row["docket_ids_json"],
             row["proceeding_ids_json"],
-            row["open_date"],
+            row["open_date"] or "",
             row["comment_period_id"],
         )
     )
@@ -601,7 +602,7 @@ def _period_row(
 
     def latest(source: str) -> str | None:
         closes = [window.end for window in windows if window.source == source]
-        return max(closes).isoformat() if closes else None
+        return public_date(max(closes).isoformat()) if closes else None
 
     occurrences = [
         {"source": window.source, "role": "stated_window", "evidence_id": window.evidence_id,
@@ -620,8 +621,8 @@ def _period_row(
         "proceeding_ids_json": canonical_json(proceedings),
         "rins_json": canonical_json(sorted(rins)),
         "docket_ids_json": canonical_json(dockets),
-        "open_date": open_date.isoformat(),
-        "close_date": max(window.end for window in windows).isoformat(),
+        "open_date": public_date(open_date.isoformat()),
+        "close_date": public_date(max(window.end for window in windows).isoformat()),
         "source": "+".join(sorted({window.source for window in windows})),
         "opened_by_artifact_ids_json": canonical_json(opened_by),
         "evidence_ids_json": canonical_json(sorted({window.evidence_id for window in windows} | quiet_records)),

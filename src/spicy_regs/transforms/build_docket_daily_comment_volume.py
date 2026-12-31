@@ -19,8 +19,8 @@ SCHEMA = pa.schema([
 ])
 
 # The source uses 0000-12-30 for an unknown date. Keep the monthly index's
-# original groups, but only put usable Python calendar dates in the chart.
-_ELIGIBLE = "docket_id IS NOT NULL AND day BETWEEN DATE '1900-01-01' AND DATE '9999-12-31'"
+# original groups, but chart only UTC dates in the public coverage window.
+_ELIGIBLE = "docket_id IS NOT NULL AND day BETWEEN DATE '1990-01-01' AND DATE '2098-12-31'"
 
 
 def _reconcile(con, grouped: str, index: Path, daily: Path) -> None:
@@ -40,7 +40,7 @@ def _reconcile(con, grouped: str, index: Path, daily: Path) -> None:
             UNION ALL SELECT docket_id, year(day), month(day), -comment_count FROM read_parquet(?)
         )
         SELECT docket_id, year, month, sum(delta) FROM balance
-        WHERE docket_id IS NOT NULL AND year BETWEEN 1900 AND 9999
+        WHERE docket_id IS NOT NULL AND year BETWEEN 1990 AND 2098
         GROUP BY 1, 2, 3 HAVING sum(delta) <> 0 LIMIT 1
     """, [str(index), str(daily)]).fetchone()
     if mismatch:
@@ -86,7 +86,7 @@ def build_comment_counts(con: duckdb.DuckDBPyConnection, source_sql: str, output
             SELECT coalesce(sum(n) FILTER (WHERE {_ELIGIBLE}), 0),
                    coalesce(sum(n) FILTER (WHERE docket_id IS NULL), 0),
                    coalesce(sum(n) FILTER (WHERE docket_id IS NOT NULL AND day IS NULL), 0),
-                   coalesce(sum(n) FILTER (WHERE docket_id IS NOT NULL AND year(day) NOT BETWEEN 1900 AND 9999), 0),
+                   coalesce(sum(n) FILTER (WHERE docket_id IS NOT NULL AND year(day) NOT BETWEEN 1990 AND 2098), 0),
                    coalesce(sum(n) FILTER (WHERE date_trunc('month', posted) <> date_trunc('month', day)), 0)
             FROM {grouped}
         """).fetchone()

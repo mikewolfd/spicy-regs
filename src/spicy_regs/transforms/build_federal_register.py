@@ -16,9 +16,8 @@ publication rather than choose a row. ``merge_federal_register`` maps them
 (``regulations_shape``) into the published table the captured index pins: a
 fresh row replaces the row of its dated key, so corrections republished under
 the same number on another date stay distinct rows, and every other row is
-carried as published. A carried row keeps the mapping of the run that last read
-it, except ``rin``, which the merge derives on every row; any other mapping
-change reaches old rows only through a full re-read (``FR_SINCE=1994-01-01``).
+carried with the same date and text cleanup as fresh rows. The merge derives
+``rin`` on every row. Retained API pages preserve the original values.
 A document the mapping refuses fails the run: there is no receipt to refuse it
 into.
 
@@ -50,6 +49,7 @@ import pyarrow.parquet as pq
 from loguru import logger
 
 from spicy_regs.parquet_layout import ParquetWriter, table_layout, write_query
+from spicy_regs.transforms.regulations_quality import public_date_sql
 from spicy_regs.transforms.table_merge import published_prior
 
 OUTPUT = "federal_register.parquet"
@@ -118,6 +118,22 @@ _RIN_SQL = "json_extract_string(regulation_id_numbers_json, '$[0]')"
 _PUBLISHED_RIN_SQL = "regulation_id_numbers[1]"
 
 
+def _public_columns(columns, rin_sql: str) -> str:
+    """Clean both sides of the merge after comparing the literal source observations."""
+    expressions = []
+    for name in columns:
+        value = f'"{name}"'
+        if name == "rin":
+            value = rin_sql
+        elif name in {"effective_on", "comments_close_on", "signing_date", "modify_date", "regulations_dot_gov_checked_at"}:
+            value = public_date_sql(value, minimum=0)
+        elif name in {"title", "abstract", "action", "disposition_notes", "executive_order_notes",
+                      "regulations_dot_gov_title", "regulations_dot_gov_regulatory_plan_title"}:
+            value = f"replace({value}, chr(65533), '')"
+        expressions.append(f'{value} AS "{name}"')
+    return ", ".join(expressions)
+
+
 def _prior_max_publication_date(prior_file: Path) -> date | None:
     """Largest ``publication_date`` in the prior table, or None if empty/absent."""
     if not prior_file.exists():
@@ -128,9 +144,12 @@ def _prior_max_publication_date(prior_file: Path) -> date | None:
     if not row or row[0] is None:
         return None
     try:
-        return date.fromisoformat(str(row[0])[:10])
+        latest = date.fromisoformat(str(row[0])[:10])
     except ValueError:
         return None
+    if latest.year > 2098:
+        raise ValueError("Federal Register prior has an impossible publication_date in its identity")
+    return latest
 
 
 @contextmanager
@@ -379,6 +398,7 @@ def build_federal_register(
                 WHERE document_number IS NULL OR trim(document_number) = ''
                    OR publication_date IS NULL
                    OR try_cast(publication_date AS DATE) IS NULL
+                   OR year(try_cast(publication_date AS DATE)) > 2098
                    OR cast(try_cast(publication_date AS DATE) AS VARCHAR) <> publication_date
                 LIMIT 1"""
         ).fetchone()
@@ -395,7 +415,7 @@ def build_federal_register(
         published = published_columns()
         if sorted(published) != sorted((*FEDERAL_REGISTER_COLUMNS, "rin", POINTER)):
             raise ValueError("Federal Register contract differs from its projection plus the derived rin")
-        selected = ", ".join(f"{_RIN_SQL} AS rin" if column == "rin" else column for column in published)
+        selected = _public_columns(published, _RIN_SQL)
         # One row per dated key, the first page's: a document on two pages is one observation (checked above).
         write_query(con.execute(f"""
             SELECT {selected} FROM _fresh
@@ -428,7 +448,7 @@ def merge_federal_register(
 
     ``build_federal_register`` reads and checks the run's documents; they are mapped to the published columns
     here (``regulations_shape``) and replace the prior table's rows of the same ``(document_number,
-    publication_date)``. Every other prior row (including rows outside ``[since, until]``) is carried as published,
+    publication_date)``. Every other prior row gets the same public text and date cleanup,
     never read back through a receipt or rewritten one row at a time: on 2026-11-09 that restore and rewrite were
     1,542 of the job's 1,764 s for 233 changed rows. ``rin`` is derived again on every row. Order is the table's:
     date descending, then number. Publication uses the Federal Register layout.
@@ -461,19 +481,16 @@ def merge_federal_register(
     existed_prior = prior.exists()
     downloaded_prior = False if existed_prior else bool(download_prior(OUTPUT, prior))
     have_prior = existed_prior or downloaded_prior
-    if not have_prior and out_file.exists():
-        # Validate implicit since <= until before moving a local output file onto the prior scratch path.
-        if since_date is None and until_date is not None:
-            local_max = _prior_max_publication_date(out_file)
-            _validate_date_window((local_max - timedelta(days=OVERLAP_DAYS)) if local_max else FR_EPOCH, until_date)
-        # A local run beside the table it last built: that table is its prior.
-        out_file.replace(prior)
-        have_prior = True
-    if since_date is None:
-        prior_max = _prior_max_publication_date(prior) if have_prior else None
-        since_date = (prior_max - timedelta(days=OVERLAP_DAYS)) if prior_max else FR_EPOCH
+    # publication_date is part of the identity. A sentinel cannot be nulled,
+    # used as the next fetch cursor or carried through an explicit date window.
     try:
+        prior_max = _prior_max_publication_date(prior if have_prior else out_file)
+        if since_date is None:
+            since_date = (prior_max - timedelta(days=OVERLAP_DAYS)) if prior_max else FR_EPOCH
         _validate_date_window(since_date, until_date)
+        if not have_prior and out_file.exists():
+            out_file.replace(prior)
+            have_prior = True
     except BaseException:
         if downloaded_prior:
             prior.unlink(missing_ok=True)
@@ -509,7 +526,7 @@ def merge_federal_register(
     ).replace(scratch[3])
     fresh = mapped_table("federal_register", observed, scratch[4])
     read_rows = pq.ParquetFile(fresh).metadata.num_rows
-    names = ", ".join(f"{_PUBLISHED_RIN_SQL} AS rin" if name == "rin" else f'"{name}"' for name in schema.names)
+    names = _public_columns(schema.names, _PUBLISHED_RIN_SQL)
     merged = output_dir / "_fr_merged.parquet"
     spill_dir = output_dir / ".duckdb_tmp"
     spill_dir.mkdir(exist_ok=True)

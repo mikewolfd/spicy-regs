@@ -1129,7 +1129,11 @@ def check_comments_against_indexes(record_type: RecordType, indexes: Mapping[str
         load_public_http(con)
         con.execute(f"SET memory_limit='4GB'; SET threads={int(threads)}; SET preserve_insertion_order=false")
         require_initialized(con, record_type)
-        return check_comments(con, f"SELECT * FROM {_qualified(record_type)}{where}",
+        from spicy_regs.transforms.regulations_quality import public_date_sql
+
+        # The private catalog keeps original timestamps. Compare on the public posting month.
+        public = f"SELECT * REPLACE ({public_date_sql('posted_date')} AS posted_date) FROM {_qualified(record_type)}{where}"
+        return check_comments(con, public,
                               {label: f"SELECT * FROM {parquet_scan(urls)}{where}" for label, urls in indexes.items()},
                               limit=limit)
     finally:

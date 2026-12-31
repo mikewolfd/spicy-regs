@@ -39,7 +39,8 @@ def test_posted_records_keep_monthly_unknowns_and_use_utc_days(tmp_path):
         ("D-1", "EPA", "2025-02-01T05:00:00Z"),
         ("D-1", "ABC", "2025-01-31T22:00:00-05:00"),
         ("D-1", "ABC", "2025-03-01T00:15:00+02:00"),
-        ("D-2", "FAA", "1900-01-01"),
+        ("D-2", "FAA", "1900-04-10"),
+        ("D-2", "FAA", "1990-01-01"),
         ("D-1", "EPA", None),
         (None, "EPA", "2025-02-01"),
         (None, "EPA", None),
@@ -52,7 +53,7 @@ def test_posted_records_keep_monthly_unknowns_and_use_utc_days(tmp_path):
         index, daily = _build(con, tmp_path)
         con.from_parquet(str(index)).create_view("monthly")
         assert check_comments(con, "SELECT * FROM held", "SELECT * FROM monthly") == []
-        assert con.execute("SELECT sum(row_count) FROM monthly").fetchone() == (12,)
+        assert con.execute("SELECT sum(row_count) FROM monthly").fetchone() == (13,)
         assert con.execute("SELECT sum(row_count) FROM monthly WHERE year IS NULL").fetchone() == (2,)
         assert con.execute("SELECT sum(row_count) FROM monthly WHERE year = 0").fetchone() == (1,)
         assert con.execute("SELECT sum(row_count) FROM monthly WHERE docket_id IS NULL").fetchone() == (2,)
@@ -64,7 +65,7 @@ def test_posted_records_keep_monthly_unknowns_and_use_utc_days(tmp_path):
     assert pq.read_table(daily).to_pylist() == [
         {"docket_id": "D-1", "agency_code": "ABC", "day": date(2025, 2, 1), "comment_count": 4},
         {"docket_id": "D-1", "agency_code": "ABC", "day": date(2025, 2, 28), "comment_count": 1},
-        {"docket_id": "D-2", "agency_code": "FAA", "day": date(1900, 1, 1), "comment_count": 1},
+        {"docket_id": "D-2", "agency_code": "FAA", "day": date(1990, 1, 1), "comment_count": 1},
     ]
 
 

@@ -114,7 +114,7 @@ def test_conflicting_same_date_fetch_refuses_before_output(tmp_path):
     assert out.read_bytes() == b"previous output remains untouched"
 
 
-@pytest.mark.parametrize("date_value", [None, "", "2000-13-01", "20000114"])
+@pytest.mark.parametrize("date_value", [None, "", "2000-13-01", "20000114", "3017-01-14"])
 def test_unknown_or_noncanonical_date_refuses_before_output(tmp_path, date_value):
     with pytest.raises(ValueError, match="identity"):
         build_federal_register(
@@ -925,3 +925,40 @@ def test_polite_pacing_sleeps_between_pages_not_before_first(tmp_path, monkeypat
     out_c.mkdir()
     build_federal_register(out_c, since=date(2020, 1, 1), until=date(2020, 1, 3), request_interval_seconds=0.0)
     assert sleeps == []
+
+
+def test_future_dates_and_replacement_chars_cleaned_for_new_and_carried_rows(tmp_path):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    original = {**_RAW_DOC, "abstract": "Café\ufffd — § 52", "title": "Air\ufffd quality",
+                "comments_close_on": "3008-12-01", "effective_on": "3017-06-01", "signing_date": "1999-04-05"}
+    out = merge_federal_register(tmp_path, documents=lambda _: iter([original]), download_prior=lambda *_: False)
+    first = pq.read_table(out)
+    row, = first.to_pylist()
+    assert (row["title"], row["abstract"]) == ("Air quality", "Café — § 52")
+    assert row["comments_close_on"] is row["effective_on"] is None
+    assert row["signing_date"] == "1999-04-05"
+    old = {**row, "abstract": "Café\ufffd", "effective_on": "3017-01-01"}
+    pq.write_table(pa.Table.from_pylist([old], schema=first.schema), out)
+    new = {**_RAW_DOC, "document_number": "2024-00002", "effective_on": "2098-12-31"}
+    out = merge_federal_register(tmp_path, documents=lambda _: iter([new]), download_prior=lambda *_: False)
+    carried, added = pq.read_table(out).to_pylist()
+    assert carried["abstract"] == "Café" and carried["effective_on"] is None
+    assert added["effective_on"] == "2098-12-31"
+
+
+@pytest.mark.parametrize("since", [None, date(2024, 1, 1)])
+def test_sentinel_publication_identity_cannot_advance_or_survive_a_merge(tmp_path, since):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    from spicy_regs.transforms.regulations_shape import subject_schema
+
+    prior = tmp_path / "federal_register.parquet"
+    row = {"document_number": "test", "publication_date": "3008-01-01"}
+    pq.write_table(pa.Table.from_pylist([row], schema=subject_schema("federal_register")), prior)
+    original = prior.read_bytes()
+    with pytest.raises(ValueError, match="identity"):
+        merge_federal_register(tmp_path, since=since, documents=lambda _: iter(()), download_prior=lambda *_: False)
+    assert prior.read_bytes() == original

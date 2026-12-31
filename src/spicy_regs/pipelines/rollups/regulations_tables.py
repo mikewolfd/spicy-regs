@@ -55,7 +55,12 @@ class RegulationsTableRollup(RollupPipeline):
             shutil.rmtree(work, ignore_errors=True)
             raise
         with phase_log("public-table", dataset=dataset):
-            table = mapped_table(dataset, text, output_dir / self.output, row_group_rows=ROW_GROUP_ROWS)
+            rows = ROW_GROUP_ROWS
+            if dataset == "unified_agenda":
+                from spicy_regs.transforms.build_unified_agenda import ROW_GROUP_ROWS as agenda_rows
+
+                rows = agenda_rows
+            table = mapped_table(dataset, text, output_dir / self.output, row_group_rows=rows)
         # The Parquet metadata pins this exact manifest; retain it alongside the
         # mapped table before removing the intermediate text files (offline replay).
         manifest = work / "unified_agenda_source_inputs.json"

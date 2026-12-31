@@ -138,10 +138,11 @@ def _normalize_oira_rin(value: object) -> str | None:
 
 
 def _days_between(start: str | None, end: str | None) -> int | None:
-    """Calendar days from ``start`` to ``end`` (ISO dates), or ``None`` if either is missing."""
+    """Calendar days from ``start`` to ``end`` (ISO dates), or ``None`` for missing or inverted dates."""
     if not start or not end:
         return None
-    return (date.fromisoformat(end) - date.fromisoformat(start)).days
+    days = (date.fromisoformat(end) - date.fromisoformat(start)).days
+    return days if days >= 0 else None
 
 
 def _lookup_agency(agencies: AgencyLookup, number: str | None) -> tuple[str | None, str | None]:
@@ -204,6 +205,7 @@ def _shape_review(doc: Mapping[str, Any], agencies: AgencyLookup) -> dict[str, A
     agency_code, agency_name = _agency(agencies, doc.get("agency_number"))
     received = doc.get("received_date")
     concluded = doc.get("concluded_date")
+    deadline = doc.get("legal_deadline")
     is_pending = bool(doc.get("under_review"))
     flags = dict(doc.get("flags") or {})
     # Keep top-level review_extended separate from flags_json to match the declared schema.
@@ -221,7 +223,7 @@ def _shape_review(doc: Mapping[str, Any], agencies: AgencyLookup) -> dict[str, A
         "review_outcome": None if is_pending else doc.get("decision"),
         "economically_significant": doc.get("economically_significant"),
         "major": doc.get("major"),
-        "legal_deadline": doc.get("legal_deadline"),
+        "legal_deadline": None if isinstance(deadline, str) and deadline.strip().casefold() == "none" else deadline,
         "review_extended": doc.get("review_extended"),
         "published_date": None if is_pending else doc.get("published_date"),
         "flags_json": json.dumps(flags, sort_keys=True) if flags else None,
@@ -268,7 +270,13 @@ def build_oira_reviews(
     docs = [doc for doc in active_reader.iter_records() if doc.get("rin")]
     if not docs:
         raise OiraUnavailableError("no EO 12866 review records fetched")
-    rows = [_shape_review(doc, active_reader.agencies) for doc in docs]
+    # A rule can have several reviews on one day. Only collapse identical
+    # output rows, including the retained XML file and digest.
+    unique = {}
+    for doc in docs:
+        row = _shape_review(doc, active_reader.agencies)
+        unique[tuple(row[column] for column in REVIEW_COLUMNS if column != "review_key")] = row
+    rows = list(unique.values())
     _assign_keys(rows, "review_key")
     rows.sort(
         key=lambda r: (r["received_date"] or "", r["rin"] or "", r["source_file"] or "", r["review_key"]),

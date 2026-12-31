@@ -8,7 +8,7 @@ Dockets opened by the Federal Communications Commission, which runs its own syst
 
 **One row.** One FCC docket.
 
-**Technical notes.** One FCC ECFS docket, keyed by its name, with native proceeding ID retained separately. Full validated creation-date walks refresh its status. Where ECFS has several documents for a name, selection prefers the original docket and then the latest edited record. Unnamed or undated records are excluded. ECFS is separate from Regulations.gov and requires an api.data.gov key. Titles are not complete topic descriptions; open dockets may have placeholder close dates.
+**Technical notes.** One FCC ECFS docket, keyed by its name, with native proceeding ID retained separately. Full validated creation-date walks refresh its status. Where ECFS has several documents for a name, selection prefers the original docket and then the latest edited record. Unnamed or undated records are excluded. ECFS is separate from Regulations.gov and requires an api.data.gov key. Titles are not complete topic descriptions; open dockets may have placeholder close dates. Dates after 2098 appear as NULL.
 
 **Coverage.** True range: every proceeding ECFS dates, created from 1991 on, re-read whole each run so later closings and status changes are current. A proceeding with no created date is left out, because the API's date-range queries cannot reach it. *(measured 2026-09-28)*
 
@@ -27,7 +27,7 @@ Dockets opened by the Federal Communications Commission, which runs its own syst
 | `rulemaking_or_docket` | `VARCHAR` | ECFS `flag_rulemaking_or_docket`: `R` for rulemakings (RM- numbers), `D` for dockets. |
 | `filing_status` | `VARCHAR` | ECFS filing-window status for the proceeding (e.g. `OPENALL`): how filings are accepted, not whether the proceeding is open. Many closed proceedings still read `OPENALL`; see date_closed for the record-level closure convention. |
 | `date_created` | `VARCHAR` | Timestamp the proceeding was created in ECFS (ISO 8601 string). Sort key. |
-| `date_closed` | `VARCHAR` | ECFS-recorded closure timestamp. NULL or a future date can be used only as a record-level open convention; placeholders include 2099-12-31T23:59:59.999Z and 2100-01-31T05:00:00.000Z. Neither this convention nor a recorded closure establishes current legal effect, filing acceptance or an active comment period. Check filing_status and the specific notice's comment/reply instructions separately. |
+| `date_closed` | `VARCHAR` | ECFS closure timestamp. Years after 2098, including the open-case placeholder 2099-12-31, appear as NULL. Check filing_status and the notice for filing instructions. |
 | `filed_by` | `VARCHAR` | ECFS account that created the proceeding. An internal FCC username; occasionally useful for spotting bureau conventions. |
 | `date_nprm` | `VARCHAR` | ECFS `date_nprm`: date of the proceeding's Notice of Proposed Rulemaking as ECFS records it, an ISO 8601 string with the publisher's UTC offset as written (96-82: `1996-04-01T00:00:00.000-05:00`). NULL when ECFS records none; 6,023 of 21,705 dockets carry one (retained walk 2026-10-08). |
 | `date_reporting_and_order` | `VARCHAR` | ECFS `date_reporting_and_order`: date of the Report and Order as ECFS records it, an ISO 8601 string with the publisher's UTC offset as written (96-82: `1996-10-18T00:00:00.000-04:00`). NULL when ECFS records none; 5,290 of 21,705 dockets carry one (retained walk 2026-10-08). |

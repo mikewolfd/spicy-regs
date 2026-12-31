@@ -8,7 +8,7 @@ More about each Regulations.gov document: its abstract, exact type, authors, top
 
 **One row.** One document posted to a docket.
 
-**Technical notes.** One row per Regulations.gov document, keyed by `document_id`, with the attributes the thin `documents` table does not carry: abstract, `subtype` (e.g. NPRM, Extension of Comment Period, Interim Final Rule, Withdrawal), authors, topics, dates, page count, comment-window flags, the submitter's stated contact details (decision 66) and the agency's display properties. Typed where the value is (decision 67): flags BOOLEAN, `page_count` INTEGER, dates TIMESTAMPTZ, authors and topics string lists. Projected from each record's API attributes by SpicyDocs' contract.
+**Technical notes.** One row per Regulations.gov document, keyed by `document_id`, with the attributes the thin `documents` table does not carry: abstract, `subtype` (e.g. NPRM, Extension of Comment Period, Interim Final Rule, Withdrawal), authors, topics, dates, page count, comment-window flags and agency display properties. The public table omits street addresses and fax numbers. It keeps city, state or region, country and ZIP. Comment text omits HTML and masks personal email addresses. Dates outside 1900–2098 appear as NULL. Typed where the value is (decision 67): flags BOOLEAN, `page_count` INTEGER, dates TIMESTAMPTZ, authors and topics string lists. Projected from each record's API attributes by SpicyDocs' contract.
 
 **Coverage.** True range. Every document record in the Mirrulations mirror, read whole by `run-attributes-sweep` and kept current by the daily regulations ETL. DocSpec's API capture of 2026-09-02 is the input baseline (receipt `regulations-attributes-20260926/`); the published count is the live pin. *(measured 2026-09-27)*
 
@@ -20,22 +20,19 @@ More about each Regulations.gov document: its abstract, exact type, authors, top
 | Column | Type | Description |
 | --- | --- | --- |
 | `document_id` | `VARCHAR` | The document's id; its API record is https://api.regulations.gov/v4/documents/{document_id}. |
-| `address1` | `VARCHAR` | The submitter's street address, first line, as stated. |
-| `address2` | `VARCHAR` | The submitter's street address, second line, as stated. |
 | `allow_late_comments` | `BOOLEAN` | Whether the agency accepts comments after the period closes, as the publisher stated it on the record's latest version; the comment window's state comes from its dates. |
 | `author_date` | `TIMESTAMP WITH TIME ZONE` | When the document was written (labelled “Author/ Document Date”), a UTC instant. |
 | `authors` | `VARCHAR[]` | The document's authors, people or organizations, in the publisher's order; almost all on Supporting & Related Material. Stored as native nested values; list order, repeated values, null and empty collections remain distinct. |
 | `category` | `VARCHAR` | The submitter's sector category the agency assigns. |
 | `cfr_part` | `VARCHAR` | The CFR parts the document affects, free text as stated. |
 | `city` | `VARCHAR` | The submitter's city. |
-| `comment` | `VARCHAR` | The record's comment text as stated, markup included. |
+| `comment` | `VARCHAR` | Visible comment text with HTML removed and personal email addresses masked. Government email addresses remain visible. |
 | `country` | `VARCHAR` | The submitter's country. |
 | `display_properties` | `STRUCT("name" VARCHAR, "label" VARCHAR, tooltip VARCHAR)[]` | The agency's labels for this record's fields: a Native list of {label, name, tooltip}, name being the attribute it labels; json_column spelling. Stored as native nested values; list order, repeated values, null and empty collections remain distinct. |
 | `doc_abstract` | `VARCHAR` | The document's abstract or summary. |
 | `effective_date` | `TIMESTAMP WITH TIME ZONE` | When the action takes effect, a UTC instant. |
 | `exhibit_location` | `VARCHAR` | Where a physical exhibit is held. |
 | `exhibit_type` | `VARCHAR` | The exhibit's type. |
-| `fax` | `VARCHAR` | The submitter's fax number. |
 | `field1` | `VARCHAR` | An agency-defined field; its meaning is the record's display_properties label (“Answer Date”, “XRIN”, “RTID”, …). |
 | `field2` | `VARCHAR` | An agency-defined field; its meaning is the record's display_properties label (labelled “File Date”). |
 | `first_name` | `VARCHAR` | The submitter's given name. |

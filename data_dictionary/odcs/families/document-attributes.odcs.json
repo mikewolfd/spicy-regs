@@ -67,32 +67,6 @@
           "description": "The document's id; its API record is https://api.regulations.gov/v4/documents/{document_id}."
         },
         {
-          "name": "address1",
-          "logicalType": "string",
-          "physicalType": "Utf8",
-          "customProperties": [
-            {
-              "vendor": "spicy-regs",
-              "property": "duckdbType",
-              "value": "VARCHAR"
-            }
-          ],
-          "description": "The submitter's street address, first line, as stated."
-        },
-        {
-          "name": "address2",
-          "logicalType": "string",
-          "physicalType": "Utf8",
-          "customProperties": [
-            {
-              "vendor": "spicy-regs",
-              "property": "duckdbType",
-              "value": "VARCHAR"
-            }
-          ],
-          "description": "The submitter's street address, second line, as stated."
-        },
-        {
           "name": "allow_late_comments",
           "logicalType": "boolean",
           "physicalType": "Boolean",
@@ -188,7 +162,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The record's comment text as stated, markup included."
+          "description": "Visible comment text with HTML removed and personal email addresses masked. Government email addresses remain visible."
         },
         {
           "name": "country",
@@ -290,19 +264,6 @@
             }
           ],
           "description": "The exhibit's type."
-        },
-        {
-          "name": "fax",
-          "logicalType": "string",
-          "physicalType": "Utf8",
-          "customProperties": [
-            {
-              "vendor": "spicy-regs",
-              "property": "duckdbType",
-              "value": "VARCHAR"
-            }
-          ],
-          "description": "The submitter's fax number."
         },
         {
           "name": "field1",
@@ -802,7 +763,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "ddae08ffef7fcd4f7ca9e32ca5ed94c3a1ea8eadf03a4fd7e9eba24ed0ca5824"
+          "value": "1df47a3bf448a3f8d951ff939222f5daf0f3f94793fde4918e6f385be20b593f"
         },
         {
           "vendor": "spicy-regs",
@@ -812,7 +773,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "One row per Regulations.gov document, keyed by `document_id`, with the attributes the thin `documents` table does not carry: abstract, `subtype` (e.g. NPRM, Extension of Comment Period, Interim Final Rule, Withdrawal), authors, topics, dates, page count, comment-window flags, the submitter's stated contact details (decision 66) and the agency's display properties. Typed where the value is (decision 67): flags BOOLEAN, `page_count` INTEGER, dates TIMESTAMPTZ, authors and topics string lists. Projected from each record's API attributes by SpicyDocs' contract."
+          "value": "One row per Regulations.gov document, keyed by `document_id`, with the attributes the thin `documents` table does not carry: abstract, `subtype` (e.g. NPRM, Extension of Comment Period, Interim Final Rule, Withdrawal), authors, topics, dates, page count, comment-window flags and agency display properties. The public table omits street addresses and fax numbers. It keeps city, state or region, country and ZIP. Comment text omits HTML and masks personal email addresses. Dates outside 1900–2098 appear as NULL. Typed where the value is (decision 67): flags BOOLEAN, `page_count` INTEGER, dates TIMESTAMPTZ, authors and topics string lists. Projected from each record's API attributes by SpicyDocs' contract."
         },
         {
           "vendor": "ddk",
@@ -853,12 +814,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "7b215ac99ca855d1e8fae0da0c9a3ace31267572c5b6a9b21fde155fbf42621e"
+      "value": "114c8290fa631de1929ff3083ecc82803600703f8494ec47b00aafb545783edb"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "da9ace332b37e7b265f3d1c07b8e79652b33124aa7db9708e604c67259c8156f"
+      "value": "37c206e1551113f76a66833d1439cfbadfdf973177dd2370feea1e3a7e036ccd"
     }
   ]
 }

@@ -657,16 +657,11 @@ def list_value(name: str, source: Any) -> list | None:
     return None if values is None else [_text(v) for v in values]
 
 
-#: FCC ECFS encodes "open / no close date" as ``2099-12-31*`` in ``date_closed``.
-#: Raw JSON / retained HTTP captures keep the sentinel verbatim; structured subject
-#: fields normalize it to NULL.
-FCC_OPEN_DATE_SENTINEL_PREFIX = "2099-12-31"
+def _fcc_date(value: Any) -> Any:
+    """ECFS uses 2099-12-31 for open cases. Keep the literal in the retained response."""
+    from spicy_regs.transforms.regulations_quality import public_date
 
-
-def _normalize_fcc_date_closed(value: Any) -> Any:
-    if isinstance(value, str) and value.strip().startswith(FCC_OPEN_DATE_SENTINEL_PREFIX):
-        return None
-    return value
+    return public_date(value, minimum=0)
 
 
 def _fcc_arrays(row: Mapping[str, Any]) -> dict[str, Any]:
@@ -688,7 +683,7 @@ def _fcc_arrays(row: Mapping[str, Any]) -> dict[str, Any]:
         if field == "proceedings" and parsed is not None:
             for item in parsed:
                 if item is not None:
-                    item["date_closed"] = _normalize_fcc_date_closed(item.get("date_closed"))
+                    item["date_closed"] = _fcc_date(item.get("date_closed"))
         result[field] = parsed
     return result
 
@@ -797,8 +792,8 @@ def map_subject(dataset: str, row: Mapping[str, Any], *, generation_id: str | No
             value = _text(value)
             if value is not None and name in STRIPPED_TEXT.get(dataset, ()):
                 value = value.strip(EDGE_WHITESPACE) or None
-            if dataset == "fcc_proceedings" and name == "date_closed":
-                value = _normalize_fcc_date_closed(value)
+            if dataset == "fcc_proceedings" and name.startswith("date_"):
+                value = _fcc_date(value)
             if dataset == "lobbying_activity_lobbyists" and name == "covered_position":
                 value = _normalize_covered_position(value)
         subject[name] = value

@@ -31,7 +31,8 @@ def build(con, root, resources):
         partitions = sort_comment_agencies(staging, root, resources=resources)
     flat = assemble_comments(con, partitions, root, con.sql("SELECT * FROM source").columns, resources=resources)
     from spicy_regs.transforms.build_docket_daily_comment_volume import build_comment_counts
-    index, daily = build_comment_counts(con, "SELECT * FROM source", root)
+    con.from_parquet(str(flat)).create_view("comments_export")
+    index, daily = build_comment_counts(con, "SELECT * FROM comments_export", root)
     return {"comments": flat, "partitions": partitions, "index": index, "daily": daily}
 
 
@@ -187,6 +188,15 @@ def test_old_generation_rebuilds_once_without_changing_the_fixed_mirror_inventor
     del state["index"]["families"]["comments"]["tables"][daily]
     assert mirror.publish_comments_mirror(root)
     assert daily in state["index"]["families"]["comments"]["tables"]
+    assert not mirror.publish_comments_mirror(root)
+    assert state["builds"] == 2
+
+
+def test_pre_scrub_comments_rebuild_once_even_with_the_same_catalog_snapshot(publication):
+    state, root = publication
+    assert mirror.publish_comments_mirror(root)
+    del state["receipt"]["public_comments_version"]
+    assert mirror.publish_comments_mirror(root)
     assert not mirror.publish_comments_mirror(root)
     assert state["builds"] == 2
 
@@ -783,3 +793,22 @@ def test_declared_schema_drift_refuses_noop(publication, monkeypatch):
     with pytest.raises(ValueError, match=r"Native catalog schema differs from declared policy: missing \['subtype'\]"):
         mirror.publish_comments_mirror(root)
     assert state["builds"] == 1
+
+
+def test_historical_catalog_rows_are_scrubbed_before_partition_and_flat_export(tmp_path):
+    source = pa.table({"comment_id": ["one"], "agency_code": ["EPA"], "docket_id": ["EPA-1"],
+                       "posted_date": ["0000-12-30"], "receive_date": ["3019-03-12"], "modify_date": ["2098-01-01"],
+                       "first_name": ["sample+tag@example.invalid"], "last_name": ["Name sample@example.invalid"],
+                       "organization": ["Neighborhood group (sample@example.invalid)"]})
+    with duckdb.connect() as con:
+        con.register("source", source)
+        result = build(con, tmp_path, ExportResources("128MB", 1))
+    for path in (result["comments"], result["partitions"] / "agency_code=EPA/part-0.parquet"):
+        row, = pq.ParquetFile(path).read().to_pylist()
+        assert row["posted_date"] is row["receive_date"] is None
+        assert row["modify_date"] == "2098-01-01"
+        assert row["first_name"] == "[redacted]" and row["last_name"] == "Name [redacted]"
+        assert row["organization"] == "Neighborhood group ([redacted])"
+    assert pq.read_table(result["index"])["year"].to_pylist() == [None]
+    assert pq.read_table(result["daily"]).num_rows == 0
+    assert source["posted_date"].to_pylist() == ["0000-12-30"]

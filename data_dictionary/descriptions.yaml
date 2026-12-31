@@ -281,6 +281,8 @@ tables:
       stated bound. See the data-quality note.
     measured_on: "2026-10-03"
     data_quality: >-
+      The public export masks email addresses in names and organizations.
+      Posting, receipt and modification dates outside 1900–2098 appear as NULL.
       Rows with a `posted_date` before 1990 carry the same publisher defect as
       `documents` (`WHERE posted_date < '1990'` counts them); filter on the
       date when recency matters. A comment on a posting Regulations.gov removed
@@ -406,15 +408,14 @@ tables:
       posting activity. An agency may post comments in batches after receipt.
       One posted record can represent many submissions.
     data_quality: >-
-      The monthly `comments_index` keeps missing docket and date groups and
-      out-of-range dates, including the year-zero sentinel. The daily table
-      omits those rows. An explicit time offset can shift a posting into a
+      The monthly `comments_index` includes missing docket and date groups.
+      The daily table requires a docket and a UTC date from 1990 through 2098. An explicit time offset can shift a posting into a
       different UTC month from the month as written in the index. Both
       summaries count retained comments on removed postings.
     columns:
       docket_id: "Source docket identifier with surrounding double quotes removed."
       agency_code: "Agency code on the counted records. If codes differ on a docket and day, the first in lexical order represents the group."
-      day: "UTC calendar day of `comments.posted_date`, from 1900 through 9999. Dates without an offset keep their stated day."
+      day: "UTC calendar day of `comments.posted_date`, from 1990 through 2098. Dates without an offset keep their stated day."
       comment_count: "Posted records for that docket and day, counting each row once regardless of `duplicate_comments`."
 
   feed_summary:
@@ -773,7 +774,7 @@ tables:
       agency_code: "Short code of the agency that owns the RIN."
       agency_name: "Full name of the agency that owns the RIN."
       title: "Title of the planned rulemaking."
-      abstract: "Agency-written abstract describing the planned action. Often null."
+      abstract: "Visible text of the agency’s abstract, with HTML tags removed and character references decoded. Often NULL."
       rin_status: "Status of the RIN in this edition (e.g. `Active`, `Completed`, `Long-Term`)."
       rule_stage: "Stage of the rulemaking in this edition (e.g. `Prerule`, `Proposed Rule`, `Final Rule`)."
       priority_category: "OIRA priority classification (e.g. `Economically Significant`, `Other Significant`, `Substantive, Nonsignificant`)."
@@ -818,7 +819,8 @@ tables:
       Use `review_key` to find one row in this release. It can change when
       OIRA updates a review or moves it to a different file. Use `rin` when
       available to join to `unified_agenda`, `federal_register`, and `oira_meetings`.
-      Several reviews can share a RIN. Each row's `source_sha256` identifies
+      Identical rows from the same XML file appear once. Distinct reviews
+      can share a RIN, stage and receipt date. Each row's `source_sha256` identifies
       the original XML in the shared raw archive.
     columns:
       rin: "Regulation Identifier Number of the rule reviewed. Join key to `unified_agenda`, `federal_register`, and `oira_meetings`."
@@ -829,17 +831,17 @@ tables:
       review_status: "`Concluded` for a completed review or `Under Review` for one still pending at OIRA on the build date."
       received_date: "Date OIRA received the rule for review (ISO `YYYY-MM-DD`)."
       concluded_date: "Date OIRA concluded review (ISO `YYYY-MM-DD`). Null while `Under Review`."
-      review_days: "Calendar days from `received_date` to `concluded_date`. Null while `Under Review`."
+      review_days: "Calendar days from `received_date` to `concluded_date`. NULL for pending reviews, missing dates or a conclusion before receipt. Both source dates remain available for completed reviews."
       review_outcome: "OIRA's literal decision string as published (e.g. `Consistent with Change`, `Consistent without Change`, `Withdrawn`, or historical pre-2000 phrasing such as `Consistent w/no change`). Null while `Under Review`."
       economically_significant: "`Yes`/`No`: whether designated economically significant under EO 12866 section 3(f)(1)."
       major: "`Yes`/`No`: whether designated a major rule under the Congressional Review Act. Null when omitted or whitespace-only."
-      legal_deadline: "Whether the rule faced a deadline (`None`, `Statutory`, or `Judicial`)."
+      legal_deadline: "Deadline type, such as `Statutory` or `Judicial`. A source value of `None` appears as NULL."
       review_extended: "`Yes` when OIRA extended its review period; rarely populated."
       published_date: "Date the rule appeared in the Federal Register after review (ISO `YYYY-MM-DD`), when recorded by reginfo.gov."
       flags_json: "JSON object of additional review flag tags keyed by lower-cased XML tag name (e.g. `expedited_review`, `tcja`, `unfunded_mandates`, `federalism_implications`, `regulatory_flexibility_analysis`, `small_entities_affected`, `homeland_security`, `international_impacts`, `health_care_act`, `dodd_frank_act`, `pandemic_response`). Null when the source file carries none."
       source_file: "RegInfo.gov XML export file name that supplied the row (e.g. `EO_RULE_COMPLETED_2025.xml`, `EO_RULE_COMPLETED_YTD.xml`, `EO_RULES_UNDER_REVIEW.xml`)."
       source_sha256: "SHA-256 digest (`sha256:<hex>`) of the retained RegInfo.gov XML export that supplied the row."
-      review_key: "Unique row key within this release. SpicyRegs prefixes the first 24 hexadecimal digits of the row's SHA-256 digest with `rev:`. The digest includes `source_file` and excludes `source_sha256`. Repeated copies get suffixes starting at `-2`."
+      review_key: "Unique row key within this release. SpicyRegs prefixes the first 24 hexadecimal digits of the row's SHA-256 digest with `rev:`. The digest includes `source_file` and excludes `source_sha256`. Distinct records with the same digest get suffixes starting at `-2`."
   oira_meetings:
     label: "White House meetings about rules under review"
     subject: rulemaking
@@ -1083,6 +1085,8 @@ tables:
     grain: >-
       One comment period, with any extensions matched to it.
     data_quality: >-
+      Dates outside 1900–2098 appear as NULL. The evidence for each
+      accepted window keeps its original dates.
       For date-range discovery, test all three date columns (`close_date`,
       `register_close_date` and `regulations_gov_close_date`). They can concern
       different purposes, including comments, replies, objections, hearings or
@@ -1356,6 +1360,10 @@ tables:
       (RIN) and `cfr_references` are the join keys to the Unified Agenda and
       the CFR.
     data_quality: >-
+      The public text omits Unicode replacement characters. Dates after
+      2098 appear as NULL in optional date fields. The publication date
+      identifies a record, so an invalid publication date stops the build.
+      Retained API pages preserve the source values.
       Document numbers are not globally unique: `00-111` names different
       records on 2000-01-14 and 2000-01-18. Current merging preserves both dates
       and replaces only the same dated record on a later successful fetch.
@@ -4256,7 +4264,7 @@ tables:
       documents for a name, selection prefers the original docket and then the latest edited
       record. Unnamed or undated records are excluded. ECFS is separate from Regulations.gov
       and requires an api.data.gov key. Titles are not complete topic descriptions; open
-      dockets may have placeholder close dates.
+      dockets may have placeholder close dates. Dates after 2098 appear as NULL.
     columns:
       name: "Proceeding (docket) number, e.g. `17-108` or `23-320`. Primary key / dedup key, and the join key to the `name` of each entry in `fcc_filings.proceedings`."
       id_proceeding: "ECFS numeric identifier, reused across some docket names in retained data (301759 appears with both 17-108 and 87-432). Native filing-to-proceeding joins require name AND id_proceeding; the numeric ID alone is not globally unique. The table's primary key remains name."
@@ -4266,7 +4274,7 @@ tables:
       rulemaking_or_docket: "ECFS `flag_rulemaking_or_docket`: `R` for rulemakings (RM- numbers), `D` for dockets."
       filing_status: "ECFS filing-window status for the proceeding (e.g. `OPENALL`): how filings are accepted, not whether the proceeding is open. Many closed proceedings still read `OPENALL`; see date_closed for the record-level closure convention."
       date_created: "Timestamp the proceeding was created in ECFS (ISO 8601 string). Sort key."
-      date_closed: "ECFS-recorded closure timestamp. NULL or a future date can be used only as a record-level open convention; placeholders include 2099-12-31T23:59:59.999Z and 2100-01-31T05:00:00.000Z. Neither this convention nor a recorded closure establishes current legal effect, filing acceptance or an active comment period. Check filing_status and the specific notice's comment/reply instructions separately."
+      date_closed: "ECFS closure timestamp. Years after 2098, including the open-case placeholder 2099-12-31, appear as NULL. Check filing_status and the notice for filing instructions."
       filed_by: "ECFS account that created the proceeding. An internal FCC username; occasionally useful for spotting bureau conventions."
       date_nprm: "ECFS `date_nprm`: date of the proceeding's Notice of Proposed Rulemaking as ECFS records it, an ISO 8601 string with the publisher's UTC offset as written (96-82: `1996-04-01T00:00:00.000-05:00`). NULL when ECFS records none; 6,023 of 21,705 dockets carry one (retained walk 2026-10-08)."
       date_reporting_and_order: "ECFS `date_reporting_and_order`: date of the Report and Order as ECFS records it, an ISO 8601 string with the publisher's UTC offset as written (96-82: `1996-10-18T00:00:00.000-04:00`). NULL when ECFS records none; 5,290 of 21,705 dockets carry one (retained walk 2026-10-08)."
@@ -4294,7 +4302,7 @@ tables:
       keyed by `id_submission`. The public API requires an api.data.gov key. Incremental
       received-date windows reconcile unique filing IDs with FCC's total response header; crowded
       selections use reconciled submission-timestamp partitions. A first run
-      defaults to the trailing 30 days; earlier history requires an explicit date or
+      defaults to the trailing 180 days. Earlier history requires an explicit date or
       proceeding scope.
     columns:
       id_submission: >-
@@ -4314,7 +4322,7 @@ tables:
       authors_json: "JSON array of author names on the filing, when distinct from the filers. Often empty."
       lawfirms_json: "JSON array of law-firm names on the filing. Often empty."
       bureaus_json: "JSON array of FCC bureau names the filing was routed to. Often empty."
-      text_data: "The filing's inline text — for express comments this is the full comment text. Null for document-only filings."
+      text_data: "Inline filing text. For express comments only, the export masks recognized personal emails, US phone numbers and street addresses. Government emails and FCC headquarters addresses remain visible. NULL for document-only filings."
       total_page_count: "Total page count across the filing's attached documents, as a numeric string."
       documents_json: "JSON array of attached documents as `{filename, src}` objects, where `src` is the fcc.gov download URL."
       filing_url: "Canonical fcc.gov URL for the filing (`https://www.fcc.gov/ecfs/filing/<id_submission>`)."
@@ -4433,8 +4441,11 @@ tables:
       One row per Regulations.gov document, keyed by `document_id`, with the
       attributes the thin `documents` table does not carry: abstract, `subtype`
       (e.g. NPRM, Extension of Comment Period, Interim Final Rule, Withdrawal),
-      authors, topics, dates, page count, comment-window flags, the submitter's
-      stated contact details (decision 66) and the agency's display properties.
+      authors, topics, dates, page count, comment-window flags and agency
+      display properties. The public table omits street addresses and fax
+      numbers. It keeps city, state or region, country and ZIP. Comment text
+      omits HTML and masks personal email addresses. Dates outside 1900–2098
+      appear as NULL.
       Typed where the value is (decision 67): flags BOOLEAN, `page_count` INTEGER,
       dates TIMESTAMPTZ, authors and topics string lists. Projected from each
       record's API attributes by SpicyDocs' contract.
@@ -4473,18 +4484,16 @@ tables:
       passes. Fields absent from a source object remain NULL.
     measured_on: "2026-09-30"
     summary: >-
-      More about each public comment: the commenter's stated address or
-      representative, tracking numbers, page counts and whether the
-      comment was withdrawn. Email, phone and fax fields are left out.
+      Each comment’s reported location, representative, tracking number,
+      page count and withdrawal status.
     grain: >-
       One comment posted on Regulations.gov.
     technical_notes: >-
       Additional source attributes for each Regulations.gov comment, linked by `comment_id`:
-      address, representative, government body, tracking and legacy identifiers,
+      city, state or region, country, ZIP, representative, government body, tracking and legacy identifiers,
       page/postmark details, withdrawal/restriction state and content-file renditions.
-      Direct email, phone and fax attributes are deliberately excluded. Text entered into
-      other published fields remains as stated. Fields absent from the retained source stay
-      NULL; native and legacy representations use their declared types.
+      The public table omits street addresses, representative locations,
+      direct email, phone and fax fields. Dates outside 1900–2098 appear as NULL.
     columns_from: spicy_docs
   bill_actions:
     label: "Steps taken on bills"

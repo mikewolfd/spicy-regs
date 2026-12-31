@@ -60,6 +60,9 @@ BASELINE_RECEIPTS = (
 #: has published until its removal is reviewed; this list is that review. Removing or renaming a declared join
 #: without an entry fails the changed-joins check, which would otherwise surface only as a stalled refresh.
 REMOVED_JOINS = {
+    "rule_targets.cfr_title+cfr_part -> cfr_sections.title+part":
+        "A part citation does not identify a section. This many-to-many match produced 56,400,498 edges, "
+        "including 10,214,484 for 40 CFR Part 52 alone. Use refspec:cfr-parts for part lookups.",
     "usaspending_transactions.award_key -> usaspending_awards.award_key":
         "An award can recur across fiscal years. Match the archive digest and the award key together.",
     "state_program_approvals.document_number+publication_date -> "
@@ -693,27 +696,8 @@ JOINS: tuple[Join, ...] = (
     _join("proceedings", "rin", "unified_agenda", "rin", 30_536, 3_833, "scope", _unlisted_rins(802, 3_030, 1)),
     _join("regulatory_agenda_items", "rin", "unified_agenda", "rin", 52_092, 5_845, "scope",
           _unlisted_rins(2_410, 3_434, 1, " (an item exists for every RIN any source states)")),
-    # Declared, not measured into join_measurements.json: its overlay reads a measured join as complete with one
-    # parent per key, and this one is a scope join over many section rows per part. The baseline counts the 13
-    # Title 41 chapter keys missing although they still resolve on 2026-10-03, so the compound-part fix in
-    # build_cfr_sections, released with this declaration, does not drop the join below its floor.
-    _join("rule_targets", ("cfr_title", "cfr_part"), "cfr_sections", ("title", "part"), 6_146, 812, "scope",
-          "rule_targets holds part-level keys, so the join is on title and part, which a part held only as section "
-          "rows also has; the printed cfr_ref missed 12 such parts (50 CFR 622 among them). cfr_sections holds "
-          "the 2025 edition of every title and the 2026 edition of titles 5, 7, 9-12 and 14-16 only, so a part can "
-          "be missing either way: 679 of the 799 missing keys were last cited before 2025, which fits a part removed "
-          "or redesignated since; a key first cited later can name a part created after the held edition (41 CFR "
-          "105-9 and 105-10 are new in 2026) or one a proposed rule would create, which no edition holds (2 CFR "
-          "6100, 10 CFR 57, 21 CFR 1108 and 43 CFR 1700 are in no eCFR version of 2025-01-01 or 2026-09-30). "
-          "Title 41 matches at chapter level only: the Federal Register cuts a compound part at the hyphen (41 CFR "
-          "60-1.4 is part 60), so 13 of its 14 Title 41 keys (chapters 50, 51, 60, 61, 101, 102, 105, 128, 201 and "
-          "300-303) name chapters, which no cfr_sections part matches once its Title 41 structural rows carry their "
-          "compound parts; they are counted missing (the 14th, 41-74, names no Title 41 chapter and is among the "
-          "799). A Register reference that names a chapter and no part (FR 2026-00929, chapters 300-304) yields "
-          "no edge. Measured 2026-10-03 on rule_targets snapshot_448e6d9a… and cfr_sections eab08a3f…: 6,146 "
-          "keys, 799 missing, plus those 13; the same counts on snapshot_55d396ee…. Receipts "
-          "mcp-chaos-2026-10-02/round4/joins-measured-2026-10-03.json and "
-          "mcp-chaos-2026-10-02/round5/scout-A/m1b_rt_missing.out."),
+    # A rule target names a part. Resolve each (title, part) to one refspec:cfr-parts
+    # record (1:1 for a distinct part key), never to every section of that part.
     # FEC.
     _join("org_committee_links", "committee_id", "fec_committees", "committee_id", 6_693, 0,
           reason="The committee's status is here, not copied into the links: filing_frequency T or A means "
