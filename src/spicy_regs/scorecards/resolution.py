@@ -18,12 +18,13 @@ from spicy_docs.sources.congress.votes import vote_day
 
 from spicy_regs.congress_revisions import needs_current_selection, select_current_rows
 from spicy_regs.scorecards.text_normalize import (
+    GENERATIONAL_SUFFIXES,
     fold_text,
     given_name_equivalents,
     is_suffix_only,
     middle_tokens_compatible,
     parse_citation_text,
-    parse_name_parts,
+    parse_name_tokens,
     parse_period_window,
     suffixes_compatible,
 )
@@ -489,12 +490,19 @@ class _Members:
         nickname: str,
         official_full: str,
     ) -> None:
-        parsed_last = fold_text(last)
+        last_tokens = fold_text(last).split()
+        norm_suffix: str | None = None
+        if suffix:
+            suffix_parts = fold_text(suffix).split()
+            norm_suffix = next((tok for tok in suffix_parts if tok in GENERATIONAL_SUFFIXES), None)
+        while len(last_tokens) > 1 and last_tokens[-1] in GENERATIONAL_SUFFIXES:
+            tok = last_tokens.pop()
+            if norm_suffix is None:
+                norm_suffix = tok
+        parsed_last = " ".join(last_tokens)
         first_tokens = fold_text(first).split()
         middle_tokens = tuple(fold_text(middle).split())
         if first_tokens and parsed_last:
-            suffix_parts = fold_text(suffix).split()
-            norm_suffix = next((tok for tok in suffix_parts if tok in {"jr", "sr", "ii", "iii", "iv", "v", "vi"}), None)
             combined_middle = tuple(first_tokens[1:]) + middle_tokens
             self.surname_entries[parsed_last].append(
                 (bioguide, alias_index, first_tokens[0], combined_middle, norm_suffix, None, False)
@@ -504,42 +512,55 @@ class _Members:
                 self.surname_entries[parsed_last].append(
                     (bioguide, alias_index, nick_tokens[0], combined_middle, norm_suffix, None, True)
                 )
-        if official_full and (parsed := parse_name_parts(official_full)):
-            of_first, of_mid, of_last, of_suffix = parsed
-            self.surname_entries[of_last].append(
-                (bioguide, alias_index, of_first, of_mid, of_suffix, None, False)
-            )
+        if official_full and (parsed := parse_name_tokens(official_full)):
+            of_tokens, _, of_suffix = parsed
+            effective_suffix = norm_suffix if norm_suffix is not None else of_suffix
+            if last_tokens and len(of_tokens) > len(last_tokens) and of_tokens[-len(last_tokens) :] == last_tokens:
+                of_first = of_tokens[0]
+                of_mid = tuple(of_tokens[1 : -len(last_tokens)])
+                self.surname_entries[parsed_last].append(
+                    (bioguide, alias_index, of_first, of_mid, effective_suffix, None, False)
+                )
 
     def _fallback_name_candidates(
         self, source_name: str | None
     ) -> list[tuple[str, dict[str, list[tuple[int | None, str | None]]]]]:
-        """Classify accent-folded, explicit-nickname, and civic-nickname candidate tiers."""
-        parsed = parse_name_parts(source_name)
+        """Classify accent-folded and nickname candidate tiers without splitting compound surnames."""
+        parsed = parse_name_tokens(source_name)
         if parsed is None:
             return []
-        src_first, src_mid, src_last, src_suffix = parsed
+        tokens, unbreakable, src_suffix = parsed
+        src_first = tokens[0]
+        # Require a multi-character given name so initials like "J. Forbes" never guess one member.
+        if len(src_first) < 2:
+            return []
         equivs = given_name_equivalents(src_first)
-        tiers: dict[str, dict[str, list[tuple[int | None, str | None]]]] = {
-            "unique_folded_name_historical_term": defaultdict(list),
-            "unique_nickname_historical_term": defaultdict(list),
-        }
-        explicit_nick: dict[str, list[tuple[int | None, str | None]]] = defaultdict(list)
-        for bioguide, alias_index, cand_first, cand_mid, cand_suffix, _, is_explicit_nick in self.surname_entries.get(
-            src_last, ()
-        ):
-            if not suffixes_compatible(src_suffix, cand_suffix):
+        folded_exact: dict[str, list[tuple[int | None, str | None]]] = defaultdict(list)
+        nicknames: dict[str, list[tuple[int | None, str | None]]] = defaultdict(list)
+        # Try longest compound surname first (smallest split index k) and stop once any known
+        # compound surname exists so particles never leak into optional middle tokens.
+        for split in range(1, len(tokens)):
+            if split in unbreakable:
                 continue
-            if not middle_tokens_compatible(src_mid, cand_mid):
+            cand_last = " ".join(tokens[split:])
+            entries = self.surname_entries.get(cand_last)
+            if not entries:
                 continue
-            if cand_first == src_first:
-                target = explicit_nick if is_explicit_nick else tiers["unique_folded_name_historical_term"]
-                target[bioguide].append((alias_index, cand_suffix))
-            elif not is_explicit_nick and cand_first in equivs:
-                tiers["unique_nickname_historical_term"][bioguide].append((alias_index, cand_suffix))
+            src_mid = tuple(tokens[1:split])
+            for bioguide, alias_index, cand_first, cand_mid, cand_suffix, _, is_explicit_nick in entries:
+                if not suffixes_compatible(src_suffix, cand_suffix):
+                    continue
+                if not middle_tokens_compatible(src_mid, cand_mid):
+                    continue
+                if cand_first == src_first:
+                    target = nicknames if is_explicit_nick else folded_exact
+                    target[bioguide].append((alias_index, cand_suffix))
+                elif not is_explicit_nick and cand_first in equivs:
+                    nicknames[bioguide].append((alias_index, cand_suffix))
+            break
         return [
-            ("unique_folded_name_historical_term", tiers["unique_folded_name_historical_term"]),
-            ("unique_nickname_historical_term", explicit_nick),
-            ("unique_nickname_historical_term", tiers["unique_nickname_historical_term"]),
+            ("unique_folded_name_historical_term", folded_exact),
+            ("unique_nickname_historical_term", nicknames),
         ]
 
     def name_compatible(self, source_name: str | None, bioguide: str) -> bool:
@@ -832,8 +853,8 @@ class _Members:
                     if eligible:
                         status, method = "ambiguous", rule
                 if status == "unresolved":
-                    src_parsed = parse_name_parts(source.get("member_name"))
-                    src_suffix = src_parsed[3] if src_parsed else None
+                    src_parsed = parse_name_tokens(source.get("member_name"))
+                    src_suffix = src_parsed[2] if src_parsed else None
                     for fb_rule, bucket in self._fallback_name_candidates(source.get("member_name")):
                         if not bucket:
                             continue

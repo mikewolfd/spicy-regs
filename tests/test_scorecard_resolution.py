@@ -1445,6 +1445,17 @@ def test_exact_publisher_period_variants_parse_without_guessing(period_text, exp
         "115th Congress, FINAL; January 3, 2019 - January 3, 2021",
         "118th-117th Congress",
         "2024-2023",
+        "1995-94",
+        "1998-97",
+        "1999-98",
+        "2023-02-30",
+        "2023-02-30/2023-03-01",
+        "1st",
+        "2nd",
+        "2d",
+        "3rd",
+        "4th",
+        "1st.",
         "2019 through part of 2023",
         "May 2007 and September 2009",
         "As of July 2014",
@@ -1631,3 +1642,137 @@ def test_inline_congress_conflict_still_fails_closed():
     row = item_link(congress_text="119", bill_citation_text="H.R. 1 (118th Congress)")[0]
     assert row["resolution_status"] == "conflict"
     assert row["bill_id"] is None
+
+
+def test_r1_compound_surnames_suffixes_initials_and_nickname_ambiguity_guards():
+    data = official(
+        [
+            person("B001001", "Michael", "Brien"),
+            person("O001001", "Michael", "O'Brien"),
+            person("S001001", "Deborah", "Schultz"),
+            person("W001001", "Debbie", "Wasserman Schultz"),
+            person("N001001", "Thomas", "Neill"),
+            person("O001002", "Thomas", "O'Neill", name_middle="P.", name_suffix="Jr."),
+            person("P000152", "Donald", "Payne"),
+            person("P000101", "Donald", "Payne", name_suffix="Sr."),
+            person("P000604", "Donald", "Payne", name_suffix="Jr."),
+            person("F001001", "J. Randy", "Forbes"),
+            person("F001002", "John", "Forbes"),
+            person("R001001", "Robert", "Smith", name_nickname="Bob"),
+            person("R001002", "Robert", "Smith"),
+            person("M001001", "John", "Davis", name_middle="A. B."),
+            person("M001002", "John", "Davis", name_middle="A. C."),
+        ],
+        [
+            term("B001001", state="IL", district="1"),
+            term("O001001", state="NY", district="2"),
+            term("S001001", state="FL", district="23"),
+            term("W001001", state="FL", district="25"),
+            term("N001001", state="MA", district="8"),
+            term("O001002", state="MA", district="8"),
+            # Father P000152 served in 112th; son P000604 served in 118th.
+            term("P000152", state="NJ", district="10", start="2011-01-05", end="2013-01-03"),
+            term("P000101", state="NJ", district="10", start="2023-01-03", end="2025-01-03"),
+            term("P000604", state="NJ", district="10", start="2023-01-03", end="2025-01-03"),
+            term("F001001", state="VA", district="4"),
+            term("F001002", state="VA", district="4"),
+            term("R001001", state="OH", district="1"),
+            term("R001002", state="PA", district="2"),
+            term("M001001", state="CA", district="3"),
+            term("M001002", state="CA", district="3"),
+        ],
+    )
+
+    def resolve_one(name, *, state=None, district=None, period="118th Congress"):
+        row = fact(
+            publisher_member_key=f"r1-{name}-{state}-{period}",
+            member_name=name,
+            state=state,
+            district=district,
+            chamber_text="House",
+            period_text=period,
+        )
+        return resolve_scorecard_links(sources([row]), data, pins())["scorecard_member_links"][0]
+
+    # P0-2: compound & apostrophe surnames never collapse to a shorter surname.
+    assert resolve_one("Mike O'Brien")["bioguide_id"] == "O001001"
+    assert resolve_one("Deborah Wasserman Schultz")["bioguide_id"] == "W001001"
+    assert resolve_one("Tom O'Neill, Jr.")["bioguide_id"] == "O001002"
+    # Even when the compound-surname member is absent from members, O'/Wasserman must NOT match shorter surnames.
+    absent_compound = official(
+        [person("B001001", "Michael", "Brien"), person("S001001", "Deborah", "Schultz"), person("N001001", "Thomas", "Neill")],
+        [term("B001001", state="IL", district="1"), term("S001001", state="FL", district="23"), term("N001001", state="MA", district="8")],
+    )
+    for bad_name in ("Mike O'Brien", "Deborah Wasserman Schultz", "Tom O'Neill"):
+        res = resolve_scorecard_links(
+            sources([fact(publisher_member_key="x", member_name=bad_name, chamber_text="House", period_text="118th Congress")]),
+            absent_compound,
+            pins(),
+        )["scorecard_member_links"][0]
+        assert res["resolution_status"] == "unresolved" and res["bioguide_id"] is None, bad_name
+
+    # P0-3: suffix before flip, dotted suffixes, and strict explicit generational suffix matching.
+    assert resolve_one("Payne, Donald Jr.", state="NJ", district="10")["bioguide_id"] == "P000604"
+    assert resolve_one("Donald Payne, Jr., M.D.", state="NJ", district="10")["bioguide_id"] == "P000604"
+    # Father-only 112th window: suffix-less P000152 must NOT match explicit "Jr.".
+    father_window = resolve_one("Donald Payne, Jr.", state="NJ", district="10", period="112th Congress")
+    assert father_window["resolution_status"] == "unresolved" and father_window["bioguide_id"] is None
+
+    # P1-6: single-letter initial given name never guesses J. Randy Forbes over John Forbes.
+    initial_row = resolve_one("J. Forbes", state="VA", district="4")
+    assert initial_row["resolution_status"] == "unresolved" and initial_row["bioguide_id"] is None
+
+    # P1-5: explicit name_nickname and civic nickname share one ambiguity-checked tier.
+    bob = resolve_one("Bob Smith")
+    assert bob["resolution_status"] == "ambiguous" and bob["bioguide_id"] is None
+    assert bob["candidate_count"] == "2"
+
+    # P2-10: compare ALL middle tokens pairwise (John A. B. Davis vs John A. C. Davis).
+    assert resolve_one("John A. B. Davis", state="CA", district="3")["bioguide_id"] == "M001001"
+    assert resolve_one("John A. C. Davis", state="CA", district="3")["bioguide_id"] == "M001002"
+    assert resolve_one("John A. D. Davis", state="CA", district="3")["resolution_status"] == "unresolved"
+
+
+@pytest.mark.parametrize(
+    ("field", "literal", "expected"),
+    [
+        ("bill_citation_text", "117th H.R. 1", ("117", "hr", "1")),
+        ("bill_citation_text", "117th Congress H.R. 1", ("117", "hr", "1")),
+        ("bill_citation_text", "117th Cong. H.R. 1", ("117", "hr", "1")),
+        ("bill_citation_text", "H.R. 1, 117th", ("117", "hr", "1")),
+        ("amendment_citation_text", "117th Congress S.Amdt. 45", ("117", "samdt", "45")),
+        ("amendment_citation_text", "117th S.Amdt. 45", ("117", "samdt", "45")),
+        ("amendment_citation_text", "S.Amdt. 45 to H.R. 1 (117th Congress)", ("117", "samdt", "45")),
+    ],
+)
+def test_r1_parse_citation_text_leading_comma_and_target_congress(field, literal, expected):
+    from spicy_regs.scorecards.text_normalize import parse_citation_text
+
+    assert parse_citation_text(literal, amendment=field.startswith("amendment")) == expected
+
+
+@pytest.mark.parametrize(
+    ("field", "literal"),
+    [
+        ("bill_citation_text", "S.Amdt. 45 to H.R. 1"),
+        ("bill_citation_text", "Motion to table S.Amdt. 45 to H.R. 1"),
+        ("bill_citation_text", "H.R. 1 (999th)"),
+        ("bill_citation_text", "H.R. 1 (0th)"),
+        ("bill_citation_text", "999th H.R. 1"),
+        ("bill_citation_text", "0-hr-0"),
+        ("bill_citation_text", "999-hr-1"),
+        ("bill_citation_text", "118-hr-0"),
+        ("bill_citation_text", "H.R. 1 - 2"),
+        ("bill_citation_text", "H.R. 1\u20132"),
+        ("bill_citation_text", "117th Congress H.R. 1 (118th Congress)"),
+        ("amendment_citation_text", "S.Amdt. 0"),
+        ("amendment_citation_text", "S.Amdt. 45\u201346"),
+        ("amendment_citation_text", "S.Amdt. 45 - 46"),
+        ("amendment_citation_text", "S.Amdt. 45 (999th)"),
+        ("amendment_citation_text", "0th Congress S.Amdt. 45"),
+    ],
+)
+def test_r1_parse_citation_text_fails_closed_on_invalid_or_cross_kind_literals(field, literal):
+    from spicy_regs.scorecards.text_normalize import parse_citation_text
+
+    assert parse_citation_text(literal, amendment=field.startswith("amendment")) is None

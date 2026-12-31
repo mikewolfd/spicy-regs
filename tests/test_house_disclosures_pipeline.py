@@ -231,6 +231,13 @@ def test_unreadable_and_open_ended_amounts_never_become_exact_values():
         "-$500",
         "foo $250,000",
         "$1,234.5",
+        "$00,001",
+        "$000,000",
+        "$9,223,372,036,854,775,808",
+        "$9,223,372,036,854,775,807.50",
+        "Over $9,999,999,999,999,999,999",
+        "Over $10,000,000,000B",
+        "$1,000 - $9,223,372,036,854,775,808",
     ):
         assert house.amount_range(bad) == (None, None, "unparsed", None), bad
 

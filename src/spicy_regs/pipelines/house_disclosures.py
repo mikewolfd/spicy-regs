@@ -91,7 +91,8 @@ def _date(raw):
 
 
 _AMOUNT_MULTIPLIERS = {"k": 1_000, "m": 1_000_000, "b": 1_000_000_000}
-_NUM_GROUPED = r"(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)"
+_MAX_INT64 = (1 << 63) - 1
+_NUM_GROUPED = r"(?:[1-9][0-9]{0,2}(?:,[0-9]{3})+|0|[1-9][0-9]*)"
 
 
 def _parse_usd_int(raw_number: str, suffix: str | None = None) -> int | None:
@@ -101,11 +102,17 @@ def _parse_usd_int(raw_number: str, suffix: str | None = None) -> int | None:
             scaled = Decimal(cleaned) * _AMOUNT_MULTIPLIERS[suffix.lower()]
         except InvalidOperation:
             return None
-        return int(scaled) if scaled == int(scaled) else None
-    if "." in cleaned:
+        if scaled != int(scaled):
+            return None
+        value = int(scaled)
+    elif "." in cleaned:
         whole, frac = cleaned.split(".", 1)
-        return int(whole) if frac == "00" else None
-    return int(cleaned)
+        if frac != "00":
+            return None
+        value = int(whole)
+    else:
+        value = int(cleaned)
+    return value if 0 <= value <= _MAX_INT64 else None
 
 
 def amount_range(raw):
@@ -130,8 +137,12 @@ def amount_range(raw):
     if match:
         whole = int(match[1].replace(",", ""))
         cents = match[2]
+        if whole > _MAX_INT64:
+            return None, None, "unparsed", None
         if cents is None or cents == "00":
             return whole, whole, "reported_exact", "USD"
+        if whole + 1 > _MAX_INT64:
+            return None, None, "unparsed", None
         # Preserve exact cents in amount_raw without truncating or fabricating a rounded integer.
         return whole, whole + 1, "reported_exact_subdollar_bounds", "USD"
     return None, None, "unparsed", None

@@ -23,15 +23,27 @@ _STRUCTURED_EXTRA_SUFFIX_RE = re.compile(
     r"(?:hamdt|samdt|suamdt|hr|s|hjres|sjres|hconres|sconres|hres|sres)\d+-\d+-|\d+-(?:hamdt|samdt|suamdt|hr|s|hjres|sjres|hconres|sconres|hres|sres)-\d+-",
     re.I,
 )
+_ANY_AMENDMENT_RE = re.compile(r"\b(?:[hs]\s*\.?\s*amdt|amdt|amendment|hamdt|samdt|suamdt)\b", re.I)
 _THOUSANDS_COMMA_RE = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
-_PAREN_CONGRESS_ORDINAL_RE = re.compile(r"\s*\(\s*(\d{1,3})(?:st|nd|rd|th|d)\s*\)", re.I)
-_TRAILING_ATTACHED_ID_RE = re.compile(r"-[A-Za-z0-9]")
-_AMENDMENT_DESIGNATOR_RE = re.compile(
-    r"\b([HS])\s*\.?\s*(?:Amdt|Amendment)\s*\.?\s*(?:No\s*\.?\s*)?(\d+)(?!\d)",
+_TRAILING_RANGE_OR_ID_RE = re.compile(r"(?:[-–—][A-Za-z0-9]|\s+[-–—]\s*\d+)")
+_LEADING_CONGRESS_RE = re.compile(
+    r"^\s*(\d+)\s*(?:st|nd|rd|th|d)?(?:\s+cong(?:\.|ress)?)?\s*(?:[,:;]\s*|\s+)(?=(?:[HS]\s*\.|House\b|Senate\b))",
     re.I,
 )
-_INLINE_CONGRESS_SUFFIX_RE = re.compile(
-    r"^\s*(?:\(\s*(\d{1,3})(?:st|nd|rd|th|d)?(?:\s+cong(?:\.|ress)?)?\s*\)|,\s*(\d{1,3})(?:st|nd|rd|th|d)\s+cong(?:\.|ress)?)",
+_LEADING_CONGRESS_EXPLICIT_RE = re.compile(
+    r"^\s*(\d+)\s*(?:st|nd|rd|th|d)\s*(?:cong(?:\.|ress)?)?\s*(?:[,:;]\s*|\s+)",
+    re.I,
+)
+_INLINE_CONGRESS_QUAL_RE = re.compile(
+    r"^\s*(?:\(\s*(\d+)\s*(?:st|nd|rd|th|d)?(?:\s+cong(?:\.|ress)?)?\s*\)|,\s*(\d+)\s*(?:st|nd|rd|th|d)(?:\s+cong(?:\.|ress)?)?\b)",
+    re.I,
+)
+_ANY_CONGRESS_QUAL_RE = re.compile(
+    r"\(\s*(\d+)\s*(?:st|nd|rd|th|d)?(?:\s+cong(?:\.|ress)?)?\s*\)|,\s*(\d+)\s*(?:st|nd|rd|th|d)(?:\s+cong(?:\.|ress)?)?\b",
+    re.I,
+)
+_AMENDMENT_DESIGNATOR_RE = re.compile(
+    r"\b([HS])\s*\.?\s*(?:Amdt|Amendment)\s*\.?\s*(?:No\s*\.?\s*)?(\d+)(?!\d)",
     re.I,
 )
 
@@ -72,7 +84,7 @@ _CONGRESS_SIMPLE_RE = re.compile(
     r"(?:(?:during|for)\s+(?:the\s+)?)?(\d{1,3})(?:st|nd|rd|th|d)?\s+cong(?:\.|ress)\.?",
     re.I,
 )
-_BARE_CONGRESS_ORDINAL_RE = re.compile(r"(\d{1,3})(?:st|nd|rd|th|d)\.?", re.I)
+_BARE_CONGRESS_ORDINAL_RE = re.compile(r"(\d{2,3})(?:st|nd|rd|th|d)\.?", re.I)
 _CONGRESS_WITH_YEARS_RE = re.compile(
     r"(\d{1,3})(?:st|nd|rd|th|d)\s*(?:cong(?:\.|ress))?\s*\(\s*(\d{4})\s*[-–—/]\s*(\d{2}|\d{4})\s*\)\.?",
     re.I,
@@ -159,8 +171,13 @@ _NICKNAME_MAP = {k: frozenset(v) for k, v in _tmp_nick.items()}
 del _tmp_nick
 
 GENERATIONAL_SUFFIXES = frozenset({"jr", "sr", "ii", "iii", "iv", "v", "vi"})
-_PROFESSIONAL_SUFFIXES = frozenset({"md", "phd", "esq", "dds", "jd", "dvm"})
+_PROFESSIONAL_SUFFIXES = frozenset({"md", "phd", "esq", "dds", "jd", "dvm", "edd", "llm", "lld", "mph", "rn"})
 _ALL_SUFFIXES = GENERATIONAL_SUFFIXES | _PROFESSIONAL_SUFFIXES
+_COLLAPSED_DOTTED_SUFFIX_RE = re.compile(
+    r"\b(ph\.?\s*d|m\.?\s*d|j\.?\s*d|d\.?\s*d\.?\s*s|d\.?\s*v\.?\s*m|ed\.?\s*d|ll\.?\s*m|ll\.?\s*d|m\.?\s*p\.?\s*h|r\.?\s*n)\.?(?=\s|,|$)",
+    re.I,
+)
+_SURNAME_PARTICLES = frozenset({"de", "del", "della", "la", "le", "van", "von", "st", "san", "santa", "mc", "mac"})
 _HONORIFIC_PREFIXES = (
     "resident commissioner",
     "representative",
@@ -184,9 +201,13 @@ _HONORIFIC_PREFIXES = (
 )
 
 
+def _collapse_dotted_suffixes(text: str) -> str:
+    return _COLLAPSED_DOTTED_SUFFIX_RE.sub(lambda m: re.sub(r"[.\s]+", "", m.group(1)), text)
+
+
 def fold_text(value: str | None) -> str:
     """NFKD accent-fold, lowercase, replace punctuation with spaces, collapse whitespace."""
-    text = unicodedata.normalize("NFKD", (value or "").strip()).casefold()
+    text = _collapse_dotted_suffixes(unicodedata.normalize("NFKD", (value or "").strip())).casefold()
     stripped = "".join(ch for ch in text if unicodedata.category(ch) != "Mn")
     return " ".join("".join(" " if unicodedata.category(ch).startswith("P") else ch for ch in stripped).split())
 
@@ -197,7 +218,7 @@ def given_name_equivalents(token: str) -> frozenset[str]:
 
 
 def is_suffix_only(fragment: str) -> bool:
-    """True when a comma-separated trailing fragment contains only name suffixes (e.g. ``Jr.``)."""
+    """True when a comma-separated trailing fragment contains only name suffixes (e.g. ``Jr.``, ``M.D.``)."""
     tokens = fold_text(fragment).split()
     return bool(tokens) and all(tok in _ALL_SUFFIXES for tok in tokens)
 
@@ -213,11 +234,58 @@ def strip_honorific_prefix(tokens: list[str]) -> list[str]:
     return tokens
 
 
-def parse_name_parts(value: str | None) -> tuple[str, tuple[str, ...], str, str | None] | None:
-    """Parse a full person name into ``(first, middle_tokens, last, generational_suffix)``.
+def _tokenize_with_joins(raw: str) -> tuple[list[str], set[int]]:
+    """Tokenize ``raw`` while recording indices where apostrophe/hyphen joins bind tokens together."""
+    text = _collapse_dotted_suffixes(unicodedata.normalize("NFKD", raw.strip())).casefold()
+    stripped = "".join(ch for ch in text if unicodedata.category(ch) != "Mn")
+    tokens: list[str] = []
+    unbreakable: set[int] = set()
+    current: list[str] = []
+    joined_prev = False
+    for ch in stripped:
+        if unicodedata.category(ch).startswith("P"):
+            if current:
+                tokens.append("".join(current))
+                current.clear()
+                if joined_prev:
+                    unbreakable.add(len(tokens) - 1)
+                joined_prev = ch in {"'", "\u2019", "-"}
+            else:
+                joined_prev = False
+        elif ch.isspace():
+            if current:
+                tokens.append("".join(current))
+                current.clear()
+                if joined_prev:
+                    unbreakable.add(len(tokens) - 1)
+            joined_prev = False
+        else:
+            current.append(ch)
+    if current:
+        tokens.append("".join(current))
+        if joined_prev:
+            unbreakable.add(len(tokens) - 1)
+    for idx in range(1, len(tokens)):
+        if tokens[idx - 1] in _SURNAME_PARTICLES:
+            unbreakable.add(idx)
+    return tokens, unbreakable
 
-    Handles ``Last, First [Middle]``, ``First [Middle] Last, Jr.``, and ``Last, First, Jr.``
-    without flipping trailing generational suffixes to the front.
+
+def _strip_trailing_suffixes(tokens: list[str], unbreakable: set[int], suffix: str | None) -> tuple[list[str], set[int], str | None]:
+    while len(tokens) > 2 and tokens[-1] in _ALL_SUFFIXES:
+        tok = tokens.pop()
+        unbreakable.discard(len(tokens))
+        if tok in GENERATIONAL_SUFFIXES and suffix is None:
+            suffix = tok
+    return tokens, unbreakable, suffix
+
+
+def parse_name_tokens(value: str | None) -> tuple[list[str], set[int], str | None] | None:
+    """Parse a full person name into ``(tokens, unbreakable_surname_splits, generational_suffix)``.
+
+    Strips trailing comma-separated suffixes (including dotted ``M.D.`` / ``Ph.D.``) and
+    trailing suffixes inside ``Last, First Jr.`` *before* flipping ``Last, First`` so
+    generational suffixes are never lost or moved into the surname.
     """
     raw = unicodedata.normalize("NFKC", (value or "").strip())
     if not raw:
@@ -229,37 +297,63 @@ def parse_name_parts(value: str | None) -> tuple[str, tuple[str, ...], str, str 
             if tok in GENERATIONAL_SUFFIXES and suffix is None:
                 suffix = tok
     if len(comma_parts) == 2:
-        last_part, first_part = comma_parts[0], comma_parts[1]
-        combined = f"{first_part} {last_part}"
+        last_tokens, last_joins = _tokenize_with_joins(comma_parts[0])
+        first_tokens, first_joins = _tokenize_with_joins(comma_parts[1])
+        # Strip suffixes from the right end of ``first_part`` (e.g. ``Payne, Donald Jr.``) before flipping.
+        while len(first_tokens) > 1 and first_tokens[-1] in _ALL_SUFFIXES:
+            tok = first_tokens.pop()
+            first_joins.discard(len(first_tokens))
+            if tok in GENERATIONAL_SUFFIXES and suffix is None:
+                suffix = tok
+        offset = len(first_tokens)
+        tokens = first_tokens + last_tokens
+        unbreakable = first_joins | {idx + offset for idx in last_joins}
     else:
-        combined = " ".join(comma_parts)
-    tokens = strip_honorific_prefix(fold_text(combined).split())
-    while len(tokens) > 2 and tokens[-1] in _ALL_SUFFIXES:
-        tok = tokens.pop()
-        if tok in GENERATIONAL_SUFFIXES and suffix is None:
-            suffix = tok
+        tokens, unbreakable = _tokenize_with_joins(" ".join(comma_parts))
+    before_len = len(tokens)
+    tokens = strip_honorific_prefix(tokens)
+    dropped = before_len - len(tokens)
+    if dropped:
+        unbreakable = {idx - dropped for idx in unbreakable if idx - dropped > 0}
+    tokens, unbreakable, suffix = _strip_trailing_suffixes(tokens, unbreakable, suffix)
     if len(tokens) < 2:
         return None
+    return tokens, unbreakable, suffix
+
+
+def parse_name_parts(value: str | None) -> tuple[str, tuple[str, ...], str, str | None] | None:
+    """Parse a full person name into ``(first, middle_tokens, last, generational_suffix)``."""
+    parsed = parse_name_tokens(value)
+    if parsed is None:
+        return None
+    tokens, _, suffix = parsed
     return tokens[0], tuple(tokens[1:-1]), tokens[-1], suffix
 
 
 def middle_tokens_compatible(left: tuple[str, ...], right: tuple[str, ...]) -> bool:
-    """Allow omitted middles; when both sides state one, require full or initial agreement."""
-    if not left or not right:
+    """Compare all overlapping middle tokens pairwise; never silently drop multi-letter source tokens."""
+    if not left:
         return True
-    a, b = left[0], right[0]
-    if a == b:
-        return True
-    if len(a) == 1 and b.startswith(a):
-        return True
-    if len(b) == 1 and a.startswith(b):
-        return True
-    return False
+    if not right:
+        # Allow a single-letter middle initial when the authoritative record omits name_middle,
+        # but never silently drop a full multi-letter token (such as a compound surname particle).
+        return all(len(tok) == 1 for tok in left)
+    for a, b in zip(left, right):
+        if a == b:
+            continue
+        if len(a) == 1 and b.startswith(a):
+            continue
+        if len(b) == 1 and a.startswith(b):
+            continue
+        return False
+    return True
 
 
 def suffixes_compatible(left: str | None, right: str | None) -> bool:
-    """Reject conflicting explicit generational suffixes (e.g. ``Jr.`` vs ``Sr.``)."""
-    return not (left and right and left != right)
+    """Require exact generational-suffix agreement whenever the source states one (e.g. ``Jr.``)."""
+    if left is None:
+        return True
+    return left == right
 
 
 def _congress_bounds(congress: int) -> tuple[date, date] | None:
@@ -278,7 +372,11 @@ def _expand_end_year(start_year: int, raw_end: str) -> int | None:
     else:
         end_year = (start_year // 100) * 100 + int(raw_end)
         if end_year < start_year:
-            end_year += 100
+            crossed = end_year + 100
+            # Only allow short forward century crossings (e.g. ``1999-00``), never ``1995-94`` -> 100 years.
+            if not 0 < crossed - start_year <= 20:
+                return None
+            end_year = crossed
     return end_year if 1789 <= start_year <= end_year < 2100 else None
 
 
@@ -305,10 +403,16 @@ def parse_period_window(text: str | None) -> tuple[date, date] | None:
     if not text:
         return None
     if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
-        start = date.fromisoformat(text)
+        try:
+            start = date.fromisoformat(text)
+        except ValueError:
+            return None
         return start, start + timedelta(days=1)
     if re.fullmatch(r"\d{4}-\d{2}-\d{2}/\d{4}-\d{2}-\d{2}", text):
-        start, end = map(date.fromisoformat, text.split("/"))
+        try:
+            start, end = map(date.fromisoformat, text.split("/"))
+        except ValueError:
+            return None
         if start >= end:
             raise ValueError("Source period interval must have an end after its start")
         return start, end
@@ -318,7 +422,8 @@ def parse_period_window(text: str | None) -> tuple[date, date] | None:
     if match := _CONGRESS_SIMPLE_RE.fullmatch(text):
         return _congress_bounds(int(match[1]))
     if match := _BARE_CONGRESS_ORDINAL_RE.fullmatch(text):
-        return _congress_bounds(int(match[1]))
+        congress = int(match[1])
+        return _congress_bounds(congress) if congress >= 50 else None
     if match := _CONGRESS_WITH_YEARS_RE.fullmatch(text):
         congress = int(match[1])
         bounds = _congress_bounds(congress)
@@ -375,11 +480,41 @@ def _parse_date_interval(text: str) -> tuple[date, date] | None:
     return start, end
 
 
+def _validated_congress(raw: str | None) -> tuple[bool, str | None]:
+    """Return ``(ok, congress_str)``; ``ok=False`` when an explicit Congress number is out of range."""
+    if raw is None:
+        return True, None
+    value = int(raw)
+    return (True, str(value)) if 1 <= value < 150 else (False, None)
+
+
+def _strip_leading_congress(text: str) -> tuple[bool, str | None, str]:
+    match = _LEADING_CONGRESS_EXPLICIT_RE.match(text) or _LEADING_CONGRESS_RE.match(text)
+    if not match:
+        return True, None, text
+    ok, cong = _validated_congress(match[1])
+    if not ok:
+        return False, None, text
+    return True, cong, text[match.end() :]
+
+
+def _inline_congress_after(tail: str) -> tuple[bool, str | None]:
+    if match := _INLINE_CONGRESS_QUAL_RE.match(tail):
+        return _validated_congress(match[1] or match[2])
+    return True, None
+
+
+def _merge_congress(left: str | None, right: str | None) -> tuple[bool, str | None]:
+    if left and right and left != right:
+        return False, None
+    return True, left or right
+
+
 def parse_citation_text(text: str | None, amendment: bool = False) -> tuple[str | None, str, str] | None:
     """Parse one unambiguous bill or amendment citation using ``spicy_docs_citations``.
 
-    Refuses strings that name multiple distinct measures, pipe fragments, or malformed
-    structured IDs with trailing suffixes so cross-bill collisions cannot occur.
+    Refuses strings that name multiple distinct measures, amendment labels inside bill fields,
+    pipe fragments, out-of-range Congresses, zero measure numbers, or malformed range/suffix text.
     """
     if not text or "|" in text:
         return None
@@ -389,78 +524,111 @@ def parse_citation_text(text: str | None, amendment: bool = False) -> tuple[str 
     allowed = _AMENDMENT_KINDS if amendment else _BILL_KINDS
     natural = _NATURAL_CITATION_RE.fullmatch(stripped)
     if natural:
-        congress, kind, number = natural.groups()
-        kind = kind.lower()
-        return (str(int(congress)), kind, str(int(number))) if kind in allowed else None
+        ok, cong = _validated_congress(natural[1])
+        kind, number = natural[2].lower(), int(natural[3])
+        return (cong, kind, str(number)) if ok and kind in allowed and number > 0 else None
     kinds_pattern = "hamdt|samdt|suamdt" if amendment else "hr|s|hjres|sjres|hconres|sconres|hres|sres"
     upstream = re.fullmatch(rf"({kinds_pattern})(\d+)-(\d+)", stripped, re.I)
     if upstream:
-        kind, number, congress = upstream.groups()
-        return (str(int(congress)), kind.lower(), str(int(number)))
+        kind, number, ok_pair = upstream[1].lower(), int(upstream[2]), _validated_congress(upstream[3])
+        return (ok_pair[1], kind, str(number)) if ok_pair[0] and number > 0 else None
     if _STRUCTURED_EXTRA_SUFFIX_RE.match(stripped):
         return None
 
     if amendment:
         return _parse_amendment_citation(stripped)
 
-    cleaned = _THOUSANDS_COMMA_RE.sub("", stripped)
-    direct = bill_type_and_number(cleaned)
-    if direct is not None:
-        kind, number = direct
-        if kind in allowed and number.isdecimal() and int(number) > 0:
-            return (None, kind, str(int(number)))
+    if _ANY_AMENDMENT_RE.search(stripped):
+        return None
 
-    cites = list(bill_citations(cleaned))
+    cleaned = _THOUSANDS_COMMA_RE.sub("", stripped)
+    lead_ok, leading_cong, body = _strip_leading_congress(cleaned)
+    if not lead_ok:
+        return None
+
+    direct = bill_type_and_number(body)
+    if direct is not None:
+        kind, number_raw = direct
+        if kind in allowed and number_raw.isdecimal() and int(number_raw) > 0:
+            return (leading_cong, kind, str(int(number_raw)))
+        return None
+
+    cites = list(bill_citations(body))
     if not cites:
         return None
     targets: set[tuple[str | None, str, str]] = set()
     for cite in cites:
-        if _TRAILING_ATTACHED_ID_RE.match(cleaned[cite.designator_end :]):
+        tail = body[cite.designator_end :]
+        if _TRAILING_RANGE_OR_ID_RE.match(tail):
+            return None
+        tail_ok, tail_cong = _inline_congress_after(tail)
+        if not tail_ok:
             return None
         if cite.base_key:
             parts = _NATURAL_CITATION_RE.fullmatch(cite.base_key)
             if parts is None:
                 return None
-            cong, kind, number = parts.groups()
-            kind = kind.lower()
+            base_ok, base_cong = _validated_congress(parts[1])
+            kind, number = parts[2].lower(), int(parts[3])
+            if not base_ok or number <= 0:
+                return None
+            ok_merge, cong = _merge_congress(leading_cong, base_cong)
+            ok_merge2, cong = _merge_congress(cong, tail_cong)
+            if not ok_merge or not ok_merge2:
+                return None
             if kind in allowed:
-                targets.add((str(int(cong)), kind, str(int(number))))
+                targets.add((cong, kind, str(number)))
             continue
         parsed = bill_type_and_number(cite.matched_text)
         if parsed is None:
             return None
-        kind, number = parsed
-        if kind not in allowed or not number.isdecimal() or int(number) <= 0:
+        kind, number_raw = parsed
+        if kind not in allowed or not number_raw.isdecimal() or int(number_raw) <= 0:
             return None
-        cong_str: str | None = None
-        if paren := _PAREN_CONGRESS_ORDINAL_RE.match(cleaned[cite.designator_end :]):
-            cong_num = int(paren[1])
-            if 1 <= cong_num < 150:
-                cong_str = str(cong_num)
-        targets.add((cong_str, kind, str(int(number))))
+        ok_merge, cong = _merge_congress(leading_cong, tail_cong)
+        if not ok_merge:
+            return None
+        targets.add((cong, kind, str(int(number_raw))))
     return next(iter(targets)) if len(targets) == 1 else None
 
 
 def _parse_amendment_citation(stripped: str) -> tuple[str | None, str, str] | None:
     cleaned = _THOUSANDS_COMMA_RE.sub("", stripped)
-    compact = re.fullmatch(r"([A-Za-z.\s]+?)\s*(\d+)\.?", cleaned)
+    lead_ok, leading_cong, body = _strip_leading_congress(cleaned)
+    if not lead_ok:
+        return None
+    compact = re.fullmatch(r"([A-Za-z.\s]+?)\s*(\d+)\.?", body)
     if compact:
         kind = re.sub(r"[.\s]", "", compact[1]).lower()
+        number = int(compact[2])
         if kind in _AMENDMENT_KINDS:
-            return (None, kind, str(int(compact[2])))
-    matches = list(_AMENDMENT_DESIGNATOR_RE.finditer(cleaned))
+            return (leading_cong, kind, str(number)) if number > 0 else None
+    matches = list(_AMENDMENT_DESIGNATOR_RE.finditer(body))
     if not matches:
         return None
     targets: set[tuple[str | None, str, str]] = set()
     for match in matches:
-        if _TRAILING_ATTACHED_ID_RE.match(cleaned[match.end() :]):
+        tail = body[match.end() :]
+        if _TRAILING_RANGE_OR_ID_RE.match(tail):
+            return None
+        number = int(match[2])
+        if number <= 0:
             return None
         kind = "hamdt" if match[1].lower() == "h" else "samdt"
-        number = str(int(match[2]))
-        cong_str: str | None = None
-        if inline := _INLINE_CONGRESS_SUFFIX_RE.match(cleaned[match.end() :]):
-            cong_num = int(inline[1] or inline[2])
-            if 1 <= cong_num < 150:
-                cong_str = str(cong_num)
-        targets.add((cong_str, kind, number))
+        inline_ok, inline_cong = _inline_congress_after(tail)
+        if not inline_ok:
+            return None
+        if inline_cong is None and len(matches) == 1:
+            # Handle ``S.Amdt. 45 to H.R. 1 (117th Congress)`` when no earlier qualifier conflicted.
+            for qual in _ANY_CONGRESS_QUAL_RE.finditer(tail):
+                q_ok, q_cong = _validated_congress(qual[1] or qual[2])
+                if not q_ok:
+                    return None
+                m_ok, inline_cong = _merge_congress(inline_cong, q_cong)
+                if not m_ok:
+                    return None
+        ok_merge, cong = _merge_congress(leading_cong, inline_cong)
+        if not ok_merge:
+            return None
+        targets.add((cong, kind, str(number)))
     return next(iter(targets)) if len(targets) == 1 else None

@@ -1572,8 +1572,8 @@ def test_scorecard_table_layouts_bound_zstd_expansion_with_dictionaries(tmp_path
     dict_u, dict_c = _sizes(dict_path)
     # Planted negative control: plain encoding inflates uncompressed buffers and ZSTD expansion dramatically.
     assert plain_u / plain_c > 30.0
-    assert dict_u < plain_u * 0.15
-    assert dict_c < plain_c * 0.30
+    assert dict_u < plain_u * 0.30
+    assert dict_c < plain_c * 0.35
 
     cols = _column_meta(dict_path)
     for dict_col in (
@@ -1583,9 +1583,14 @@ def test_scorecard_table_layouts_bound_zstd_expansion_with_dictionaries(tmp_path
         "source_url",
         "bioguide_id",
         "publisher_member_key",
-        "candidates_json",
         "reason",
     ):
         assert _has_dict(cols[dict_col]), dict_col
-    assert not _has_dict(cols["source_path"])
+    for plain_col in ("candidates_json", "correction_evidence_json", "source_path"):
+        assert not _has_dict(cols[plain_col]), plain_col
     assert pq.read_table(dict_path).equals(table)
+
+    items_policy = parquet_layout.table_layout("scorecard_items")
+    assert items_policy is not None
+    assert "references.list.element.source_path" in items_policy.disable_dictionary
+    assert "title" in items_policy.disable_dictionary

@@ -33,9 +33,9 @@ Stock and other trades listed in reports filed with the House. Amounts are given
 | `transaction_date_status` | `VARCHAR` | parsed, blank or unparsed for the transaction-date cell. |
 | `notification_date_raw` | `VARCHAR` | Printed notification date, separate from transaction, filing and source capture dates. |
 | `notification_date_status` | `VARCHAR` | parsed, blank or unparsed for the notification-date cell. |
-| `amount_raw` | `VARCHAR` | Complete multiline reported amount bracket; not an exact cash amount. |
-| `amount_status` | `VARCHAR` | reported_range, reported_exclusive_lower_bound, blank or unparsed. An exclusive lower bound remains exclusive. |
-| `currency` | `VARCHAR` | USD only when an explicit dollar bracket was interpreted; null otherwise. |
+| `amount_raw` | `VARCHAR` | Complete multiline reported amount bracket or exact dollar amount; retained verbatim. |
+| `amount_status` | `VARCHAR` | reported_range, reported_exclusive_lower_bound, reported_exact, reported_exact_subdollar_bounds, blank or unparsed. An exclusive lower bound remains exclusive, and sub-dollar exact amounts keep their cents in amount_raw. |
+| `currency` | `VARCHAR` | USD only when an explicit dollar bracket or exact dollar amount was interpreted; null otherwise. |
 | `filing_status_raw` | `VARCHAR` | Printed New or Amended transaction status; reports and rows are never automatically replaced or deduplicated. |
 | `details_raw` | `VARCHAR` | Complete printed row details, including continuations across pages; native font glyphs remain visible. |
 | `capital_gains_read_status` | `VARCHAR` | checkbox_not_qualified: the original page region retains the mark, but this reader does not interpret checkboxes. |
@@ -46,7 +46,7 @@ Stock and other trades listed in reports filed with the House. Amounts are given
 | `row_number` | `BIGINT` | One-based transaction occurrence in reading order within this exact PDF. |
 | `page_number` | `BIGINT` | One-based page number in the original PDF. |
 | `page_end` | `BIGINT` | Last original page containing this transaction row or its continued details. |
-| `amount_lower_usd` | `BIGINT` | Reported bracket lower bound in US dollars; consult amount_status for exclusive bounds. Never an exact amount. |
-| `amount_upper_usd` | `BIGINT` | Reported bracket upper bound in US dollars; null for open-ended, blank or unreadable brackets. |
+| `amount_lower_usd` | `BIGINT` | Reported bracket lower bound or exact whole-dollar amount in US dollars (floor bound for sub-dollar exact amounts); consult amount_status for exclusive or sub-dollar bounds. |
+| `amount_upper_usd` | `BIGINT` | Reported bracket upper bound or exact whole-dollar amount in US dollars (ceiling bound for sub-dollar exact amounts); null for open-ended, blank or unreadable amounts. |
 | `transaction_date` | `DATE` | Parsed printed transaction date; does not rewrite a prior report when amended. |
 | `notification_date` | `DATE` | Parsed printed notification date. |
