@@ -163,6 +163,25 @@ def _json_str(value: Any) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
 
 
+def _clean_null_sentinel(value: Any) -> Any:
+    """Convert literal ``'NULL'`` sentinel strings (any case/surrounding whitespace) to ``None``."""
+    if isinstance(value, str) and value.strip().upper() == "NULL":
+        return None
+    return value
+
+
+def _clean_gleif_ra_entity(
+    value: Any,
+    ra_code: Any,
+    jurisdiction: Any,
+    ra_entity_id: Any,
+) -> Any:
+    """Drop composite ``gleif_ra_entity`` keys if any component was a literal ``'NULL'`` sentinel."""
+    if ra_code is None or jurisdiction is None or ra_entity_id is None:
+        return None
+    return _clean_null_sentinel(value)
+
+
 def build_lei_entities(
     records: Iterable[Mapping[str, Any]],
     output_dir: Path,
@@ -175,24 +194,32 @@ def build_lei_entities(
 
     def rows():
         for rec in records:
+            legal_jurisdiction = _clean_null_sentinel(rec.get("legal_jurisdiction"))
+            ra_code = _clean_null_sentinel(rec.get("registration_authority_id"))
+            ra_entity_id = _clean_null_sentinel(rec.get("registration_authority_entity_id"))
             yield {
                 "lei": rec["lei"],
-                "legal_name": rec["legal_name"],
-                "legal_jurisdiction": rec.get("legal_jurisdiction"),
-                "hq_country": rec.get("hq_country"),
-                "hq_region": rec.get("hq_region"),
-                "hq_city": rec.get("hq_city"),
-                "entity_category": rec.get("entity_category"),
-                "entity_status": rec.get("entity_status"),
-                "registration_status": rec.get("registration_status"),
-                "registration_authority_id": rec.get("registration_authority_id"),
-                "registration_authority_entity_id": rec.get("registration_authority_entity_id"),
-                "gleif_ra_entity": rec.get("gleif_ra_entity"),
-                "validation_sources": rec.get("validation_sources"),
-                "validation_authority_id": rec.get("validation_authority_id"),
-                "validation_authority_entity_id": rec.get("validation_authority_entity_id"),
-                "initial_registration_date": rec.get("initial_registration_date"),
-                "last_update_date": rec.get("last_update_date"),
+                "legal_name": _clean_null_sentinel(rec["legal_name"]),
+                "legal_jurisdiction": legal_jurisdiction,
+                "hq_country": _clean_null_sentinel(rec.get("hq_country")),
+                "hq_region": _clean_null_sentinel(rec.get("hq_region")),
+                "hq_city": _clean_null_sentinel(rec.get("hq_city")),
+                "entity_category": _clean_null_sentinel(rec.get("entity_category")),
+                "entity_status": _clean_null_sentinel(rec.get("entity_status")),
+                "registration_status": _clean_null_sentinel(rec.get("registration_status")),
+                "registration_authority_id": ra_code,
+                "registration_authority_entity_id": ra_entity_id,
+                "gleif_ra_entity": _clean_gleif_ra_entity(
+                    rec.get("gleif_ra_entity"),
+                    ra_code,
+                    legal_jurisdiction,
+                    ra_entity_id,
+                ),
+                "validation_sources": _clean_null_sentinel(rec.get("validation_sources")),
+                "validation_authority_id": _clean_null_sentinel(rec.get("validation_authority_id")),
+                "validation_authority_entity_id": _clean_null_sentinel(rec.get("validation_authority_entity_id")),
+                "initial_registration_date": _clean_null_sentinel(rec.get("initial_registration_date")),
+                "last_update_date": _clean_null_sentinel(rec.get("last_update_date")),
                 "is_fund": bool(rec.get("is_fund", False)),
                 "snapshot_date": snapshot_date,
                 "source_locator_json": _json_str(rec["source_locator"]),

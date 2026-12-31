@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from collections.abc import Iterable, Mapping
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
@@ -51,6 +53,10 @@ RELEASES_SCHEMA = pa.schema(
         ("total_releases", pa.string()),
         ("onsite_releases", pa.string()),
         ("offsite_releases", pa.string()),
+        ("total_releases_num", pa.float64()),
+        ("onsite_releases_num", pa.float64()),
+        ("offsite_releases_num", pa.float64()),
+        ("source_csv_record", pa.int64()),
         ("source_locator_json", pa.string()),
     ]
 )
@@ -63,6 +69,30 @@ SCHEMAS = {
 
 def _json_str(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def _parse_release_num(value: Any) -> float | None:
+    """Parse finite EPA TRI release strings to float64 alongside the literal VARCHAR value."""
+    if value is None:
+        return None
+    text = str(value).strip().replace(",", "")
+    if not text:
+        return None
+    try:
+        dec = Decimal(text)
+    except InvalidOperation:
+        return None
+    if not dec.is_finite():
+        return None
+    num = float(dec)
+    return num if math.isfinite(num) else None
+
+
+def _source_csv_record(locator: Mapping[str, Any]) -> int | None:
+    raw = locator.get("csv_record")
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        return raw
+    return None
 
 
 def build_epa_tri(records: Iterable[Mapping[str, Any]], output_dir: Path) -> tuple[Path, Path]:
@@ -81,7 +111,8 @@ def build_epa_tri(records: Iterable[Mapping[str, Any]], output_dir: Path) -> tup
         frs_id = rec.get("frs_id")
         if frs_id is not None and EPA_FRS_RE.fullmatch(str(frs_id)) is None:
             raise ValueError(f"Invalid EPA FRS ID in transform input: {frs_id!r}")
-        locator_json = _json_str(rec.get("source_locator") or {})
+        locator = rec.get("source_locator") or {}
+        locator_json = _json_str(locator)
 
         fkey = (year, tri_id)
         if fkey not in facilities_by_key:
@@ -126,6 +157,10 @@ def build_epa_tri(records: Iterable[Mapping[str, Any]], output_dir: Path) -> tup
                         "total_releases": rec.get("total_releases"),
                         "onsite_releases": rec.get("onsite_releases"),
                         "offsite_releases": rec.get("offsite_releases"),
+                        "total_releases_num": _parse_release_num(rec.get("total_releases")),
+                        "onsite_releases_num": _parse_release_num(rec.get("onsite_releases")),
+                        "offsite_releases_num": _parse_release_num(rec.get("offsite_releases")),
+                        "source_csv_record": _source_csv_record(locator),
                         "source_locator_json": locator_json,
                     }
                 )

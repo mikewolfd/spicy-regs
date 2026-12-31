@@ -235,7 +235,7 @@
         "enrollment_id"
       ],
       "kind": "scope",
-      "reason": "Links PECOS ownership disclosures to enrolled healthcare facility metadata by composite (provider_type, enrollment_id); CHOW-owner historical enrollments may be absent from the current enrollment snapshot.",
+      "reason": "Links PECOS ownership disclosures to enrolled healthcare facility metadata by composite (provider_type, enrollment_id); filter dataset_kind = 'owner' because historical 'chow_owner' rows overlap active enrollments and reference expired enrollments absent from the current snapshot.",
       "measured_via": null,
       "baseline_keys": 46893,
       "baseline_missing": 6160,

@@ -443,7 +443,7 @@ JOINS: tuple[Join, ...] = (
     # Wave 3 CMS ownership, SEC Form ADV, OpenStates, and EPA TRI joins (unmeasured until live generation build).
     _join("cms_provider_owners", ("provider_type", "enrollment_id"),
           "cms_provider_enrollments", ("provider_type", "enrollment_id"), 0, 0, "unmeasured",
-          "Links PECOS ownership disclosures to enrolled healthcare facility metadata by composite (provider_type, enrollment_id); CHOW-owner historical enrollments may be absent from the current enrollment snapshot.",
+          "Links PECOS ownership disclosures to enrolled healthcare facility metadata by composite (provider_type, enrollment_id); filter dataset_kind = 'owner' because historical 'chow_owner' rows overlap active enrollments and reference expired enrollments absent from the current snapshot.",
           expected_cardinality="one"),
     _join("cms_provider_enrollments", "npi", "cms_medicare_provider", "npi", 0, 0, "unmeasured",
           "Crosswalk from PECOS facility enrollments to Part B cms_medicare_provider (filter downstream to entity_type = 'O'; Part A-only facilities stay unjoined and multi-PAC NPIs require disambiguation). Facilities rarely bill Part B under their own NPI, so almost none match.",

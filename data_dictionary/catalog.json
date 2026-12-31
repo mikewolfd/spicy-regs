@@ -6674,10 +6674,10 @@
     {
       "table": "cms_provider_owners",
       "label": "CMS PECOS healthcare provider ownership and managerial control",
-      "summary": "Pinned CMS PECOS All-Owners and CHOW Owner disclosures across Hospitals, SNFs, HHAs, and Hospices, preserving publisher PE/REIT/holding/chain flags and nullable Decimal(6,2) ownership percentages while withholding individual owner PII.",
-      "grain": "One PECOS ownership or managerial control disclosure row keyed by ownership_record_id. Blank percentages stay NULL and individual owner PII is segregated.",
+      "summary": "Pinned CMS PECOS All-Owners and historical change-of-ownership owner disclosures across Hospitals, SNFs, HHAs, and Hospices, preserving publisher PE, REIT, holding, and chain flags and nullable ownership percentages while withholding individual owner PII. Filter to active All-Owners rows before joining enrollments or summing ownership percentages.",
+      "grain": "One PECOS ownership or managerial control disclosure row keyed by ownership_record_id (distinguished by dataset_kind in {'owner', 'chow_owner'}). Blank percentages stay NULL and individual owner PII is segregated.",
       "technical_notes": null,
-      "coverage": "Not a range. Individual owners (type_owner = 'I') have personal names and addresses withheld from public columns (owner_org_name/city/state/zip5 = NULL; privacy_segregation = 'individual_owner_withheld').",
+      "coverage": "Not a range. Combines active All-Owners ('owner') and historical CHOW-Owner ('chow_owner') releases distinguished by dataset_kind. Individual owners (type_owner = 'I') have personal names and addresses withheld from public columns (owner_org_name/city/state/zip5 = NULL; privacy_segregation = 'individual_owner_withheld').",
       "kind": "not_a_range",
       "measured_on": "2026-12-23",
       "data_quality": null,
@@ -6709,6 +6709,7 @@
         "owner_zip5",
         "privacy_segregation",
         "release_date",
+        "dataset_kind",
         "source_locator_json"
       ]
     },
@@ -7431,7 +7432,7 @@
       "table": "epa_tri_releases",
       "label": "EPA TRI chemical release totals",
       "summary": "Facility-chemical release quantities kept strictly in spicy-regs (never exported into spicyentities).",
-      "grain": "One facility-year-chemical release record keyed by release_record_id.",
+      "grain": "One facility-year-chemical release record keyed by release_record_id (multiple source CSV rows may share reporting_year, tri_facility_id, and chemical_name; disambiguate with release_record_id or source_csv_record).",
       "technical_notes": null,
       "coverage": "Window. Pinned annual EPA TRI Basic Data Files chemical release quantities kept strictly in spicy-regs (never exported to spicyentities).",
       "kind": "window",
@@ -7446,6 +7447,10 @@
         "total_releases",
         "onsite_releases",
         "offsite_releases",
+        "total_releases_num",
+        "onsite_releases_num",
+        "offsite_releases_num",
+        "source_csv_record",
         "source_locator_json"
       ]
     },

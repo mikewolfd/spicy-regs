@@ -370,6 +370,7 @@ def test_full_cms_ownership_pipeline_privacy_zero_padding_and_quarantine(
     assert pe_row["is_investment_firm"] is True
     assert pe_row["owner_zip5"] == "02110"
     assert pe_row["privacy_segregation"] == "public_org"
+    assert pe_row["dataset_kind"] == "owner"
 
     mgmt_row = by_owner["0446168215"]
     assert mgmt_row["percentage_ownership"] is None  # NEVER coerced to 0.0!
@@ -460,6 +461,7 @@ def test_chow_owner_optional_flags_and_atomic_failure_preserves_prior(tmp_path: 
     }
     row = transform.normalize_owner_record(chow_owner_record)
     assert row is not None
+    assert row["dataset_kind"] == "chow_owner"
     assert row["enrollee_pac_id"] == "0840107850"
     assert row["enrollee_org_name"] == "HICKORY CREEK HEALTHCARE FOUNDATION INC"
     assert row["owner_pac_id"] == "0143493197"
@@ -468,6 +470,20 @@ def test_chow_owner_optional_flags_and_atomic_failure_preserves_prior(tmp_path: 
     assert row["is_private_equity"] is None
     assert row["is_reit"] is None
     assert row["is_chain_home_office"] is None
+
+    bad_kind = {**chow_owner_record, "dataset_kind": "mystery_kind"}
+    with pytest.raises(ValueError, match="Unknown CMS ownership dataset_kind"):
+        transform.normalize_owner_record(bad_kind)
+
+    owner_copy = {
+        **chow_owner_record,
+        "selection": {"dataset_id": "ds-own", "release_date": "2026-11-01"},
+        "dataset_kind": "owner",
+    }
+    mixed_path = transform.build_cms_owners([owner_copy, chow_owner_record], tmp_path / "mixed")
+    mixed_rows = pq.read_table(mixed_path).to_pylist()
+    assert [r["dataset_kind"] for r in mixed_rows] == ["owner", "chow_owner"]
+    assert all(r["dataset_kind"] == json.loads(r["source_locator_json"])["dataset_kind"] for r in mixed_rows)
 
     # Atomic refusal preserves prior Parquet bytes untouched.
     prior = tmp_path / transform.OUTPUT_OWNERS

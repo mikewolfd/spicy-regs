@@ -49,13 +49,13 @@
     "cms_provider_owners": {
       "table": "cms_provider_owners",
       "label": "CMS PECOS healthcare provider ownership and managerial control",
-      "summary": "Pinned CMS PECOS All-Owners and CHOW Owner disclosures across Hospitals, SNFs, HHAs, and Hospices, preserving publisher PE/REIT/holding/chain flags and nullable Decimal(6,2) ownership percentages while withholding individual owner PII.",
-      "coverage": "Snapshot. Individual owners (type_owner = 'I') have personal names and addresses withheld from public columns (owner_org_name/city/state/zip5 = NULL; privacy_segregation = 'individual_owner_withheld').",
+      "summary": "Pinned CMS PECOS All-Owners (dataset_kind = 'owner') and historical CHOW Owner (dataset_kind = 'chow_owner') disclosures across Hospitals, SNFs, HHAs, and Hospices, preserving publisher PE/REIT/holding/chain flags and nullable Decimal(6,2) ownership percentages while withholding individual owner PII. Filter dataset_kind = 'owner' before joining enrollments or summing percentage_ownership.",
+      "coverage": "Snapshot. Combines active All-Owners ('owner') and historical CHOW-Owner ('chow_owner') releases distinguished by dataset_kind. Individual owners (type_owner = 'I') have personal names and addresses withheld from public columns (owner_org_name/city/state/zip5 = NULL; privacy_segregation = 'individual_owner_withheld').",
       "kind": "snapshot",
       "measured_on": "2026-12-23",
       "data_quality": null,
       "subject": "healthcare",
-      "grain": "One PECOS ownership or managerial control disclosure row keyed by ownership_record_id. Blank percentages stay NULL and individual owner PII is segregated.",
+      "grain": "One PECOS ownership or managerial control disclosure row keyed by ownership_record_id (distinguished by dataset_kind in {'owner', 'chow_owner'}). Blank percentages stay NULL and individual owner PII is segregated.",
       "identity_columns": ["ownership_record_id"],
       "columns": [
         {"column_name": "ownership_record_id", "column_type": "VARCHAR", "description": "Deterministic SHA-256 identifier of the source ownership disclosure row."},
@@ -85,6 +85,7 @@
         {"column_name": "owner_zip5", "column_type": "VARCHAR", "description": "Organization owner 5-digit ZIP; strictly NULL when type_owner = 'I'."},
         {"column_name": "privacy_segregation", "column_type": "VARCHAR", "description": "Privacy segregation marker: 'public_org' for 'O', 'individual_owner_withheld' for 'I'."},
         {"column_name": "release_date", "column_type": "DATE", "description": "Catalog release startDate for the pinned PECOS drop."},
+        {"column_name": "dataset_kind", "column_type": "VARCHAR", "description": "Source release discriminator: 'owner' for active All-Owners rows or 'chow_owner' for historical Change-of-Ownership owner rows."},
         {"column_name": "source_locator_json", "column_type": "VARCHAR", "description": "JSON provenance locator with raw PAC IDs, raw flags, and CSV record coordinates (zero individual PII)."}
       ]
     },

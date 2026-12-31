@@ -823,7 +823,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "CMS PECOS healthcare provider ownership and managerial control",
-      "description": "Pinned CMS PECOS All-Owners and CHOW Owner disclosures across Hospitals, SNFs, HHAs, and Hospices, preserving publisher PE/REIT/holding/chain flags and nullable Decimal(6,2) ownership percentages while withholding individual owner PII.",
+      "description": "Pinned CMS PECOS All-Owners and historical change-of-ownership owner disclosures across Hospitals, SNFs, HHAs, and Hospices, preserving publisher PE, REIT, holding, and chain flags and nullable ownership percentages while withholding individual owner PII. Filter to active All-Owners rows before joining enrollments or summing ownership percentages.",
       "properties": [
         {
           "name": "ownership_record_id",
@@ -1185,6 +1185,19 @@
           "description": "Catalog release startDate for the pinned PECOS drop."
         },
         {
+          "name": "dataset_kind",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source release discriminator: 'owner' for active All-Owners rows or 'chow_owner' for historical Change-of-Ownership owner rows."
+        },
+        {
           "name": "source_locator_json",
           "logicalType": "string",
           "physicalType": "Utf8",
@@ -1198,7 +1211,7 @@
           "description": "JSON provenance locator with raw PAC IDs, raw flags, and CSV record coordinates (zero individual PII)."
         }
       ],
-      "dataGranularityDescription": "One PECOS ownership or managerial control disclosure row keyed by ownership_record_id. Blank percentages stay NULL and individual owner PII is segregated.",
+      "dataGranularityDescription": "One PECOS ownership or managerial control disclosure row keyed by ownership_record_id (distinguished by dataset_kind in {'owner', 'chow_owner'}). Blank percentages stay NULL and individual owner PII is segregated.",
       "tags": [
         "subject:reference",
         "coverage:not_a_range"
@@ -1249,7 +1262,7 @@
             {
               "vendor": "spicy-regs",
               "property": "reason",
-              "value": "Links PECOS ownership disclosures to enrolled healthcare facility metadata by composite (provider_type, enrollment_id); CHOW-owner historical enrollments may be absent from the current enrollment snapshot."
+              "value": "Links PECOS ownership disclosures to enrolled healthcare facility metadata by composite (provider_type, enrollment_id); filter dataset_kind = 'owner' because historical 'chow_owner' rows overlap active enrollments and reference expired enrollments absent from the current snapshot."
             }
           ]
         }
@@ -1263,7 +1276,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "b61ed161d045b04e21df4d387e309b0546370cc756090306337ebd016af28927"
+          "value": "5632453dda2696d0c95d8028ad9072cd14999dcbc7d3dde63368a98b4e0f41de"
         },
         {
           "vendor": "spicy-regs",
@@ -1311,12 +1324,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "042d08a10375357fd3816591bcf80a42c58625e4bee49d6fb0753344213006d4"
+      "value": "8dc78118683dfac3a6209975c23ae4b69aed4e50d3648c098f9110c7f23b1462"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "4db63f1ac3a8df68c522c91bd820c2d77101b2c168037f0b9de3136c685dca53"
+      "value": "6fde8e169f287ac79ddf52cdb359aef45ceb18d2f118820c6b2dc3d7cb0e05b7"
     }
   ]
 }

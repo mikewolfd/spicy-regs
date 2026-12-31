@@ -348,7 +348,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Reported release unit (Pounds or Grams)."
+          "description": "Reported release unit (Pounds or Grams). Always filter or group by unit_of_measure before aggregating numeric release columns."
         },
         {
           "name": "total_releases",
@@ -390,6 +390,70 @@
           "description": "Literal reported off-site releases string."
         },
         {
+          "name": "total_releases_num",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Parsed finite numeric total releases in unit_of_measure (never aggregate across Pounds and Grams)."
+        },
+        {
+          "name": "onsite_releases_num",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Parsed finite numeric on-site releases in unit_of_measure (never aggregate across Pounds and Grams)."
+        },
+        {
+          "name": "offsite_releases_num",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Parsed finite numeric off-site releases in unit_of_measure (never aggregate across Pounds and Grams)."
+        },
+        {
+          "name": "source_csv_record",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "1-based physical CSV record number from the EPA TRI source file, disambiguating repeated facility-year-chemical rows."
+        },
+        {
           "name": "source_locator_json",
           "logicalType": "string",
           "physicalType": "Utf8",
@@ -403,7 +467,7 @@
           "description": "JSON provenance locator retaining TRI Basic ZIP URL, SHA-256, CSV member, and row ordinal."
         }
       ],
-      "dataGranularityDescription": "One facility-year-chemical release record keyed by release_record_id.",
+      "dataGranularityDescription": "One facility-year-chemical release record keyed by release_record_id (multiple source CSV rows may share reporting_year, tri_facility_id, and chemical_name; disambiguate with release_record_id or source_csv_record).",
       "tags": [
         "subject:reference",
         "coverage:window"
@@ -468,7 +532,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "00499c1425a7c3bf2310969baa1ed5e96f1d82cd1f704ea47d5fa65884a02d49"
+          "value": "646d1f98d918be3538e5d06945d2cc98ac5acabb4be64683f970d32aac274d3f"
         },
         {
           "vendor": "spicy-regs",
@@ -516,12 +580,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "042d08a10375357fd3816591bcf80a42c58625e4bee49d6fb0753344213006d4"
+      "value": "8dc78118683dfac3a6209975c23ae4b69aed4e50d3648c098f9110c7f23b1462"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "4db63f1ac3a8df68c522c91bd820c2d77101b2c168037f0b9de3136c685dca53"
+      "value": "6fde8e169f287ac79ddf52cdb359aef45ceb18d2f118820c6b2dc3d7cb0e05b7"
     }
   ]
 }

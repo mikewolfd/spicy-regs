@@ -6,7 +6,7 @@
 
 Facility-chemical release quantities kept strictly in spicy-regs (never exported into spicyentities).
 
-**One row.** One facility-year-chemical release record keyed by release_record_id.
+**One row.** One facility-year-chemical release record keyed by release_record_id (multiple source CSV rows may share reporting_year, tri_facility_id, and chemical_name; disambiguate with release_record_id or source_csv_record).
 
 **Coverage.** Window. Pinned annual EPA TRI Basic Data Files chemical release quantities kept strictly in spicy-regs (never exported to spicyentities). *(measured 2026-12-23)*
 
@@ -21,8 +21,12 @@ Facility-chemical release quantities kept strictly in spicy-regs (never exported
 | `reporting_year` | `INTEGER` | EPA TRI calendar reporting year. |
 | `tri_facility_id` | `VARCHAR` | 15-character EPA TRI Facility ID linking to epa_tri_facilities. |
 | `chemical_name` | `VARCHAR` | EPA TRI listed toxic chemical name. |
-| `unit_of_measure` | `VARCHAR` | Reported release unit (Pounds or Grams). |
+| `unit_of_measure` | `VARCHAR` | Reported release unit (Pounds or Grams). Always filter or group by unit_of_measure before aggregating numeric release columns. |
 | `total_releases` | `VARCHAR` | Literal reported total releases string preserving publisher precision. |
 | `onsite_releases` | `VARCHAR` | Literal reported on-site releases string. |
 | `offsite_releases` | `VARCHAR` | Literal reported off-site releases string. |
+| `total_releases_num` | `DOUBLE` | Parsed finite numeric total releases in unit_of_measure (never aggregate across Pounds and Grams). |
+| `onsite_releases_num` | `DOUBLE` | Parsed finite numeric on-site releases in unit_of_measure (never aggregate across Pounds and Grams). |
+| `offsite_releases_num` | `DOUBLE` | Parsed finite numeric off-site releases in unit_of_measure (never aggregate across Pounds and Grams). |
+| `source_csv_record` | `BIGINT` | 1-based physical CSV record number from the EPA TRI source file, disambiguating repeated facility-year-chemical rows. |
 | `source_locator_json` | `VARCHAR` | JSON provenance locator retaining TRI Basic ZIP URL, SHA-256, CSV member, and row ordinal. |

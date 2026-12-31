@@ -20144,14 +20144,18 @@ tables:
     subject: reference
     identity_columns:
     - ownership_record_id
-    summary: Pinned CMS PECOS All-Owners and CHOW Owner disclosures across Hospitals, SNFs, HHAs, and Hospices,
-      preserving publisher PE/REIT/holding/chain flags and nullable Decimal(6,2) ownership percentages while
-      withholding individual owner PII.
-    coverage: Not a range. Individual owners (type_owner = 'I') have personal names and addresses withheld
-      from public columns (owner_org_name/city/state/zip5 = NULL; privacy_segregation = 'individual_owner_withheld').
+    summary: Pinned CMS PECOS All-Owners and historical change-of-ownership owner disclosures across
+      Hospitals, SNFs, HHAs, and Hospices, preserving publisher PE, REIT, holding, and chain flags and
+      nullable ownership percentages while withholding individual owner PII. Filter to active All-Owners
+      rows before joining enrollments or summing ownership percentages.
+    coverage: Not a range. Combines active All-Owners ('owner') and historical CHOW-Owner ('chow_owner')
+      releases distinguished by dataset_kind. Individual owners (type_owner = 'I') have personal names
+      and addresses withheld from public columns (owner_org_name/city/state/zip5 = NULL;
+      privacy_segregation = 'individual_owner_withheld').
     measured_on: '2026-12-23'
-    grain: One PECOS ownership or managerial control disclosure row keyed by ownership_record_id. Blank
-      percentages stay NULL and individual owner PII is segregated.
+    grain: One PECOS ownership or managerial control disclosure row keyed by ownership_record_id
+      (distinguished by dataset_kind in {'owner', 'chow_owner'}). Blank percentages stay NULL and
+      individual owner PII is segregated.
     columns:
       ownership_record_id: Deterministic SHA-256 identifier of the source ownership disclosure row.
       enrollment_id: Enrollee PECOS enrollment identifier.
@@ -20184,6 +20188,7 @@ tables:
       privacy_segregation: 'Privacy segregation marker: ''public_org'' for ''O'', ''individual_owner_withheld''
         for ''I''.'
       release_date: Catalog release startDate for the pinned PECOS drop.
+      dataset_kind: 'Source release discriminator: ''owner'' for active All-Owners rows or ''chow_owner'' for historical Change-of-Ownership owner rows.'
       source_locator_json: JSON provenance locator with raw PAC IDs, raw flags, and CSV record coordinates
         (zero individual PII).
   cms_provider_chows:
@@ -20672,7 +20677,7 @@ tables:
       city: Main office city.
       state: Main office state code.
       country: Main office country code.
-      filing_date: Reported Form ADV submission date.
+      filing_date: Reported Form ADV submission date (normalized to ISO YYYY-MM-DD when parseable; raw value retained in source_locator_json.raw_filing_date when reformatted, or verbatim when unparseable).
       source_sha256: SHA-256 digest of the source FOIA ZIP archive.
       source_url: Official SEC FOIA ZIP URL.
       observed_at: UTC capture timestamp.
@@ -21061,16 +21066,20 @@ tables:
     coverage: Window. Pinned annual EPA TRI Basic Data Files chemical release quantities kept strictly in
       spicy-regs (never exported to spicyentities).
     measured_on: '2026-12-23'
-    grain: One facility-year-chemical release record keyed by release_record_id.
+    grain: One facility-year-chemical release record keyed by release_record_id (multiple source CSV rows may share reporting_year, tri_facility_id, and chemical_name; disambiguate with release_record_id or source_csv_record).
     columns:
       release_record_id: Deterministic SHA-256 identifier of the facility-chemical release record.
       reporting_year: EPA TRI calendar reporting year.
       tri_facility_id: 15-character EPA TRI Facility ID linking to epa_tri_facilities.
       chemical_name: EPA TRI listed toxic chemical name.
-      unit_of_measure: Reported release unit (Pounds or Grams).
+      unit_of_measure: Reported release unit (Pounds or Grams). Always filter or group by unit_of_measure before aggregating numeric release columns.
       total_releases: Literal reported total releases string preserving publisher precision.
       onsite_releases: Literal reported on-site releases string.
       offsite_releases: Literal reported off-site releases string.
+      total_releases_num: Parsed finite numeric total releases in unit_of_measure (never aggregate across Pounds and Grams).
+      onsite_releases_num: Parsed finite numeric on-site releases in unit_of_measure (never aggregate across Pounds and Grams).
+      offsite_releases_num: Parsed finite numeric off-site releases in unit_of_measure (never aggregate across Pounds and Grams).
+      source_csv_record: 1-based physical CSV record number from the EPA TRI source file, disambiguating repeated facility-year-chemical rows.
       source_locator_json: JSON provenance locator retaining TRI Basic ZIP URL, SHA-256, CSV member, and
         row ordinal.
   opm_plum_positions:
