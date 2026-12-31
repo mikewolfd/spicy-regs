@@ -1128,7 +1128,25 @@ def test_build_lobbying_filings_scrubs_all_three_sentinels_end_to_end(tmp_path, 
 
 @pytest.mark.parametrize("name,description,line,keep_street,keep_phone", [
     ("Example, Sample", None, None, False, False),
-    ("Sample Q. Example", None, "Suite 500", True, False),
+    ("Sample Q. Example", None, "Suite 500", True, True),
+    ("Sample Q. Example", None, "Floor 3", True, True),
+    ("Sample Q. Example", "Self-employed", "Suite 500", True, False),
+    ("MR. ALEX M. (AL) EXAMPLE, JR", None, None, False, False),
+    ("MS. SAMPLE (SAM) EXAMPLE", None, "APT. 8", False, False),
+    ("MRS. SAMPLE Q. (SAM) EXAMPLE", None, "Unit 4A", False, False),
+    ("DR. SAMPLE Q. (SAM) EXAMPLE", None, None, False, False),
+    ("Example Consulting LLC", "Self-employed lobbyist", "UNIT 5", False, False),
+    ("Example Consulting LLC", "Sole proprietor consulting", "APT 5", False, False),
+    ("SQUIRE PATTON BOGGS", "International law firm", None, True, True),
+    ("SMITH GARSON", "Government relations firm", None, True, True),
+    ("JONES DAY", "Law Firm", None, True, True),
+    ("LOCKRIDGE, GRINDAL, NAUEN, PLLP", None, None, True, True),
+    ("CLARK HILL, PLC", None, None, True, True),
+    ("DTE ENERGY", None, None, True, True),
+    ("SIERRA CLUB", None, None, True, True),
+    ("AMERICAN INSURANCE ASSN", None, None, True, True),
+    ("UNIVERSITY OF CONNECTICUT", None, "Unit 4000", True, True),
+    ("ISOVAC PRODUCTS LLC", None, "ENTERPRISE DRIVE UNIT C", True, True),
     ("Fixture", "Self-employed lobbyist", "", False, False),
     ("Fixture", "Individual", None, False, False),
     ("Fixture Alliance", None, None, True, True),
@@ -1148,6 +1166,74 @@ def test_registrant_screen_keeps_firm_identity_and_commercial_suites(name, descr
     assert row["address_2"] == (line if keep_street else None)
     assert row["contact_telephone"] == (raw["contact_telephone"] if keep_phone else None)
     assert raw["contact_telephone"] == "202-555-0100"
+
+
+@pytest.mark.parametrize("role", [
+    "law firm", "lobbying firm", "trade association", "utility", "nonprofit", "corporation",
+    "company", "advocacy organization", "membership organization", "government relations firm",
+])
+def test_explicit_organization_description_overrides_name_length(role):
+    profile = {"registrant_id": "71", "name": "Fixture Example", "description": role,
+               "address_1": "1 Fixture Road", "address_2": "Unit C", "contact_telephone": "202-555-0100"}
+    row = bld.map_subject("lobbying_registrants", profile)
+    assert all(row[k] == v for k, v in profile.items())
+
+
+def test_profiles_and_filings_share_contact_rules_for_new_and_carried_rows(tmp_path, monkeypatch):
+    _no_prior(monkeypatch)
+    address = ("1 Fixture Road", "Rear")
+    entries = {
+        "1": ("EXAMPLE POLICY CONSULTING", "Sole proprietor consulting"),
+        "2": ("MR. ALEX M. (AL) EXAMPLE, JR", "Self-employed lobbyist"),
+        "3": ("JONES DAY", "Law Firm"),
+        "4": ("Fixture Policy", None),
+    }
+
+    def filing(identifier, year, description):
+        return {
+            "filing_uuid": f"fixture-{year}-{identifier}", "filing_year": year, "dt_posted": f"{year}-05-01T00:00:00Z",
+            "registrant": {"id": int(identifier), "name": entries[identifier][0], "description": description,
+                           "address_1": address[0], "address_2": address[1], "contact_telephone": "202-555-0100"},
+            "registrant_address_1": address[0], "registrant_address_2": address[1],
+        }
+
+    def verify(paths, solo_ids, expected_count):
+        profiles = {r["registrant_id"]: r for r in pq.read_table(paths[6]).to_pylist()}
+        filings = pq.read_table(paths[0], partitioning=None).to_pylist()
+        assert len(filings) == expected_count and profiles.keys() == entries.keys()
+        for row in filings:
+            rid = row["registrant_id"]
+            profile = profiles[rid]
+            expected = (None, None) if rid in solo_ids else address
+            assert (profile["address_1"], profile["address_2"]) == expected
+            assert (row["registrant_address_1"], row["registrant_address_2"]) == expected
+            assert profile["contact_telephone"] == (None if rid in solo_ids else "202-555-0100")
+
+    page = [filing(rid, 2024, description) for rid, (_, description) in entries.items()]
+    _serve(monkeypatch, page)
+    first = bld.build_lobbying_filings(tmp_path, filing_year=2024, partitioned=True)
+    verify(first, {"1", "2"}, 4)
+
+    # Simulate previously exposed history. A new profile for 4 must also protect its old filing.
+    part = next(first[0].rglob("*.parquet"))
+    table = pq.ParquetFile(part).read()
+    rows = table.to_pylist()
+    for row in rows:
+        row["registrant_address_1"], row["registrant_address_2"] = address
+    pq.write_table(pa.Table.from_pylist(rows, schema=table.schema), part)
+    page[:] = [filing("4", 2025, "Self-employed lobbyist")]
+    verify(bld.build_lobbying_filings(tmp_path, filing_year=2025, partitioned=True), {"1", "2", "4"}, 5)
+
+    # An older filing has no description and cannot replace a newer registrant profile.
+    page[:] = [filing("1", 2022, None), filing("3", 2022, None)]
+    verify(bld.build_lobbying_filings(tmp_path, filing_year=2022, partitioned=True), {"1", "2", "4"}, 7)
+
+
+def test_mojibake_repair_does_not_create_c1_controls():
+    from spicy_regs.transforms.lobbying_public import _clean
+
+    assert _clean("Â— test") == "Â— test"
+    assert _clean("Â€ test") == "Â€ test"
 
 
 def test_clean_repeated_encoding_once_preserves_native_unicode_on_later_builds():
@@ -1218,7 +1304,9 @@ def test_split_history_is_cleaned_on_an_empty_window_and_watermark_uses_every_pa
                 elif path.stem == "lobbying_clients":
                     row["effective_date"] = date(1899, 12, 30)
                 elif path.stem == "lobbying_registrants":
-                    row.update(address_1="1 Example Street", address_2="Unit 5", contact_telephone="202-555-0100")
+                    # Both registrants are LLCs. Only the apartment is an unambiguous home address.
+                    line = "Unit 5" if row["registrant_id"] == "2008" else "Apt 5"
+                    row.update(address_1="1 Example Street", address_2=line, contact_telephone="202-555-0100")
             pq.write_table(pa.Table.from_pylist(rows, schema=table.schema), file)
     page.clear()
     observed = []
@@ -1240,7 +1328,11 @@ def test_split_history_is_cleaned_on_an_empty_window_and_watermark_uses_every_pa
     assert all(r["foreign_entity_issues"] is None and r["description"] == "A & B" for r in data["lobbying_activities"])
     assert all(r["covered_position"] is None for r in data["lobbying_activity_lobbyists"])
     assert all(r["effective_date"] is None for r in data["lobbying_clients"])
-    assert all(r["address_1"] is r["address_2"] is r["contact_telephone"] is None for r in data["lobbying_registrants"])
+    assert {r["registrant_id"]: (r["address_1"], r["address_2"], r["contact_telephone"])
+            for r in data["lobbying_registrants"]} == {
+        "2008": ("1 Example Street", "Unit 5", "202-555-0100"),
+        "2024": (None, None, None),
+    }
 
 
 def test_filing_year_shards_check_closed_bytes_and_preserve_order(tmp_path):

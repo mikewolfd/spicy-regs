@@ -23,7 +23,7 @@ from typing import Any, Mapping
 import pyarrow as pa
 
 from spicy_regs.parquet_layout import ParquetWriter
-from spicy_regs.transforms.lobbying_public import clean_lobbying_text
+from spicy_regs.transforms.lobbying_public import RegistrantRole, clean_lobbying_text
 from spicy_regs.gao_citation_keys import citation_product_id
 from spicy_regs.crs_report_detail import DETAIL_ARRAYS, DETAIL_COLUMNS, DETAIL_VERSION, RECEIPT_COLUMNS, detail_array
 
@@ -565,9 +565,12 @@ COVERED_POSITION_SENTINELS = frozenset(
 LOBBYING_CLIENT_EFFECTIVE_DATE_SENTINELS = frozenset({date(1899, 12, 30), date(1950, 12, 30)})
 
 
-def normalize_lobbying(dataset: str, row: dict) -> dict:
+def normalize_lobbying(
+    dataset: str, row: dict, *, registrant_roles: Mapping[str, RegistrantRole] | None = None,
+) -> dict:
     """Apply the same public rules to newly mapped rows and typed copies of historical rows."""
-    clean_lobbying_text(dataset, row)
+    role = registrant_roles.get(row["registrant_id"]) if registrant_roles and "registrant_id" in row else None
+    clean_lobbying_text(dataset, row, role=role)
     if dataset == "lobbying_activity_lobbyists":
         if (row["covered_position"] or "").strip(EDGE_WHITESPACE).lower() in COVERED_POSITION_SENTINELS:
             row["covered_position"] = None
@@ -743,7 +746,10 @@ def _fcc_extractions(row: Mapping[str, Any], documents: list | None) -> list | N
     return mapped
 
 
-def map_subject(dataset: str, row: Mapping[str, Any], *, generation_id: str | None = None) -> dict[str, Any]:
+def map_subject(
+    dataset: str, row: Mapping[str, Any], *, generation_id: str | None = None,
+    registrant_roles: Mapping[str, RegistrantRole] | None = None,
+) -> dict[str, Any]:
     """Map one declared legacy row, refusing unclassified top-level fields and lossy coercions.
 
     The caller retains the entire original row as a receipt input before invoking
@@ -805,7 +811,7 @@ def map_subject(dataset: str, row: Mapping[str, Any], *, generation_id: str | No
     if dataset == "gao_reports":
         subject["citation_product_id"] = citation_product_id(subject)
     if dataset in LOBBYING_SOURCE_TABLES:
-        return normalize_lobbying(dataset, subject)
+        return normalize_lobbying(dataset, subject, registrant_roles=registrant_roles)
     return subject
 
 

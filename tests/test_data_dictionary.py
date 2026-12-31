@@ -144,6 +144,13 @@ def test_comment_descriptions_agree_for_shared_source_and_public_columns():
         assert {key: inline[key] for key in shared} == {key: public[key] for key in shared}
 
 
+def test_lobbying_activity_description_matches_native_and_legacy_dictionaries():
+    native = dd.load_descriptions()["lobbying_activities"]["columns"]["description"]
+    curated = dd.load_curated_descriptions()["lobbying_activities"]["columns"]["description"]
+    assert curated == native
+    assert "Consumer mailboxes are masked" in native and "HTML references decoded" in native
+
+
 def test_cfr_section_descriptions_match_the_curated_granule_rules():
     source = dd.load_curated_descriptions()["cfr_sections"]["columns"]
     public = dd.load_descriptions()["cfr_sections"]["columns"]

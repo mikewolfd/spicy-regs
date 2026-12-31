@@ -105,6 +105,31 @@ def test_expense_method_and_dual_measure_qualifications():
     assert both["income_status"] == "both_measures_reported_unresolved"
 
 
+@pytest.mark.parametrize("fail", [False, True])
+def test_spill_directory_is_private_and_cleaned_after_each_build(tmp_path, monkeypatch, fail):
+    source = tmp_path / "source.parquet"
+    pq.write_table(pa.Table.from_pylist([filing()]), source)
+    selected = selection(source_table_sha256=m.digest_file(source))
+    other = tmp_path / ".quarterly-spill-other"
+    other.mkdir()
+    write = m.write_rows
+
+    def observe_spill(*args, **kwargs):
+        spill, = set(tmp_path.glob(".quarterly-spill-*")) - {other}
+        (spill / "temporary").touch()
+        if fail:
+            raise OSError("interrupted writer")
+        return write(*args, **kwargs)
+
+    monkeypatch.setattr(m, "write_rows", observe_spill)
+    if fail:
+        with pytest.raises(OSError, match="interrupted writer"):
+            m.build_profiles(selected, source, tmp_path / m.OUTPUT)
+    else:
+        assert m.build_profiles(selected, source, tmp_path / m.OUTPUT)["profiles"] == 1
+    assert list(tmp_path.glob(".quarterly-spill*")) == [other]
+
+
 def test_native_ids_quarter_types_schema_and_input_integrity(tmp_path):
     source, output = tmp_path / "source.parquet", tmp_path / m.OUTPUT
     rows = [filing(), amended(), filing("registration", filing_type="RA", income="999999.00"),

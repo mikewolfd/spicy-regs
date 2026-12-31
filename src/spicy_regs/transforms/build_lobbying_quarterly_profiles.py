@@ -16,6 +16,7 @@ from itertools import groupby
 import json
 from pathlib import Path
 import re
+from tempfile import TemporaryDirectory
 
 import duckdb
 import pyarrow as pa
@@ -260,11 +261,14 @@ def build_profiles(selection, source: Path, output: Path):
     if digest_file(source) != selection["source_table_sha256"]:
         raise ValueError("Native filing table differs from selected SHA-256")
     counts = Counter()
-    with closing(duckdb.connect()) as con:
+    with (
+        TemporaryDirectory(dir=output.parent, prefix=".quarterly-spill-") as spill,
+        closing(duckdb.connect()) as con,
+    ):
         con.execute("SET threads=1")
         con.execute("SET memory_limit='256MB'")
         # Sorting all retained years can exceed the memory budget. Keep spill files local to this build.
-        con.execute("SET temp_directory = ?", [str(output.parent / ".quarterly-spill")])
+        con.execute("SET temp_directory = ?", [spill])
         con.read_parquet([str(p) for p in table_files(source)], hive_partitioning=False).create_view("source_filings")
         columns = {r[0] for r in con.execute("DESCRIBE source_filings").fetchall()}
         if missing := set(FIELDS) - columns:

@@ -1445,5 +1445,17 @@ def test_zip_plus_four_screen_preserves_business_name_and_removes_raw_zip(extra,
         row = _transaction(raw, base)
         assert row["recipient_name"] == raw["recipient_name"]
         assert row["recipient_zip"] == "01234" and json.loads(row["raw_cells_json"]) == {}
-    for org in ("FIXTURE, INC.", "EXAMPLE, UNIVERSITY", "EXAMPLE LLC DBA FIXTURE"):
-        assert _transaction(_contract(recipient_name=org), base)["recipient_zip"] == "012340123"
+
+
+@pytest.mark.parametrize("organization", [
+    "FIXTURE, INC.", "EXAMPLE, UNIVERSITY", "EXAMPLE LLC DBA FIXTURE", "FERRELLGAS, L.P",
+    "RJ BORDER INTERNATIONAL, L.P.", "BALL PAVILION, THE", "JS GLOBAL-MORTENSON, A JOINT VENTURE",
+    "EVANGELICAL LUTHERAN GOOD SAMARITAN SOCIETY, THE", "CHANGE COMPANIES, THE", "EXAMPLE, PLC",
+    "EXAMPLE, SOCIETY", "EXAMPLE, COMPANIES",
+])
+def test_business_suffixes_and_trailing_articles_preserve_zip_plus_four(organization):
+    from spicy_regs.transforms.build_usaspending_awards import _transaction
+
+    base = {"award_family": "contracts", "fiscal_year": 2026, "awarding_agency_code": "097"}
+    row = _transaction(_contract(recipient_name=organization), base)
+    assert row["recipient_zip"] == "012340123"

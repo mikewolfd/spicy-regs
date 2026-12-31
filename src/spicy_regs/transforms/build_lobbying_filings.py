@@ -52,6 +52,7 @@ from loguru import logger
 from spicy_regs.parquet_layout import BufferedParquetWriter, ParquetWriter, write_table
 from spicy_regs.parquet_rows import stage_partition
 from spicy_regs.sources.publication import TARGET_PARTITION_SHARD_MAX_BYTES
+from spicy_regs.transforms.lobbying_public import RegistrantRole, registrant_role
 from spicy_regs.transforms.parquet_rows import str_or_none
 from spicy_regs.transforms.government_receipts import _digest
 from spicy_regs.transforms.government_source_shapes import (
@@ -648,7 +649,28 @@ def _deduplicated(output_dir: Path, fresh: dict[str, Path], *, memory_limit: str
     return deduplicated
 
 
-def _public(text: Path, destination: Path, dataset: str, years: dict) -> Path:
+def _registrant_roles(window: Path, session: SelectedInputs | None) -> dict[str, RegistrantRole]:
+    """Filings lack descriptions and must be merged before the profile recency check can run.
+
+    Read only the two relevant profile columns up front. A self-employed disclosure on either
+    side protects every filing for that ID, including backfills and previously exposed history.
+    """
+    prior = session.select("lobbying_registrants") if session is not None else None
+    roles: dict[str, RegistrantRole] = {}
+    for path in (window, *(prior.subjects if prior else ())):
+        with pq.ParquetFile(path) as profiles:
+            for batch in profiles.iter_batches(columns=["registrant_id", "description"]):
+                for row in batch.to_pylist():
+                    identifier = row["registrant_id"]
+                    role = registrant_role(row["description"])
+                    if identifier and role and roles.get(identifier) != "solo":
+                        roles[identifier] = role
+    return roles
+
+
+def _public(
+    text: Path, destination: Path, dataset: str, years: dict, roles: Mapping[str, RegistrantRole],
+) -> Path:
     """``text``'s rows mapped to the public columns (``map_subject``), a batch at a time; a refused row fails the run.
 
     The nightly route maps its fetched window; retained rebuilds map the complete selected history.
@@ -659,7 +681,7 @@ def _public(text: Path, destination: Path, dataset: str, years: dict) -> Path:
             rows = []
             for row in batch.to_pylist():
                 pointer = row.pop("source_sha256", None)
-                subject = dict(map_subject(dataset, row), source_sha256=pointer)
+                subject = dict(map_subject(dataset, row, registrant_roles=roles), source_sha256=pointer)
                 if dataset in LOBBYING_YEAR_CHILDREN:
                     subject["filing_year"] = years.get(subject["filing_uuid"])
                 rows.append(subject)
@@ -678,7 +700,9 @@ def _require_promoted_columns(dataset: str, prior: Path) -> Path:
     return prior
 
 
-def _normalized_prior(dataset: str, paths: tuple[Path, ...], work: Path, years: dict) -> Path:
+def _normalized_prior(
+    dataset: str, paths: tuple[Path, ...], work: Path, years: dict, roles: Mapping[str, RegistrantRole],
+) -> Path:
     """Combine pinned parts without changing the inputs. Legacy rows have no verified source pointer."""
     schema = SUBJECT_SCHEMAS[dataset]
     prior = work / f"{dataset}.parquet"
@@ -691,7 +715,7 @@ def _normalized_prior(dataset: str, paths: tuple[Path, ...], work: Path, years: 
                 if not (set(RECEIPT_SCHEMAS[dataset].names) <= set(prior_schema.names) and prior_schema.equals(expected)):
                     raise LobbyingFilingsError(f"{dataset}: unexpected prior schema")
                 for batch in source.iter_batches(batch_size=_FLUSH_ROWS):
-                    rows = [normalize_lobbying(dataset, row) for row in batch.to_pylist()]
+                    rows = [normalize_lobbying(dataset, row, registrant_roles=roles) for row in batch.to_pylist()]
                     if dataset in LOBBYING_YEAR_CHILDREN:
                         for row in rows:
                             row["filing_year"] = years.get(row["filing_uuid"])
@@ -840,17 +864,18 @@ def _upserted(output_dir: Path, window: dict[str, Path], session: SelectedInputs
     # A parent reporting no children must still retire its old children.
     parents = work / "refetched-filings.parquet"
     write_table(pq.read_table(window["lobbying_filings.parquet"], columns=["filing_uuid"]), parents)
+    roles = _registrant_roles(window[REGISTRANTS_OUTPUT], session)
     years = {}
     for key, text in window.items():
         dataset = key.removesuffix(".parquet")
-        fresh = _public(text, output_dir / f"_{dataset}_fresh.parquet", dataset, years)
+        fresh = _public(text, output_dir / f"_{dataset}_fresh.parquet", dataset, years, roles)
         text.unlink()
         out = output_dir / f"_{dataset}_merged.parquet"
         if session is None or (selected := session.select(dataset)) is None:
             fresh.replace(out)
             counts[dataset] = {"prior_rows": 0, "read_rows": pq.ParquetFile(out).metadata.num_rows}
         else:
-            prior = _normalized_prior(dataset, selected.subjects, work, years)
+            prior = _normalized_prior(dataset, selected.subjects, work, years, roles)
             candidate = fresh
             if key in _PROFILE_KEYS:
                 candidate = _filter_newer_profiles(
