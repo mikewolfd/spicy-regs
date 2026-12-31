@@ -511,6 +511,7 @@ def _has_dict(column) -> bool:
 
 def test_table_layouts_match_published_fields():
     from spicy_regs.court_subjects import SUBJECT_SCHEMAS
+    from spicy_regs.scorecards.etl import POLICIES as SCORECARD_POLICIES
     from spicy_regs.transforms.build_cms_provider import SCHEMA as CMS_SCHEMA
     from spicy_regs.transforms.build_hospital_cost_reports import CELL_SCHEMA
     from spicy_regs.transforms.build_sec_edgar import SCHEMAS as SEC_SCHEMAS
@@ -525,6 +526,19 @@ def test_table_layouts_match_published_fields():
         "hospital_cost_report_cells": CELL_SCHEMA,
         "sec_filings": SEC_SCHEMAS["sec_filings"],
         "sec_insider_trades": INSIDER_TRADE_SCHEMA,
+        **{
+            name: SCORECARD_POLICIES[name].subject_schema
+            for name in (
+                "scorecard_members",
+                "scorecard_items",
+                "scorecard_metric_items",
+                "scorecard_member_ratings",
+                "scorecard_member_item_results",
+                "scorecard_member_links",
+                "scorecard_item_links",
+                "scorecard_action_comparisons",
+            )
+        },
     }
     assert set(parquet_layout._TABLE_LAYOUTS) == set(schemas)
     for name, schema in schemas.items():
@@ -1501,3 +1515,82 @@ def test_text_content_markdown_and_prose_disable_dictionary_and_emit_page_index(
     retired_cols = _column_meta(merged)
     assert retired_cols["id"].has_offset_index and not retired_cols["text_content"].has_dictionary_page
     assert pq.read_table(merged)["id"].to_pylist() == ["a"]
+
+
+def test_scorecard_table_layouts_bound_zstd_expansion_with_dictionaries(tmp_path):
+    """Scorecard tables dictionary-encode repeating IDs/keys/URLs while keeping prose/JSON plain."""
+    from spicy_regs.scorecards.etl import POLICIES
+
+    table_name = "scorecard_member_links"
+    schema = POLICIES[table_name].subject_schema
+    policy = parquet_layout.table_layout(table_name)
+    assert policy is not None and policy.bound_dictionary
+
+    rows = 20_000
+    data = {}
+    for field in schema:
+        name = field.name
+        if name == "candidate_count":
+            data[name] = pa.array([1] * rows, type=field.type)
+        elif name == "publisher_member_key":
+            data[name] = pa.array([f"member-{i % 500:04d}" for i in range(rows)], type=field.type)
+        elif name == "bioguide_id":
+            data[name] = pa.array([f"A{i % 500:06d}" for i in range(rows)], type=field.type)
+        elif name == "scorecard_id":
+            data[name] = pa.array([f"publisher-slug-{i % 40:02d}:2025" for i in range(rows)], type=field.type)
+        elif name == "source_snapshot_id":
+            data[name] = pa.array([f"scorecard-snapshot:00000000-0000-0000-0000-{i % 40:012d}" for i in range(rows)], type=field.type)
+        elif name == "capture_id":
+            data[name] = pa.array([f"{i % 40:032x}" for i in range(rows)], type=field.type)
+        elif name == "source_url":
+            data[name] = pa.array([f"https://publisher.example.org/scorecards/congress-119/edition-{i % 40:02d}" for i in range(rows)], type=field.type)
+        elif name == "source_path":
+            data[name] = pa.array([f"table/rows/{i}/record" for i in range(rows)], type=field.type)
+        elif name == "candidates_json":
+            data[name] = pa.array([f'[{{"bioguide_id":"A{i % 500:06d}"}}]' for i in range(rows)], type=field.type)
+        elif name == "correction_evidence_json":
+            data[name] = pa.array([None] * rows, type=field.type)
+        elif name == "reason":
+            data[name] = pa.array(["unique_normalized_name_historical_term" for _ in range(rows)], type=field.type)
+        else:
+            data[name] = pa.array(["resolved"] * rows, type=field.type)
+    table = pa.table(data, schema=schema)
+
+    dict_path = tmp_path / "scorecard_dict.parquet"
+    plain_path = tmp_path / "scorecard_plain.parquet"
+    parquet_layout.write_table(table, dict_path, compression="zstd", layout=policy)
+    parquet_layout.write_table(table, plain_path, compression="zstd", use_dictionary=False)
+
+    def _sizes(path):
+        meta = pq.read_metadata(path)
+        rg = meta.row_group(0)
+        uncompressed = sum(rg.column(i).total_uncompressed_size for i in range(rg.num_columns))
+        compressed = sum(rg.column(i).total_compressed_size for i in range(rg.num_columns))
+        return uncompressed, compressed
+
+    plain_u, plain_c = _sizes(plain_path)
+    dict_u, dict_c = _sizes(dict_path)
+    # Planted negative control: plain encoding inflates uncompressed buffers and ZSTD expansion dramatically.
+    assert plain_u / plain_c > 30.0
+    assert dict_u < plain_u * 0.30
+    assert dict_c < plain_c * 0.35
+
+    cols = _column_meta(dict_path)
+    for dict_col in (
+        "scorecard_id",
+        "source_snapshot_id",
+        "capture_id",
+        "source_url",
+        "bioguide_id",
+        "publisher_member_key",
+        "reason",
+    ):
+        assert _has_dict(cols[dict_col]), dict_col
+    for plain_col in ("candidates_json", "correction_evidence_json", "source_path"):
+        assert not _has_dict(cols[plain_col]), plain_col
+    assert pq.read_table(dict_path).equals(table)
+
+    items_policy = parquet_layout.table_layout("scorecard_items")
+    assert items_policy is not None
+    assert "references.list.element.source_path" in items_policy.disable_dictionary
+    assert "title" in items_policy.disable_dictionary

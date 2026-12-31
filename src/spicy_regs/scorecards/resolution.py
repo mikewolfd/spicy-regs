@@ -17,8 +17,19 @@ import unicodedata
 from spicy_docs.sources.congress.votes import vote_day
 
 from spicy_regs.congress_revisions import needs_current_selection, select_current_rows
+from spicy_regs.scorecards.text_normalize import (
+    GENERATIONAL_SUFFIXES,
+    fold_text,
+    given_name_equivalents,
+    is_suffix_only,
+    middle_tokens_compatible,
+    parse_citation_text,
+    parse_name_tokens,
+    parse_period_window,
+    suffixes_compatible,
+)
 
-RULE_VERSION = "scorecard-resolution-v1.11"
+RULE_VERSION = "scorecard-resolution-v1.12"
 SOURCE_TABLES = ("scorecards", "scorecard_members", "scorecard_items")
 OFFICIAL_TABLES = ("members", "member_terms", "congress_bills", "amendments", "roll_call_votes")
 INPUT_TABLES = SOURCE_TABLES + OFFICIAL_TABLES
@@ -280,27 +291,25 @@ def _district(value: str | None) -> str | None:
 
 
 def _number(value: str | None, suffix: str = "") -> str | None:
-    match = re.fullmatch(r"\s*(\d+)(?:st|nd|rd|th)?\s*" + suffix + r"\s*", value or "", re.I)
+    match = re.fullmatch(r"\s*(\d+)(?:st|nd|rd|th|d)?\.?\s*" + suffix + r"\s*", value or "", re.I)
     return str(int(match[1])) if match else None
 
 
 def _congress(value: str | None) -> str | None:
-    return _number(value, r"(?:Congress)?")
+    return _number(value, r"(?:Cong\.?|Congress\.?)?")
 
 
 def _name(value: str | None) -> str:
     text = unicodedata.normalize("NFKC", _text(value)).casefold()
     if text.count(",") == 1:
-        last, first = text.split(",")
-        text = first + " " + last
+        left, right = text.split(",")
+        text = (left + " " + right) if is_suffix_only(right) else (right + " " + left)
     return " ".join("".join(" " if unicodedata.category(ch).startswith("P") else ch for ch in text).split())
 
 
 def _folded_tokens(value: str | None) -> set[str]:
     """Accent-folded lowercase word tokens for name-conflict guards."""
-    text = unicodedata.normalize("NFKD", _name(value))
-    stripped = "".join(ch for ch in text if unicodedata.category(ch) != "Mn")
-    return {tok for tok in stripped.split() if len(tok) > 1}
+    return {tok for tok in fold_text(value).split() if len(tok) > 1}
 
 
 def _party(value: str | None) -> str | None:
@@ -354,27 +363,8 @@ def _pins(pins: Mapping[str, Mapping[str, Any]]) -> str:
 
 
 def _window(text: str | None) -> tuple[date, date] | None:
-    """Only exact source dates, ISO intervals, years or numbered Congresses."""
-    text = _text(text)
-    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
-        start = date.fromisoformat(text)
-        return start, start + timedelta(days=1)
-    if re.fullmatch(r"\d{4}-\d{2}-\d{2}/\d{4}-\d{2}-\d{2}", text):
-        start, end = map(date.fromisoformat, text.split("/"))
-        if start >= end:
-            raise ValueError("Source period interval must have an end after its start")
-        return start, end
-    if (year_match := re.fullmatch(r"(\d{4})(?:\.0)?", text)) and 1789 <= int(year_match[1]) < 2100:
-        year = int(year_match[1])
-        return date(year, 1, 1), date(year + 1, 1, 1)
-    match = re.fullmatch(r"(\d+)(?:st|nd|rd|th)?\s+Congress", text, re.I)
-    if match and 1 <= int(match[1]) < 150:
-        congress = int(match[1])
-        year = 1789 + (congress - 1) * 2
-        return date(year, 1 if congress >= 74 else 3, 3 if congress >= 74 else 4), date(
-            year + 2, 1 if congress >= 73 else 3, 3 if congress >= 73 else 4
-        )
-    return None
+    """Only exact source dates, ISO/English intervals, years, year ranges or numbered Congresses."""
+    return parse_period_window(text)
 
 
 def _context(member: Row, edition: Row) -> dict:
@@ -405,6 +395,8 @@ def _context(member: Row, edition: Row) -> dict:
         periods = [edition["year_text"]]
     elif congress := _congress(edition.get("congress_text")):
         periods = [congress + " Congress"]
+    elif edition.get("timespan_text"):
+        periods = [edition["timespan_text"]]
     windows = [_window(period) for period in periods]
     if not windows or any(window is None for window in windows):
         windows = []
@@ -428,6 +420,7 @@ class _Members:
         self.exact_aliases = defaultdict(lambda: defaultdict(list))
         self.normal_aliases = defaultdict(lambda: defaultdict(list))
         self.last_tokens: dict[str, set[str]] = {}
+        self.surname_entries: dict[str, list[tuple[str, int | None, str, tuple[str, ...], str | None, str | None, bool]]] = defaultdict(list)
         for bioguide, row in self.members.items():
             for field in set(_SCHEMES.values()) - {"fec_id"}:
                 if row.get(field):
@@ -442,6 +435,9 @@ class _Members:
                 self.ids["bioguide_id", value].add(bioguide)
                 self.previous_ids[value].add(bioguide)
             first, last = _text(row.get("name_first")), _text(row.get("name_last"))
+            middle, suffix = _text(row.get("name_middle")), _text(row.get("name_suffix"))
+            nickname = _text(row.get("name_nickname"))
+            official_full = _text(row.get("name_official_full"))
             last_set = _folded_tokens(last)
             if first and last:
                 for name in (first + " " + last, last + ", " + first, last + " " + first):
@@ -449,6 +445,7 @@ class _Members:
                     self.normal[_name(name)].add(bioguide)
             if last:
                 self.exact[last].add(bioguide)
+            self._index_surname_entry(bioguide, None, first, middle, last, suffix, nickname, official_full)
             aliases = _historical_array(row.get("other_names_json"), "other_names_json")
             self.aliases[bioguide] = aliases
             for index, patch in enumerate(aliases):
@@ -470,7 +467,101 @@ class _Members:
                         self.normal_aliases[_name(name)][bioguide].append(index)
                 if alias_last:
                     self.exact_aliases[alias_last][bioguide].append(index)
+                self._index_surname_entry(
+                    bioguide,
+                    index,
+                    alias_first,
+                    _text(patch.get("middle", middle)),
+                    alias_last,
+                    _text(patch.get("suffix", suffix)),
+                    _text(patch.get("nickname")),
+                    _text(patch.get("official_full")),
+                )
             self.last_tokens[bioguide] = last_set
+
+    def _index_surname_entry(
+        self,
+        bioguide: str,
+        alias_index: int | None,
+        first: str,
+        middle: str,
+        last: str,
+        suffix: str,
+        nickname: str,
+        official_full: str,
+    ) -> None:
+        last_tokens = fold_text(last).split()
+        norm_suffix: str | None = None
+        if suffix:
+            suffix_parts = fold_text(suffix).split()
+            norm_suffix = next((tok for tok in suffix_parts if tok in GENERATIONAL_SUFFIXES), None)
+        while len(last_tokens) > 1 and last_tokens[-1] in GENERATIONAL_SUFFIXES:
+            tok = last_tokens.pop()
+            if norm_suffix is None:
+                norm_suffix = tok
+        parsed_last = " ".join(last_tokens)
+        first_tokens = fold_text(first).split()
+        middle_tokens = tuple(fold_text(middle).split())
+        if first_tokens and parsed_last:
+            combined_middle = tuple(first_tokens[1:]) + middle_tokens
+            self.surname_entries[parsed_last].append(
+                (bioguide, alias_index, first_tokens[0], combined_middle, norm_suffix, None, False)
+            )
+            nick_tokens = fold_text(nickname).split()
+            if nick_tokens:
+                self.surname_entries[parsed_last].append(
+                    (bioguide, alias_index, nick_tokens[0], combined_middle, norm_suffix, None, True)
+                )
+        if official_full and (parsed := parse_name_tokens(official_full)):
+            of_tokens, _, of_suffix = parsed
+            effective_suffix = norm_suffix if norm_suffix is not None else of_suffix
+            if last_tokens and len(of_tokens) > len(last_tokens) and of_tokens[-len(last_tokens) :] == last_tokens:
+                of_first = of_tokens[0]
+                of_mid = tuple(of_tokens[1 : -len(last_tokens)])
+                self.surname_entries[parsed_last].append(
+                    (bioguide, alias_index, of_first, of_mid, effective_suffix, None, False)
+                )
+
+    def _fallback_name_candidates(
+        self, source_name: str | None
+    ) -> list[tuple[str, dict[str, list[tuple[int | None, str | None]]]]]:
+        """Classify accent-folded and nickname candidate tiers without splitting compound surnames."""
+        parsed = parse_name_tokens(source_name)
+        if parsed is None:
+            return []
+        tokens, unbreakable, src_suffix = parsed
+        src_first = tokens[0]
+        # Require a multi-character given name so initials like "J. Forbes" never guess one member.
+        if len(src_first) < 2:
+            return []
+        equivs = given_name_equivalents(src_first)
+        folded_exact: dict[str, list[tuple[int | None, str | None]]] = defaultdict(list)
+        nicknames: dict[str, list[tuple[int | None, str | None]]] = defaultdict(list)
+        # Try longest compound surname first (smallest split index k) and stop once any known
+        # compound surname exists so particles never leak into optional middle tokens.
+        for split in range(1, len(tokens)):
+            if split in unbreakable:
+                continue
+            cand_last = " ".join(tokens[split:])
+            entries = self.surname_entries.get(cand_last)
+            if not entries:
+                continue
+            src_mid = tuple(tokens[1:split])
+            for bioguide, alias_index, cand_first, cand_mid, cand_suffix, _, is_explicit_nick in entries:
+                if not suffixes_compatible(src_suffix, cand_suffix):
+                    continue
+                if not middle_tokens_compatible(src_mid, cand_mid):
+                    continue
+                if cand_first == src_first:
+                    target = nicknames if is_explicit_nick else folded_exact
+                    target[bioguide].append((alias_index, cand_suffix))
+                elif not is_explicit_nick and cand_first in equivs:
+                    nicknames[bioguide].append((alias_index, cand_suffix))
+            break
+        return [
+            ("unique_folded_name_historical_term", folded_exact),
+            ("unique_nickname_historical_term", nicknames),
+        ]
 
     def name_compatible(self, source_name: str | None, bioguide: str) -> bool:
         """Require at least one accent-folded surname token overlap with the authoritative member."""
@@ -761,6 +852,56 @@ class _Members:
                         break
                     if eligible:
                         status, method = "ambiguous", rule
+                if status == "unresolved":
+                    src_parsed = parse_name_tokens(source.get("member_name"))
+                    src_suffix = src_parsed[2] if src_parsed else None
+                    for fb_rule, bucket in self._fallback_name_candidates(source.get("member_name")):
+                        if not bucket:
+                            continue
+                        base_keys = {key for key, entries in bucket.items() if any(idx is None for idx, _ in entries)}
+                        alias_map = {
+                            key: [idx for idx, _ in entries if idx is not None]
+                            for key, entries in bucket.items()
+                            if any(idx is not None for idx, _ in entries)
+                        }
+                        names = set(bucket)
+                        for key in names:
+                            matches[key].add(fb_rule)
+                            term_matches[key] = self.name_terms(key, context, base_keys, alias_map)
+                            for index in set(alias_map.get(key, [])):
+                                matches[key].add("historical_alias")
+                                alias_details[key][index] = {
+                                    "alias_index": index,
+                                    "source_patch": self.aliases[key][index],
+                                    "context_match": bool(self.alias_terms(key, index, context)),
+                                }
+                        eligible = {key for key in names if term_matches[key]}
+                        if not eligible:
+                            inclusive = {
+                                key: self.name_terms(key, context, base_keys, alias_map, inclusive=True)
+                                for key in names
+                            }
+                            cand_inclusive = {key for key in names if inclusive[key]}
+                            if len(cand_inclusive) == 1:
+                                term_matches.update(inclusive)
+                                eligible = cand_inclusive
+                                reasons.append("unique_inclusive_term_end_fallback")
+                                for key in eligible:
+                                    for index in alias_details[key]:
+                                        if self.alias_terms(key, index, context, inclusive=True):
+                                            alias_details[key][index]["context_match"] = True
+                        if len(eligible) > 1 and src_suffix:
+                            exact_suffix = {
+                                key for key in eligible if any(sfx == src_suffix for _, sfx in bucket[key])
+                            }
+                            if exact_suffix:
+                                eligible = exact_suffix
+                        if len(eligible) == 1:
+                            chosen, status, method = next(iter(eligible)), "resolved", fb_rule
+                            break
+                        if eligible:
+                            status, method = "ambiguous", fb_rule
+                            break
             if not chosen and override:
                 key = _text(override["bioguide_id"])
                 matches[key].add("versioned_override")
@@ -921,31 +1062,7 @@ def _resolved_geography(
 
 
 def _citation(text: str | None, amendment: bool = False) -> tuple[str | None, str, str] | None:
-    if not text:
-        return None
-    natural = re.fullmatch(r"(\d+)-(hamdt|samdt|suamdt|hr|s|hjres|sjres|hconres|sconres|hres|sres)-(\d+)", text, re.I)
-    # Exact type-number-Congress grammar from pinned unitedstates/congress
-    # utils.py/build_amendment_id. Callers must supply an explicit citation.
-    kinds_pattern = "hamdt|samdt|suamdt" if amendment else "hr|s|hjres|sjres|hconres|sconres|hres|sres"
-    upstream = re.fullmatch(r"(" + kinds_pattern + r")(\d+)-(\d+)", text, re.I)
-    if natural:
-        congress, kind, number = natural.groups()
-    elif upstream:
-        kind, number, congress = upstream.groups()
-    else:
-        match = re.fullmatch(r"\s*([A-Za-z.\s]+?)\s*(\d+)\s*", text)
-        if not match:
-            return None
-        kind, number = match.groups()
-        congress = None
-        kind = re.sub(r"[.\s]", "", kind)
-    kind = kind.lower()
-    kinds = (
-        {"hamdt", "samdt", "suamdt"}
-        if amendment
-        else {"hr", "s", "hjres", "sjres", "hconres", "sconres", "hres", "sres"}
-    )
-    return (str(int(congress)) if congress else None, kind, str(int(number))) if kind in kinds else None
+    return parse_citation_text(text, amendment=amendment)
 
 
 def _measure_window(text: str) -> tuple[date, date] | None:

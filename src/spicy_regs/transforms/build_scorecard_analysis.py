@@ -220,6 +220,12 @@ def build_scorecard_analysis(
                         select_current_rows(raw_amendments, "amendments", require_full_schema=require_full).values()
                     )
                 official[name] = [{col: row[col] for col in OFFICIAL_COLUMNS[name]} for row in raw_amendments]
+            elif name == "members":
+                present = set(pq.ParquetFile(path).schema_arrow.names)
+                optional = [
+                    c for c in ("name_middle", "name_suffix", "name_nickname", "name_official_full") if c in present
+                ]
+                official[name] = _read([path], [*OFFICIAL_COLUMNS[name], *optional])
             else:
                 official[name] = _read([path], OFFICIAL_COLUMNS[name])
     results = resolve_scorecard_links(source, official, input_pins, member_overrides=member_overrides)

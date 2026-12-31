@@ -13,7 +13,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
-from spicy_regs.parquet_layout import ParquetWriter
+from spicy_regs.parquet_layout import ParquetWriter, TableLayoutPolicy, table_layout
 from spicy_regs import etl_bulk
 from spicy_regs.etl_receipts import (
     DatasetPolicy,
@@ -130,8 +130,15 @@ def admitted_read_policies(names, *, descriptors=None, columns=None):
 class _SubjectWriter:
     """Write Arrow subject batches in bounded row groups under the exact declared schema."""
 
-    def __init__(self, path: Path, schema: pa.Schema, *, row_group_size: int = SUBJECT_ROW_GROUP) -> None:
-        self._writer = ParquetWriter(path, schema, compression="zstd")
+    def __init__(
+        self,
+        path: Path,
+        schema: pa.Schema,
+        *,
+        row_group_size: int = SUBJECT_ROW_GROUP,
+        layout: TableLayoutPolicy | None = None,
+    ) -> None:
+        self._writer = ParquetWriter(path, schema, compression="zstd", layout=layout)
         self._schema = schema
         self._row_group_size = row_group_size
         self._pending: list[pa.Table] = []
@@ -183,7 +190,7 @@ def write_family(directory: Path, tables: Mapping[str, Iterable[Mapping]]) -> tu
             target = stage / f"{name}.parquet"
             seen: set[tuple[object, ...]] = set()
             batch: list[dict] = []
-            with _SubjectWriter(target, schema) as writer:
+            with _SubjectWriter(target, schema, layout=table_layout(name)) as writer:
                 for raw in rows:
                     try:
                         mapped = map_source_row(name, raw)
@@ -367,12 +374,13 @@ def _copy_filtered_subject_slice(
     replaced: set[str],
     expected_kept: int,
     expected_fresh: int,
+    layout: TableLayoutPolicy | None = None,
 ) -> None:
     """Stream kept prior rows (excluding ``replaced``) unioned with ``fresh_path`` in bounded Arrow batches."""
     replaced_array = pa.array(sorted(replaced), type=pa.string()) if replaced else None
     kept_written = 0
     fresh_written = 0
-    with _SubjectWriter(destination, schema) as writer:
+    with _SubjectWriter(destination, schema, layout=layout) as writer:
         with pq.ParquetFile(prior_path) as prior_pf:
             if not prior_pf.schema_arrow.equals(schema):
                 raise ValueError(f"Prior scorecard subject schema differs: {prior_path.name}")
@@ -604,6 +612,7 @@ def merge_family_slices(
                 replaced=replaced,
                 expected_kept=kept_counts[name],
                 expected_fresh=len(fresh[name]),
+                layout=table_layout(name),
             )
 
         paths = []

@@ -18436,10 +18436,12 @@ tables:
         and source capture dates.
       notification_date_status: parsed, blank or unparsed for the notification-date
         cell.
-      amount_raw: Complete multiline reported amount bracket; not an exact cash amount.
-      amount_status: reported_range, reported_exclusive_lower_bound, blank or unparsed.
-        An exclusive lower bound remains exclusive.
-      currency: USD only when an explicit dollar bracket was interpreted; null otherwise.
+      amount_raw: Complete multiline reported amount bracket or exact dollar amount; retained verbatim.
+      amount_status: reported_range, reported_exclusive_lower_bound, reported_exact,
+        reported_exact_subdollar_bounds, blank or unparsed. An exclusive lower bound
+        remains exclusive, and sub-dollar exact amounts keep their cents in amount_raw.
+      currency: USD only when an explicit dollar bracket or exact dollar amount was
+        interpreted; null otherwise.
       filing_status_raw: Printed New or Amended transaction status; reports and rows
         are never automatically replaced or deduplicated.
       details_raw: Complete printed row details, including continuations across pages;
@@ -18457,10 +18459,12 @@ tables:
       page_number: One-based page number in the original PDF.
       page_end: Last original page containing this transaction row or its continued
         details.
-      amount_lower_usd: Reported bracket lower bound in US dollars; consult amount_status
-        for exclusive bounds. Never an exact amount.
-      amount_upper_usd: Reported bracket upper bound in US dollars; null for open-ended,
-        blank or unreadable brackets.
+      amount_lower_usd: Reported bracket lower bound or exact whole-dollar amount in US
+        dollars (floor bound for sub-dollar exact amounts); consult amount_status for
+        exclusive or sub-dollar bounds.
+      amount_upper_usd: Reported bracket upper bound or exact whole-dollar amount in US
+        dollars (ceiling bound for sub-dollar exact amounts); null for open-ended, blank
+        or unreadable amounts.
       transaction_date: Parsed printed transaction date; does not rewrite a prior report
         when amended.
       notification_date: Parsed printed notification date.

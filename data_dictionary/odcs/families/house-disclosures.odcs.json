@@ -1431,7 +1431,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Complete multiline reported amount bracket; not an exact cash amount."
+          "description": "Complete multiline reported amount bracket or exact dollar amount; retained verbatim."
         },
         {
           "name": "amount_status",
@@ -1444,7 +1444,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "reported_range, reported_exclusive_lower_bound, blank or unparsed. An exclusive lower bound remains exclusive."
+          "description": "reported_range, reported_exclusive_lower_bound, reported_exact, reported_exact_subdollar_bounds, blank or unparsed. An exclusive lower bound remains exclusive, and sub-dollar exact amounts keep their cents in amount_raw."
         },
         {
           "name": "currency",
@@ -1457,7 +1457,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "USD only when an explicit dollar bracket was interpreted; null otherwise."
+          "description": "USD only when an explicit dollar bracket or exact dollar amount was interpreted; null otherwise."
         },
         {
           "name": "filing_status_raw",
@@ -1612,7 +1612,7 @@
               "value": "BIGINT"
             }
           ],
-          "description": "Reported bracket lower bound in US dollars; consult amount_status for exclusive bounds. Never an exact amount."
+          "description": "Reported bracket lower bound or exact whole-dollar amount in US dollars (floor bound for sub-dollar exact amounts); consult amount_status for exclusive or sub-dollar bounds."
         },
         {
           "name": "amount_upper_usd",
@@ -1628,7 +1628,7 @@
               "value": "BIGINT"
             }
           ],
-          "description": "Reported bracket upper bound in US dollars; null for open-ended, blank or unreadable brackets."
+          "description": "Reported bracket upper bound or exact whole-dollar amount in US dollars (ceiling bound for sub-dollar exact amounts); null for open-ended, blank or unreadable amounts."
         },
         {
           "name": "transaction_date",
@@ -1818,7 +1818,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "d3a7ceff05dceb2a277b0629b623a9f537efca014885ba25390b74e98113d628"
+      "value": "042d08a10375357fd3816591bcf80a42c58625e4bee49d6fb0753344213006d4"
     },
     {
       "vendor": "spicy-regs",

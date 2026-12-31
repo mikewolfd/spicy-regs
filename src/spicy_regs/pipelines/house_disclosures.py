@@ -13,6 +13,7 @@ import argparse
 from collections import Counter
 from dataclasses import asdict
 from datetime import UTC, date, datetime
+from decimal import Decimal, InvalidOperation
 import hashlib
 import json
 from pathlib import Path
@@ -89,19 +90,62 @@ def _date(raw):
         return None, "unparsed"
 
 
+_AMOUNT_MULTIPLIERS = {"k": 1_000, "m": 1_000_000, "b": 1_000_000_000}
+_MAX_INT64 = (1 << 63) - 1
+_NUM_GROUPED = r"(?:[1-9][0-9]{0,2}(?:,[0-9]{3})+|0|[1-9][0-9]*)"
+
+
+def _parse_usd_int(raw_number: str, suffix: str | None = None) -> int | None:
+    cleaned = raw_number.replace(",", "")
+    if suffix:
+        try:
+            scaled = Decimal(cleaned) * _AMOUNT_MULTIPLIERS[suffix.lower()]
+        except InvalidOperation:
+            return None
+        if scaled != int(scaled):
+            return None
+        value = int(scaled)
+    elif "." in cleaned:
+        whole, frac = cleaned.split(".", 1)
+        if frac != "00":
+            return None
+        value = int(whole)
+    else:
+        value = int(cleaned)
+    return value if 0 <= value <= _MAX_INT64 else None
+
+
 def amount_range(raw):
-    """Interpret only explicit dollar bounds; retain the reported bracket unchanged."""
+    """Interpret explicit House PTR dollar bounds and exact USD amounts; retain raw text unchanged."""
     value = " ".join(raw.split())
-    match = re.fullmatch(r"\$([0-9][0-9,]*)\s*-\s*\$([0-9][0-9,]*)", value)
+    if not value:
+        return None, None, "blank", None
+    normalized = re.sub(r"^Spouse/DC\s+", "", value, flags=re.IGNORECASE)
+    match = re.fullmatch(rf"\$({_NUM_GROUPED}(?:\.00)?)\s*[-–—]\s*\$({_NUM_GROUPED}(?:\.00)?)", normalized)
     if match:
-        lower, upper = (int(v.replace(",", "")) for v in match.groups())
-        if lower <= upper:
+        lower = _parse_usd_int(match[1])
+        upper = _parse_usd_int(match[2])
+        if lower is not None and upper is not None and lower <= upper:
             return lower, upper, "reported_range", "USD"
-    match = re.fullmatch(r"Over \$([0-9][0-9,]*)", value, re.IGNORECASE)
+    match = re.fullmatch(rf"Over\s+\$({_NUM_GROUPED}(?:\.[0-9]+)?)\s*([KMB])?", normalized, re.IGNORECASE)
     if match:
+        lower = _parse_usd_int(match[1], match[2])
         # Lower bound is exclusive; never manufacture an inclusive amount.
-        return int(match[1].replace(",", "")), None, "reported_exclusive_lower_bound", "USD"
-    return None, None, "blank" if not value else "unparsed", None
+        if lower is not None and lower > 0:
+            return lower, None, "reported_exclusive_lower_bound", "USD"
+    match = re.fullmatch(rf"\$({_NUM_GROUPED})(?:\.([0-9]{{2}}))?", normalized)
+    if match:
+        whole = int(match[1].replace(",", ""))
+        cents = match[2]
+        if whole > _MAX_INT64:
+            return None, None, "unparsed", None
+        if cents is None or cents == "00":
+            return whole, whole, "reported_exact", "USD"
+        if whole + 1 > _MAX_INT64:
+            return None, None, "unparsed", None
+        # Preserve exact cents in amount_raw without truncating or fabricating a rounded integer.
+        return whole, whole + 1, "reported_exact_subdollar_bounds", "USD"
+    return None, None, "unparsed", None
 
 
 def _original(store, source):

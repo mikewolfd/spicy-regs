@@ -81,6 +81,20 @@ _TABLE_LAYOUTS = {
         ),
         bound_dictionary=True,
     ),
+    # Scorecard tables repeat low-cardinality edition, snapshot, member, and legislative keys across
+    # tens of thousands of rows; bounded dictionaries prevent 70x-84x ZSTD plain-page expansion.
+    "scorecard_members": TableLayoutPolicy(50_000, ("notes_text", "source_path"), bound_dictionary=True),
+    "scorecard_items": TableLayoutPolicy(
+        50_000, ("title", "source_path", "references.list.element.source_path"), bound_dictionary=True
+    ),
+    "scorecard_metric_items": TableLayoutPolicy(50_000, ("source_path", "contribution_rule_text"), bound_dictionary=True),
+    "scorecard_member_ratings": TableLayoutPolicy(50_000, ("notes_text", "source_path"), bound_dictionary=True),
+    "scorecard_member_item_results": TableLayoutPolicy(50_000, ("result_id", "source_path"), bound_dictionary=True),
+    "scorecard_member_links": TableLayoutPolicy(
+        50_000, ("candidates_json", "correction_evidence_json", "source_path"), bound_dictionary=True
+    ),
+    "scorecard_item_links": TableLayoutPolicy(50_000, ("candidates_json", "source_path"), bound_dictionary=True),
+    "scorecard_action_comparisons": TableLayoutPolicy(50_000, ("result_id", "source_path"), bound_dictionary=True),
 }
 
 
