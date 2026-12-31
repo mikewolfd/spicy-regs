@@ -1067,6 +1067,11 @@ _IRS_527_PUBLIC_INSPECTION_NOTICE = (
     "source terms and privacy review."
 )
 _FEC_STATUTORY_MARKERS = ("52 U.S.C. § 30111(a)(4)", "11 CFR § 104.15")
+_CONGRESSIONAL_DISCLOSURES = frozenset({
+    "house-disclosure-amendment-links", "house-disclosure-filings", "house-disclosure-pages",
+    "house-disclosure-reports", "house-disclosure-transactions",
+    "senate-disclosure-reports", "senate-disclosure-transactions",
+})
 _PROJECT_RESTRICTION_ALIASES = frozenset({"irs527-contributions"})
 _PROJECT_RESTRICTION_PREFIX = "Project restriction on IRS § 527 donor lists."
 _DATASET_ID_PREFIX = "urn:spicy-regs:dataset:"
@@ -1088,7 +1093,7 @@ def _table_data_quality() -> dict[str, str]:
 
 @cache
 def _statutory_usage_notices() -> dict[str, tuple[str, ...]]:
-    """Extract reviewed FEC statutory terms (30111/104.15) and explicit IRS 527 donor-list restriction."""
+    """Select reviewed usage notices for FEC, IRS 527 and congressional disclosures."""
     review = publisher_terms._review()
     by_alias: dict[str, tuple[str, ...]] = {}
     for record in review.get("records", ()):
@@ -1110,6 +1115,8 @@ def _statutory_usage_notices() -> dict[str, tuple[str, ...]]:
             if alias in _PROJECT_RESTRICTION_ALIASES:
                 if clean.startswith(_PROJECT_RESTRICTION_PREFIX):
                     labels.append(clean)
+            elif alias in _CONGRESSIONAL_DISCLOSURES and clean.startswith("5 U.S.C. § 13107(c)."):
+                labels.append(clean)
             elif any(marker in clean for marker in _FEC_STATUTORY_MARKERS):
                 labels.append(clean)
         if labels:

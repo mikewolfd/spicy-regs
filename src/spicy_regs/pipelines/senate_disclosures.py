@@ -373,7 +373,7 @@ def build(captures, output, *, archive_root=None, read_index=None, local_partial
         paths = []
         for table, values in zip(TABLES, (reports, transactions), strict=True):
             path = output / (table + ".parquet")
-            write_table(pa.Table.from_pylist(values, schema=SCHEMAS[table]), path)
+            write_table(pa.Table.from_pylist(values, schema=SCHEMAS[table]), path, compression="zstd")
             paths.append(path)
         evidence.event(
             "senate-population",
