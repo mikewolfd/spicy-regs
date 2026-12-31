@@ -217,6 +217,16 @@ def test_blank_report_date_and_schema_are_retained(tmp_path, monkeypatch):
     )
 
 
+def assert_issuer_sources(con, continuation):
+    rows = con.execute("SELECT cik, kind, continuation, source_pointer, source_url FROM sec_issuer_sources").fetchall()
+    assert sorted((cik, kind, name, pointer) for cik, kind, name, pointer, _ in rows) == [
+        ("0000320193", "companyfacts", "CIK0000320193.json", "/facts"),
+        ("0000320193", "submissions", continuation, "/accessionNumber"),
+        ("0000320193", "submissions", "CIK0000320193.json", "/filings"),
+    ]
+    assert all(url.endswith(name) for _, _, name, _, url in rows)
+
+
 def test_complete_continuation_and_empty_fact_scope(tmp_path, monkeypatch):
     raw, selection = sources(tmp_path, monkeypatch)
     store = CentralRawArchiveStore(raw)
@@ -247,6 +257,7 @@ def test_complete_continuation_and_empty_fact_scope(tmp_path, monkeypatch):
     output = tmp_path / "build"
     build(selection, CONCEPTS, output, fact_start="2000-01-01", fact_end="2000-12-31", archive_root=raw)
     with connection(output / "generation") as con:
+        assert_issuer_sources(con, name)
         assert con.execute("select count(*) from sec_filings").fetchone()[0] == 2
         assert con.execute("select count(*) from sec_reported_facts").fetchone()[0] == 0
         assert (
@@ -342,7 +353,7 @@ def test_bulk_zip_streaming_build_and_completeness_guards(tmp_path, monkeypatch)
         for name, schema in SCHEMAS.items()
     )
     with connection(out / "generation") as con:
-        assert con.execute("select count(distinct cik) from sec_issuer_sources").fetchone()[0] == 1
+        assert_issuer_sources(con, cont_name)
         assert con.execute("select count(*) from sec_filings").fetchone()[0] == 2
         res = select_fact(
             con,
@@ -461,6 +472,9 @@ def test_non_xbrl_filer_404_companyfacts_empty_facts_and_bulk_no_companyfacts(tm
             con.execute("select metadata_json from sec_issuer_sources where kind='companyfacts'").fetchone()[0]
         )
         assert src_meta["status"] == "no-companyfacts"
+        assert con.execute(
+            "SELECT continuation, source_pointer FROM sec_issuer_sources WHERE kind = 'companyfacts'"
+        ).fetchall() == [("CIK0000320193.json", "#")]
         res = select_fact(con, cik="320193", taxonomy="us-gaap", concept="Assets", unit="USD", end="2024-09-28")
         assert res == {"outcome": "no_companyfacts", "observations": []}
 
@@ -533,6 +547,10 @@ def test_non_xbrl_filer_404_companyfacts_empty_facts_and_bulk_no_companyfacts(tm
         archive_root=raw,
     )
     with connection(bulk_out / "generation") as con:
+        assert con.execute(
+            "SELECT continuation, source_pointer, source_bytes FROM sec_issuer_sources "
+            "WHERE kind = 'companyfacts' AND cik = '0000789019'"
+        ).fetchall() == [("CIK0000789019.json", "#", 0)]
         assert (
             select_fact(con, cik="789019", taxonomy="us-gaap", concept="Assets", unit="USD", end="2024-09-28")["outcome"]
             == "no_companyfacts"

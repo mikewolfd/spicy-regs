@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 from collections.abc import Iterable, Iterator, Mapping, Sequence
+from datetime import date
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -125,18 +128,24 @@ SORT_KEYS: Mapping[str, tuple[str, ...]] = {
 }
 
 
-def _locator_json(dataset: str, quarter: str, archive_sha256: str, accession: str, row_number: int) -> str:
-    return json.dumps(
-        {
-            "accession_number": accession,
-            "archive_sha256": archive_sha256,
-            "dataset": dataset,
-            "quarter": quarter,
-            "row": row_number,
-        },
-        sort_keys=True,
-        separators=(",", ":"),
-    )
+_MONTHS: dict[str, int] = {
+    month: i for i, month in enumerate("JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split(), 1)
+}
+
+
+@lru_cache(maxsize=4096)
+def _dera_date(raw: str | None) -> str | None:
+    """Accept ISO dates and SEC's English month abbreviations regardless of host locale."""
+    if not raw:
+        return None
+    text = raw.strip()
+    try:
+        if match := re.fullmatch(r"([0-9]{1,2})-([A-Za-z]{3})-([0-9]{4})", text):
+            day, month, year = match.groups()
+            return date(int(year), _MONTHS[month.upper()], int(day)).isoformat()
+        return date.fromisoformat(text).isoformat()
+    except (KeyError, ValueError):
+        return None
 
 
 def iter_extract_quarter_rows(
@@ -158,12 +167,36 @@ def iter_extract_quarter_rows(
     )
 
     q_norm = canonical_quarter(quarter)
+
+    def source_fields(record: Any, **details: str | None) -> dict[str, Any]:
+        # Newer readers expose the original date separately. Keep changed values
+        # in the locator, including any that cannot be parsed as calendar dates.
+        raw = getattr(record, "filing_date_raw", None) or record.filing_date
+        filing_date = _dera_date(raw)
+        locator = {
+            "accession_number": record.accession_number,
+            "archive_sha256": source_sha256,
+            "dataset": dataset,
+            "quarter": q_norm,
+            "row": record.row_number,
+            **{key: value for key, value in details.items() if value},
+        }
+        if raw and raw != filing_date:
+            locator["raw_filing_date"] = raw
+        return {
+            "quarter": q_norm,
+            "accession_number": record.accession_number,
+            "filing_date": filing_date,
+            "source_sha256": source_sha256,
+            "source_url": source_url,
+            "observed_at": observed_at,
+            "source_locator_json": json.dumps(locator, sort_keys=True, separators=(",", ":")),
+        }
+
     if dataset == "forms345":
         for rec in iter_form345_owners(zip_path):
             yield {
-                "quarter": q_norm,
-                "accession_number": rec.accession_number,
-                "filing_date": rec.filing_date,
+                **source_fields(rec),
                 "document_type": rec.document_type,
                 "issuer_cik": rec.issuer_cik,
                 "issuer_name": rec.issuer_name,
@@ -176,20 +209,14 @@ def iter_extract_quarter_rows(
                 "is_other": rec.is_other,
                 "officer_title": rec.officer_title,
                 "other_text": rec.other_text,
-                "source_sha256": source_sha256,
-                "source_url": source_url,
-                "observed_at": observed_at,
-                "source_locator_json": _locator_json(
-                    dataset, q_norm, source_sha256, rec.accession_number, rec.row_number
-                ),
             }
     elif dataset == "form13f":
         for rec in iter_form13f_managers(zip_path):
+            raw_period = getattr(rec, "report_period_raw", None) or rec.report_period
+            period = _dera_date(raw_period)
             yield {
-                "quarter": q_norm,
-                "accession_number": rec.accession_number,
-                "filing_date": rec.filing_date,
-                "report_period": rec.report_period,
+                **source_fields(rec, raw_report_period=raw_period if raw_period != period else None),
+                "report_period": period,
                 "submission_type": rec.submission_type,
                 "filing_manager_cik": rec.filing_manager_cik,
                 "filing_manager_name": rec.filing_manager_name,
@@ -201,19 +228,11 @@ def iter_extract_quarter_rows(
                 "other_manager_crd": rec.other_manager_crd,
                 "other_manager_file_number": rec.other_manager_file_number,
                 "sequence_number": rec.sequence_number,
-                "source_sha256": source_sha256,
-                "source_url": source_url,
-                "observed_at": observed_at,
-                "source_locator_json": _locator_json(
-                    dataset, q_norm, source_sha256, rec.accession_number, rec.row_number
-                ),
             }
     elif dataset == "ncen":
         for rec in iter_ncen_service_providers(zip_path):
             yield {
-                "quarter": q_norm,
-                "accession_number": rec.accession_number,
-                "filing_date": rec.filing_date,
+                **source_fields(rec),
                 "registrant_cik": rec.registrant_cik,
                 "registrant_name": rec.registrant_name,
                 "registrant_lei": rec.registrant_lei,
@@ -226,34 +245,24 @@ def iter_extract_quarter_rows(
                 "provider_file_number": rec.provider_file_number,
                 "provider_lei": rec.provider_lei,
                 "provider_cik": rec.provider_cik,
-                "source_sha256": source_sha256,
-                "source_url": source_url,
-                "observed_at": observed_at,
-                "source_locator_json": _locator_json(
-                    dataset, q_norm, source_sha256, rec.accession_number, rec.row_number
-                ),
             }
     elif dataset == "formd":
         for rec in iter_formd_issuers(zip_path):
+            year = rec.year_of_inc
+            status = getattr(rec, "year_of_inc_status", None)
+            if year and not re.fullmatch(r"[0-9]{4}", year):
+                status, year = year, None
             yield {
-                "quarter": q_norm,
-                "accession_number": rec.accession_number,
-                "filing_date": rec.filing_date,
+                **source_fields(rec, year_of_inc_status=status),
                 "issuer_cik": rec.issuer_cik,
                 "entity_name": rec.entity_name,
                 "previous_names_json": json.dumps(list(rec.previous_names), ensure_ascii=False),
                 "jurisdiction_of_inc": rec.jurisdiction_of_inc,
                 "entity_type": rec.entity_type,
-                "year_of_inc": rec.year_of_inc,
+                "year_of_inc": year,
                 "state_or_country": rec.state_or_country,
                 "industry_group_type": rec.industry_group_type,
                 "is_primary_issuer": rec.is_primary_issuer,
-                "source_sha256": source_sha256,
-                "source_url": source_url,
-                "observed_at": observed_at,
-                "source_locator_json": _locator_json(
-                    dataset, q_norm, source_sha256, rec.accession_number, rec.row_number
-                ),
             }
     else:
         raise ValueError(f"Unsupported SEC DERA dataset: {dataset!r}")

@@ -407,13 +407,21 @@ def audit(candidate: Path, selection: Path, *, annual_year: int) -> dict:
 
     with zipfile.ZipFile(source) as archive:
         members = [info for info in archive.infolist() if not info.is_dir()]
+        require(rebuild["inputs"][0]["members"] == len(members), "original ZIP member count differs")
+        inventory = []
+        for index, info in enumerate(members, 1):
+            if info.filename.lower().endswith(".css"):
+                # Verify skipped members against the pinned ZIP without treating them as titles.
+                require(info.file_size <= 128 * 1024**2, "member bound")
+                require(b"AUTHORITIES-USC-TITLE-ENUM" not in archive.read(info), "title disguised as stylesheet")
+            else:
+                inventory.append((index, info))
         require(
-            [x.filename for x in members] == [e["member_name"] for e in edition_rows],
-            "complete original ZIP inventory differs",
+            [info.filename for _, info in inventory] == [e["member_name"] for e in edition_rows],
+            "edition inventory differs from original ZIP",
         )
-        require(bool(members), "empty original archive")
         native_years = []
-        for index, (info, edition) in enumerate(zip(members, edition_rows), 1):
+        for (index, info), edition in zip(inventory, edition_rows, strict=True):
             require(info.file_size <= 128 * 1024**2, "member bound")
             body = archive.read(info)
             member_sha = "sha256:" + hashlib.sha256(body).hexdigest()
@@ -443,7 +451,7 @@ def audit(candidate: Path, selection: Path, *, annual_year: int) -> dict:
                 require(enum in (title, title + match["appendix"].lower()), "native title/member routing differs")
                 require(json.loads(edition["metadata_json"]) == native, "native member metadata differs")
                 require(
-                    edition["title"] == native["title_enum"]
+                    edition["title"] == match["title"] + match["appendix"].lower()
                     and edition["native_publication_year"] == native["publication_year"]
                     and edition["carried_forward"] == str(native["publication_year"] != str(annual_year)).lower()
                     and edition["member_role"] == "title",
@@ -549,7 +557,7 @@ def audit(candidate: Path, selection: Path, *, annual_year: int) -> dict:
         audit_sha256=sha(__file__),
         rows=dict(counts),
         content_categories=dict(categories),
-        complete_original_members=len(edition_rows),
+        complete_original_members=len(members),
         evidence_sha256=evidence_before,
         scope=f"All member identities, original annual itempath positions, document pairing, headings, hierarchy labels, range/stub pieces, named field spans/nesting/rendered text, nullable body text, issues, public field/value closure including decoded JSON. One complete selected {annual_year} archive only; no whole-corpus, publication or deletion proof.",
         independence="Expected source observations use only raw ZIP bytes, independent comment/field scan and standard HTML parser events. Maintained helpers declare output schemas only.",

@@ -65,6 +65,7 @@ def title(native_year, enum, publication):
 
 def fixture(tmp_path, year=1995, *, all_carried=False, build_candidate=True):
     members = [
+        ("usc.CSS", b"body{}"),
         (
             f"{year}usc40a.htm",
             title(2000 if year == 2000 else 1994, "40a", "2000 Edition" if year == 2000 else "1994 Main Edition"),
@@ -79,7 +80,6 @@ def fixture(tmp_path, year=1995, *, all_carried=False, build_candidate=True):
                 ),
             ),
         ),
-        ("usc.css", b"body{}"),
     ]
     payload = io.BytesIO()
     with zipfile.ZipFile(payload, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -128,10 +128,11 @@ def test_complete_fixture_identity_title_routing_and_library_read_only(tmp_path,
     before = snapshot(tmp_path)
     result = auditor.audit(candidate, selection, annual_year=year)
     assert result["verdict"] == "APPROVE"
-    assert result["rows"] == {"uscode_editions": 3, "uscode_edition_structure": 8, "uscode_edition_sections": 8}
+    assert result["complete_original_members"] == 3
+    assert result["rows"] == {"uscode_editions": 2, "uscode_edition_structure": 8, "uscode_edition_sections": 8}
     assert snapshot(tmp_path) == before  # Library creates no report or scratch file.
     editions = table_rows(candidate, "uscode_editions")
-    for index, (name, body) in enumerate(members, 1):
+    for index, (name, body) in enumerate(members[1:], 2):
         digest = "sha256:" + hashlib.sha256(body).hexdigest()
         # Execute upstream identity construction rather than feeding an expected ID.
         expected = (
@@ -145,10 +146,11 @@ def test_complete_fixture_identity_title_routing_and_library_read_only(tmp_path,
                 ).encode()
             ).hexdigest()
         )
-        assert editions[index - 1]["edition_id"] == expected
+        assert editions[index - 2]["edition_id"] == expected
     assert editions[0]["title"] == "40a"
     assert editions[0]["carried_forward"] == str(year not in (1994, 2000)).lower()
-    assert editions[2]["member_role"] == "supporting-file" and editions[2]["metadata_json"] is None
+    assert editions[1]["title"] == "01"
+    assert json.loads(editions[1]["metadata_json"])["title_enum"] == "1"
     if year == 2000:
         assert all(
             row["native_publication_year"] == "2000"
@@ -156,8 +158,6 @@ def test_complete_fixture_identity_title_routing_and_library_read_only(tmp_path,
             and json.loads(row["metadata_json"])["publication_name"] == "2000 Edition"
             for row in editions[:2]
         )
-        assert editions[2]["member_name"] == "usc.css" and editions[2]["member_bytes"] == "6"
-        assert editions[2]["member_sha256"] == "sha256:" + hashlib.sha256(b"body{}").hexdigest()
     content = table_rows(candidate, "uscode_edition_sections")
     assert [r["body_text"] for r in content[:4]] == ["ANB", None, "", "�"]
     assert content[0]["native_identifier"] == content[1]["native_identifier"] == "K"
@@ -405,8 +405,8 @@ def test_recompression_between_initial_output_hash_and_snapshot_refuses(tmp_path
     assert calls >= 3
 
 
-@pytest.mark.parametrize("change", ["missing", "digest", "role"])
-def test_annual2000_css_support_member_corruption_refuses(tmp_path, change):
+@pytest.mark.parametrize("change", ["missing", "digest", "role", "css", "unpadded"])
+def test_annual2000_edition_inventory_corruption_refuses(tmp_path, change):
     candidate, selection, _ = fixture(tmp_path, year=2000)
 
     def corrupt(records):
@@ -414,8 +414,14 @@ def test_annual2000_css_support_member_corruption_refuses(tmp_path, change):
             records.pop()
         elif change == "digest":
             records[-1]["member_sha256"] = "sha256:" + "f" * 64
+        elif change == "css":
+            records.append(
+                {**records[-1], "member_name": "usc.CSS", "edition_id": "extra", "member_role": "supporting-file"}
+            )
+        elif change == "unpadded":
+            records[-1]["title"] = "1"
         else:
-            records[-1]["member_role"] = "title"
+            records[-1]["member_role"] = "supporting-file"
 
     change_subject(candidate, "uscode_editions", corrupt)
     with pytest.raises(AssertionError):

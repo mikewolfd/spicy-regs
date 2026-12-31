@@ -25,16 +25,18 @@ import stat
 import pyarrow.parquet as pq
 from rulespec_artifacts import ArtifactInput, ArtifactPin
 
-from spicy_regs.parquet_layout import ROW_GROUP_BYTES, ParquetWriter
+from spicy_regs.parquet_layout import ROW_GROUP_BYTES, BufferedParquetWriter
 from spicy_regs import generations
 from spicy_regs.native_types import described_schema
 from spicy_regs.source_evidence import CaptureEvidence, PRIOR_ROLE
 from spicy_regs.sources import publication
-from spicy_regs.sources.uscode_editions import CAPTURE_STAGE, FAMILY, POLICIES
+from spicy_regs.sources.uscode_editions import CAPTURE_STAGE, FAMILY, POLICIES, SECTION_GROUP_BYTES, SECTION_LAYOUT
 
-BATCH_ROWS = 64
+# Match the bounded dictionary writer's 128-row batches. Smaller input chunks
+# also split the large text pages earlier, reducing compression.
+BATCH_ROWS = 128
 METADATA_LIMIT = 8 * 1024**2
-ROW_GROUP_ROWS = 8192
+ROW_GROUP_ROWS = SECTION_LAYOUT.row_group_rows
 
 
 def _stat(path: Path) -> tuple:
@@ -73,8 +75,6 @@ def _batches(paths, schema):
 
 
 def _union(paths, schema, target, *, identities=None, dataset=None):
-    from spicy_regs.fec_observation_segments import coalesced_tables
-
     # Parquet normalizes list child names. Keep the admitted physical schema,
     # including metadata, while requiring the maintained logical policy type.
     physical = pq.read_schema(paths[0])
@@ -96,14 +96,19 @@ def _union(paths, schema, target, *, identities=None, dataset=None):
                     raise ValueError(f"Overlapping or duplicate U.S. Code identity: {dataset}") from error
             yield batch
 
-    # Bound the output group separately from small read batches using parquet_layout's
-    # 32 MiB uncompressed ceiling (single indivisible XML rows stay intact). External RSS
-    # supervision still owns native allocations and temporary Arrow backing buffers.
-    # zstd, as the builder writes: the union rewrites every row, so its codec is the published one.
-    with ParquetWriter(target, physical, compression="zstd") as writer:
-        for table in coalesced_tables(checked_batches(), physical, check_resources=lambda: None,
-                                      row_group_rows=ROW_GROUP_ROWS, max_bytes=ROW_GROUP_BYTES):
-            writer.write_table(table, row_group_size=ROW_GROUP_ROWS)
+    # The generation adopts one file per table. Pack small reads into bounded
+    # groups while keeping indivisible rows intact and preserving input order.
+    sections = dataset == "uscode_edition_sections"
+    with BufferedParquetWriter(
+        target,
+        physical,
+        compression="zstd",
+        compression_level=12 if sections else None,
+        layout=SECTION_LAYOUT if sections else None,
+        max_bytes=SECTION_GROUP_BYTES if sections else ROW_GROUP_BYTES,
+    ) as writer:
+        for batch in checked_batches():
+            writer.write_batch(batch, row_group_size=ROW_GROUP_ROWS)
 
 
 def _check_ordered_union(paths, target, schema):

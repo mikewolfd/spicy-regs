@@ -1,5 +1,6 @@
 """IRS exempt organization roster: complete region list, separate outcomes, reconciliation and safe selection."""
 
+from datetime import date
 import io
 import json
 import os
@@ -29,7 +30,7 @@ from spicy_regs.sources.irs_eo_bmf import (
     read_region,
     region_url,
 )
-from spicy_regs.transforms.build_irs_eo_bmf import FAMILY, ORGANIZATIONS, REGION_FILES, SCHEMAS
+from spicy_regs.transforms.build_irs_eo_bmf import FAMILY, ORGANIZATIONS, REGION_FILES, SCHEMAS, region_rows
 from tests.generation_fakes import Store
 
 STATED = {
@@ -159,13 +160,26 @@ def test_complete_capture_builds_one_snapshot_with_source_lines_and_literal_valu
     # A quoted comma stays in the name; an empty amount is NULL while a printed zero stays zero.
     assert rows[0][1:3] == ("FIRST,INC", "ME") and rows[0][5:8] == (0, None, -5)
     assert rows[1][8:11] == ("eo1", 3, "2026-12-08") and rows[1][11] == selection["regions"]["eo1"]["sha256"]
-    # The international record keeps its literal country in ``city`` and no state; a zero ruling stays literal.
-    assert rows[4][2:4] == (None, "JAPAN") and rows[3][4] == "000000"
+    assert rows[4][2:4] == (None, "JAPAN")
+    assert rows[0][4] == "201111" and rows[3][4] is None
     inventory = duckdb.sql(
         f"SELECT source_region, records, declared_record_count, snapshot_record_count "
         f"FROM '{generation / (REGION_FILES + '.parquet')}' ORDER BY 1"
     ).fetchall()
     assert inventory == [("eo1", 2, 6, 6), ("eo2", 1, 6, 6), ("eo3", 1, 6, 6), ("eo4", 2, 6, 6)]
+
+
+@pytest.mark.parametrize("value", ["", "000000", "000012", "202600", "202613", "0000", "00", "2026xx"])
+def test_invalid_year_months_do_not_erase_other_zero_codes(value):
+    data = region_csv(
+        record("010000001", "Missing", "ME", RULING=value, TAX_PERIOD=value, ACTIVITY="000000"),
+        record("010000002", "Valid", "ME", RULING="190001", TAX_PERIOD="209812"),
+    )
+    capture = {"request_url": region_url("eo1"), "sha256": "fixture"}
+    missing, valid = region_rows(io.BytesIO(data), "eo1", capture, date(2026, 12, 8))
+    assert missing["ruling_month"] is None and missing["tax_period"] is None
+    assert missing["activity_codes"] == "000000" and missing["asset_amount"] == 0
+    assert (valid["ruling_month"], valid["tax_period"]) == ("190001", "209812")
 
 
 def test_missing_refused_and_empty_regions_stay_separate_and_refuse_the_build(tmp_path):

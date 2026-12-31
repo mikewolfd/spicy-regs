@@ -25,7 +25,7 @@ PERIODIC_FORMS = ("10-K", "10-KT", "10-Q", "10-QT", "20-F", "40-F")
 REPORT_FORMS = (*PERIODIC_FORMS, "8-K", "6-K")
 #: One company's rows stay together, so a reader finds them by the key range of each row group.
 SORT_KEYS = {
-    SOURCES: "cik, kind DESC, continuation NULLS FIRST",
+    SOURCES: "cik, kind DESC, continuation = 'CIK' || cik || '.json' DESC, continuation",
     FILINGS: "cik, filing_date DESC, accession DESC",
     FACTS: "cik, taxonomy, concept, unit, period_end DESC, filed_date DESC, observation_id",
     SCOPES: "cik, taxonomy, concept",
@@ -117,6 +117,26 @@ def _provenance(source, pointer):
     }
 
 
+def _issuer_source(source, issuer, kind, continuation, size, metadata):
+    """Use SEC filenames for every public key while readers still select root routes with None."""
+    if kind == "submissions":
+        pointer = "/filings" if continuation is None else "/accessionNumber"
+    elif metadata.get("status") == "no-companyfacts":
+        # The empty URI fragment points at the whole 404 response or ZIP checked
+        # for absence. Neither contains a JSON facts object for this issuer.
+        pointer = "#"
+    else:
+        pointer = "/facts"
+    return {
+        "cik": issuer,
+        "kind": kind,
+        "continuation": continuation or f"CIK{issuer}.json",
+        "source_bytes": size,
+        "metadata_json": _json(metadata),
+        **_provenance(source, pointer),
+    }
+
+
 def build_tables(selection, concepts, output_dir, *, fact_start, fact_end, store, evidence):
     """Validate selected history completeness before writing any final table.
 
@@ -200,16 +220,7 @@ def build_tables(selection, concepts, output_dir, *, fact_start, fact_end, store
             observed_at=source["observed_at"],
             **({"source_validation": "no-companyfacts"} if status == "no-companyfacts" else {}),
         )
-        sources.append(
-            {
-                "cik": issuer,
-                "kind": kind,
-                "continuation": continuation,
-                "source_bytes": len(body),
-                "metadata_json": _json(metadata),
-                **_provenance(source, ""),
-            }
-        )
+        sources.append(_issuer_source(source, issuer, kind, continuation, len(body), metadata))
     issuers = sorted({key[0] for key in pages})
     if not issuers:
         raise ValueError("Select SEC originals for at least one issuer")
@@ -665,14 +676,7 @@ def build_bulk_tables(
                 )
                 emit(
                     SOURCES,
-                    {
-                        "cik": issuer,
-                        "kind": "submissions",
-                        "continuation": member.continuation,
-                        "source_bytes": member.byte_size,
-                        "metadata_json": _json(metadata),
-                        **_provenance(source, ""),
-                    },
+                    _issuer_source(source, issuer, "submissions", member.continuation, member.byte_size, metadata),
                 )
                 if member.continuation is None:
                     if issuer in roots:
@@ -763,17 +767,7 @@ def build_bulk_tables(
                 metadata = {k: v for k, v in value.items() if k != "facts"}
                 if not value["facts"]:
                     metadata["facts_status"] = "empty_facts"
-                emit(
-                    SOURCES,
-                    {
-                        "cik": issuer,
-                        "kind": "companyfacts",
-                        "continuation": None,
-                        "source_bytes": member.byte_size,
-                        "metadata_json": _json(metadata),
-                        **_provenance(source, ""),
-                    },
-                )
+                emit(SOURCES, _issuer_source(source, issuer, "companyfacts", None, member.byte_size, metadata))
                 counts = dict.fromkeys(concepts, 0)
                 for taxonomy, concept, unit, label, description, row, pointer in fact_observations(value, concepts):
                     if not fact_start <= row["end"] <= fact_end or row["accn"] in test_filings:
@@ -845,17 +839,8 @@ def build_bulk_tables(
                     "url": COMPANYFACTS_BULK_URL,
                     "observed_at": observed_at,
                 }
-                emit(
-                    SOURCES,
-                    {
-                        "cik": issuer,
-                        "kind": "companyfacts",
-                        "continuation": None,
-                        "source_bytes": 0,
-                        "metadata_json": _json({"status": "no-companyfacts", "reason": "absent_from_companyfacts_zip"}),
-                        **_provenance(source, ""),
-                    },
-                )
+                metadata = {"status": "no-companyfacts", "reason": "absent_from_companyfacts_zip"}
+                emit(SOURCES, _issuer_source(source, issuer, "companyfacts", None, 0, metadata))
                 for taxonomy, concept in concepts:
                     emit(
                         SCOPES,

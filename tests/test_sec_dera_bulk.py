@@ -75,6 +75,60 @@ def _quarter_zips() -> dict[str, bytes]:
     }
 
 
+def test_dera_dates_and_incorporation_status_keep_the_original_values(tmp_path):
+    def extract(dataset, changes):
+        with ZipFile(io.BytesIO(_quarter_zips()[dataset])) as archive:
+            members = {name: archive.read(name).decode() for name in archive.namelist()}
+        members.update(changes)
+        path = tmp_path / f"{dataset}.zip"
+        path.write_bytes(_zip_bytes(members))
+        return transform.extract_quarter_rows(
+            dataset,
+            "2026q2",
+            path,
+            source_sha256="fixture",
+            source_url="https://example.test/",
+            observed_at="2026-04-22T00:00:00Z",
+        )
+
+    managers = extract(
+        "form13f",
+        {
+            "SUBMISSION.tsv": "ACCESSION_NUMBER\tFILING_DATE\tSUBMISSIONTYPE\tCIK\n"
+            "0000950123-26-000010\t7-May-2026\t13F-HR\t0001364742\n",
+            "COVERPAGE.tsv": "ACCESSION_NUMBER\tREPORTCALENDARORQUARTER\tFILINGMANAGER_NAME\n"
+            "0000950123-26-000010\t31-MAR-2026\tExample\n",
+        },
+    )
+    (manager,) = managers
+    assert (manager["filing_date"], manager["report_period"]) == ("2026-05-07", "2026-03-31")
+    locator = json.loads(manager["source_locator_json"])
+    assert (locator["raw_filing_date"], locator["raw_report_period"]) == ("7-May-2026", "31-MAR-2026")
+
+    values = ["overFiveYears", "yetToBeFormed", "withinFiveYears", "1999", ""]
+    issuers = extract(
+        "formd",
+        {
+            "ISSUERS.tsv": "ACCESSIONNUMBER\tCIK\tENTITYNAME\tPREVIOUSNAMES\tJURISDICTIONOFINC\tYEAROFINC_STATUS\n"
+            + "".join(
+                f"0001999999-26-000005\t{i:010d}\tExample {i}\t\tDE\t{value}\n" for i, value in enumerate(values, 1)
+            ),
+        },
+    )
+    assert [r["year_of_inc"] for r in issuers] == [None, None, None, "1999", None]
+    assert [json.loads(r["source_locator_json"]).get("year_of_inc_status") for r in issuers] == [
+        *values[:3],
+        None,
+        None,
+    ]
+    assert {r["filing_date"] for r in issuers} == {"2026-04-20"}
+
+
+@pytest.mark.parametrize("raw", ["31-APR-2026", "29-FEB-2025", "2026-13-01", "7-XYZ-2026", "", None])
+def test_invalid_dera_dates_are_null(raw):
+    assert transform._dera_date(raw) is None
+
+
 def test_canary_2026q2_gates_backfill_and_matches_odcs_fragment(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(
         "spicy_docs.sources.sec_dera_bulk.shutil.disk_usage",
