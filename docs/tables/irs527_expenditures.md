@@ -12,6 +12,8 @@ Payments that political organizations (527 groups) reported to the IRS, with who
 
 **Coverage.** Not a range. All Schedule B expenditure records present in the captured IRS Section 527 PolOrgsFullData.zip archive. *(measured 2026-11-25)*
 
+**Data quality.** Retains Schedule B lines from superseded amended Form 8872 filings. Filter `WHERE is_latest_amendment` before summing `expenditure_amount` (NULL marks orphan lines without a matching Form 8872 header).
+
 - **Parquet file:** `irs527_expenditures.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
 - **Publication status:** Not established by this schema page or its measurement date.

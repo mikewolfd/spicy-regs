@@ -3803,7 +3803,7 @@
             {
               "vendor": "spicy-regs",
               "property": "reason",
-              "value": "IRS 527 Form 8872 periodic filers linked to Form 8871 registration notices by EIN (4,045 of 4,259 = 94.98%). Uses hyphenless_ein normalization without mutating raw columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+              "value": "IRS 527 Form 8872 periodic filers linked to Form 8871 registration notices by EIN (4,045 of 4,259 = 94.98%). Many-to-many fanout: irs527_form8871 retains historical notices and amendments with no latest-row flag (measured 2026-12-03: 9,947 duplicate EINs, max 34 matched notices per EIN, 185,235 inner-join rows); deduplicate irs527_form8871 per EIN and filter irs527_form8872 WHERE is_latest_amendment before joining. Uses hyphenless_ein normalization without mutating raw columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
             }
           ]
         },
@@ -4516,12 +4516,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "c1a6dfdda5c5810a02a9ac3a087e99d573df21b2881efb74673a6f60152108dd"
+      "value": "1504c6721d17b0f6e0244973d6e51f6f033583ed4ea6f12e18a3080ddd773c00"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "6fde8e169f287ac79ddf52cdb359aef45ceb18d2f118820c6b2dc3d7cb0e05b7"
+      "value": "29dad31fe77c2f3e5621026107ec0a4470f9e9ec6f6bd4c0b6402c9fe75f1cc9"
     }
   ]
 }

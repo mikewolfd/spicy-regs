@@ -1646,6 +1646,9 @@ JOINS += (
     _join("irs527_form8872", "ein", "irs527_form8871", "ein",
           4_259, 214, "scope",
           "IRS 527 Form 8872 periodic filers linked to Form 8871 registration notices by EIN (4,045 of 4,259 = 94.98%). "
+          "Many-to-many fanout: irs527_form8871 retains historical notices and amendments with no latest-row flag "
+          "(measured 2026-12-03: 9,947 duplicate EINs, max 34 matched notices per EIN, 185,235 inner-join rows); "
+          "deduplicate irs527_form8871 per EIN and filter irs527_form8872 WHERE is_latest_amendment before joining. "
           f"Uses hyphenless_ein normalization without mutating raw columns. {_SS1Z3L}",
           expected_cardinality="many", child_transforms="hyphenless_ein", parent_transforms="hyphenless_ein"),
 

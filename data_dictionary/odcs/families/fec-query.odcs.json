@@ -24177,7 +24177,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Literal filing form or record-type code from the source layout; does not prove submission conformance."
+          "description": "Literal filing form or record-type code from the source layout; does not prove submission conformance. NULL on bulk CSV rows (`source_namespace = 'fec-bulk-independent-expenditure-csv'`) because FEC's bulk independent-expenditure CSV omits a form-type column; populated on electronic Schedule E filings."
         },
         {
           "name": "reporting_committee_id",
@@ -24210,7 +24210,7 @@
               "value": "Federal Election Commission identifier for a committee."
             }
           ],
-          "description": "Literal FEC ID of the reporting committee where that source field identifies a committee. It does not by itself identify the sender or recipient of money.",
+          "description": "Literal FEC ID of the reporting committee where that source field identifies a committee. It does not by itself identify the sender or recipient of money. NULL on bulk CSV rows (`source_namespace = 'fec-bulk-independent-expenditure-csv'`), which supply `spe_id` (mapped to `spender_native_id` because a spender need not be a committee); populated on electronic Schedule E filings.",
           "logicalTypeOptions": {
             "pattern": "^C[0-9]{8}$"
           }
@@ -40337,12 +40337,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "c1a6dfdda5c5810a02a9ac3a087e99d573df21b2881efb74673a6f60152108dd"
+      "value": "1504c6721d17b0f6e0244973d6e51f6f033583ed4ea6f12e18a3080ddd773c00"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "6fde8e169f287ac79ddf52cdb359aef45ceb18d2f118820c6b2dc3d7cb0e05b7"
+      "value": "29dad31fe77c2f3e5621026107ec0a4470f9e9ec6f6bd4c0b6402c9fe75f1cc9"
     }
   ]
 }

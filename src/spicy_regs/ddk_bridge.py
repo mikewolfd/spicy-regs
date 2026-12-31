@@ -21,7 +21,7 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, S
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from functools import partial
+from functools import cache, partial
 from hashlib import sha256
 import http.client
 import importlib
@@ -1052,8 +1052,73 @@ LINKING_TABLES = frozenset({
 })
 
 
+_IRS_527_DISCLOSURE_TABLES = frozenset({
+    "irs527_form8871",
+    "irs527_form8872",
+    "irs527_contributions",
+    "irs527_expenditures",
+    "irs527_directors",
+    "irs527_related_entities",
+    "irs527_eains",
+})
+_IRS_527_STATUTORY_NOTICE = (
+    "26 U.S.C. § 6104 governs public inspection of IRS Section 527 notices and reports (Forms 8871/8872). "
+    "Redistribution remains restricted pending source terms and privacy review; do not sell or use "
+    "contributor lists for commercial purposes or solicitation."
+)
+_FEC_STATUTORY_MARKER = "52 U.S.C. § 30111(a)(4)"
+_DATASET_ID_PREFIX = "urn:spicy-regs:dataset:"
+
+
+@cache
+def _table_data_quality() -> dict[str, str]:
+    """Load non-empty per-table ``data_quality`` warnings from ``table_metadata.json``."""
+    meta, _ = odcs_contracts.load_table_metadata()
+    result: dict[str, str] = {}
+    for table_name, entry in meta.items():
+        if not isinstance(entry, Mapping):
+            continue
+        dq = entry.get("data_quality")
+        if isinstance(dq, str) and dq.strip():
+            result[table_name] = dq.strip()
+    return result
+
+
+@cache
+def _statutory_usage_notices() -> dict[str, tuple[str, ...]]:
+    """Extract reviewed ``52 U.S.C. § 30111(a)(4)`` term labels from ``spicygov.discovery.json``."""
+    review = publisher_terms._review()
+    by_alias: dict[str, tuple[str, ...]] = {}
+    for record in review.get("records", ()):
+        if not isinstance(record, Mapping):
+            continue
+        target = record.get("target")
+        dataset_id = target.get("datasetId") if isinstance(target, Mapping) else None
+        if not isinstance(dataset_id, str) or not dataset_id.startswith(_DATASET_ID_PREFIX):
+            continue
+        labels: list[str] = []
+        for term in record.get("terms", ()):
+            label = term.get("label") if isinstance(term, Mapping) else None
+            if isinstance(label, str) and _FEC_STATUTORY_MARKER in label and label.strip() not in labels:
+                labels.append(label.strip())
+        if labels:
+            by_alias[dataset_id.removeprefix(_DATASET_ID_PREFIX)] = tuple(labels)
+    return by_alias
+
+
+def _append_section(existing: Any, addition: str) -> str:
+    """Append ``addition`` separated by a blank line unless already present."""
+    clean = addition.strip()
+    base = existing.strip() if isinstance(existing, str) else ""
+    if not base:
+        return clean
+    if clean in base:
+        return base
+    return f"{base}\n\n{clean}"
+
+
 def _table_contract_for_ddk(table: CollectedTable) -> dict[str, Any]:
-    """Attach per-table scope guidance and strip boilerplate ODCS contract descriptions."""
+    """Attach scope guidance, data-quality warnings, and statutory notices; strip ODCS boilerplate."""
     base_desc = table.contract.get("description")
     desc: dict[str, Any] = dict(base_desc) if isinstance(base_desc, Mapping) else {}
     purpose = desc.get("purpose")
@@ -1069,6 +1134,14 @@ def _table_contract_for_ddk(table: CollectedTable) -> dict[str, Any]:
     guidance = _TABLE_SCOPE_GUIDANCE.get(table.table_name)
     if guidance:
         desc.update(guidance)
+    data_quality = _table_data_quality().get(table.table_name)
+    if data_quality:
+        desc["limitations"] = _append_section(desc.get("limitations"), data_quality)
+    alias = _normalize_dataset_alias(table.table_name)
+    for notice in _statutory_usage_notices().get(alias, ()):
+        desc["usage"] = _append_section(desc.get("usage"), notice)
+    if table.table_name in _IRS_527_DISCLOSURE_TABLES:
+        desc["usage"] = _append_section(desc.get("usage"), _IRS_527_STATUTORY_NOTICE)
     contract = {**table.contract, "schema": [table.schema_obj]}
     if desc:
         contract["description"] = desc

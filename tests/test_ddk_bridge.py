@@ -1064,6 +1064,59 @@ def test_e2e_scope_guidance_and_lookup_keys_published_into_catalog() -> None:
         } <= preset_ids
 
 
+def test_table_contract_surfaces_data_quality_and_statutory_notices() -> None:
+    """Contract descriptions carry table_metadata data_quality and statutory FEC/IRS 527 notices."""
+    def _fake_table(table_name: str, contract: dict[str, Any] | None = None) -> ddk_bridge.CollectedTable:
+        return ddk_bridge.CollectedTable(
+            family="test",
+            table_name=table_name,
+            domain="spicygov",
+            contract=contract or {"id": f"urn:test:{table_name}", "description": {"purpose": f"Table {table_name}"}},
+            contract_path=Path(f"{table_name}.odcs.json"),
+            contract_sha256="0" * 64,
+            schema_obj={"name": table_name, "description": f"Schema {table_name}"},
+            arrow_schema=pa.schema([pa.field("id", pa.string())]),
+            partition_keys=(),
+            members=(),
+            generation_digest="0" * 64,
+            published_at=None,
+        )
+
+    ie = ddk_bridge._table_contract_for_ddk(_fake_table("fec_independent_expenditures"))
+    ie_desc = ie["description"]
+    assert "THE COMMITTEE OF 300 (C00874586)" in ie_desc["limitations"]
+    assert "reporting_committee_id" in ie_desc["limitations"] and "form_type" in ie_desc["limitations"]
+    assert "52 U.S.C. § 30111(a)(4)" in ie_desc["usage"]
+
+    # Existing scope guidance is preserved ahead of appended data_quality notes.
+    receipts = ddk_bridge._table_contract_for_ddk(_fake_table("fec_receipts"))
+    assert receipts["description"]["limitations"].startswith("Original, amended and corrected entries all appear")
+    assert "Memo, subtotal and attribution flags" in receipts["description"]["limitations"]
+    assert "52 U.S.C. § 30111(a)(4)" in receipts["description"]["usage"]
+
+    # IRS 527 disclosure tables surface 26 U.S.C. § 6104 without misstating FECA coverage.
+    f8872 = ddk_bridge._table_contract_for_ddk(_fake_table("irs527_form8872"))
+    assert "WHERE is_latest_amendment" in f8872["description"]["limitations"]
+    assert "185,235" in f8872["description"]["limitations"]
+    assert "26 U.S.C. § 6104" in f8872["description"]["usage"]
+    assert "30111" not in f8872["description"]["usage"]
+
+    contrib = ddk_bridge._table_contract_for_ddk(_fake_table("irs527_contributions"))
+    assert "WHERE is_latest_amendment" in contrib["description"]["limitations"]
+    assert "26 U.S.C. § 6104" in contrib["description"]["usage"]
+    assert "does not establish coverage by 52 U.S.C. § 30111(a)(4)" in contrib["description"]["usage"]
+
+    # Non-disclosure transmission metadata stays free of disclosure statutory notices.
+    tx = ddk_bridge._table_contract_for_ddk(_fake_table("irs527_transmissions"))
+    assert "26 U.S.C. § 6104" not in tx["description"].get("usage", "")
+
+    lobbying = ddk_bridge._table_contract_for_ddk(_fake_table("lobbying_filings"))
+    assert "Do not sum income or expenses across rows" in lobbying["description"]["limitations"]
+
+    tri = ddk_bridge._table_contract_for_ddk(_fake_table("epa_tri_releases"))
+    assert "Rows mix Pounds and Grams" in tri["description"]["limitations"]
+
+
 KEY_INDEX_FAMILIES = ("bill-family", "court-citations")
 # These fixture families have two seeded primary indexes and the following linked columns.
 EXPECTED_SECOND_KEYS = {
