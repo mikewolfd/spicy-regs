@@ -21,6 +21,8 @@ from spicy_regs.sources.publication import HIVE_DEFAULT_PARTITION, MAX_TABLE_MEM
 # Only use coarse categories already present in the public schema. Report part IDs,
 # historical Congress numbers, printing codes and free text are not bounded.
 # Tables without a suitable key (including report_sections and table3_records) stay single-file.
+# public_activity_events stays single-file because its internal checkpoint retains
+# summary_generated rows that have no matching public row.
 PARTITION_COLUMNS = {
     "hearing_transcripts": "collection",
     "committee_reports": "collection",
@@ -39,7 +41,6 @@ PARTITION_COLUMNS = {
     "bill_actions": "is_latest_action",
     "bill_cosponsors": "is_original",
     "bill_committees": "is_subcommittee",
-    "public_activity_events": "event_type",
     "bill_vote_references": "chamber",
 }
 
@@ -47,6 +48,7 @@ PARTITION_COLUMNS = {
 def _partition_labels(reader: pq.ParquetFile, column: str) -> dict:
     """Check keys before opening any writers. Stop as soon as the column is unsuitable."""
     labels = {}
+    folded_labels = set()
     if column not in reader.schema_arrow.names:
         return labels
     for batch in reader.iter_batches(columns=[column], batch_size=2048):
@@ -64,6 +66,11 @@ def _partition_labels(reader: pq.ParquetFile, column: str) -> dict:
                     or label.upper() in {".", "..", "NULL", HIVE_DEFAULT_PARTITION}
                 ):
                     return {}
+            # Distinct values must also name distinct directories on case-insensitive filesystems.
+            folded = label.lower()
+            if folded in folded_labels:
+                return {}
+            folded_labels.add(folded)
             labels[value] = f"{column}={label}"
     return labels
 
@@ -109,7 +116,7 @@ def _partition_files(path: Path, column: str, scratch: Path) -> Iterator[tuple[s
 def _split_checkpoint(source: Path, parts: list[Path]) -> None:
     """Slice a checkpoint at the final compressed public file boundaries."""
     with pq.ParquetFile(source) as reader:
-        batches = reader.iter_batches(batch_size=2048)
+        batches = reader.iter_batches(batch_size=32_000)
         batch = next(batches, None)
         for part in parts:
             remaining = pq.read_metadata(part).num_rows

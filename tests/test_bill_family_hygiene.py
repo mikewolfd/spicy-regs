@@ -27,6 +27,7 @@ def test_duplicate_actions_preserve_source_order_latest_and_page_provenance(tmp_
         is_latest_action="false",
     )
     rows = [
+        base | dict(action_index="legacy"),
         base | dict(action_index="10"),
         base | dict(action_index="2"),
         base | dict(action_index="3", source_system_name="Library of Congress"),
@@ -50,7 +51,7 @@ def test_duplicate_actions_preserve_source_order_latest_and_page_provenance(tmp_
     )
     assert not reconcile_actions(bills, actions, only=("119-s-1",))
     assert pq.read_table(bills)["action_count"].to_pylist() == ["7", "1", None, "1"]
-    assert reconcile_actions(bills, actions) == {(bill, "10"), (bill, "7")}
+    assert reconcile_actions(bills, actions) == {(bill, "legacy"), (bill, "10"), (bill, "7")}
     kept = pq.read_table(actions)
     assert kept["action_index"].to_pylist() == ["2", "3", "4", "5", "6", "8", "0"]
     assert kept["is_latest_action"].to_pylist().count("true") == 1
@@ -63,6 +64,7 @@ def test_only_exact_active_repeats_collapse_and_inverted_date_keeps_xml(tmp_path
     withdrawn = dict(active, bioguide_id="other", sponsorship_withdrawn_date="2024-06-12")
     xml = "<item><sponsorshipWithdrawnDate>2003-01-26</sponsorshipWithdrawnDate></item>"
     rows = [
+        active | dict(cosponsor_index="legacy", source_path="item[1]"),
         active | dict(cosponsor_index="41", source_path="item[42]"),
         active | dict(cosponsor_index="46", sponsorship_date="2024-06-12"),
         active | dict(cosponsor_index="100", source_path="item[101]"),

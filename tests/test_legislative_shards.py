@@ -121,6 +121,52 @@ def test_full_printing_rebuild_without_bills_or_prior_download_keeps_split_layou
     assert pq.ParquetFile(sidecar_path(part)).read()["version_date"].to_pylist() == ["2025-01-03"]
 
 
+def test_full_rebuild_reads_layout_from_index_without_fetching_members(tmp_path, monkeypatch):
+    from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors
+    from spicy_regs.sources import publication
+
+    def unexpected_fetch(*args, **kwargs):
+        pytest.fail("Checking the published layout fetched a prior member")
+
+    monkeypatch.setattr(publication, "fetch_member", unexpected_fetch)
+    pin = {"sha256": "sha256:" + "a" * 64, "byteSize": 100, "rows": 1}
+    tables = {
+        "bill_versions.parquet": {
+            "partitionColumns": ["kind"],
+            "members": [dict(pin, key="bill_versions/kind=full_text/part-000000.parquet")],
+        },
+        "congress_bills.parquet": pin,
+    }
+    index = {"families": {"bills": {"prefix": f"generations/bills/{'b' * 64}", "tables": tables}}}
+    prior = SelectedPriors(tmp_path, index=index, public_url="https://example.invalid")
+
+    assert prior.already_split("bill_versions")
+    assert not prior.already_split("congress_bills")
+    assert not prior.already_split("bill_actions")
+
+
+def test_activity_events_keep_generated_summaries_only_in_the_single_checkpoint(tmp_path, monkeypatch):
+    from spicy_regs import congress_tables
+    from tests.test_bill_family_hygiene import _table
+
+    dataset = "public_activity_events"
+    event = dict(bill_id="119-hr-1", occurred_at="2026-11-01T00:00:00Z")
+    rows = [
+        dict(event, event_type="bill_introduced", subject_id="119-hr-1:introduced"),
+        dict(event, event_type="summary_generated", subject_id="119-hr-1:summary:1"),
+    ]
+    source = _table(tmp_path, dataset, rows)
+    public = tmp_path / "native" / source.name
+    congress_tables.to_public(dataset, source, public)
+    monkeypatch.setattr(legislative_shards, "TARGET_PARTITION_SHARD_MAX_BYTES", public.stat().st_size - 1)
+
+    assert legislative_shards.shard_table(public) == public
+    assert pq.read_table(public)["event_type"].to_pylist() == ["bill_introduced"]
+    assert pq.read_table(sidecar_path(public)).equals(pq.read_table(source))
+    restored = congress_tables.as_builder_input(dataset, [public], tmp_path / "restored.parquet")
+    assert pq.read_table(restored).equals(pq.read_table(source))
+
+
 @pytest.mark.parametrize("dataset,column", [
     ("report_sections", "part_id"),
     ("table3_records", "congress"),
@@ -167,6 +213,16 @@ def test_unsuitable_layout_leaves_original_and_checkpoint_intact(tmp_path, monke
     assert legislative_shards.shard_table(path) == path
     assert (path.read_bytes(), cp.read_bytes()) == original
     assert not path.with_suffix("").exists() and not cp.with_suffix("").exists()
+
+
+def test_case_insensitive_partition_collision_keeps_single_file(tmp_path):
+    path = tmp_path / "hearing_bill_links.parquet"
+    table = pa.table({"chamber": ["House", "house"]})
+    pq.write_table(table, path)
+
+    assert legislative_shards.shard_table(path, already_split=True) == path
+    assert pq.read_table(path).equals(table)
+    assert not path.with_suffix("").exists()
 
 
 @pytest.mark.parametrize("dataset,column,values", [

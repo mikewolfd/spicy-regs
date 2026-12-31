@@ -7,8 +7,8 @@ from tempfile import TemporaryDirectory
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs.etl_bulk import bulk_connection
+from spicy_regs.parquet_layout import BufferedParquetWriter, ParquetWriter
 from spicy_regs.processing_checkpoints import open_checkpoint_file, resolve_checkpoint_path, sidecar_key
 
 POINTER = pa.field("source_sha256", pa.string())
@@ -211,7 +211,7 @@ def _one_prior(paths: tuple[Path, ...], scratch: Path) -> Path | None:
     if len(paths) < 2:
         return paths[0] if paths else None
     schema = pq.read_schema(paths[0]).remove_metadata()
-    with ParquetWriter(scratch, schema, compression="zstd") as writer:
+    with BufferedParquetWriter(scratch, schema, compression="zstd") as writer:
         for path in paths:
             with pq.ParquetFile(path) as reader:
                 if not schema.equals(reader.schema_arrow):

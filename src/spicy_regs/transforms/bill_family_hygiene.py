@@ -39,7 +39,7 @@ def reconcile_actions(bills: Path, actions: Path, *, only: tuple[str, ...] = ())
             QUALIFY row_number() OVER (
                 PARTITION BY {content}
                 ORDER BY try_cast(is_latest_action AS BOOLEAN) DESC NULLS LAST,
-                         CAST(action_index AS BIGINT), action_index
+                         try_cast(action_index AS BIGINT) NULLS LAST, action_index
             ) > 1
         """,
             [str(actions), *params],
@@ -99,7 +99,8 @@ def clean_cosponsors(path: Path, evidence: Any = None) -> None:
             SELECT file_row_number FROM read_parquet(?, file_row_number=true)
             SEMI JOIN active USING (bill_id, bioguide_id)
             QUALIFY row_number() OVER (
-                PARTITION BY {content} ORDER BY CAST(cosponsor_index AS BIGINT), cosponsor_index
+                PARTITION BY {content}
+                ORDER BY try_cast(cosponsor_index AS BIGINT) NULLS LAST, cosponsor_index
             ) > 1
         """,
             [str(path), str(path)],

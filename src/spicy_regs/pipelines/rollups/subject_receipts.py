@@ -647,6 +647,12 @@ class SelectedPriors:
 
     def already_split(self, dataset: str) -> bool:
         """A full rebuild can skip downloading the prior and still need its published layout."""
+        from spicy_regs.sources import publication
+
+        if self.selected.index is not None:
+            key = f"{dataset}.parquet"
+            owner = publication.table_owner(self.selected.index, key)
+            return owner is not None and publication.is_split_table(owner[1]["tables"][key])
         if dataset in self.selections:
             subjects, _, _ = self.selections[dataset]
         else:
