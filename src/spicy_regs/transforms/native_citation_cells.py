@@ -246,29 +246,24 @@ def iter_cells(
     remaining = limit
     for path in paths:
         with ExitStack() as resources:
-            member_sha256 = None
-            source = path
-            if table == "oira_reviews":
-                # The published review has no unique native key. Bind the physical
-                # row to the exact member bytes read through the same open file.
-                source = resources.enter_context(path.open("rb"))
-                member_sha256 = hashlib.file_digest(source, "sha256").hexdigest()
-                source.seek(0)
-            parquet = pq.ParquetFile(source)
+            review_file = resources.enter_context(path.open("rb")) if table == "oira_reviews" else None
+            parquet = pq.ParquetFile(review_file if review_file is not None else path)
             available = set(parquet.schema_arrow.names)
+            member_sha256 = None
             original_files = None
             held_ordinals = set()
-            if (
-                civic
-                and table == "oira_reviews"
-                and "source_sha256" not in available
-                and oira_provenance is not None
-                and member_sha256 is not None
-            ):
-                from spicy_regs.transforms.civic_oira_provenance import load_proof
+            if review_file is not None and (civic or "review_key" not in available):
+                # Civic and legacy reviews use the row position in these exact bytes.
+                # A published review_key must pass the usual record identity checks.
+                review_file.seek(0)
+                member_sha256 = hashlib.file_digest(review_file, "sha256").hexdigest()
+                review_file.seek(0)
+                identity = ()
+                if civic and "source_sha256" not in available and oira_provenance is not None:
+                    from spicy_regs.transforms.civic_oira_provenance import load_proof
 
-                original_files, held_ordinals = load_proof(oira_provenance, member_sha256, parquet.metadata.num_rows)
-                identity = ("source_file",)
+                    original_files, held_ordinals = load_proof(oira_provenance, member_sha256, parquet.metadata.num_rows)
+                    identity = ("source_file",)
             elif civic and table in CIVIC_IDENTITIES:
                 identity = CIVIC_IDENTITIES[table]
                 missing = set(identity) - available

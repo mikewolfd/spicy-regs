@@ -9,7 +9,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from spicy_regs.transforms.build_oira import MEETING_SCHEMA
+from spicy_regs.transforms.build_oira import MEETING_SCHEMA, _assign_keys
 from spicy_regs.transforms.civic_oira_meetings import SourceCheck, verify_meetings
 
 pytest.importorskip("ddk.serenedb_policy")
@@ -74,10 +74,12 @@ def _inputs(tmp_path, *, contact="Jane", second_count=None):
         extra = [dict(row, source_file=SECOND, source_sha256="sha256:" + _digest(tmp_path / SECOND))] * second_count
     bridge = tmp_path / "bridge.parquet"
     baseline = tmp_path / "fork.parquet"
-    pq.write_table(
-        pa.Table.from_pylist([other, row, row, *extra], schema=MEETING_SCHEMA).drop(["source_sha256"]), bridge
-    )
-    pq.write_table(pa.Table.from_pylist([row, other, row, *extra], schema=MEETING_SCHEMA), baseline)
+    # Civic has neither the fork's source checksum nor its generated row key.
+    source_schema = MEETING_SCHEMA.remove(MEETING_SCHEMA.get_field_index("meeting_key"))
+    pq.write_table(pa.Table.from_pylist([other, row, row, *extra], schema=source_schema).drop(["source_sha256"]), bridge)
+    rows = pa.Table.from_pylist([row, other, row, *extra], schema=source_schema).to_pylist()
+    _assign_keys(rows, "meeting_key")
+    pq.write_table(pa.Table.from_pylist(rows, schema=MEETING_SCHEMA), baseline)
     return dict(
         bridge=bridge,
         baseline=baseline,
@@ -92,14 +94,17 @@ def test_match_each_occurrence_including_missing_ids_and_null_urls(inputs):
     report = verify_meetings(**inputs)
     assert report["structural_match"] and report["freshness"] == "unknown"
     assert report["row_count"] == 3
-    assert report["distinct_search_keys"] == 2
+    assert report["distinct_search_keys"] == 3
     assert report["missing_meeting_ids"] == 2
     assert report["urls_present"] == 1
     rows = report["occurrences"]
     assert [(r["xml_row"], r["bridge_row"], r["baseline_row"]) for r in rows] == [(2, 2, 1), (3, 3, 3), (4, 1, 2)]
     assert rows[0]["source_file"] == FILE
     assert rows[0]["source_sha256"] == inputs["originals"][-1]["sha256"]
-    assert rows[0]["search_key"] == "2060-AV50@2024-02-12@Clean Air@Jane"
+    assert rows[0]["search_key"].startswith("mtg:")
+    assert rows[1]["search_key"] == rows[0]["search_key"] + "-2"
+    assert rows[2]["search_key"] == "mid:42"
+    assert verify_meetings(**inputs)["occurrences"] == rows
     assert [r["url"] for r in rows] == [None, None, URL]
 
 
@@ -199,14 +204,22 @@ def test_only_a_successful_check_in_the_requested_week_can_reuse_identical_bytes
     assert verify_meetings(**inputs, source_check=next_run)["freshness"] == "verified"
 
 
-def test_missing_contact_round_trips_as_null(tmp_path):
-    report = verify_meetings(**_inputs(tmp_path, contact=None))
-    assert report["occurrences"][0]["search_key"] == "2060-AV50@2024-02-12@Clean Air@"
+@pytest.mark.parametrize("contact", [None, "Jane@Work"])
+def test_contact_text_cannot_break_the_meeting_key(tmp_path, contact):
+    report = verify_meetings(**_inputs(tmp_path, contact=contact))
+    assert report["distinct_search_keys"] == report["row_count"] == 3
+    assert all("@" not in item["search_key"] for item in report["occurrences"])
 
 
-def test_ambiguous_contact_still_fails(tmp_path):
-    with pytest.raises(ValueError, match="Cannot decode search key"):
-        verify_meetings(**_inputs(tmp_path, contact="Jane@Work"))
+def test_replay_rejects_reused_key_even_with_updated_file_hash(inputs):
+    baseline = inputs["baseline"]
+    table = pq.read_table(baseline)
+    rows = table.to_pylist()
+    rows[2]["meeting_key"] = rows[0]["meeting_key"]
+    pq.write_table(pa.Table.from_pylist(rows, schema=table.schema), baseline)
+    inputs["baseline_sha256"] = _digest(baseline)
+    with pytest.raises(ValueError, match="baseline has no matching occurrence"):
+        verify_meetings(**inputs)
 
 
 @pytest.mark.parametrize("remaining", [None, 0, 1])

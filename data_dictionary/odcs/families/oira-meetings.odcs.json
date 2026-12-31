@@ -266,6 +266,22 @@
             }
           ],
           "description": "RegInfo.gov meeting detail page URL listing attendees and handout documents; null when `meeting_id` is null."
+        },
+        {
+          "name": "meeting_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Unique log entry within this release. SpicyRegs prefixes the publisher's meeting ID with `mid:`. Without an ID it uses `mtg:` and the first 24 hexadecimal digits of the row's SHA-256 digest, including `source_file` and excluding `source_sha256`. Repeated keys get suffixes starting at `-2` in canonical row order."
         }
       ],
       "dataGranularityDescription": "One request for a meeting, naming the group that asked. A meeting can have several rows.",
@@ -413,7 +429,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "7dcdc8cc49a3d13ea63ebe87eb8e24cb1b8eb4c24b68d2c48b97c9fc488274ae"
+          "value": "db1687f838d9110322bbfa4dcc5b344015a3c52965ea2d9efc35c657836f57ab"
         },
         {
           "vendor": "spicy-regs",
@@ -423,7 +439,14 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "OIRA's Executive Order 12866 meeting log: meetings OIRA held with outside parties about rules under review, ingested from reginfo.gov bulk XML exports via `spicy_docs.sources.oira` and `build_oira_meetings`. One row per log entry (requesting organization and contact for a meeting on a rule). Keyed by `rin` for joining to `oira_reviews`, `unified_agenda`, and `federal_register`. Each downloaded Cp1252 XML original is retained once in the shared raw archive and referenced by `source_sha256`."
+          "value": "OIRA's Executive Order 12866 meeting log: meetings OIRA held with outside parties about rules under review, ingested from reginfo.gov bulk XML exports via `spicy_docs.sources.oira` and `build_oira_meetings`. One row per log entry (requesting organization and contact for a meeting on a rule). Use `meeting_key` to find one log entry in this release, even when the publisher omits `meeting_id` or repeats it for several requests. Use `rin` when available to join to `oira_reviews`, `unified_agenda`, and `federal_register`. Each row's `source_sha256` identifies the original Cp1252 XML in the shared raw archive."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "meeting_key"
+          ]
         }
       ]
     }
@@ -457,7 +480,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "c1a6dfdda5c5810a02a9ac3a087e99d573df21b2881efb74673a6f60152108dd"
+      "value": "870712bc563b6911bbe6eae3f98ffe147cb1a33bd50595135e170029530b1261"
     },
     {
       "vendor": "spicy-regs",

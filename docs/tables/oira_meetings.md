@@ -8,7 +8,7 @@ Meetings that the White House regulatory office, OIRA, held with outside groups 
 
 **One row.** One request for a meeting, naming the group that asked. A meeting can have several rows.
 
-**Technical notes.** OIRA's Executive Order 12866 meeting log: meetings OIRA held with outside parties about rules under review, ingested from reginfo.gov bulk XML exports via `spicy_docs.sources.oira` and `build_oira_meetings`. One row per log entry (requesting organization and contact for a meeting on a rule). Keyed by `rin` for joining to `oira_reviews`, `unified_agenda`, and `federal_register`. Each downloaded Cp1252 XML original is retained once in the shared raw archive and referenced by `source_sha256`.
+**Technical notes.** OIRA's Executive Order 12866 meeting log: meetings OIRA held with outside parties about rules under review, ingested from reginfo.gov bulk XML exports via `spicy_docs.sources.oira` and `build_oira_meetings`. One row per log entry (requesting organization and contact for a meeting on a rule). Use `meeting_key` to find one log entry in this release, even when the publisher omits `meeting_id` or repeats it for several requests. Use `rin` when available to join to `oira_reviews`, `unified_agenda`, and `federal_register`. Each row's `source_sha256` identifies the original Cp1252 XML in the shared raw archive.
 
 **Coverage.** Window. RegInfo.gov currently publishes EO 12866 meeting logs in bulk XML only for the first and second halves of 2024 (`source_file` names the export and `source_sha256` pins its retained bytes); other years exist only in reginfo.gov's interactive HTML search. Rebuilt in full on each run. *(measured 2026-11-25)*
 
@@ -33,3 +33,4 @@ Meetings that the White House regulatory office, OIRA, held with outside groups 
 | `source_file` | `VARCHAR` | RegInfo.gov XML export file name that supplied the row (e.g. `EO_12866_Meeting_Data_First_Half_2024.xml`). |
 | `source_sha256` | `VARCHAR` | SHA-256 digest (`sha256:<hex>`) of the retained RegInfo.gov XML export that supplied the row. |
 | `url` | `VARCHAR` | RegInfo.gov meeting detail page URL listing attendees and handout documents; null when `meeting_id` is null. |
+| `meeting_key` | `VARCHAR` | Unique log entry within this release. SpicyRegs prefixes the publisher's meeting ID with `mid:`. Without an ID it uses `mtg:` and the first 24 hexadecimal digits of the row's SHA-256 digest, including `source_file` and excluding `source_sha256`. Repeated keys get suffixes starting at `-2` in canonical row order. |

@@ -6,8 +6,9 @@ from urllib.parse import parse_qs, urlsplit
 
 import pyarrow as pa
 import pyarrow.parquet as pq
+import pytest
 
-from spicy_regs.transforms.build_engine_citations import main
+from spicy_regs.transforms.build_engine_citations import iter_native_publication, main
 
 
 def _table(path, rows):
@@ -429,6 +430,45 @@ def test_selected_oira_links_duplicate_titles_to_the_exact_member_and_row(tmp_pa
         assert params["markField"] == ["title"]
         assert params["markSha256"] == [hashlib.sha256(row["body"].encode()).hexdigest()]
         assert "where" not in params
+
+
+def test_selected_oira_links_duplicate_titles_by_published_review_key(tmp_path):
+    base = "rev:" + "a" * 24
+    keys = [base, base + "-2"]
+    shared = {"rin": None, "title": "Rule citing 5 U.S.C. § 552", "received_date": "1982-12-28"}
+    selection = _table(tmp_path / "oira_reviews.parquet", [{**shared, "review_key": key} for key in keys])
+    out = tmp_path / "out"
+    assert main(["--selected-table", selection, "--output-dir", str(out), "--workers", "1"]) == 0
+    rows = _documents(out)
+    assert len({row["member_key"] for row in rows}) == 2
+    for row, key in zip(rows, keys, strict=True):
+        assert json.loads(row["source_record_id"]) == {"review_key": key}
+        assert {key, shared["received_date"]} <= set(row["identifiers"])
+        (occurrence,) = json.loads(row["citation_occurrences"])
+        for url in (row["source_url"], occurrence["source_record_href"]):
+            params = parse_qs(urlsplit(url).query)
+            assert json.loads(params["where"][0]) == [{"column": "review_key", "value": key}]
+            assert "memberSha256" not in params and "row" not in params
+        assert parse_qs(urlsplit(occurrence["source_record_href"]).query)["markField"] == ["title"]
+
+
+def test_selected_oira_rejects_null_published_key_instead_of_using_row_position(tmp_path):
+    member = tmp_path / "oira_reviews.parquet"
+    _table(member, [{"review_key": None, "title": "5 U.S.C. § 552"}])
+    with pytest.raises(ValueError, match="empty source identity"):
+        list(iter_native_publication({"oira_reviews": member}))
+
+
+def test_civic_oira_without_proof_keeps_physical_identity(tmp_path):
+    member = tmp_path / "oira_reviews.parquet"
+    _table(member, [{"title": "5 U.S.C. § 552", "rin": "0938-AU68"}])
+    (doc,) = iter_native_publication({"oira_reviews": member}, catalog="civictechdc")
+    assert doc.native_cell is not None
+    assert json.loads(doc.native_cell.record_id) == {
+        "member_sha256": hashlib.sha256(member.read_bytes()).hexdigest(),
+        "row_ordinal": 0,
+    }
+    assert doc.source_url is None
 
 
 def test_selected_administration_policy_titles_use_the_source_stated_congress(tmp_path):

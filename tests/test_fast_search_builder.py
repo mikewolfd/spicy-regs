@@ -140,44 +140,15 @@ def test_encode_exact_key_nullable_free_text_and_delimiter_guards() -> None:
     assert encode_exact_key({"opinion_id": 42}, ("opinion_id",), "raw") == "42"
     assert encode_exact_key({"k": "a:b"}, ("k",), "hex") == b"a:b".hex()
 
-    # P0-4: OIRA nullable composite key parts encode as "" under 'at' (matching ddk.serenedb_policy).
-    oira_spec = next(s for s in get_core_collection_spec("rulemaking_dockets").sources if s.source_id == "oira_reviews")
-    plain_key, plain_enc = encode_exact_key_with_mode(
-        {
-            "rin": "2060-AA01",
-            "agency_code": "EPA",
-            "stage": "Final Rule",
-            "received_date": "2026-01-01",
-            "concluded_date": None,  # pending review
-            "title": "Clean Air Rule",
-            "source_sha256": "abc",
-        },
-        oira_spec.key_fields,
-        oira_spec.key_encoding,
-        nullable_key_fields=oira_spec.nullable_key_fields,
-        allow_at_in_free_text_keys=oira_spec.allow_at_in_free_text_keys,
-    )
-    assert plain_enc == "at"
-    assert plain_key == "2060-AA01@EPA@Final Rule@2026-01-01@@Clean Air Rule@abc"
-
-    # Free-text '@' and '%' in oira_reviews.title stay as they are: DDK's decoder knows no escape.
-    free_key, free_enc = encode_exact_key_with_mode(
-        {
-            "rin": "2060-AA01",
-            "agency_code": "EPA",
-            "stage": "Final Rule",
-            "received_date": "2026-01-01",
-            "concluded_date": None,
-            "title": "100% Rule @ EPA",
-            "source_sha256": "abc",
-        },
-        oira_spec.key_fields,
-        oira_spec.key_encoding,
-        nullable_key_fields=oira_spec.nullable_key_fields,
-        allow_at_in_free_text_keys=oira_spec.allow_at_in_free_text_keys,
-    )
-    assert free_enc == "at"
-    assert free_key == "2060-AA01@EPA@Final Rule@2026-01-01@@100% Rule @ EPA@abc"
+    sources = {s.source_id: s for s in get_core_collection_spec("rulemaking_dockets").sources}
+    for table, key, value in (("oira_reviews", "review_key", "rev:abc"), ("oira_meetings", "meeting_key", "mid:42")):
+        source = sources[table]
+        assert source.key_fields == (key,)
+        assert not (source.nullable_key_fields or source.allow_at_in_free_text_keys or source.allow_duplicate_keys)
+        row = {key: value, "rin": None, "title": "100% Rule @ EPA", "requestor_name": None}
+        assert encode_exact_key_with_mode(row, source.key_fields, source.key_encoding) == (value, "raw")
+        with pytest.raises(ValueError, match="NULL"):
+            encode_exact_key({key: None}, source.key_fields, source.key_encoding)
 
     # Non-exempt strict key fields still fail closed on '@', NULL, and invalid encoding.
     with pytest.raises(ValueError, match="delimiter '@'"):
@@ -467,7 +438,7 @@ def test_court_opinions_joins_texts_and_clusters_and_cleans_html(tmp_path: Path)
     assert "<p>" not in row["text"]
 
 
-def test_comments_canonical_source_id_bill_html_cleanup_and_oira_duplicates(tmp_path: Path) -> None:
+def test_comments_canonical_source_id_bill_html_cleanup_and_oira_keys(tmp_path: Path) -> None:
     # P0-5: comments_search emits canonical source_id='regulations_comments'.
     c_pq = _write_parquet(
         tmp_path / "comments.parquet",
@@ -524,11 +495,12 @@ def test_comments_canonical_source_id_bill_html_cleanup_and_oira_duplicates(tmp_
     assert "<p>" not in leg_row["text"]
     assert "Clean Water Act" in leg_row["text"]
 
-    # P0-4: oira_meetings allows repeated keys, whose rows make one document, nullable fields, and free-text '@'.
+    # Missing contacts and '@' in organizations cannot merge distinct entries or obscure their keys.
     meetings_pq = _write_parquet(
         tmp_path / "oira_meetings.parquet",
         pa.table(
             {
+                "meeting_key": ["mid:m1", "mid:m2"],
                 "meeting_id": ["m1", "m2"],
                 "rin": ["2060-AA01", "2060-AA01"],
                 "agency_code": ["EPA", "EPA"],
@@ -549,12 +521,14 @@ def test_comments_canonical_source_id_bill_html_cleanup_and_oira_duplicates(tmp_
         {"oira_meetings": meetings_pq},
         tmp_path / "out_oira",
     )
-    assert res_m.duplicate_keys_by_source["oira_meetings"] == 1
-    [meeting] = pq.read_table(res_m.shards[0].docs_path).to_pylist()
-    assert meeting["identifiers"] == ["2060-AA01", "m1", "m2"]
-    # Two columns of this key are free text, so an '@' in one of them could be read as either's.
-    assert meeting["key_encoding"] == "json"
-    assert meeting["member_key"] == r"""["2060-AA01","2026-02-01","Org \u0040 DC",""]"""
+    assert res_m.duplicate_keys_by_source == {"oira_meetings": 0}
+    meetings = pq.read_table(res_m.shards[0].docs_path).to_pylist()
+    assert len(meetings) == 2
+    for row in meetings:
+        assert row["key_encoding"] == "raw"
+        publisher_id = row["member_key"].removeprefix("mid:")
+        assert row["identifiers"] == ["2060-AA01", publisher_id]
+        assert row["source_url"] == f"https://reginfo.gov/{publisher_id}"
 
 
 # --------------------------------------------------------------------------- #

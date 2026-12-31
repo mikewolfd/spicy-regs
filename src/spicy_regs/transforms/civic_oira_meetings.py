@@ -1,6 +1,6 @@
 """Compare a saved Civic meetings snapshot with the fork and retained RegInfo originals.
 
-The bridge omits source_sha256. A match proves the supplied XML and agency directory
+The Civic bridge omits source_sha256 and the local meeting_key. A match proves the supplied XML and agency directory
 reproduce both files. Only separate upstream evidence can establish when those inputs
 were last checked.
 """
@@ -19,10 +19,10 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from spicy_regs.transforms.build_oira import MEETING_COLUMNS, MEETING_SCHEMA, _shape_meeting
+from spicy_regs.transforms.build_oira import MEETING_COLUMNS, _assign_keys, _shape_meeting
 
 _REPORT_LIST = "XMLReportList.html"
-_BRIDGE_COLUMNS = tuple(name for name in MEETING_COLUMNS if name != "source_sha256")
+_BRIDGE_COLUMNS = tuple(name for name in MEETING_COLUMNS if name not in {"source_sha256", "meeting_key"})
 
 
 @dataclass(frozen=True)
@@ -106,6 +106,7 @@ def _replay(
                 counts[name] += 1
     if not rows:
         raise ValueError("No meeting rows with a RIN in the listed originals")
+    _assign_keys([row for _, row in rows], "meeting_key")
     return rows, digests, counts
 
 
@@ -159,7 +160,7 @@ def verify_meetings(
     """Verify two local Parquets against a retained manifest of file, path and sha256.
 
     Row numbers are one-based in each file. Structural mismatches raise ValueError.
-    Search keys can repeat, so they never determine which XML occurrences survive.
+    Compare every field and occurrence, including the derived key on the fork.
 
     Pass source_row_counts from a previously accepted run to flag losses after
     the RIN filter. A missing file has current=None, a listed empty file has 0.
@@ -181,15 +182,12 @@ def verify_meetings(
     baseline_rows = _match(baseline, baseline_sha256, "baseline", MEETING_COLUMNS, rows)
 
     mapping = SEARCH_SOURCES_BY_ID["oira_meetings"]
-    if mapping.key_encoding != "at" or mapping.source_url_field != "url":
+    if mapping.key_fields != ("meeting_key",) or mapping.key_encoding != "raw" or mapping.source_url_field != "url":
         raise ValueError("Unexpected OIRA meeting search mapping")
-    fields: list[tuple[str, str | None]] = [(name, "string") for name in mapping.key_fields]
-    nullable_fields = {name for name in mapping.key_fields if MEETING_SCHEMA.field(name).nullable}
     occurrences = []
     for (ordinal, row), candidate, published in zip(rows, bridge_rows, baseline_rows, strict=True):
-        parts = {name: row[name] for name in mapping.key_fields}
-        key = "@".join(value or "" for value in parts.values())
-        if decode_member_key(key, fields, mapping.key_encoding, nullable_fields=nullable_fields) != parts:
+        key = row["meeting_key"]
+        if decode_member_key(key, [("meeting_key", "string")], mapping.key_encoding) != {"meeting_key": key}:
             raise ValueError(f"Cannot decode search key for {row['source_file']} row {ordinal}")
         occurrences.append(
             {

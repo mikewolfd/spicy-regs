@@ -194,6 +194,8 @@ override-dependencies = [
 ]
 
 [tool.pytest.ini_options]
+# A shared virtualenv may have an editable install from a different worktree.
+pythonpath = ["src"]
 # Integration tests hit external services (the public Mirrulations S3 mirror)
 # and are excluded from the default run so the unit suite stays hermetic. The
 # dedicated "Integration (live data)" workflow runs them via `-m integration`.

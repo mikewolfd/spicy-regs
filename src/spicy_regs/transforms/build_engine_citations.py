@@ -1999,7 +1999,7 @@ def _native_source_href(
     if not all(isinstance(value, (int, str)) and value != "" for value in key.values()):
         return None
     params = {"table": cell.table, "detail": "1"}
-    if cell.table == "oira_reviews":
+    if cell.table == "oira_reviews" and "member_sha256" in key:
         params.update({"memberSha256": key["member_sha256"], "row": str(key["row_ordinal"])})
     else:
         # The section observation already identifies the edition. Its additional
@@ -2308,7 +2308,9 @@ def iter_native_publication(
             elif table == "gao_reports":
                 identifier_values = (*identity_values.values(), *_gao_report_identifiers(row))
             elif table == "oira_reviews":
-                identifier_values = (row.get("received_date"), row.get("rin"), row.get("source_sha256"))
+                identifier_values = (
+                    identity_values.get("review_key"), row.get("received_date"), row.get("rin"), row.get("source_sha256"),
+                )
             else:
                 identifier_values = identity_values.values()
             identifiers = _clean_keywords(identifier_values)
