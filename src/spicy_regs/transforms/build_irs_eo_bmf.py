@@ -1,8 +1,8 @@
 """Map the IRS exempt organization roster's regional files into one row per organization with its source line.
 
-Literal values are kept: codes stay strings with their leading zeros, an empty source field becomes NULL, and a
-printed ``0`` stays ``0``. The three amount columns are whole US dollars as the IRS prints them. Where ``state``
-is NULL the IRS record is international and ``city`` holds the country name; nothing here reinterprets it.
+Codes keep their leading zeros. Missing or invalid YYYYMM fields become NULL.
+Amounts are whole US dollars, including explicit zeros. Where ``state`` is NULL
+the IRS record is international and ``city`` holds the country name.
 """
 
 from __future__ import annotations
@@ -86,6 +86,7 @@ SCHEMAS = {
 
 _EIN = re.compile(r"[0-9]{9}\Z")
 _AMOUNT = re.compile(r"-?[0-9]+\Z")
+_YEAR_MONTH = re.compile(r"(?!0000)[0-9]{4}(?:0[1-9]|1[0-2])")
 _STATED = frozenset(code for states in REGIONS.values() if states for code in states)
 
 
@@ -103,6 +104,9 @@ def region_rows(stream: IO[bytes], region: str, capture: dict, snapshot_date: da
         if (state not in stated) if stated is not None else (state in _STATED):
             raise RosterError(f"{region} line {line} carries state {state!r} outside the region's stated list")
         row: dict[str, Any] = {name: fields[header] or None for name, header in TEXT_FIELDS.items()}
+        for name in ("ruling_month", "tax_period"):
+            if row[name] and not _YEAR_MONTH.fullmatch(row[name]):
+                row[name] = None
         for name, header in AMOUNT_FIELDS.items():
             raw = fields[header]
             if raw and not _AMOUNT.match(raw):
