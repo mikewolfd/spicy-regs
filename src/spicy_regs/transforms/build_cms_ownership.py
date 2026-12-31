@@ -277,9 +277,15 @@ def normalize_owner_record(
     selection = record["selection"]
     provider_type = record["provider_type"]
 
-    dataset_kind = _clean_opt(record.get("dataset_kind")) or _clean_opt(selection.get("dataset_kind"))
+    record_kind = _clean_opt(record.get("dataset_kind"))
+    selection_kind = _clean_opt(selection.get("dataset_kind"))
+    if record_kind is not None and selection_kind is not None and record_kind != selection_kind:
+        raise ValueError(
+            f"Conflicting CMS ownership dataset_kind: record={record_kind!r}, selection={selection_kind!r}"
+        )
+    dataset_kind = record_kind or selection_kind
     if dataset_kind not in {"owner", "chow_owner"}:
-        raise ValueError(f"Unknown CMS ownership dataset_kind: {record.get('dataset_kind')!r}")
+        raise ValueError(f"Unknown CMS ownership dataset_kind: {dataset_kind!r}")
 
     type_owner_raw = _clean_opt(raw.get("TYPE - OWNER"))
     type_owner = type_owner_raw.upper() if type_owner_raw is not None else ""

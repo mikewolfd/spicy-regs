@@ -176,10 +176,13 @@ def _clean_gleif_ra_entity(
     jurisdiction: Any,
     ra_entity_id: Any,
 ) -> Any:
-    """Drop composite ``gleif_ra_entity`` keys if any component was a literal ``'NULL'`` sentinel."""
+    """Drop composite ``gleif_ra_entity`` keys if any component or pipe segment is a literal ``'NULL'`` sentinel."""
     if ra_code is None or jurisdiction is None or ra_entity_id is None:
         return None
-    return _clean_null_sentinel(value)
+    cleaned = _clean_null_sentinel(value)
+    if isinstance(cleaned, str) and any(part.strip().upper() == "NULL" for part in cleaned.split("|")):
+        return None
+    return cleaned
 
 
 def build_lei_entities(
@@ -246,20 +249,20 @@ def build_relationships(
                 "parent_lei": rec["parent_lei"],
                 "parent_node_type": rec["parent_node_type"],
                 "relationship_type": rec["relationship_type"],
-                "relationship_status": rec["relationship_status"],
-                "registration_status": rec["registration_status"],
-                "validation_sources": rec.get("validation_sources"),
-                "validation_documents": rec.get("validation_documents"),
-                "validation_reference": rec.get("validation_reference"),
-                "relationship_period_start": rec.get("relationship_period_start"),
-                "relationship_period_end": rec.get("relationship_period_end"),
-                "accounting_period_start": rec.get("accounting_period_start"),
-                "accounting_period_end": rec.get("accounting_period_end"),
-                "document_filing_period_start": rec.get("document_filing_period_start"),
-                "document_filing_period_end": rec.get("document_filing_period_end"),
-                "initial_registration_date": rec.get("initial_registration_date"),
-                "last_update_date": rec.get("last_update_date"),
-                "managing_lou": rec.get("managing_lou"),
+                "relationship_status": _clean_null_sentinel(rec["relationship_status"]),
+                "registration_status": _clean_null_sentinel(rec["registration_status"]),
+                "validation_sources": _clean_null_sentinel(rec.get("validation_sources")),
+                "validation_documents": _clean_null_sentinel(rec.get("validation_documents")),
+                "validation_reference": _clean_null_sentinel(rec.get("validation_reference")),
+                "relationship_period_start": _clean_null_sentinel(rec.get("relationship_period_start")),
+                "relationship_period_end": _clean_null_sentinel(rec.get("relationship_period_end")),
+                "accounting_period_start": _clean_null_sentinel(rec.get("accounting_period_start")),
+                "accounting_period_end": _clean_null_sentinel(rec.get("accounting_period_end")),
+                "document_filing_period_start": _clean_null_sentinel(rec.get("document_filing_period_start")),
+                "document_filing_period_end": _clean_null_sentinel(rec.get("document_filing_period_end")),
+                "initial_registration_date": _clean_null_sentinel(rec.get("initial_registration_date")),
+                "last_update_date": _clean_null_sentinel(rec.get("last_update_date")),
+                "managing_lou": _clean_null_sentinel(rec.get("managing_lou")),
                 "snapshot_date": snapshot_date,
                 "source_locator_json": _json_str(rec["source_locator"]),
             }

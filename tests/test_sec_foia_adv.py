@@ -150,6 +150,8 @@ def test_foia_adv_normalizes_filing_dates_to_iso_and_preserves_unparseable(tmp_p
                 b"300001,801-11111,ISO Date,ISO Date LLC,,,Boston,MA,US,2026-04-10T08:15:00Z\n"
                 b"300002,801-22222,Bad Date,Bad Date LLC,,,Chicago,IL,US,not-a-date\n"
                 b"300003,801-33333,Blank Date,Blank Date LLC,,,Austin,TX,US,\n"
+                b"300004,801-44444,Trailing Garbage,Trailing Garbage LLC,,,Seattle,WA,US,01/05/2025 garbage\n"
+                b"300005,801-55555,Space Date,Space Date LLC,,,Denver,CO,US,   \n"
             )
         },
     )
@@ -171,3 +173,8 @@ def test_foia_adv_normalizes_filing_dates_to_iso_and_preserves_unparseable(tmp_p
     assert by_crd["300002"]["filing_date"] == "not-a-date"
     assert "raw_filing_date" not in json.loads(by_crd["300002"]["source_locator_json"])
     assert by_crd["300003"]["filing_date"] is None
+    assert "raw_filing_date" not in json.loads(by_crd["300003"]["source_locator_json"])
+    assert by_crd["300004"]["filing_date"] == "01/05/2025 garbage"
+    assert "raw_filing_date" not in json.loads(by_crd["300004"]["source_locator_json"])
+    assert by_crd["300005"]["filing_date"] is None
+    assert "raw_filing_date" not in json.loads(by_crd["300005"]["source_locator_json"])

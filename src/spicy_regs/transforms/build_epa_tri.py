@@ -56,10 +56,15 @@ RELEASES_SCHEMA = pa.schema(
         ("total_releases_num", pa.float64()),
         ("onsite_releases_num", pa.float64()),
         ("offsite_releases_num", pa.float64()),
+        ("total_releases_pounds", pa.float64()),
+        ("onsite_releases_pounds", pa.float64()),
+        ("offsite_releases_pounds", pa.float64()),
         ("source_csv_record", pa.int64()),
         ("source_locator_json", pa.string()),
     ]
 )
+
+_GRAMS_PER_POUND = Decimal("453.59237")
 
 SCHEMAS = {
     FACILITIES_TABLE: FACILITIES_SCHEMA,
@@ -71,26 +76,54 @@ def _json_str(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
-def _parse_release_num(value: Any) -> float | None:
-    """Parse finite EPA TRI release strings to float64 alongside the literal VARCHAR value."""
+def _parse_release_decimal(value: Any) -> Decimal | None:
+    """Parse finite EPA TRI release strings to Decimal, rejecting underscores and non-finite tokens."""
     if value is None:
         return None
-    text = str(value).strip().replace(",", "")
-    if not text:
+    text = str(value).strip()
+    if not text or "_" in text:
         return None
+    cleaned = text.replace(",", "")
     try:
-        dec = Decimal(text)
+        dec = Decimal(cleaned)
     except InvalidOperation:
         return None
     if not dec.is_finite():
         return None
+    return dec
+
+
+def _parse_release_num(value: Any) -> float | None:
+    """Parse finite EPA TRI release strings to float64 alongside the literal VARCHAR value."""
+    dec = _parse_release_decimal(value)
+    if dec is None:
+        return None
     num = float(dec)
-    return num if math.isfinite(num) else None
+    if not math.isfinite(num):
+        return None
+    return 0.0 if num == 0.0 else num
+
+
+def _parse_release_pounds(value: Any, unit: Any) -> float | None:
+    """Normalize Pounds or Grams release strings to Pounds via Decimal division (unknown units -> None)."""
+    dec = _parse_release_decimal(value)
+    if dec is None or unit is None:
+        return None
+    unit_norm = str(unit).strip().lower()
+    if unit_norm == "pounds":
+        pounds = float(dec)
+    elif unit_norm == "grams":
+        pounds = float(dec / _GRAMS_PER_POUND)
+    else:
+        return None
+    if not math.isfinite(pounds):
+        return None
+    return 0.0 if pounds == 0.0 else pounds
 
 
 def _source_csv_record(locator: Mapping[str, Any]) -> int | None:
     raw = locator.get("csv_record")
-    if isinstance(raw, int) and not isinstance(raw, bool):
+    if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 1:
         return raw
     return None
 
@@ -160,6 +193,15 @@ def build_epa_tri(records: Iterable[Mapping[str, Any]], output_dir: Path) -> tup
                         "total_releases_num": _parse_release_num(rec.get("total_releases")),
                         "onsite_releases_num": _parse_release_num(rec.get("onsite_releases")),
                         "offsite_releases_num": _parse_release_num(rec.get("offsite_releases")),
+                        "total_releases_pounds": _parse_release_pounds(
+                            rec.get("total_releases"), rec.get("unit_of_measure")
+                        ),
+                        "onsite_releases_pounds": _parse_release_pounds(
+                            rec.get("onsite_releases"), rec.get("unit_of_measure")
+                        ),
+                        "offsite_releases_pounds": _parse_release_pounds(
+                            rec.get("offsite_releases"), rec.get("unit_of_measure")
+                        ),
                         "source_csv_record": _source_csv_record(locator),
                         "source_locator_json": locator_json,
                     }

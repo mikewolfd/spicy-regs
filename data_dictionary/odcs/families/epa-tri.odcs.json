@@ -278,7 +278,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "EPA TRI chemical release totals",
-      "description": "Facility-chemical release quantities kept strictly in spicy-regs (never exported into spicyentities).",
+      "description": "Facility-chemical release quantities kept strictly in spicy-regs (never exported into spicyentities). Rows mix Pounds and Grams; use the pounds-normalized columns for cross-chemical rankings or totals rather than summing raw numeric values across mixed units.",
       "properties": [
         {
           "name": "release_record_id",
@@ -348,7 +348,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Reported release unit (Pounds or Grams). Always filter or group by unit_of_measure before aggregating numeric release columns."
+          "description": "Reported release unit (Pounds or Grams). Always filter or group by unit_of_measure before aggregating native-unit numeric release columns."
         },
         {
           "name": "total_releases",
@@ -403,7 +403,7 @@
               "value": "DOUBLE"
             }
           ],
-          "description": "Parsed finite numeric total releases in unit_of_measure (never aggregate across Pounds and Grams)."
+          "description": "Parsed finite numeric total releases in native unit_of_measure (never aggregate across Pounds and Grams; prefer total_releases_pounds for cross-unit queries)."
         },
         {
           "name": "onsite_releases_num",
@@ -419,7 +419,7 @@
               "value": "DOUBLE"
             }
           ],
-          "description": "Parsed finite numeric on-site releases in unit_of_measure (never aggregate across Pounds and Grams)."
+          "description": "Parsed finite numeric on-site releases in native unit_of_measure (never aggregate across Pounds and Grams; prefer onsite_releases_pounds for cross-unit queries)."
         },
         {
           "name": "offsite_releases_num",
@@ -435,7 +435,55 @@
               "value": "DOUBLE"
             }
           ],
-          "description": "Parsed finite numeric off-site releases in unit_of_measure (never aggregate across Pounds and Grams)."
+          "description": "Parsed finite numeric off-site releases in native unit_of_measure (never aggregate across Pounds and Grams; prefer offsite_releases_pounds for cross-unit queries)."
+        },
+        {
+          "name": "total_releases_pounds",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Total releases normalized to Pounds (Grams divided by 453.59237 via Decimal; NULL for unknown units)."
+        },
+        {
+          "name": "onsite_releases_pounds",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "On-site releases normalized to Pounds (Grams divided by 453.59237 via Decimal; NULL for unknown units)."
+        },
+        {
+          "name": "offsite_releases_pounds",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Off-site releases normalized to Pounds (Grams divided by 453.59237 via Decimal; NULL for unknown units)."
         },
         {
           "name": "source_csv_record",
@@ -451,7 +499,7 @@
               "value": "BIGINT"
             }
           ],
-          "description": "1-based physical CSV record number from the EPA TRI source file, disambiguating repeated facility-year-chemical rows."
+          "description": "1-based physical CSV record number (>= 1) from the EPA TRI source file, disambiguating repeated facility-year-chemical rows."
         },
         {
           "name": "source_locator_json",
@@ -532,7 +580,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "646d1f98d918be3538e5d06945d2cc98ac5acabb4be64683f970d32aac274d3f"
+          "value": "6f8c72bfb104f486a0db5fa8af18896e0928ce8f0ce78a96eb580b7283693bb3"
         },
         {
           "vendor": "spicy-regs",
@@ -580,7 +628,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "8dc78118683dfac3a6209975c23ae4b69aed4e50d3648c098f9110c7f23b1462"
+      "value": "ad8170c64d19f97819ab16317a51a6a7020f288848ba4479cfe118a65a30d631"
     },
     {
       "vendor": "spicy-regs",

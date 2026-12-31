@@ -30453,13 +30453,13 @@
   "epa_tri_releases": {
     "table": "epa_tri_releases",
     "label": "EPA TRI chemical release totals",
-    "summary": "Facility-chemical release quantities kept strictly in spicy-regs (never exported into spicyentities).",
+    "summary": "Facility-chemical release quantities kept strictly in spicy-regs (never exported into spicyentities). Rows mix Pounds and Grams; use the pounds-normalized columns for cross-chemical rankings or totals rather than summing raw numeric values across mixed units.",
     "grain": "One facility-year-chemical release record keyed by release_record_id (multiple source CSV rows may share reporting_year, tri_facility_id, and chemical_name; disambiguate with release_record_id or source_csv_record).",
     "technical_notes": null,
     "coverage": "Window. Pinned annual EPA TRI Basic Data Files chemical release quantities kept strictly in spicy-regs (never exported to spicyentities).",
     "kind": "window",
     "measured_on": "2026-12-23",
-    "data_quality": null,
+    "data_quality": "Rows mix Pounds and Grams (453.59237 Grams = 1 Pound). Never rank or sum total_releases_num, onsite_releases_num, or offsite_releases_num across rows without filtering or grouping by unit_of_measure; use total_releases_pounds, onsite_releases_pounds, and offsite_releases_pounds for cross-chemical comparisons and totals.",
     "columns": [
       {
         "column_name": "release_record_id",
@@ -30484,7 +30484,7 @@
       {
         "column_name": "unit_of_measure",
         "column_type": "VARCHAR",
-        "description": "Reported release unit (Pounds or Grams). Always filter or group by unit_of_measure before aggregating numeric release columns."
+        "description": "Reported release unit (Pounds or Grams). Always filter or group by unit_of_measure before aggregating native-unit numeric release columns."
       },
       {
         "column_name": "total_releases",
@@ -30504,22 +30504,37 @@
       {
         "column_name": "total_releases_num",
         "column_type": "DOUBLE",
-        "description": "Parsed finite numeric total releases in unit_of_measure (never aggregate across Pounds and Grams)."
+        "description": "Parsed finite numeric total releases in native unit_of_measure (never aggregate across Pounds and Grams; prefer total_releases_pounds for cross-unit queries)."
       },
       {
         "column_name": "onsite_releases_num",
         "column_type": "DOUBLE",
-        "description": "Parsed finite numeric on-site releases in unit_of_measure (never aggregate across Pounds and Grams)."
+        "description": "Parsed finite numeric on-site releases in native unit_of_measure (never aggregate across Pounds and Grams; prefer onsite_releases_pounds for cross-unit queries)."
       },
       {
         "column_name": "offsite_releases_num",
         "column_type": "DOUBLE",
-        "description": "Parsed finite numeric off-site releases in unit_of_measure (never aggregate across Pounds and Grams)."
+        "description": "Parsed finite numeric off-site releases in native unit_of_measure (never aggregate across Pounds and Grams; prefer offsite_releases_pounds for cross-unit queries)."
+      },
+      {
+        "column_name": "total_releases_pounds",
+        "column_type": "DOUBLE",
+        "description": "Total releases normalized to Pounds (Grams divided by 453.59237 via Decimal; NULL for unknown units)."
+      },
+      {
+        "column_name": "onsite_releases_pounds",
+        "column_type": "DOUBLE",
+        "description": "On-site releases normalized to Pounds (Grams divided by 453.59237 via Decimal; NULL for unknown units)."
+      },
+      {
+        "column_name": "offsite_releases_pounds",
+        "column_type": "DOUBLE",
+        "description": "Off-site releases normalized to Pounds (Grams divided by 453.59237 via Decimal; NULL for unknown units)."
       },
       {
         "column_name": "source_csv_record",
         "column_type": "BIGINT",
-        "description": "1-based physical CSV record number from the EPA TRI source file, disambiguating repeated facility-year-chemical rows."
+        "description": "1-based physical CSV record number (>= 1) from the EPA TRI source file, disambiguating repeated facility-year-chemical rows."
       },
       {
         "column_name": "source_locator_json",

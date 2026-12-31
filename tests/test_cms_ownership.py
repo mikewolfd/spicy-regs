@@ -472,8 +472,24 @@ def test_chow_owner_optional_flags_and_atomic_failure_preserves_prior(tmp_path: 
     assert row["is_chain_home_office"] is None
 
     bad_kind = {**chow_owner_record, "dataset_kind": "mystery_kind"}
-    with pytest.raises(ValueError, match="Unknown CMS ownership dataset_kind"):
+    with pytest.raises(ValueError, match="Unknown CMS ownership dataset_kind: 'mystery_kind'"):
         transform.normalize_owner_record(bad_kind)
+
+    bad_sel_kind = {
+        **chow_owner_record,
+        "dataset_kind": None,
+        "selection": {"dataset_id": "ds-bad", "release_date": "2026-09-01", "dataset_kind": "bad_sel"},
+    }
+    with pytest.raises(ValueError, match="Unknown CMS ownership dataset_kind: 'bad_sel'"):
+        transform.normalize_owner_record(bad_sel_kind)
+
+    conflicting_kind = {
+        **chow_owner_record,
+        "dataset_kind": "chow_owner",
+        "selection": {"dataset_id": "ds-conflict", "release_date": "2026-09-01", "dataset_kind": "owner"},
+    }
+    with pytest.raises(ValueError, match="Conflicting CMS ownership dataset_kind"):
+        transform.normalize_owner_record(conflicting_kind)
 
     owner_copy = {
         **chow_owner_record,

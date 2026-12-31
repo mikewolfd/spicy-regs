@@ -89,8 +89,9 @@ SCHEMAS: dict[str, pa.Schema] = {
 }
 
 
-_ISO_DATE_PREFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:[T\s].*)?$")
-_US_DATE_PREFIX_RE = re.compile(r"^(\d{1,2})/(\d{1,2})/(\d{4})(?:[T\s].*)?$")
+_TIME_SUFFIX = r"(?:[T\s]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:\s*(?:AM|PM|Z|[+-]\d{2}:?\d{2}))?)?"
+_ISO_DATE_PREFIX_RE = re.compile(rf"^(\d{{4}}-\d{{2}}-\d{{2}}){_TIME_SUFFIX}$", re.IGNORECASE)
+_US_DATE_PREFIX_RE = re.compile(rf"^(\d{{1,2}})/(\d{{1,2}})/(\d{{4}}){_TIME_SUFFIX}$", re.IGNORECASE)
 
 
 def _normalize_filing_date(raw: str | None) -> str | None:
@@ -156,7 +157,7 @@ def build_foia_adv_tables(
             normalized_filing_date = _normalize_filing_date(rec.filing_date)
             raw_filing_date = (
                 rec.filing_date
-                if rec.filing_date is not None and normalized_filing_date != rec.filing_date
+                if rec.filing_date and rec.filing_date.strip() and normalized_filing_date != rec.filing_date
                 else None
             )
             firms_rows.append(

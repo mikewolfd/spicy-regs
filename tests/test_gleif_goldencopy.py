@@ -256,3 +256,58 @@ def test_build_lei_entities_converts_literal_null_sentinels_to_none(tmp_path: Pa
     assert row["validation_authority_entity_id"] is None
     assert row["initial_registration_date"] is None
     assert row["last_update_date"] == "2026-11-01T00:00:00Z"
+
+
+def test_build_relationships_and_ra_entity_scrub_literal_null_sentinels(tmp_path: Path) -> None:
+    from datetime import date
+    from spicy_regs.transforms.build_gleif_goldencopy import _clean_gleif_ra_entity, build_relationships
+
+    assert _clean_gleif_ra_entity("RA000599|US-DE| null ", "RA000599", "US-DE", "12345") is None
+    assert _clean_gleif_ra_entity("RA000599|US-DE|12345", "RA000599", "US-DE", "12345") == "RA000599|US-DE|12345"
+
+    path = build_relationships(
+        [
+            {
+                "child_lei": "5493001KJTIIGC8Y1R12",
+                "child_node_type": "LEI",
+                "parent_lei": "7H6GLXDRUGQFU57RNE97",
+                "parent_node_type": "LEI",
+                "relationship_type": "IS_FUND-MANAGED_BY",
+                "relationship_status": "NULL",
+                "registration_status": " null ",
+                "validation_sources": "Null",
+                "validation_documents": "NULL",
+                "validation_reference": "NULL",
+                "relationship_period_start": "NULL",
+                "relationship_period_end": "NULL",
+                "accounting_period_start": "2025-01-01T00:00:00Z",
+                "accounting_period_end": "NULL",
+                "document_filing_period_start": "NULL",
+                "document_filing_period_end": "NULL",
+                "initial_registration_date": "NULL",
+                "last_update_date": "2026-11-01T00:00:00Z",
+                "managing_lou": "NULL",
+                "source_locator": {"csv_record": 2},
+            }
+        ],
+        tmp_path,
+        snapshot_date=date(2026, 12, 4),
+    )
+    [row] = pq.read_table(path).to_pylist()
+    for field in (
+        "relationship_status",
+        "registration_status",
+        "validation_sources",
+        "validation_documents",
+        "validation_reference",
+        "relationship_period_start",
+        "relationship_period_end",
+        "accounting_period_end",
+        "document_filing_period_start",
+        "document_filing_period_end",
+        "initial_registration_date",
+        "managing_lou",
+    ):
+        assert row[field] is None, field
+    assert row["accounting_period_start"] == "2025-01-01T00:00:00Z"
+    assert row["last_update_date"] == "2026-11-01T00:00:00Z"

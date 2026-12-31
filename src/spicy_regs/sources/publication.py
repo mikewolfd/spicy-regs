@@ -84,6 +84,8 @@ MAX_TABLE_MEMBERS = 50
 TARGET_PARTITION_SHARD_MIN_BYTES = 100 * 1024 * 1024
 #: Recommended upper shard size target (~180 MiB) when selecting partition granularity for new split tables.
 TARGET_PARTITION_SHARD_MAX_BYTES = 180 * 1024 * 1024
+#: Warning threshold for individual split-table shards approaching Cloudflare R2 / DDK's 280 MiB limit.
+R2_DDK_SHARD_CAP_BYTES = 280 * 1024 * 1024
 READ_SNAPSHOT_SCOPE = "referenced-families"
 _COMPACT_SNAPSHOT_KEYS = frozenset({"format", "version", "scope", "indexSha256", "indexFamilyCount", "families"})
 PART_BYTES = 64 * 1024 * 1024
@@ -3669,6 +3671,18 @@ def _validate_generation_staging_gates(
                 prior=prior,
                 allow_over_partition=(key in allow_over_partition_tables),
             )
+            for member in candidate_inline_tables[key].get("members", ()):
+                member_bytes = member.get("byteSize", 0)
+                if isinstance(member_bytes, int) and member_bytes > R2_DDK_SHARD_CAP_BYTES:
+                    logger.warning(
+                        "publication: {} shard {} is {:.1f} MiB (exceeds {} MiB R2/DDK shard cap; "
+                        "target <= {} MiB shards)",
+                        key,
+                        member.get("key"),
+                        member_bytes / (1024 * 1024),
+                        R2_DDK_SHARD_CAP_BYTES // (1024 * 1024),
+                        TARGET_PARTITION_SHARD_MAX_BYTES // (1024 * 1024),
+                    )
         candidate_view = candidate_inline_tables[key]
         if prior is not None and is_externalized_split_table(prior):
             assert prior_owner is not None

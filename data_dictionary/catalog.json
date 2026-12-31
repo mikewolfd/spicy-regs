@@ -7431,13 +7431,13 @@
     {
       "table": "epa_tri_releases",
       "label": "EPA TRI chemical release totals",
-      "summary": "Facility-chemical release quantities kept strictly in spicy-regs (never exported into spicyentities).",
+      "summary": "Facility-chemical release quantities kept strictly in spicy-regs (never exported into spicyentities). Rows mix Pounds and Grams; use the pounds-normalized columns for cross-chemical rankings or totals rather than summing raw numeric values across mixed units.",
       "grain": "One facility-year-chemical release record keyed by release_record_id (multiple source CSV rows may share reporting_year, tri_facility_id, and chemical_name; disambiguate with release_record_id or source_csv_record).",
       "technical_notes": null,
       "coverage": "Window. Pinned annual EPA TRI Basic Data Files chemical release quantities kept strictly in spicy-regs (never exported to spicyentities).",
       "kind": "window",
       "measured_on": "2026-12-23",
-      "data_quality": null,
+      "data_quality": "Rows mix Pounds and Grams (453.59237 Grams = 1 Pound). Never rank or sum total_releases_num, onsite_releases_num, or offsite_releases_num across rows without filtering or grouping by unit_of_measure; use total_releases_pounds, onsite_releases_pounds, and offsite_releases_pounds for cross-chemical comparisons and totals.",
       "columns": [
         "release_record_id",
         "reporting_year",
@@ -7450,6 +7450,9 @@
         "total_releases_num",
         "onsite_releases_num",
         "offsite_releases_num",
+        "total_releases_pounds",
+        "onsite_releases_pounds",
+        "offsite_releases_pounds",
         "source_csv_record",
         "source_locator_json"
       ]

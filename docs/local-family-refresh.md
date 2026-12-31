@@ -129,9 +129,10 @@ Publication and `--dry-run` enforce a hard coarse partition budget of
 `<= 50` members per table (`publication.MAX_TABLE_MEMBERS`) on newly published,
 newly partitioned, or growing split tables:
 
-- Target coarse **~250–500 MiB** Parquet shards (e.g., partition by fiscal
-  year, congress, or coarse ID block rather than per quarter or filing) or
-  compact smaller tables into a single Parquet file.
+- Target coarse **~100–180 MiB** Parquet shards (safely under the 280 MiB
+  Cloudflare R2 / DDK shard cap; e.g., partition by fiscal year, congress, or
+  coarse ID block rather than per quarter or filing) or compact smaller tables
+  into a single Parquet file.
 - Existing live tables already published above 50 members (such as 31 GiB
   `court_opinion_texts.parquet` at 77 ~402 MiB shards) are grandfathered at or
   below their prior member count with a warning, while growing past that prior
