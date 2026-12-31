@@ -25,7 +25,8 @@ from spicy_docs.sources.uscode import ReleasePoint, TitleSelection
 from spicy_docs.sources.uscode import annual, archive, structure, section_bodies
 from spicy_regs.etl_receipts import DatasetPolicy
 from spicy_regs.parquet_layout import ROW_GROUP_BYTES, TableLayoutPolicy
-from spicy_regs.parquet_rows import write_rows
+from spicy_regs.parquet_rows import stage_partition, write_rows
+from spicy_regs.sources.publication import TARGET_PARTITION_SHARD_MAX_BYTES
 
 FAMILY = "uscode-editions"
 #: The journal stage of a release point's corpus zip, captured into the shared raw archive.
@@ -40,6 +41,7 @@ CONTENT_WRITE_BATCH_SIZE = 64
 WRITE_BATCH_SIZE = 2_000
 # Section bodies and their source JSON can each be several MiB. Only the
 # edition, source kind and context repeat enough for dictionary encoding.
+SECTION_SHARD_BYTES = TARGET_PARTITION_SHARD_MAX_BYTES
 SECTION_GROUP_BYTES = 16 * 1024**2
 SECTION_LAYOUT = TableLayoutPolicy(
     row_group_rows=8192,
@@ -102,6 +104,22 @@ POLICIES = {
     )
     for name, schema in SCHEMAS.items()
 }
+
+
+def output_members(table: str, entry: dict) -> list[dict]:
+    """Resolve old single subjects and ordered section parts without accepting arbitrary paths."""
+    if "parts" not in entry:
+        if entry["path"] != f"{table}/{table}.parquet":
+            raise ValueError("unexpected output path")
+        return [entry]
+    parts: list[dict] = entry["parts"]
+    if (table != "uscode_edition_sections" or set(entry) != {"rows", "parts"}
+            or not isinstance(parts, list) or not parts or any(
+                not isinstance(part, dict) or part.get("path") != f"{table}/parts/part-{i:06d}.parquet"
+                for i, part in enumerate(parts)
+            )):
+        raise ValueError("unexpected section part inventory")
+    return parts
 
 
 def _json(value: object) -> str:
@@ -358,11 +376,20 @@ def build(manifest_path: Path, output_dir: Path) -> dict:
                     layout=SECTION_LAYOUT if sections else None,
                     max_bytes=SECTION_GROUP_BYTES if sections else ROW_GROUP_BYTES,
                 )
-            outputs[table] = {
-                "rows": counts[table],
-                "sha256": _file_digest(subject),
-                "path": str(subject.relative_to(staged)),
-            }
+            if sections and subject.stat().st_size > SECTION_SHARD_BYTES:
+                parts = stage_partition(
+                    subject, subject.parent / "parts", max_shard_bytes=SECTION_SHARD_BYTES, layout=SECTION_LAYOUT,
+                )
+                outputs[table] = {
+                    "rows": counts[table],
+                    "parts": [{"path": str(part.relative_to(staged)), "sha256": _file_digest(part)} for part in parts],
+                }
+            else:
+                outputs[table] = {
+                    "rows": counts[table],
+                    "sha256": _file_digest(subject),
+                    "path": str(subject.relative_to(staged)),
+                }
             records.unlink()
         if manifest_path.read_bytes() != raw_manifest or _code_pins() != code_pins:
             raise ValueError("U.S. Code manifest or reader changed during build")

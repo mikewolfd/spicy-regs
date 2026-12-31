@@ -49,6 +49,7 @@ def native(root, prefix, count=1, *, receipts=False):
             row[policy.identity_fields[0]] = prefix + "-" + str(i)
             row["edition_id"] = prefix + "-" + str(i)
             if "body_text" in row:
+                row["source_kind"] = "annual" if prefix == "new" else "release-point-corpus"
                 row["body_text"] = "" if i % 2 else "α\nbody"
             if "source_observation_json" in row:
                 row["source_observation_json"] = '{"nested":[null,"",{"x":1}]}'
@@ -315,3 +316,31 @@ def test_section_groups_bound_wide_rows_and_skip_payload_dictionaries(tmp_path, 
         assert group.total_byte_size <= addition.SECTION_GROUP_BYTES or group.num_rows == 1
         dictionary_columns = {schema.names[j] for j in range(group.num_columns) if group.column(j).has_dictionary_page}
         assert dictionary_columns == {"edition_id", "source_kind", "source_context"}
+
+
+def test_split_generation_can_receive_another_addition_in_source_order(tmp_path, monkeypatch):
+    from rulespec_artifacts import LocalMemberSource, iter_member_descriptors
+
+    monkeypatch.setattr(addition, "SECTION_SHARD_BYTES", 4200)
+    args = setup(tmp_path, old_count=300, new_count=300)
+    first = Path(addition.prepare_addition(**args)["generation"])
+    artifact = generations.verify_generation(first)
+    prior = publication.generation_entry(artifact, iter_member_descriptors(artifact, LocalMemberSource(first)))
+    prior["publishedAt"] = "2026-11-11T00:00:00Z"
+    table = prior["tables"]["uscode_edition_sections.parquet"]
+    assert table["partitionColumns"] == ["source_kind"] and table["memberCount"] >= 2
+    snapshot = publication.empty_index()
+    snapshot["version"] = 2
+    snapshot["families"][addition.FAMILY] = prior
+    candidate = tmp_path / "later"
+    _, audit, acquisition = native(candidate, "later")
+    result = addition.prepare_addition(
+        prior_directory=first, candidate_directory=candidate, acquisition=acquisition, audit_pin=audit,
+        read_snapshot=snapshot, expected_prior=prior["artifactDigest"], output=tmp_path / "second",
+    )
+    folder = Path(result["generation"])
+    generations.verify_generation(folder)
+    parts = sorted((folder / "uscode_edition_sections").rglob("*.parquet"), key=lambda path: path.name)
+    assert all(path.stat().st_size <= 4200 for path in parts)
+    ids = [key for path in parts for key in pq.ParquetFile(path).read(["observation_id"])[0].to_pylist()]
+    assert ids == [f"{prefix}-{i}" for prefix in ("old", "new") for i in range(300)] + ["later-0"]

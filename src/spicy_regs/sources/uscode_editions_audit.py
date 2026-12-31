@@ -92,6 +92,34 @@ def identity(*values):
     )
 
 
+def checked_outputs(candidate, outputs, evidence):
+    """Verify every physical subject and its table's aggregate row count before reading rows."""
+    from spicy_regs.sources.uscode_editions import output_members
+    from spicy_regs.sources.publication import TARGET_PARTITION_SHARD_MAX_BYTES
+
+    paths = {}
+    for name, entry in outputs.items():
+        paths[name] = []
+        count = 0
+        for member in output_members(name, entry):
+            path = candidate / member["path"]
+            require(sha(path) == member["sha256"], "output digest differs " + name)
+            if "parts" in entry:
+                require(path.stat().st_size <= TARGET_PARTITION_SHARD_MAX_BYTES, "section part exceeds byte limit")
+            with pq.ParquetFile(path) as parquet:
+                require(parquet.schema_arrow == SCHEMAS[name], "schema differs " + name)
+                count += parquet.metadata.num_rows
+            paths[name].append(path)
+            evidence.append(path)
+        require(count == entry["rows"], "row count differs " + name)
+    return paths
+
+
+def subject_rows(paths):
+    for path in paths:
+        yield from rows(path)
+
+
 def rows(path):
     for batch in pq.ParquetFile(path).iter_batches(batch_size=32, use_threads=False):
         yield from batch.to_pylist()
@@ -386,18 +414,11 @@ def audit(candidate: Path, selection: Path, *, annual_year: int) -> dict:
     )
     require(set(rebuild["outputs"]) == set(SCHEMAS), "missing/extra output tables")
     evidence_paths = [candidate / "rebuild.json", candidate / "selection.json", selection, source, Path(__file__)]
-    for name, entry in rebuild["outputs"].items():
-        require(entry["path"] == f"{name}/{name}.parquet", "unexpected output path")
-        evidence_paths.append(candidate / entry["path"])
-        path = candidate / entry["path"]
-        require(sha(path) == entry["sha256"], "output digest differs " + name)
-        parquet = pq.ParquetFile(path)
-        require(parquet.schema_arrow == SCHEMAS[name], "schema differs " + name)
-        require(parquet.metadata.num_rows == entry["rows"], "row count differs " + name)
+    subjects = checked_outputs(candidate, rebuild["outputs"], evidence_paths)
     evidence_before = {str(path): sha(path) for path in evidence_paths}
     counts = collections.Counter()
     categories = collections.Counter()
-    edition_rows = list(rows(candidate / rebuild["outputs"]["uscode_editions"]["path"]))
+    edition_rows = list(subject_rows(subjects["uscode_editions"]))
     require(len({e["edition_id"] for e in edition_rows}) == len(edition_rows), "duplicate edition IDs")
     member_map = {}
 
@@ -472,7 +493,7 @@ def audit(candidate: Path, selection: Path, *, annual_year: int) -> dict:
 
         require(str(annual_year) in native_years, "archive has no title of expected year")
         for table in ("uscode_edition_structure", "uscode_edition_sections"):
-            observed = rows(candidate / rebuild["outputs"][table]["path"])
+            observed = subject_rows(subjects[table])
             for edition in edition_rows:
                 if edition["member_role"] != "title":
                     continue
@@ -542,7 +563,8 @@ def audit(candidate: Path, selection: Path, *, annual_year: int) -> dict:
         "selection changed during audit",
     )
     require(
-        all(sha(candidate / entry["path"]) == entry["sha256"] for entry in rebuild["outputs"].values()),
+        all(sha(path) == part["sha256"] for table, entry in rebuild["outputs"].items()
+            for path, part in zip(subjects[table], entry.get("parts", [entry]), strict=True)),
         "final output digest differs from rebuild",
     )
     # Recalculate independent reader pins after the source checks.
