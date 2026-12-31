@@ -1776,3 +1776,60 @@ def test_r1_parse_citation_text_fails_closed_on_invalid_or_cross_kind_literals(f
     from spicy_regs.scorecards.text_normalize import parse_citation_text
 
     assert parse_citation_text(literal, amendment=field.startswith("amendment")) is None
+
+
+def test_r2_extra_middle_particle_given_name_particles_prose_congress_and_title_amendment():
+    from spicy_regs.scorecards.text_normalize import parse_citation_text
+
+    data = official(
+        [
+            person("S002001", "Deborah", "Schultz", name_middle="A."),
+            person("T002001", "Mac", "Thornberry"),
+            person("V002001", "Van", "Taylor"),
+            person("V002002", "Jeff", "Drew"),
+            person("V002003", "Jeff", "Van Drew"),
+            person("D002001", "Monica", "De La Cruz"),
+        ],
+        [
+            term("S002001", state="FL", district="23"),
+            term("T002001", state="TX", district="13"),
+            term("V002001", state="TX", district="3"),
+            term("V002002", state="NJ", district="2"),
+            term("V002003", state="NJ", district="2"),
+            term("D002001", state="TX", district="15"),
+        ],
+    )
+
+    def resolve_one(name, *, state=None, district=None):
+        row = fact(
+            publisher_member_key=f"r2-{name}",
+            member_name=name,
+            state=state,
+            district=district,
+            chamber_text="House",
+            period_text="118th Congress",
+        )
+        return resolve_scorecard_links(sources([row]), data, pins())["scorecard_member_links"][0]
+
+    # Extra multi-letter middle token "Wasserman" must NOT silently drop against Deborah A. Schultz.
+    ws = resolve_one("Deborah A. Wasserman Schultz", state="FL", district="23")
+    assert ws["resolution_status"] == "unresolved" and ws["bioguide_id"] is None
+
+    # Particle-like given names stay splittable while surname particles stay unbreakable.
+    assert resolve_one("Mac Thornberry", state="TX", district="13")["bioguide_id"] == "T002001"
+    assert resolve_one("Rep. Van Taylor", state="TX", district="3")["bioguide_id"] == "V002001"
+    assert resolve_one("Van Taylor", state="TX", district="3")["bioguide_id"] == "V002001"
+    assert resolve_one("Jeff Van Drew", state="NJ", district="2")["bioguide_id"] == "V002003"
+    assert resolve_one("Monica De La Cruz", state="TX", district="15")["bioguide_id"] == "D002001"
+
+    # Prose-prefixed Congress qualifiers, conflicting tail qualifiers, and "Amendment" in bill titles.
+    assert parse_citation_text("Vote on 117th Congress H.R. 1") == ("117", "hr", "1")
+    assert parse_citation_text("Vote on 117th H.R. 1") == ("117", "hr", "1")
+    assert parse_citation_text("Vote on 117th Congress S.Amdt. 45", amendment=True) == ("117", "samdt", "45")
+    assert parse_citation_text("S.Amdt. 45 (117th Congress) to H.R. 1 (118th Congress)", amendment=True) is None
+    assert parse_citation_text("Vote on 999th Congress H.R. 1") is None
+    assert parse_citation_text("Vote on 117th Congress H.R. 1 (118th Congress)") is None
+    assert parse_citation_text("H.R. 5678 (First Amendment Defense Act)") == (None, "hr", "5678")
+    assert parse_citation_text("H.J.Res. 25 (Balanced Budget Amendment)") == (None, "hjres", "25")
+    assert parse_citation_text("H.R. 1 and S.Amdt. 45") is None
+    assert parse_citation_text("Amendment No. 45") is None

@@ -23,7 +23,10 @@ _STRUCTURED_EXTRA_SUFFIX_RE = re.compile(
     r"(?:hamdt|samdt|suamdt|hr|s|hjres|sjres|hconres|sconres|hres|sres)\d+-\d+-|\d+-(?:hamdt|samdt|suamdt|hr|s|hjres|sjres|hconres|sconres|hres|sres)-\d+-",
     re.I,
 )
-_ANY_AMENDMENT_RE = re.compile(r"\b(?:[hs]\s*\.?\s*amdt|amdt|amendment|hamdt|samdt|suamdt)\b", re.I)
+_ANY_AMENDMENT_RE = re.compile(
+    r"\b(?:[hs]\s*\.?\s*(?:amdt|amendment)|(?:amdt|amendment)\s+(?:no\.?\s*)?\d+|hamdt|samdt|suamdt|amendment\s+to)\b",
+    re.I,
+)
 _THOUSANDS_COMMA_RE = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
 _TRAILING_RANGE_OR_ID_RE = re.compile(r"(?:[-–—][A-Za-z0-9]|\s+[-–—]\s*\d+)")
 _LEADING_CONGRESS_RE = re.compile(
@@ -32,6 +35,10 @@ _LEADING_CONGRESS_RE = re.compile(
 )
 _LEADING_CONGRESS_EXPLICIT_RE = re.compile(
     r"^\s*(\d+)\s*(?:st|nd|rd|th|d)\s*(?:cong(?:\.|ress)?)?\s*(?:[,:;]\s*|\s+)",
+    re.I,
+)
+_PROSE_PREFIX_CONGRESS_RE = re.compile(
+    r"\b(\d+)\s*(?:st|nd|rd|th|d)\s*(?:cong(?:\.|ress)?)?\s*(?:[,:;]\s*|\s+)$",
     re.I,
 )
 _INLINE_CONGRESS_QUAL_RE = re.compile(
@@ -265,9 +272,6 @@ def _tokenize_with_joins(raw: str) -> tuple[list[str], set[int]]:
         tokens.append("".join(current))
         if joined_prev:
             unbreakable.add(len(tokens) - 1)
-    for idx in range(1, len(tokens)):
-        if tokens[idx - 1] in _SURNAME_PARTICLES:
-            unbreakable.add(idx)
     return tokens, unbreakable
 
 
@@ -318,6 +322,11 @@ def parse_name_tokens(value: str | None) -> tuple[list[str], set[int], str | Non
     tokens, unbreakable, suffix = _strip_trailing_suffixes(tokens, unbreakable, suffix)
     if len(tokens) < 2:
         return None
+    # Mark surname particles unbreakable only after flipping Last, First and stripping honorifics
+    # so given names like "Mac Thornberry" or "Van Taylor" remain splittable at idx=1.
+    for idx in range(2, len(tokens)):
+        if tokens[idx - 1] in _SURNAME_PARTICLES:
+            unbreakable.add(idx)
     return tokens, unbreakable, suffix
 
 
@@ -345,6 +354,8 @@ def middle_tokens_compatible(left: tuple[str, ...], right: tuple[str, ...]) -> b
             continue
         if len(b) == 1 and a.startswith(b):
             continue
+        return False
+    if len(left) > len(right) and not all(len(tok) == 1 for tok in left[len(right) :]):
         return False
     return True
 
@@ -504,6 +515,12 @@ def _inline_congress_after(tail: str) -> tuple[bool, str | None]:
     return True, None
 
 
+def _prefix_congress_before(prefix: str) -> tuple[bool, str | None]:
+    if match := _PROSE_PREFIX_CONGRESS_RE.search(prefix):
+        return _validated_congress(match[1])
+    return True, None
+
+
 def _merge_congress(left: str | None, right: str | None) -> tuple[bool, str | None]:
     if left and right and left != right:
         return False, None
@@ -561,8 +578,9 @@ def parse_citation_text(text: str | None, amendment: bool = False) -> tuple[str 
         tail = body[cite.designator_end :]
         if _TRAILING_RANGE_OR_ID_RE.match(tail):
             return None
+        pref_ok, pref_cong = _prefix_congress_before(body[: cite.span_start])
         tail_ok, tail_cong = _inline_congress_after(tail)
-        if not tail_ok:
+        if not pref_ok or not tail_ok:
             return None
         if cite.base_key:
             parts = _NATURAL_CITATION_RE.fullmatch(cite.base_key)
@@ -572,9 +590,10 @@ def parse_citation_text(text: str | None, amendment: bool = False) -> tuple[str 
             kind, number = parts[2].lower(), int(parts[3])
             if not base_ok or number <= 0:
                 return None
-            ok_merge, cong = _merge_congress(leading_cong, base_cong)
-            ok_merge2, cong = _merge_congress(cong, tail_cong)
-            if not ok_merge or not ok_merge2:
+            ok_merge, cong = _merge_congress(leading_cong, pref_cong)
+            ok_merge2, cong = _merge_congress(cong, base_cong)
+            ok_merge3, cong = _merge_congress(cong, tail_cong)
+            if not ok_merge or not ok_merge2 or not ok_merge3:
                 return None
             if kind in allowed:
                 targets.add((cong, kind, str(number)))
@@ -585,8 +604,9 @@ def parse_citation_text(text: str | None, amendment: bool = False) -> tuple[str 
         kind, number_raw = parsed
         if kind not in allowed or not number_raw.isdecimal() or int(number_raw) <= 0:
             return None
-        ok_merge, cong = _merge_congress(leading_cong, tail_cong)
-        if not ok_merge:
+        ok_merge, cong = _merge_congress(leading_cong, pref_cong)
+        ok_merge2, cong = _merge_congress(cong, tail_cong)
+        if not ok_merge or not ok_merge2:
             return None
         targets.add((cong, kind, str(int(number_raw))))
     return next(iter(targets)) if len(targets) == 1 else None
@@ -615,11 +635,13 @@ def _parse_amendment_citation(stripped: str) -> tuple[str | None, str, str] | No
         if number <= 0:
             return None
         kind = "hamdt" if match[1].lower() == "h" else "samdt"
+        pref_ok, pref_cong = _prefix_congress_before(body[: match.start()])
         inline_ok, inline_cong = _inline_congress_after(tail)
-        if not inline_ok:
+        if not pref_ok or not inline_ok:
             return None
-        if inline_cong is None and len(matches) == 1:
-            # Handle ``S.Amdt. 45 to H.R. 1 (117th Congress)`` when no earlier qualifier conflicted.
+        if len(matches) == 1:
+            # Always merge all qualifiers in tail so conflicting target Congresses fail closed
+            # (e.g. ``S.Amdt. 45 (117th Congress) to H.R. 1 (118th Congress)`` -> None).
             for qual in _ANY_CONGRESS_QUAL_RE.finditer(tail):
                 q_ok, q_cong = _validated_congress(qual[1] or qual[2])
                 if not q_ok:
@@ -627,8 +649,9 @@ def _parse_amendment_citation(stripped: str) -> tuple[str | None, str, str] | No
                 m_ok, inline_cong = _merge_congress(inline_cong, q_cong)
                 if not m_ok:
                     return None
-        ok_merge, cong = _merge_congress(leading_cong, inline_cong)
-        if not ok_merge:
+        ok_merge, cong = _merge_congress(leading_cong, pref_cong)
+        ok_merge2, cong = _merge_congress(cong, inline_cong)
+        if not ok_merge or not ok_merge2:
             return None
         targets.add((cong, kind, str(number)))
     return next(iter(targets)) if len(targets) == 1 else None
