@@ -40625,7 +40625,7 @@
       {
         "column_name": "amount_status",
         "column_type": "VARCHAR",
-        "description": "reported_range, reported_exclusive_lower_bound, blank or unparsed. An exclusive lower bound remains exclusive."
+        "description": "reported_range, reported_exclusive_lower_bound, reported_exact, reported_exact_subdollar_bounds, blank or unparsed. An exclusive lower bound remains exclusive."
       },
       {
         "column_name": "currency",

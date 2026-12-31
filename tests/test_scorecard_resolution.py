@@ -1038,7 +1038,7 @@ def test_explicit_edition_congress_qualifies_only_the_unstated_measure_context(f
     assert row[target] == identifier and row["congress"] == "118"
     assert row["vote_id"] is row["session"] is row["roll_number"] is None
     assert row["resolution_rule"].endswith("_edition_congress")
-    assert row["rule_version"] == "scorecard-resolution-v1.11"
+    assert row["rule_version"] == "scorecard-resolution-v1.12"
     assert "explicit_edition_congress_for_measure" in row["reason"]
 
 
@@ -1158,7 +1158,7 @@ def test_partial_exact_bill_retains_candidates_without_operational_targets(tmp_p
     assert isinstance(candidates_json, str)
     assert json.loads(candidates_json) == [{"bill_id": "118-hr-1"}]
     assert row["candidate_count"] == "1"
-    assert RULE_VERSION == row["rule_version"] == "scorecard-resolution-v1.11"
+    assert RULE_VERSION == row["rule_version"] == "scorecard-resolution-v1.12"
     write_family(tmp_path, results)
     assert read_family(tmp_path, LINK_NAMES) == results
 
@@ -1404,3 +1404,230 @@ def test_cpac_key_first_resolution_period_geography_and_conflict_guards():
     assert (hernandez["normalized_state"], hernandez["state_status"]) == ("PR", "confirmed")
     assert (hernandez["normalized_district"], hernandez["district_status"]) == ("0", "supplied_from_term")
     assert (hernandez["normalized_party"], hernandez["party_status"]) == ("Democrat", "supplied_from_term")
+
+
+@pytest.mark.parametrize(
+    ("period_text", "expected"),
+    [
+        ("2023-2024", ("2023-01-01", "2025-01-01")),
+        ("2023\u20132024", ("2023-01-01", "2025-01-01")),
+        ("2023-24", ("2023-01-01", "2025-01-01")),
+        ("1999-00", ("1999-01-01", "2001-01-01")),
+        ("113th Congress (2013\u20132014)", ("2013-01-03", "2015-01-03")),
+        ("118th (2023-24)", ("2023-01-03", "2025-01-03")),
+        ("During the 117th Congress", ("2021-01-03", "2023-01-03")),
+        ("118th Cong.", ("2023-01-03", "2025-01-03")),
+        ("118th.", ("2023-01-03", "2025-01-03")),
+        ("117th-118th Congress", ("2021-01-03", "2025-01-03")),
+        ("115th Congress, FINAL; January 3, 2017 - January 3, 2019", ("2017-01-03", "2019-01-03")),
+        ("January 3, 2023 to January 3, 2025", ("2023-01-03", "2025-01-03")),
+        ("January 3, 2025 to September 8th, 2026", ("2025-01-03", "2026-09-08")),
+        ("January 3, 2025, to August 30, 2026", ("2025-01-03", "2026-08-30")),
+        ("2023-01-03 to 2025-01-03", ("2023-01-03", "2025-01-03")),
+        ("from January 2013 to July 2014", ("2013-01-01", "2014-08-01")),
+        ("Jan - Aug 1997", ("1997-01-01", "1997-09-01")),
+        ("Jan. - Sep. 1998", ("1998-01-01", "1998-10-01")),
+        ("Jan-Dec 1999", ("1999-01-01", "2000-01-01")),
+    ],
+)
+def test_exact_publisher_period_variants_parse_without_guessing(period_text, expected):
+    from datetime import date
+    from spicy_regs.scorecards.text_normalize import parse_period_window
+
+    window = parse_period_window(period_text)
+    assert window == (date.fromisoformat(expected[0]), date.fromisoformat(expected[1]))
+
+
+@pytest.mark.parametrize(
+    "bad_period",
+    [
+        "113th Congress (2019\u20132020)",
+        "115th Congress, FINAL; January 3, 2019 - January 3, 2021",
+        "118th-117th Congress",
+        "2024-2023",
+        "2019 through part of 2023",
+        "May 2007 and September 2009",
+        "As of July 2014",
+        "Notes as of 9/15/26",
+        "Your Elected Officials",
+        "Lifetime",
+        "current and prior six sessions",
+        "February 30, 2023 to March 1, 2023",
+        "42",
+        "0 Congress",
+    ],
+)
+def test_vague_or_contradictory_period_strings_stay_rejected(bad_period):
+    from spicy_regs.scorecards.text_normalize import parse_period_window
+
+    assert parse_period_window(bad_period) is None
+
+
+def test_timespan_text_fallback_only_fires_when_higher_priority_period_fields_absent():
+    raw = member()
+    source = {
+        "scorecards": [
+            fact(
+                congress_text=None,
+                year_text=None,
+                periods_json="[]",
+                timespan_text="2023-2024",
+                chamber_scope_text="House",
+            )
+        ],
+        "scorecard_members": [raw],
+        "scorecard_items": [],
+    }
+    found = resolve_scorecard_links(source, official(), pins())["scorecard_member_links"][0]
+    assert found["resolution_status"] == "resolved"
+    assert found["bioguide_id"] == "A000001"
+
+
+def test_punctuation_suffix_diacritics_and_nickname_resolution_with_negative_controls():
+    data = official(
+        [
+            person("C000560", "Thomas", "Coburn"),
+            person("D000111", "Thomas", "Davis", name_middle="M.", name_suffix="III"),
+            person("P000101", "Donald", "Payne", name_suffix="Sr."),
+            person("P000102", "Donald", "Payne", name_suffix="Jr."),
+            person("G000101", "José", "García"),
+            person("N000101", "Margaret", "Miller", name_nickname="Meg"),
+            person("E000101", "Elizabeth", "Clark", other_names_json='[{"nickname":"Ellie","start":"2023-01-01","end":"2024-01-01"}]'),
+            person("U000101", "Katherine", "Young", other_names_json='[{"nickname":"Kat"}]'),
+            person("W000101", "William", "Brown"),
+            person("W000102", "William", "Brown"),
+            person("M000101", "Alice", "Carter", name_middle="B."),
+        ],
+        [
+            term("C000560", state="OK", district=None, kind="sen"),
+            term("D000111", state="VA", district="11"),
+            term("P000101", state="NJ", district="10"),
+            term("P000102", state="NJ", district="10"),
+            term("G000101", state="NM", district="1"),
+            term("N000101", state="OH", district="2"),
+            term("E000101", state="CO", district="3"),
+            term("U000101", state="OR", district="4"),
+            term("W000101", state="TX", district="5"),
+            term("W000102", state="TX", district="5"),
+            term("M000101", state="CA", district="7"),
+        ],
+    )
+
+    def resolve_one(name, *, state=None, district=None, chamber="House", period="118th Congress"):
+        row = fact(
+            publisher_member_key=f"k-{name}-{period}",
+            member_name=name,
+            state=state,
+            district=district,
+            chamber_text=chamber,
+            period_text=period,
+        )
+        return resolve_scorecard_links(sources([row]), data, pins())["scorecard_member_links"][0]
+
+    # Positive resolutions: civic nickname, honorific+suffix+comma, accent folding, explicit name_nickname, dated alias nickname
+    coburn = resolve_one("Tom Coburn", state="OK", chamber="Senate")
+    assert (coburn["bioguide_id"], coburn["resolution_rule"]) == ("C000560", "unique_nickname_historical_term")
+
+    davis = resolve_one("Rep. Thomas M. Davis, III", state="VA", district="11")
+    assert (davis["bioguide_id"], davis["resolution_rule"]) == ("D000111", "unique_folded_name_historical_term")
+
+    # Single comma before generational suffix must NOT flip "Jr." to the front.
+    payne_jr = resolve_one("Donald Payne, Jr.", state="NJ", district="10")
+    assert payne_jr["bioguide_id"] == "P000102"
+    assert payne_jr["resolution_status"] == "resolved"
+
+    garcia = resolve_one("Jose Garcia", state="NM", district="1")
+    assert (garcia["bioguide_id"], garcia["resolution_rule"]) == ("G000101", "unique_folded_name_historical_term")
+
+    meg = resolve_one("Meg Miller", state="OH", district="2")
+    assert (meg["bioguide_id"], meg["resolution_rule"]) == ("N000101", "unique_nickname_historical_term")
+
+    liz_in = resolve_one("Ellie Clark", state="CO", district="3", period="2023-06-01")
+    assert (liz_in["bioguide_id"], liz_in["resolution_rule"]) == ("E000101", "unique_nickname_historical_term")
+
+    # Planted negative controls:
+    # 1. Non-dictionary alias nickname outside its dated interval stays unresolved.
+    liz_out = resolve_one("Ellie Clark", state="CO", district="3", period="2024-06-01")
+    assert liz_out["resolution_status"] == "unresolved" and liz_out["bioguide_id"] is None
+    # 2. Undated alias nickname stays unresolved.
+    kat = resolve_one("Kat Young", state="OR", district="4")
+    assert kat["resolution_status"] == "unresolved" and kat["bioguide_id"] is None
+    # 3. Ambiguous civic nickname (two William Browns in TX-5) stays ambiguous.
+    bill_ambig = resolve_one("Bill Brown", state="TX", district="5")
+    assert bill_ambig["resolution_status"] == "ambiguous" and bill_ambig["bioguide_id"] is None
+    assert bill_ambig["candidate_count"] == "2"
+    # 4. Conflicting middle initial refuses match.
+    mid_conflict = resolve_one("Alice C. Carter", state="CA", district="7")
+    assert mid_conflict["resolution_status"] == "unresolved" and mid_conflict["bioguide_id"] is None
+    # 5. Misspelling outside nickname table stays unresolved.
+    typo = resolve_one("Alic Carter", state="CA", district="7")
+    assert typo["resolution_status"] == "unresolved" and typo["bioguide_id"] is None
+    # 6. Surname-only name without exact geography context stays unresolved (Tier 3 requires given + surname).
+    surname_only = resolve_one("Coburn", state=None, chamber="Senate")
+    assert surname_only["resolution_status"] == "unresolved" and surname_only["bioguide_id"] is None
+
+
+@pytest.mark.parametrize(
+    ("field", "literal", "expected_col", "expected_id"),
+    [
+        ("bill_citation_text", "H.R. 1 (118th Congress)", "bill_id", "118-hr-1"),
+        ("bill_citation_text", "H.R. 1 (118th)", "bill_id", "118-hr-1"),
+        ("bill_citation_text", "S. 2, 118th Cong.", "bill_id", "118-s-2"),
+        ("bill_citation_text", "H.R. 1,234", "bill_id", "118-hr-1234"),
+        ("bill_citation_text", "House Resolution 12", "bill_id", "118-hres-12"),
+        ("bill_citation_text", "Senate Joint Resolution 4", "bill_id", "118-sjres-4"),
+        ("bill_citation_text", "Vote on H.R. 4366 (Consolidated Appropriations Act, 2024)", "bill_id", "118-hr-4366"),
+        ("bill_citation_text", "H.R. 10545, Further Continuing Appropriations", "bill_id", "118-hr-10545"),
+        ("amendment_citation_text", "S.Amdt. 45 (118th Congress)", "amendment_id", "118-samdt-45"),
+        ("amendment_citation_text", "S. Amdt. No. 45", "amendment_id", "118-samdt-45"),
+        ("amendment_citation_text", "S.Amdt. 45 to H.R. 1", "amendment_id", "118-samdt-45"),
+    ],
+)
+def test_spicy_docs_citations_rescues_structured_bill_and_amendment_citations(
+    field, literal, expected_col, expected_id
+):
+    data = official()
+    data["congress_bills"].extend(
+        {"bill_id": bid} for bid in ("118-hr-1234", "118-hres-12", "118-sjres-4", "118-hr-4366", "118-hr-10545")
+    )
+    data["amendments"].append({"amendment_id": "118-samdt-45", "amended_bill_id": "118-hr-1"})
+    kwargs = {field: literal}
+    if "(" not in literal and "Cong." not in literal:
+        kwargs["congress_text"] = "118"
+    row = resolve_scorecard_links(
+        sources(items=[fact(item_id="rescued", **kwargs)]), data, pins()
+    )["scorecard_item_links"][0]
+    assert row["resolution_status"] == "resolved"
+    assert row[expected_col] == expected_id
+
+
+@pytest.mark.parametrize(
+    ("field", "literal"),
+    [
+        ("bill_citation_text", "H.R. 1 and H.R. 2"),
+        ("bill_citation_text", "H.R. 1 / S. 2"),
+        ("bill_citation_text", "H.R. 1 (118th Congress) and H.R. 1 (119th Congress)"),
+        ("bill_citation_text", "H.R. 123-extra"),
+        ("bill_citation_text", "118-hr-1-extra"),
+        ("bill_citation_text", "H.R. 39|1"),
+        ("bill_citation_text", "S.Amdt. 45"),
+        ("amendment_citation_text", "H.Amdt. 3 and H.Amdt. 4"),
+        ("amendment_citation_text", "hamdt3-118-extra"),
+        ("amendment_citation_text", "H.R. 1"),
+    ],
+)
+def test_spicy_docs_citations_refuses_ambiguous_or_malformed_citations(field, literal):
+    data = official()
+    data["congress_bills"].extend({"bill_id": bid} for bid in ("118-hr-2", "118-hr-123", "118-hr-391", "119-hr-1"))
+    data["amendments"].extend({"amendment_id": aid, "amended_bill_id": "118-hr-1"} for aid in ("118-hamdt-4", "118-samdt-45"))
+    row = resolve_scorecard_links(
+        sources(items=[fact(item_id="bad", congress_text="118", **{field: literal})]), data, pins()
+    )["scorecard_item_links"][0]
+    assert row["resolution_status"] == "unresolved"
+    assert row["bill_id"] is row["amendment_id"] is None
+
+
+def test_inline_congress_conflict_still_fails_closed():
+    row = item_link(congress_text="119", bill_citation_text="H.R. 1 (118th Congress)")[0]
+    assert row["resolution_status"] == "conflict"
+    assert row["bill_id"] is None

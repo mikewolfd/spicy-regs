@@ -204,10 +204,35 @@ def test_acquisition_reuses_exact_originals_and_preserves_access_refusal(selecte
 
 def test_unreadable_and_open_ended_amounts_never_become_exact_values():
     assert house.amount_range("$1,001 -\n$15,000") == (1001, 15000, "reported_range", "USD")
+    assert house.amount_range("Spouse/DC $1,001 - $15,000") == (1001, 15000, "reported_range", "USD")
+    assert house.amount_range("$1,001.00 \u2013 $15,000.00") == (1001, 15000, "reported_range", "USD")
     assert house.amount_range("Over $50,000,000") == (50000000, None, "reported_exclusive_lower_bound", "USD")
+    assert house.amount_range("Over $1,000,000") == (1000000, None, "reported_exclusive_lower_bound", "USD")
+    assert house.amount_range("Spouse/DC Over $1,000,000") == (1000000, None, "reported_exclusive_lower_bound", "USD")
+    assert house.amount_range("Spouse/DC Over $1M") == (1000000, None, "reported_exclusive_lower_bound", "USD")
+    assert house.amount_range("spouse/dc over $50m") == (50000000, None, "reported_exclusive_lower_bound", "USD")
+    assert house.amount_range("Over $1.5M") == (1500000, None, "reported_exclusive_lower_bound", "USD")
+    assert house.amount_range("Over $500K") == (500000, None, "reported_exclusive_lower_bound", "USD")
+    assert house.amount_range("Over $1.234K") == (1234, None, "reported_exclusive_lower_bound", "USD")
+    assert house.amount_range("$250,000") == (250000, 250000, "reported_exact", "USD")
+    assert house.amount_range("$250,000.00") == (250000, 250000, "reported_exact", "USD")
+    assert house.amount_range("$1,234.56") == (1234, 1235, "reported_exact_subdollar_bounds", "USD")
+    assert house.amount_range("$0") == (0, 0, "reported_exact", "USD")
     assert house.amount_range("") == (None, None, "blank", None)
-    assert house.amount_range("not disclosed") == (None, None, "unparsed", None)
-    assert house.amount_range("$15,000 - $1,001") == (None, None, "unparsed", None)
+    # Planted negative controls: invalid, reversed, malformed-comma, or non-money literals remain unparsed.
+    for bad in (
+        "not disclosed",
+        "$15,000 - $1,001",
+        "Over $0",
+        "Over $1,2",
+        "Over $1.2345K",
+        "Over $1.5.2M",
+        "$1,23",
+        "-$500",
+        "foo $250,000",
+        "$1,234.5",
+    ):
+        assert house.amount_range(bad) == (None, None, "unparsed", None), bad
 
 
 def test_index_refresh_retains_all_categories_in_the_requested_archive(tmp_path):
