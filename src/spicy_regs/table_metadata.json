@@ -50087,7 +50087,7 @@
     "label": "Federal Communications Commission proceedings",
     "summary": "Dockets opened by the Federal Communications Commission, which runs its own system outside Regulations.gov. Covers proceedings created from 1991. The few with no creation date are left out.",
     "grain": "One FCC docket.",
-    "technical_notes": "One FCC ECFS docket, keyed by its name, with native proceeding ID retained separately. Full validated creation-date walks refresh its status. Where ECFS has several documents for a name, selection prefers the original docket and then the latest edited record. Unnamed or undated records are excluded. ECFS is separate from Regulations.gov and requires an api.data.gov key. Titles are not complete topic descriptions; open dockets may have placeholder close dates. Dates after 2098 appear as NULL.",
+    "technical_notes": "One FCC ECFS docket, keyed by its name, with native proceeding ID retained separately. Full validated creation-date walks refresh its status. Where ECFS has several documents for a name, selection prefers the original docket and then the latest edited record. Unnamed or undated records are excluded. ECFS is separate from Regulations.gov and requires an api.data.gov key. Titles are not complete topic descriptions; open dockets may have placeholder close dates. Years outside 1900–2098 appear as NULL.",
     "coverage": "True range: every proceeding ECFS dates, created from 1991 on, re-read whole each run so later closings and status changes are current. A proceeding with no created date is left out, because the API's date-range queries cannot reach it.",
     "kind": "true_range",
     "measured_on": "2026-09-28",
@@ -50136,7 +50136,7 @@
       {
         "column_name": "date_closed",
         "column_type": "VARCHAR",
-        "description": "ECFS closure timestamp. Years after 2098, including the open-case placeholder 2099-12-31, appear as NULL. Check filing_status and the notice for filing instructions."
+        "description": "ECFS closure timestamp. Years outside 1900–2098 appear as NULL. This includes the open-case placeholder 2099-12-31. Check filing_status and the notice for filing instructions."
       },
       {
         "column_name": "filed_by",
@@ -50188,7 +50188,7 @@
       {
         "column_name": "proceedings",
         "column_type": "STRUCT(\"name\" VARCHAR, id_proceeding VARCHAR, bureau_code VARCHAR, bureau_name VARCHAR, created_date VARCHAR, date_closed VARCHAR, description VARCHAR, description_display VARCHAR, sunshine_start_date VARCHAR, sunshine_end_date VARCHAR, filing_status VARCHAR)[]",
-        "description": "Source-listed FCC proceedings with their names and identifiers; repeated occurrences remain distinct. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        "description": "Source-listed FCC proceedings with their names and identifiers; repeated occurrences remain distinct. Stored as native nested values; list order, repeated values, null and empty collections remain distinct. For `date_closed`, years outside 1900–2098 appear as NULL."
       },
       {
         "column_name": "submission_type",
@@ -55423,7 +55423,7 @@
     "coverage": "True range: dated records published from 1994-01-03 on, the whole span the API serves.",
     "kind": "true_range",
     "measured_on": "2026-09-23",
-    "data_quality": "The public text omits Unicode replacement characters. Dates after 2098 appear as NULL in optional date fields. The publication date identifies a record, so an invalid publication date stops the build. Retained API pages preserve the source values. Document numbers are not globally unique: `00-111` names different records on 2000-01-14 and 2000-01-18. Current merging preserves both dates and replaces only the same dated record on a later successful fetch. This code correction does not restore historical records already lost from published files; those require a pinned historical replay and publication. A number-only source reference remains ambiguous when its input generation supplies multiple dated candidates. One RIN, docket and title can cover a rule and its later corrections, effective-date delays and confirmations, all typed `Rule` since 2008 with `subtype` NULL, so a RIN or title match picks a document family, not a document; `action` tells them apart (`Final rule; correction.`) where the Register states one. The API lists no RIN on a large share of `Rule` documents every year, some of which state one in the printed text or inside `docket_ids`. A row not read since the Register's regulations.gov link and `action` were first requested (2026-10-03) is NULL in all nine of those columns, which means not read: test `regulations_dot_gov_info_json`, which a row read since holds as `'{}'` at least. The scheduled run re-reads the last 120 days, so a relayed comment count follows the Register's own checks to about the comment period's close. `html_url`, `pdf_url`, `body_html_url` and `regulations_dot_gov_info_json` are the last columns: they were held beside the table until 2026-11 and are as the Register stated them, its nulls included: `pdf_url` is NULL on about 33,500 rows, mostly 1994, where it serves no PDF. `source_sha256` names the retained API page a row was last read from and is NULL on a row not read since it was added, which is every document published before the 120-day window of that first run. It changes nightly on every row in the window, so compare generations without it. The `agencies` array preserves one element per publisher `<SUBAGY>`/`<AGENCY>` entry (distinct `raw_name`), so canonical `name`, `id`, and `slug` can legitimately repeat across elements on the same document and are not deduplicated.",
+    "data_quality": "The public text omits Unicode replacement characters. Optional date fields show NULL for years outside 1900–2098. The publication date identifies a record, so an invalid publication date stops the build. Retained API pages preserve the source values. Document numbers are not globally unique: `00-111` names different records on 2000-01-14 and 2000-01-18. Current merging preserves both dates and replaces only the same dated record on a later successful fetch. This code correction does not restore historical records already lost from published files; those require a pinned historical replay and publication. A number-only source reference remains ambiguous when its input generation supplies multiple dated candidates. One RIN, docket and title can cover a rule and its later corrections, effective-date delays and confirmations, all typed `Rule` since 2008 with `subtype` NULL, so a RIN or title match picks a document family, not a document; `action` tells them apart (`Final rule; correction.`) where the Register states one. The API lists no RIN on a large share of `Rule` documents every year, some of which state one in the printed text or inside `docket_ids`. A row not read since the Register's regulations.gov link and `action` were first requested (2026-10-03) is NULL in all nine of those columns, which means not read: test `regulations_dot_gov_info_json`, which a row read since holds as `'{}'` at least. The scheduled run re-reads the last 120 days, so a relayed comment count follows the Register's own checks to about the comment period's close. `html_url`, `pdf_url`, `body_html_url` and `regulations_dot_gov_info_json` are the last columns: they were held beside the table until 2026-11 and are as the Register stated them, its nulls included: `pdf_url` is NULL on about 33,500 rows, mostly 1994, where it serves no PDF. `source_sha256` names the retained API page a row was last read from and is NULL on a row not read since it was added, which is every document published before the 120-day window of that first run. It changes nightly on every row in the window, so compare generations without it. The `agencies` array preserves one element per publisher `<SUBAGY>`/`<AGENCY>` entry (distinct `raw_name`), so canonical `name`, `id`, and `slug` can legitimately repeat across elements on the same document and are not deduplicated.",
     "columns": [
       {
         "column_name": "document_number",
@@ -55453,17 +55453,17 @@
       {
         "column_name": "effective_on",
         "column_type": "VARCHAR",
-        "description": "The `effective_on` date the Federal Register API states for the document. On a rule it is usually the effective date; the API also states one on some proposed rules and notices (a comment-period extension can carry the original proposal's date), so a date here does not by itself show that anything took effect. NULL where the API states none, as on most notices. Years after 2098 appear as NULL."
+        "description": "The `effective_on` date the Federal Register API states for the document. On a rule it is usually the effective date; the API also states one on some proposed rules and notices (a comment-period extension can carry the original proposal's date), so a date here does not by itself show that anything took effect. NULL where the API states none, as on most notices. Years outside 1900–2098 appear as NULL."
       },
       {
         "column_name": "comments_close_on",
         "column_type": "VARCHAR",
-        "description": "The public comment deadline, for a document that opens a comment period; often NULL. Years after 2098 appear as NULL."
+        "description": "The public comment deadline, for a document that opens a comment period; often NULL. Years outside 1900–2098 appear as NULL."
       },
       {
         "column_name": "signing_date",
         "column_type": "VARCHAR",
-        "description": "The date a presidential document was signed; NULL for other documents. Years after 2098 appear as NULL."
+        "description": "The date a presidential document was signed; NULL for other documents. Years outside 1900–2098 appear as NULL."
       },
       {
         "column_name": "agencies",

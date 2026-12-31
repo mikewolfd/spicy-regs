@@ -312,6 +312,9 @@ def _receipt_matches(receipt: Mapping | None, base_url: str, *, record_type: Rec
     receipt files, selected generation ``artifactDigest``, and compaction-only comments-table movement under
     the declared schema (ignoring receipt-table-only commits, ss-juz8), plus storage and public byte identities.
     """
+    # An older export can still be fresh, but must be rebuilt under the new policy.
+    if not receipt or receipt.get("public_comments_version") != PUBLIC_COMMENTS_VERSION:
+        return False
     binding = bind_comments_receipt(
         receipt,
         base_url,
@@ -321,15 +324,13 @@ def _receipt_matches(receipt: Mapping | None, base_url: str, *, record_type: Rec
         check_public=True,
         short_circuit=True,
     )
-    if not receipt or receipt.get("public_comments_version") != PUBLIC_COMMENTS_VERSION:
-        return False
     # A matching older receipt still proves mirror freshness. It cannot
     # satisfy the first build that also publishes the daily summary.
     family = binding.family
     if not binding.is_bound or family is None or not set(TABLES).issubset(family.get("tables", {})):
         return False
 
-    verify_daily_file(receipt or {}, family, base_url, check_storage=True)
+    verify_daily_file(receipt, family, base_url, check_storage=True)
     return True
 
 

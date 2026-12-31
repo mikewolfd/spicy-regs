@@ -661,7 +661,7 @@ def _fcc_date(value: Any) -> Any:
     """ECFS uses 2099-12-31 for open cases. Keep the literal in the retained response."""
     from spicy_regs.transforms.regulations_quality import public_date
 
-    return public_date(value, minimum=0)
+    return public_date(value)
 
 
 def _fcc_arrays(row: Mapping[str, Any]) -> dict[str, Any]:

@@ -53,7 +53,7 @@ from spicy_regs.transforms.government_source_shapes import (
     write_duckdb_native,
 )
 from spicy_regs.transforms.parquet_rows import str_or_none, write_rows
-from spicy_regs.transforms.regulations_quality import redact_emails
+from spicy_regs.transforms.regulations_quality import public_date_sql, redact_emails
 from spicy_regs.transforms.table_merge import merge_local_prior
 
 if TYPE_CHECKING:
@@ -128,15 +128,17 @@ def _shape_proceeding(raw: dict) -> dict:
 # ECFS express comments can be long. Bound both the number and width of
 # address tokens, and never let phone separators consume arbitrary prose.
 _PHONE = re.compile(
-    r"(?<!\d)(?:\+?1[ .-]{0,3})?(?:\(\d{3}\)|\d{3})[ .-]{0,3}\d{3}[ .-]{0,3}\d{4}(?!\d)"
+    r"(?<!\d)(?:\+?1[ .-]{0,3})?(?:\(\d{3}\)[ .-]{0,3}|\d{3}[ .-]{1,3})\d{3}[ .-]{1,3}\d{4}(?!\d)"
     r"(?:[ \t]{0,3}(?:ext\.?|x)[ \t]{0,3}\d{1,6})?", re.I
 )
 _STREET = re.compile(
     r"(?<![\w.])\d{1,6}(?:-\d{1,5})?[a-z]?"
     # A separate house number or the end of a sentence starts a new match.
     # In particular, never eat an earlier docket number on the way to FCC HQ.
-    r"(?:[ \t]{1,4}(?!(?:in|at|and|or|all|to|of|cfr)\b)"
-    r"(?:[a-z'’-]{1,40}|\d{1,4}(?:st|nd|rd|th)|(?:st|mt|[nsew])\.)){1,6}?[ \t]{1,4}"
+    # Years, distances and docket numbers introduce prose such as "2021 federal court".
+    r"(?:[ \t]{1,4}(?!(?:in|at|and|or|all|to|of|cfr|the|a|an|that|this|when|where|from|across|on|my|no|other|"
+    r"feet|miles?|years?|people|percent|supreme|federal|district|circuit|telecom|act|order|takes|took|is|are|was|were)\b)"
+    r"(?:[a-z'’-]{1,40}+|\d{1,4}(?:st|nd|rd|th)|(?:st|mt|[nsew])\.)){1,3}?[ \t]{1,4}"
     r"(?:st(?:reet)?|ave(?:nue)?|blvd|boulevard|rd|road|dr(?:ive)?|lane|ln|way|ct|court|cir(?:cle)?|"
     r"pl(?:ace)?|ter(?:race)?|pkwy|parkway|hwy|highway|trail|trl|square|sq|loop|turnpike|cove)\b"
     r"(?:\.?[ ,\t]{1,4}(?:n\.?[ew]?|s\.?[ew]?|[ew])\b)?"
@@ -477,10 +479,14 @@ def _merge_incremental(
                     prior_cols = cols
                     if output == FILINGS_OUTPUT:
                         con.create_function("express_text", _express_text, ["VARCHAR"], "VARCHAR")
-                        prior_cols = ", ".join(
-                            "CASE WHEN express_comment THEN express_text(text_data) ELSE text_data END AS text_data"
-                            if c == "text_data" else f'"{c}"' for c in columns
-                        )
+                        # Update only the close date. Preserve NULL lists, empty lists,
+                        # NULL entries and every other field in each proceeding.
+                        closed = public_date_sql("p.date_closed")
+                        prior_cols = f"""* REPLACE (
+                            CASE WHEN express_comment THEN express_text(text_data) ELSE text_data END AS text_data,
+                            list_transform(proceedings, lambda p: CASE WHEN p IS NULL THEN NULL
+                                ELSE struct_update(p, date_closed := {closed}) END) AS proceedings
+                        )"""
                     union_sql = (
                         f"SELECT {prior_cols}, 0 AS _src FROM read_parquet('{prior_path}') "
                         f"UNION ALL BY NAME SELECT {cols}, 1 AS _src FROM ({fresh_sql})"

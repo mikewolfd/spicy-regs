@@ -1183,7 +1183,7 @@ def contract_column_prose(table: str) -> dict[str, str]:
         descriptions["effective_date"] += " Years outside 1900–2098 appear as NULL."
     if table == "federal_register":
         for field in ("effective_on", "comments_close_on", "signing_date"):
-            descriptions[field] += " Years after 2098 appear as NULL."
+            descriptions[field] += " Years outside 1900–2098 appear as NULL."
     if table == "native_legal_reference_reads":
         # The producer spells these counts as text; the public main table uses
         # exact integers. Keep that storage meaning beside the source prose.

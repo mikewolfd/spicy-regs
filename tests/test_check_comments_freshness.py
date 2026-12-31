@@ -7,7 +7,7 @@ import duckdb
 import pytest
 
 from spicy_regs.comments_health import check_comments
-from spicy_regs.pipelines.comments_mirror import receipt_files, receipt_source
+from spicy_regs.pipelines.comments_mirror import PUBLIC_COMMENTS_VERSION, receipt_files, receipt_source
 from spicy_regs.schemas.regulations import RECORD_TYPES
 from spicy_regs.sources import iceberg, publication, regulatory_catalog
 
@@ -35,7 +35,8 @@ def _receipt(**changes):
         "comments_index.parquet": {"etag": '"i"', "bytes": 5, "rows": 3, "sha256": SHA},
         "comments/agency/agency_code=EPA/part-0.parquet": {"etag": '"e"', "bytes": 7, "rows": 2_000_000, "sha256": SHA},
     }
-    return {"format_version": 1, "source": SOURCE, "files": files, "generation": FAMILY, "daily_etag": '"d"', **changes}
+    return {"format_version": 1, "public_comments_version": PUBLIC_COMMENTS_VERSION,
+            "source": SOURCE, "files": files, "generation": FAMILY, "daily_etag": '"d"', **changes}
 
 
 @pytest.fixture
@@ -288,6 +289,22 @@ def test_receipt_helpers_bind_only_complete_receipts():
     assert receipt_source(_receipt()) == iceberg.CatalogPairSnapshot("t", 7, 0, iceberg.CatalogSnapshot("r", 9, 0))
     assert receipt_source({"source": {"table_uuid": "t", "snapshot_id": 7, "schema_id": 0}}) is None
     assert receipt_files(_receipt(files={"comments.parquet": _receipt()["files"]["comments.parquet"]})) is None
+
+
+@pytest.mark.parametrize("version", [None, PUBLIC_COMMENTS_VERSION - 1])
+def test_older_public_export_is_fresh_but_requires_rebuild_before_remote_checks(published, monkeypatch, version):
+    from spicy_regs.pipelines import comments_mirror as mirror
+
+    receipt = published["receipt"]
+    if version is None:
+        del receipt["public_comments_version"]
+    else:
+        receipt["public_comments_version"] = version
+    with monkeypatch.context() as patch:
+        patch.setattr(mirror, "bind_comments_receipt", lambda *a, **kw: pytest.fail("unexpected binding check"))
+        assert not mirror._receipt_matches(receipt, BASE)
+    assert freshness.main() == 0
+    assert published["verified"] == []
 
 
 def test_publisher_and_freshness_share_one_binding_helper(published, monkeypatch, capsys):

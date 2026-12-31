@@ -126,7 +126,7 @@ def _public_columns(columns, rin_sql: str) -> str:
         if name == "rin":
             value = rin_sql
         elif name in {"effective_on", "comments_close_on", "signing_date", "modify_date", "regulations_dot_gov_checked_at"}:
-            value = public_date_sql(value, minimum=0)
+            value = public_date_sql(value)
         elif name in {"title", "abstract", "action", "disposition_notes", "executive_order_notes",
                       "regulations_dot_gov_title", "regulations_dot_gov_regulatory_plan_title"}:
             value = f"replace({value}, chr(65533), '')"

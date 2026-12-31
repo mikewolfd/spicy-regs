@@ -176,7 +176,7 @@ def _shape(doc: dict) -> dict:
         "agency_code": str_or_none(doc.get("agency_code")),
         "agency_name": str_or_none(doc.get("agency_name")),
         "title": str_or_none(doc.get("title")),
-        "abstract": strip_html_xml(str_or_none(doc.get("abstract"))),
+        "abstract": strip_html_xml(str_or_none(doc.get("abstract"))) or None,
         "rin_status": str_or_none(doc.get("rin_status")),
         "rule_stage": str_or_none(doc.get("rule_stage")),
         "priority_category": str_or_none(doc.get("priority_category")),
@@ -393,9 +393,11 @@ def build_unified_agenda(
     if have_prior:
         # A prior written before a column existed (a 17-column table) merges with that column NULL.
         prior_values = {c: c if c in prior_names else f"NULL AS {c}" for c in COLUMNS}
-        if not clean_prior and "abstract" in prior_names:
-            register_strip_html_xml(con)
-            prior_values["abstract"] = "strip_html_xml(abstract) AS abstract"
+        if "abstract" in prior_names:
+            if not clean_prior:
+                register_strip_html_xml(con)
+            visible = "abstract" if clean_prior else "strip_html_xml(abstract)"
+            prior_values["abstract"] = f"nullif({visible}, '') AS abstract"
         prior_cols = ", ".join(prior_values.values())
         union = (
             f"SELECT {prior_cols}, 0 AS _src FROM read_parquet('{prior_file}') "

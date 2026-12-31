@@ -314,3 +314,15 @@ def test_public_contacts_and_dates_preserve_other_prose_and_source_evidence():
     assert docket["effective_date"] is None
     period = shape_record("comment_periods", {"open_date": "1753-01-01", "close_date": "3019-01-01"})
     assert period["open_date"] is period["close_date"] is None
+
+
+def test_comment_scrub_preserves_quotes_and_handles_blank_html_and_padded_years():
+    from spicy_regs.transforms.regulations_quality import document_comment, public_date, redact_emails
+
+    assert redact_emails("'sample@example.invalid'") == "'[redacted]'"
+    assert redact_emails("o'neill@example.invalid") == "[redacted]"
+    assert document_comment("<p>'sample@example.invalid'</p>") == "'[redacted]'"
+    assert document_comment("<!DOCTYPE html><html><body></body></html>") is None
+    assert document_comment("<p>&nbsp;</p>") is None
+    assert public_date("2099 ") is None
+    assert public_date(" 2098 ") == " 2098 "

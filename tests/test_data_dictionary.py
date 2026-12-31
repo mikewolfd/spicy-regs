@@ -133,6 +133,17 @@ def test_all_tables_have_a_schema():
         assert cols, "schema should be non-empty"
 
 
+def test_comment_descriptions_agree_for_shared_source_and_public_columns():
+    source = dd.load_curated_descriptions()
+    subjects = json.loads((dd.DICTIONARY_INPUTS / "subject_descriptions.json").read_text())
+    for name in ("comments", "comment_periods"):
+        inline = source[name]["columns"]
+        public = subjects[name]["columns"]
+        shared = inline.keys() & public.keys()
+        assert shared
+        assert {key: inline[key] for key in shared} == {key: public[key] for key in shared}
+
+
 def test_descriptions_match_schema():
     """The shipped descriptions.yaml must fully cover the in-code schema."""
     descriptions = dd.load_descriptions()

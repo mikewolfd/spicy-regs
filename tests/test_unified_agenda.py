@@ -1000,9 +1000,12 @@ def test_build_unified_agenda_short_circuits_unchanged_when_editions_match_prior
     legacy = [*prior_rows]
     legacy[0] = {**legacy[0], "abstract": "<!DOCTYPE html><html><head><title>Ignore</title></head>"
                  "<body><p>Air &amp; water, 40 CFR § 52.</p></body></html>"}
+    legacy[1] = {**legacy[1], "abstract": "<p>&nbsp;</p>"}
     pq.write_table(pa.Table.from_pylist(legacy, schema=module._SCHEMA), prior_path)
     migrated = module.build_unified_agenda(tmp_path, download_prior=copy_prior, skip_if_unchanged=True)
-    assert "Air & water, 40 CFR § 52." in pq.read_table(migrated)["abstract"].to_pylist()
+    abstracts = pq.read_table(migrated)["abstract"].to_pylist()
+    assert "Air & water, 40 CFR § 52." in abstracts
+    assert "" not in abstracts
     assert pq.read_metadata(migrated).metadata[module.ABSTRACT_VERSION] == b"1"
     migrated.unlink()
     pq.write_table(pa.Table.from_pylist(prior_rows, schema=clean_schema), prior_path)
@@ -1197,6 +1200,8 @@ def test_agenda_visible_text_and_published_group_size(tmp_path):
     assert ROW_GROUP_ROWS == 32_768
     raw = "<!DOCTYPE html><html><head><style>hidden</style></head><body>§ 2(a) &amp; 3 &lt; 5.</body></html>"
     assert _shape({"abstract": raw})["abstract"] == "§ 2(a) & 3 < 5."
+    for blank in ("<!DOCTYPE html><html><body></body></html>", "<p>&nbsp;</p>"):
+        assert _shape({"abstract": blank})["abstract"] is None
     output = UnifiedAgendaRollup(output_dir=tmp_path).build_table(
         tmp_path, build_unified_agenda, editions=("202510",), download_prior=lambda *_: False,
         records=lambda edition: ({"rin": str(i), "agenda_edition": edition} for i in range(ROW_GROUP_ROWS + 1)),

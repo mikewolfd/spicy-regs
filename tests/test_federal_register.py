@@ -927,6 +927,26 @@ def test_polite_pacing_sleeps_between_pages_not_before_first(tmp_path, monkeypat
     assert sleeps == []
 
 
+def test_register_optional_dates_reject_early_typos_for_fresh_and_carried_records(tmp_path):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    originals = [
+        {**_RAW_DOC, "document_number": "E8-15966", "effective_on": "1008-07-14", "signing_date": "1900-01-01"},
+        {**_RAW_DOC, "document_number": "06-2745", "comments_close_on": "1006-04-06", "effective_on": "0000-12-30"},
+    ]
+    out = merge_federal_register(tmp_path, documents=lambda _: iter(originals), download_prior=lambda *_: False)
+    clean = pq.read_table(out)
+    assert clean.num_rows == clean["effective_on"].null_count == clean["comments_close_on"].null_count == 2
+    assert "1900-01-01" in clean["signing_date"].to_pylist()
+
+    # Simulate the same two rows carried from a build that did not check the lower bound.
+    prior = [row | {"effective_on": "1008-07-14", "comments_close_on": "0000-12-30"} for row in clean.to_pylist()]
+    pq.write_table(pa.Table.from_pylist(prior, schema=clean.schema), out)
+    again = merge_federal_register(tmp_path, documents=lambda _: iter(()), download_prior=lambda *_: False)
+    assert pq.read_table(again).equals(clean)
+
+
 def test_future_dates_and_replacement_chars_cleaned_for_new_and_carried_rows(tmp_path):
     import pyarrow as pa
     import pyarrow.parquet as pq
