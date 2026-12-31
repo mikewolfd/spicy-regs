@@ -4024,6 +4024,41 @@ def test_ez_pf_officers_and_grants_reach_their_own_partitions(tmp_path, streamin
 
 
 @pytest.mark.parametrize("streaming", [True, False])
+def test_pf_public_officers_withhold_addresses_and_dashed_identifiers(tmp_path, streaming):
+    number = "-".join(("000", "00", "0000"))
+    xml = _selected_xml("990PF", (
+        "<OfficerDirTrstKeyEmplInfoGrp>"
+        "<OfficerDirTrstKeyEmplGrp><PersonNm>Jane Trustee</PersonNm>"
+        "<USAddress><AddressLine1Txt>742 Evergreen Terrace</AddressLine1Txt>"
+        "<AddressLine2Txt>Test Suite</AddressLine2Txt><CityNm>Springfield</CityNm>"
+        "<StateAbbreviationCd>IL</StateAbbreviationCd><ZIPCd>62704</ZIPCd></USAddress>"
+        "<TitleTxt>Trustee</TitleTxt><CompensationAmt>1500</CompensationAmt></OfficerDirTrstKeyEmplGrp>"
+        f'<OfficerDirTrstKeyEmplGrp note="{number}"><PersonNm>Chair ({number})</PersonNm>'
+        "<ForeignAddress><AddressLine1>Private line</AddressLine1><AddressLine2>Second line</AddressLine2>"
+        "<CountryCd>CA</CountryCd></ForeignAddress>"
+        f"<TitleTxt>Director {number}</TitleTxt><CompensationAmt>0</CompensationAmt></OfficerDirTrstKeyEmplGrp>"
+        "</OfficerDirTrstKeyEmplInfoGrp>"
+    ), version="2024v5.5")
+    original = record(xml, streaming=streaming, index_row={**INDEX, "RETURN_TYPE": "990PF"})
+    retained = json.dumps(original, sort_keys=True)
+    result = transform.build_irs_form990_year(2023, [original], tmp_path)
+    path = tmp_path / result["partition_files"][transform.OFFICERS]
+    officers = pq.ParquetFile(path).read().to_pylist()
+    public = json.dumps(officers, default=str)
+    for private in ("USAddress", "ForeignAddress", "742 Evergreen Terrace", "Test Suite", "Springfield", "62704",
+                    "Private line", "Second line", number):
+        assert private not in public
+    first, second = officers
+    assert (first["person_name"], first["title"], first["compensation_usd"]) == ("Jane Trustee", "Trustee", 1500)
+    assert (second["person_name"], second["title"]) == ("Chair ([redacted])", "Director [redacted]")
+    entry = json.loads(first["native_entry_json"])
+    assert [node["text"] for node in entry["children"]] == ["Jane Trustee", "Trustee", "1500"]
+    assert entry["children"][1]["source_xpath"] == first["source_xpath"] + "/*[3]"
+    assert json.loads(second["native_entry_json"])["attributes"]["note"] == "[redacted]"
+    assert json.dumps(original, sort_keys=True) == retained
+
+
+@pytest.mark.parametrize("streaming", [True, False])
 def test_nonstandard_forms_preserve_grant_and_officer_boundaries(streaming):
     for form, version in (("990PF", "2025v4.0"), ("990T", "2020v1.3")):
         xml = _selected_xml(form, documents=_DEFAULT_SCHEDULE_I, version=version)

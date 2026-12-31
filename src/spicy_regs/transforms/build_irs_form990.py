@@ -838,6 +838,28 @@ def _additional_details(
     return statuses, items
 
 
+_OFFICER_ADDRESS_FIELDS = frozenset({
+    "USAddress", "ForeignAddress", "AddressLine1Txt", "AddressLine2Txt", "AddressLine1", "AddressLine2",
+})
+_OFFICER_SSN = re.compile(r"(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)")
+
+
+def _public_officer_node(node: Mapping[str, Any]) -> dict[str, Any]:
+    """Keep source positions, but omit residential addresses from the public officer record."""
+    public = dict(node)
+    if node["children"]:
+        public["children"] = [
+            _public_officer_node(child) for child in node["children"]
+            if child["tag"].rsplit("}", 1)[-1] not in _OFFICER_ADDRESS_FIELDS
+        ]
+    for field in ("text", "tail"):
+        if (value := node.get(field)) and "-" in value:
+            public[field] = _OFFICER_SSN.sub("[redacted]", value)
+    if attributes := node.get("attributes"):
+        public["attributes"] = {key: _OFFICER_SSN.sub("[redacted]", value) for key, value in attributes.items()}
+    return public
+
+
 def _additional_filing(row: dict[str, Any], form: Mapping[str, Any], *, streaming: bool) -> dict[str, Any]:
     # Do not equate PF disbursements or 990-T taxable income with Part I totals.
     for field in ("revenue", "expenses", "grants_paid"):
@@ -1011,6 +1033,8 @@ def interpret(record: Mapping[str, Any]) -> tuple[dict[str, Any], list[dict[str,
     for node in officer_nodes:
         if return_type not in _OFFICER_GROUP or node["tag"] != _IRS_NAMESPACE + _OFFICER_GROUP[return_type]:
             raise ValueError(f"Unexpected officer group for {return_type}")
+        # Derive both the public columns and the JSON from the same sanitized copy.
+        node = _public_officer_node(node)
         officer: dict[str, Any] = {
             "filing_id": row["filing_id"],
             "ein": row["ein"],
