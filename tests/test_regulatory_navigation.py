@@ -69,8 +69,8 @@ def test_fr_docket_links_coalesces_coarse_row_groups_with_page_index_and_drops_b
         | {
             "document_number": f"2026-{i:05d}",
             "publication_date": "2026-08-25",
-            "docket_ids": [f"EPA-HQ-OAR-2026-{i:05d}"],
-            "regulations_dot_gov_docket_id": "" if i == 0 else "   " if i == 1 else None,
+            "docket_ids": ["   \t\n  ", f"EPA-HQ-OAR-2026-{i:05d}"] if i == 2 else [f"EPA-HQ-OAR-2026-{i:05d}"],
+            "regulations_dot_gov_docket_id": "" if i == 0 else "   " if i == 1 else "   \t\n  " if i == 2 else None,
         }
         for i in range(6_000)
     ]

@@ -241,16 +241,20 @@ def _editions_unchanged(
         return False
     for edition_id, receipt in receipts_by_edition.items():
         row = con.execute(
-            f"SELECT COUNT(*), COUNT(DISTINCT source_sha256), MIN(source_sha256), "
-            f"COUNT(*) FILTER (WHERE related_rins_json IS NULL OR legal_deadlines_json IS NULL) "
+            f"SELECT COUNT(*), COUNT(source_sha256), COUNT(DISTINCT source_sha256), MIN(source_sha256) "
             f"FROM read_parquet('{prior_file}') WHERE agenda_edition = ?",
             [edition_id],
         ).fetchone()
         if row is None:
             return False
-        prior_count, distinct_sha, min_sha, prior_unread = row
+        prior_count, nonnull_sha_count, distinct_sha, min_sha = row
         expected_sha = f"sha256:{receipt['input_sha256']}"
-        if prior_count != receipt.get("records") or distinct_sha != 1 or min_sha != expected_sha or prior_unread != 0:
+        if (
+            prior_count != receipt.get("records")
+            or nonnull_sha_count != prior_count
+            or distinct_sha != 1
+            or min_sha != expected_sha
+        ):
             return False
     return True
 
@@ -347,8 +351,9 @@ def build_unified_agenda(
         with duckdb.connect() as check_con:
             unchanged = _editions_unchanged(check_con, prior_file, prior_names, held, editions, source_receipts)
         if unchanged:
-            if evidence is not None:
-                evidence.event("unified-agenda-editions", editions=source_receipts)
+            # Skip emitting a subset unified-agenda-editions summary event: the retained
+            # per-edition capture events already match the prior generation verbatim so
+            # RollupPipeline._compare_evidence(early=True) suppresses publication cleanly.
             for scratch in (prior_file, new_file):
                 scratch.unlink(missing_ok=True)
             from spicy_regs.pipelines.rollups.base import Unchanged

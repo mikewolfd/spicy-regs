@@ -470,7 +470,7 @@ _PHYSICAL_BINDINGS: dict[str, SourceExtractionBinding] = {
         date_column="received_date",
         identifiers_columns=("rin",),
         nullable_key_fields=frozenset(
-            {"agency_code", "stage", "received_date", "concluded_date", "title", "source_sha256"}
+            {"rin", "agency_code", "stage", "received_date", "concluded_date", "title", "source_sha256"}
         ),
         allow_at_in_free_text_keys=frozenset({"title"}),
         allow_duplicate_keys=True,  # seven of 49,274 rows on 2026-12-27, each a copy but for an unindexed date

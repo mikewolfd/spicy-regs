@@ -57,7 +57,7 @@ def build_fr_docket_links(output_dir: Path) -> Path:
             SELECT link.docket_id, link.ordinality - 1 AS docket_source_ordinal,
                    normalize_docket_candidates(link.docket_id) AS normalized_docket_candidates, fr._stated, {display}
             FROM fr, UNNEST(fr.docket_ids) WITH ORDINALITY AS link(docket_id, ordinality)
-            WHERE link.docket_id IS NOT NULL AND TRIM(link.docket_id) <> ''
+            WHERE link.docket_id IS NOT NULL AND TRIM(link.docket_id, E' \t\r\n') <> ''
         ),
         tagged AS (
             SELECT *, CASE WHEN _stated = docket_id OR list_contains(normalized_docket_candidates, _stated)
@@ -71,7 +71,7 @@ def build_fr_docket_links(output_dir: Path) -> Path:
                'regulations_dot_gov_info' AS link_source
         FROM fr ANTI JOIN (SELECT document_number, publication_date FROM tagged WHERE link_source = 'both') carried
              USING (document_number, publication_date)
-        WHERE fr._stated IS NOT NULL AND TRIM(fr._stated) <> ''
+        WHERE fr._stated IS NOT NULL AND TRIM(fr._stated, E' \t\r\n') <> ''
         ORDER BY docket_id, publication_date DESC, document_number, docket_source_ordinal NULLS LAST
     """
     with duckdb.connect() as con:

@@ -516,9 +516,16 @@ def test_fr_doc_num_unpadded_join_matches_across_padding_and_dashes_without_hidi
         ("06-04731", "06-4731"),
         ("C1-2024-00123", "C1-2024-123"),
         ("R1-2024-0001", "R1-2024-1"),
+        ("X1-2024-0001", "X1-2024-1"),
+        ("E12-0001", "E12-1"),
+        ("E12-000001", "E12-1"),
+        ("2024\xa000123", "2024-123"),
+        ("2024-001234", "2024-1234"),
+        ("2024-0000001", "2024-1"),
+        ("99-001234", "99-1234"),
         ("2024-00000", "2024-0"),
     ]
-    placeholders = ["91 FR 13845", "none", "2024-1234567", "-2024-00123"]
+    placeholders = ["91 FR 13845", "none", "2024-123456", "2024-1234567", "99-1234567", "-2024-00123"]
     with duckdb.connect() as con:
         def eval_key(value: str | None) -> str | None:
             row = con.execute(f"SELECT {expr} FROM (SELECT ?::VARCHAR AS fr_doc_num)", [value]).fetchone()
@@ -532,7 +539,7 @@ def test_fr_doc_num_unpadded_join_matches_across_padding_and_dashes_without_hidi
         for bad in placeholders:
             sql_val = eval_key(bad)
             assert sql_val is not None and unpadded_federal_register_document_number(bad) is None
-        for blank in (None, "", "   "):
+        for blank in (None, "", "   ", "\xa0", "  \t\n "):
             assert eval_key(blank) is None
 
     child = tmp_path / "documents.parquet"

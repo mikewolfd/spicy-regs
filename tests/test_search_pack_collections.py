@@ -606,6 +606,26 @@ def test_a_review_listed_twice_is_one_document(tmp_path: Path) -> None:
     assert result.duplicate_keys_by_source == {"oira_reviews": 1}
 
 
+def test_oira_reviews_nullable_rin_builds_search_pack(tmp_path: Path) -> None:
+    """Placeholder RINs ('Unknown'/'None'/'N/A') normalize to NULL and must not crash FSEK0002 pack building."""
+    rows = pa.Table.from_pylist([
+        {
+            "rin": None,
+            "agency_code": "EPA",
+            "stage": "Final Rule",
+            "received_date": "1995-01-01",
+            "concluded_date": "1995-01-10",
+            "title": "Historical Placeholder Review",
+            "source_sha256": "abc",
+            "review_status": "Concluded",
+        }
+    ])
+    result = _build(tmp_path, "rulemaking_dockets", {"oira_reviews": rows.to_pydict()})
+    [row] = _docs(result)
+    assert row["member_key"] == "@EPA@Final Rule@1995-01-01@1995-01-10@Historical Placeholder Review@abc"
+    assert row["identifiers"] == []
+
+
 # --------------------------------------------------------------------------- #
 # Archives that share corpus statistics
 # --------------------------------------------------------------------------- #
