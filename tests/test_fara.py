@@ -355,3 +355,40 @@ def test_short_forms_scrub_residential_street_lines_and_keep_links(tmp_path):
     assert (sf["registration_number"], sf["registrant_name"], sf["city"], sf["state"], sf["zip"]) == (
         "0012", "Agent", "Washington", "DC", " 20001",
     )
+
+
+def test_registrants_scrub_street_address_lines_and_keep_city_state_zip(tmp_path):
+    from spicy_docs.sources.fara import export_url, fara_scope
+
+    raw_exports = originals()
+    raw_exports["Registrants"] = export("Registrants", [{
+        "Registration_Number": "0012",
+        "Name": "Solo Registrant",
+        "Registration_Date": "01/08/2016",
+        "Termination_Date": "",
+        "Address_1": "456 Oak Ave Apt 2C",
+        "Address_2": "Residential Unit 7",
+        "City": "Arlington",
+        "State": "VA",
+        "Zip": "22201",
+    }])
+    releases = []
+    with acquisition_evidence("fara", output_dir=tmp_path / "inputs") as evidence:
+        for kind, raw in raw_exports.items():
+            url = export_url(kind)
+            evidence.retain_bytes(raw, stage="fara-export", raw_source=True, original_location=url)
+            releases.append(fara_scope({
+                "request_url": url,
+                "response_sha256": "sha256:" + hashlib.sha256(raw).hexdigest(),
+                "byte_size": len(raw),
+                "observed_at": "2026-11-13T10:00:00Z",
+            }, kind, ("0012",)))
+
+    fara.build({"releases": releases, "documents": {}}, tmp_path / "build")
+    [reg] = pq.read_table(tmp_path / "build/generation/fara_registrants.parquet").to_pylist()
+    raw_reg = json.loads(reg["raw_fields_json"])
+    assert raw_reg["Address_1"] is None and raw_reg["Address_2"] is None
+    assert "456 Oak Ave Apt 2C" not in reg["raw_fields_json"]
+    assert "Residential Unit 7" not in reg["raw_fields_json"]
+    assert (reg["registration_number"], reg["registrant_name"]) == ("0012", "Solo Registrant")
+    assert (raw_reg["City"], raw_reg["State"], raw_reg["Zip"]) == ("Arlington", "VA", "22201")

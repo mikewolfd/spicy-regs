@@ -126,16 +126,42 @@ def with_departures(records: Iterable[Mapping[str, Any]], body: bytes, source_fo
     return result
 
 
-def _iso_date(value: str | None, ordinal: int) -> str | None:
+_MIN_PLUM_YEAR = 1900
+_MAX_PLUM_YEAR = 9998  # 9999-12-31 is a sentinel date.
+_STRICT_DATE_FORMATS = ("%Y-%m-%d", "%m/%d/%Y", "%Y/%m/%d")
+_PERMISSIVE_DATE_FORMATS = ("%Y-%m-%d", "%m/%d/%Y", "%Y/%m/%d", "%m/%d/%y")
+
+
+def _clean_plum_date(
+    value: object,
+    *,
+    ordinal: int | None = None,
+    strict: bool = False,
+    formats: tuple[str, ...] = _PERMISSIVE_DATE_FORMATS,
+) -> str | None:
+    """Parse an ISO/US OPM Plum date to YYYY-MM-DD, scrubbing impossible sentinels (e.g. 01/01/0001) to None."""
     if value is None:
         return None
-    for form in ("%Y-%m-%d", "%m/%d/%Y", "%Y/%m/%d"):
+    text = str(value).strip()
+    if not text:
+        return None
+    date_token = text.split("T", 1)[0].split(" ", 1)[0]
+    for form in formats:
         try:
-            return datetime.strptime(value[:10], form).date().isoformat()
+            parsed = datetime.strptime(date_token, form).date()
         except ValueError:
             continue
-    # Left blank, an unread date would show someone who left as still in office.
-    raise ValueError(f"OPM Plum row {ordinal} has an unreadable vacate date: {value!r}")
+        if parsed.year < _MIN_PLUM_YEAR or parsed.year > _MAX_PLUM_YEAR:
+            return None
+        return parsed.isoformat()
+    if strict:
+        # Left blank, an unread date would show someone who left as still in office.
+        raise ValueError(f"OPM Plum row {ordinal} has an unreadable vacate date: {value!r}")
+    return text
+
+
+def _iso_date(value: str | None, ordinal: int) -> str | None:
+    return _clean_plum_date(value, ordinal=ordinal, strict=True, formats=_STRICT_DATE_FORMATS)
 
 
 def published_ids(table: Path) -> dict[tuple[str, int], str]:
@@ -212,10 +238,10 @@ def build_opm_plumbook(
                 "level_or_grade": rec.get("level_or_grade"),
                 "tenure": rec.get("tenure"),
                 "location": rec.get("location"),
-                "incumbent_start_date": rec.get("incumbent_start_date"),
-                "expiration_date": rec.get("expiration_date"),
+                "incumbent_start_date": _clean_plum_date(rec.get("incumbent_start_date")),
+                "expiration_date": _clean_plum_date(rec.get("expiration_date")),
                 "position_status": status,
-                "vacate_date": rec.get("vacate_date"),
+                "vacate_date": _clean_plum_date(rec.get("vacate_date")),
                 "publication_date": pub_date,
                 "edition_year": year,
                 "source_edition": source_edition,

@@ -42,14 +42,14 @@ Active entries on the government's list of people and organizations excluded fro
 | `suffix_raw` | `VARCHAR` | Original Suffix CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference. |
 | `uei` | `VARCHAR` | Original Unique Entity ID CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference. |
 | `cage_code` | `VARCHAR` | Original CAGE CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference. |
-| `npi` | `VARCHAR` | Original NPI CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference. |
+| `npi` | `VARCHAR` | Original NPI CSV cell. Blank, all-zero, and values failing CMS 10-digit NPI Luhn validation (80840 prefix) are normalized to NULL; literal values remain in raw_fields_json. No cross-source identity inference. |
 | `exclusion_program_raw` | `VARCHAR` | Original Exclusion Program CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference. |
 | `excluding_agency_raw` | `VARCHAR` | Original Excluding Agency CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference. |
 | `ct_code_raw` | `VARCHAR` | Original CT Code CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference. |
 | `exclusion_type_raw` | `VARCHAR` | Original Exclusion Type CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference. |
 | `additional_comments_raw` | `VARCHAR` | Original Additional Comments CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference. |
-| `active_date_raw` | `VARCHAR` | Original Active Date CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference. |
-| `termination_date_raw` | `VARCHAR` | Original Termination Date CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference. |
+| `active_date_raw` | `VARCHAR` | Original Active Date CSV cell. Blank values and impossible sentinel dates (year < 1900 or >= 2099, e.g. 2099-12-30) are normalized to NULL; literal values remain in raw_fields_json. No cross-source identity inference. |
+| `termination_date_raw` | `VARCHAR` | Original Termination Date CSV cell. Blank values and out-of-range date typos (year < 1900 or > 2099) are normalized to NULL; Indefinite and literal values remain in raw_fields_json. No cross-source identity inference. |
 | `record_status_raw` | `VARCHAR` | Original Record Status CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference. |
 | `cross_reference_raw` | `VARCHAR` | Original Cross-Reference CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference. |
 | `creation_date_raw` | `VARCHAR` | Original Creation_Date CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference. |

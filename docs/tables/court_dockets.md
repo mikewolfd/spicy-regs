@@ -32,7 +32,7 @@ Federal court cases filed under the Administrative Procedure Act, the law used t
 | `nature_of_suit` | `VARCHAR` | Nature-of-suit label as CourtListener spells it. Every row came from the 899 (Administrative Procedure Act) selection, but the label varies: with or without the number (appellate dockets write 2899 or 3899), abbreviated as APA or Admin Proc Act, blank or NULL, and on a few rows another code. Filtering on one exact string misses most rows; you do not need this column to find APA suits. |
 | `cause` | `VARCHAR` | Statutory cause of action as recorded in PACER (e.g. `05:551 Administrative Procedure Act`). |
 | `jurisdiction_type` | `VARCHAR` | Basis of federal jurisdiction (e.g. `U.S. Government Defendant`). |
-| `jury_demand` | `VARCHAR` | Jury demand recorded on the docket (e.g. `None`). |
+| `jury_demand` | `VARCHAR` | Jury demand recorded on the docket (e.g. `None` when CourtListener records no jury demand). Blank or whitespace-only values are normalized to NULL. |
 | `assigned_to` | `VARCHAR` | Name of the judge assigned to the case. |
 | `referred_to` | `VARCHAR` | Name of the magistrate/referral judge, if any. Often null. |
 | `parties` | `VARCHAR[]` | Native list of party names on the docket (plaintiffs and defendants, including the defendant agency). `[]` when the publisher names none; NULL when the docket came from the bulk edition and its names have not been read yet. Stored as native nested values; list order, repeated values, null and empty collections remain distinct. |

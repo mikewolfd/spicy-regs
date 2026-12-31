@@ -255,7 +255,7 @@ def test_end_to_end_hash_only_receipts_free_scdb_build_and_dry_run(tmp_path, mon
     sentinel = next(r for r in votes_tbl.to_pylist() if r["case_id"] == "1795-099")
     assert sentinel["justice"] == -99
     assert sentinel["justice_name"] == "-99"
-    assert sentinel["vote_id"] == "NULL"
+    assert sentinel["vote_id"] is None
     assert sentinel["vote"] is None
 
     # Receipts-free publication into an in-memory Store.

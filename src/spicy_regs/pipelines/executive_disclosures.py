@@ -242,7 +242,7 @@ def acquire_manifest(
                 access_status = item.get("access_status")
                 source_url = item.get("source_url")
 
-                if access_basis != "public_posting" or access_status in {
+                if access_basis not in {"public_posting", "human_attestation_required"} or access_status in {
                     "not_requested",
                     "requested",
                     "unavailable",
@@ -254,7 +254,16 @@ def acquire_manifest(
 
                 if not isinstance(source_url, str) or not source_url.strip():
                     raise ValueError(f"filing {item['filing_id']!r} requires a public source_url")
-                classify_filing_url(source_url)
+                route, _ = classify_filing_url(source_url)
+                if route == "route_b" and access_basis != "human_attestation_required":
+                    raise ValueError(
+                        f"Route B filing {item['filing_id']!r} requires "
+                        "access_basis='human_attestation_required' (5 U.S.C. § 13107)"
+                    )
+                if route == "route_a" and access_basis != "public_posting":
+                    raise ValueError(
+                        f"Route A filing {item['filing_id']!r} requires access_basis='public_posting'"
+                    )
 
                 held = _try_reuse_retained(store, item, max_bytes=MAX_BYTES)
                 if held is not None:

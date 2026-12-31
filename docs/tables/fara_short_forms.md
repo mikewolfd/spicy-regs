@@ -27,8 +27,8 @@ Individuals who filed a short registration form with the Justice Department beca
 | `short_form_date` | `DATE` | Parsed short-form registration date; original text and absent/blank/unparsed diagnostics remain available. |
 | `termination_date` | `DATE` | Parsed short-form termination date; null alone does not establish current activity. |
 | `short_form_status` | `VARCHAR` | Date-derived short-form status: terminated, no_termination_reported, or unresolved. No termination reported is not independently verified active status. |
-| `address_1` | `VARCHAR` | Literal first address line supplied by DOJ's ShortForms export. |
-| `address_2` | `VARCHAR` | Literal second address line supplied by DOJ's ShortForms export, null when absent. |
+| `address_1` | `VARCHAR` | Redacted to NULL to exclude residential street lines. |
+| `address_2` | `VARCHAR` | Redacted to NULL to exclude residential street lines. |
 | `city` | `VARCHAR` | Literal city value supplied by DOJ's ShortForms export; empty XML elements remain empty strings distinct from null. |
 | `state` | `VARCHAR` | Literal state code supplied by DOJ's ShortForms export, null when absent. |
 | `zip` | `VARCHAR` | Literal postal code preserved as text without trimming leading/trailing spaces. |
@@ -36,4 +36,4 @@ Individuals who filed a short registration form with the Justice Department beca
 | `source_record_id` | `VARCHAR` | Export kind, exact original digest and row ordinal. Identifies an observation, not an inferred entity. |
 | `source_release_digest` | `VARCHAR` | Admitted SpicyDocs source-release digest when materialized from a source-native cohort release; null for direct full-export bulk builds whose exact original ZIP digest is recorded in source_locator_json and fara_snapshots.capture_sha256. |
 | `source_locator_json` | `VARCHAR` | Original URL, digest, capture time, ZIP member digest and original XML XPath or CSV line coordinates. Encoding corrections are explicit. |
-| `raw_fields_json` | `VARCHAR` | Literal native field names and values. Absent XML fields stay absent; empty elements stay empty strings; unknown fields survive. |
+| `raw_fields_json` | `VARCHAR` | Literal native field names and values, except `Address_1` and `Address_2` are redacted to null while city, state, ZIP and registrant metadata remain intact. Absent XML fields stay absent; empty elements stay empty strings; unknown fields survive. |

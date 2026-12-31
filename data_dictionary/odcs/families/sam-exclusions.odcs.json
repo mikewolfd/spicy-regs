@@ -394,7 +394,7 @@
               "value": "National Provider Identifier assigned to a health care provider."
             }
           ],
-          "description": "Original NPI CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference.",
+          "description": "Original NPI CSV cell. Blank, all-zero, and values failing CMS 10-digit NPI Luhn validation (80840 prefix) are normalized to NULL; literal values remain in raw_fields_json. No cross-source identity inference.",
           "businessName": "National Provider Identifier",
           "logicalTypeOptions": {
             "pattern": "^[0-9]{10}$"
@@ -476,7 +476,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Original Active Date CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference."
+          "description": "Original Active Date CSV cell. Blank values and impossible sentinel dates (year < 1900 or >= 2099, e.g. 2099-12-30) are normalized to NULL; literal values remain in raw_fields_json. No cross-source identity inference."
         },
         {
           "name": "termination_date_raw",
@@ -489,7 +489,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Original Termination Date CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference."
+          "description": "Original Termination Date CSV cell. Blank values and out-of-range date typos (year < 1900 or > 2099) are normalized to NULL; Indefinite and literal values remain in raw_fields_json. No cross-source identity inference."
         },
         {
           "name": "record_status_raw",
@@ -1211,7 +1211,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "f10405f08455e72ede09b6df3f32ecd52ad3a4e2325f15a091244ddb84e3cb48"
+      "value": "69453fd3e8dc73d3447c131107f49bd61431f3440350bec13d1c2a092e2cf830"
     },
     {
       "vendor": "spicy-regs",

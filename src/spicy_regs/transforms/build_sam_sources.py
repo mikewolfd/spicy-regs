@@ -64,13 +64,30 @@ def _json(value):
 ALL_PUBLIC_EXTRACT: Mapping[str, str] = MappingProxyType({"population": "all-rows-in-public-extract"})
 _MIN_EXCLUSION_TERM_YEAR = 1900
 _MAX_EXCLUSION_TERM_YEAR = 2099
+_MAX_EXCLUSION_ACTIVE_YEAR = 2098
 _EXCLUSION_SENTINEL_ID_COLUMNS = frozenset({"npi", "cage_code", "uei"})
+_NPI_DIGITS_RE = re.compile(r"^\d{10}$")
 _ISO_DATE_YEAR_RE = re.compile(r"^(\d{4})[-/]\d{1,2}[-/]\d{1,2}(?:[T ].*)?$")
 _US_DATE_YEAR_RE = re.compile(r"^\d{1,2}[-/]\d{1,2}[-/](\d{4})(?:[T ].*)?$")
 
 
+def _is_valid_npi(value: str) -> bool:
+    """Return True iff ``value`` passes CMS 10-digit NPI Luhn validation with the ``80840`` prefix."""
+    if _NPI_DIGITS_RE.fullmatch(value) is None:
+        return False
+    total = 0
+    for idx, ch in enumerate(reversed("80840" + value)):
+        digit = ord(ch) - 48
+        if idx % 2 == 1:
+            digit *= 2
+            if digit > 9:
+                digit -= 9
+        total += digit
+    return total % 10 == 0
+
+
 def _clean_exclusion_value(column: str, value: str | None) -> str | None:
-    """Normalize blank, whitespace, all-zero ID sentinels, and out-of-range termination date typos to None."""
+    """Normalize blank, whitespace, invalid/all-zero IDs, and impossible exclusion date sentinels to None."""
     if value is None:
         return None
     stripped = value.strip()
@@ -78,11 +95,14 @@ def _clean_exclusion_value(column: str, value: str | None) -> str | None:
         return None
     if column in _EXCLUSION_SENTINEL_ID_COLUMNS and set(stripped) == {"0"}:
         return None
-    if column == "termination_date_raw":
+    if column == "npi" and not _is_valid_npi(stripped):
+        return None
+    if column in {"active_date_raw", "termination_date_raw"}:
         match = _ISO_DATE_YEAR_RE.match(stripped) or _US_DATE_YEAR_RE.match(stripped)
         if match:
             year = int(match.group(1))
-            if year < _MIN_EXCLUSION_TERM_YEAR or year > _MAX_EXCLUSION_TERM_YEAR:
+            max_year = _MAX_EXCLUSION_ACTIVE_YEAR if column == "active_date_raw" else _MAX_EXCLUSION_TERM_YEAR
+            if year < _MIN_EXCLUSION_TERM_YEAR or year > max_year:
                 return None
     return stripped
 
