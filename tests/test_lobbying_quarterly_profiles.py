@@ -2,6 +2,7 @@
 
 from datetime import datetime, UTC
 import json
+from typing import Any
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -417,7 +418,8 @@ def test_multi_year_quarterly_profiles_and_year_selector_parsing(tmp_path):
     assert pipeline._parse_filing_years("2025-2026") == (2025, 2026)
     assert pipeline._parse_filing_years("2025-2025") == (2025,)
     assert pipeline._parse_filing_years("all") == "all"
-    for bad in ("2026-2025", "2007", "not-a-year", "", [], [2025, "2026"], [True, 2025]):
+    bad_specs: tuple[Any, ...] = ("2026-2025", "2007", "not-a-year", "", [], [2025, "2026"], [True, 2025])
+    for bad in bad_specs:
         with pytest.raises(ValueError):
             pipeline._parse_filing_years(bad)
 
