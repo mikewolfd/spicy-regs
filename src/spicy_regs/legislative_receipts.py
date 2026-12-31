@@ -293,7 +293,7 @@ def restore_prior(bundle: Path, destination: Path, *, bulk: bool = True) -> dict
                 target = destination / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
                 schema = pa.ipc.read_schema(pa.BufferReader(state["schema"]))
-                write_rows(itertools.islice(expected, state["rows"]), target, schema)
+                write_rows(itertools.islice(expected, state["rows"]), target, schema, store_schema=False)
                 if pq.read_metadata(target).num_rows != state["rows"]:
                     raise ValueError("Missing raw inputs for retained source file")
                 outputs[dataset] = destination / dataset if state["partitioned"] else target

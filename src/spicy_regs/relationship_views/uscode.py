@@ -80,7 +80,9 @@ def _query(p):
         UNION ALL
         SELECT upper(regexp_extract(c.cand.target_key, '^([^-]+)-', 1)),
                {usc_section_key_sql("regexp_extract(c.cand.target_key, '^[^-]+-(.+)$', 1)")},
-               CASE WHEN n.interpretation_status IN ('native_section_href', 'native_bill_usc_cite')
+               CASE WHEN regexp_matches(lower(coalesce(to_json(c.cand)->>'sub_locator', '')), '^(?:nt|note)(?:/|$)')
+                    THEN 'note'
+                    WHEN n.interpretation_status IN ('native_section_href', 'native_bill_usc_cite')
                     THEN 'section'
                     ELSE 'unstated' END,
                'native_legal_references', false
@@ -310,7 +312,8 @@ USCODE_VIEWS = (
                                'every dash spelling an ASCII hyphen.',
             'usc_place': 'Code place preserved from the naming source: section, note, preceding, note_preceding '
                          '(verbatim from law_code_sections and table3_records, with NULL/blank coalesced to unstated), '
-                         'section for exact native XML section targets (native_section_href, native_bill_usc_cite) in '
+                         'note for native XML section hrefs carrying a note sub_locator (nt/note), section for other '
+                         'exact native XML section targets (native_section_href, native_bill_usc_cite) in '
                          'native_legal_references, and unstated for text-parsed citations in document_citations and '
                          'partial_text_findings in native_legal_references.',
             'document_citation_count': 'Settled usc_section citations in document_citations naming this key '

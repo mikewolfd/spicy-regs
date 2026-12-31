@@ -122,11 +122,20 @@ def test_dockerfile_and_lock_pins_match_vendored_citations_wheel():
 
 
 def test_image_pins_the_resolver_only_and_uses_the_owners_locked_person_reader():
+    import hashlib
+    import tomllib
+
     module = _lock_pins()
-    package, = [p for p in module._packages(ROOT / "uv.lock") if p["name"] == "spicy-docs-persons"]
-    wheel, = package["wheels"]
+    req = module.local_wheel_requirement(ROOT / "uv.lock", "spicy-docs-persons").strip()
+    wheel_rel, hash_flag = req.split(" --hash=sha256:")
+    wheel = ROOT / wheel_rel
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    assert wheel_rel == project["tool"]["uv"]["sources"]["spicy-docs-persons"]["path"]
+    assert wheel.is_file()
+    assert hashlib.sha256(wheel.read_bytes()).hexdigest() == hash_flag
     dockerfile = " ".join(DOCKERFILE.read_text().replace("\\\n", " ").split())
-    assert f"ADD --checksum={wheel['hash']} {wheel['url']} /app/vendor/" in dockerfile
+    assert f"COPY {wheel_rel} /app/vendor/" in dockerfile
+    assert "lock_pins.py local-wheel /app/lock/uv.lock spicy-docs-persons" in dockerfile
     assert re.search(r"ARG ENTITY_SOURCE=https://raw\.githubusercontent\.com/mikewolfd/spicyentities/[0-9a-f]{40} ", dockerfile)
     files = re.findall(r"ADD --checksum=sha256:[0-9a-f]{64} \$\{ENTITY_SOURCE\}/(\S+) ", dockerfile)
     assert sorted(files) == ["LICENSE", "NOTICE", "src/spicyentities/__init__.py", "src/spicyentities/names.py",

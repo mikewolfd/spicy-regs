@@ -445,7 +445,7 @@ def test_sealed_native_legal_references_generation_integrates_with_verdicts(tmp_
     law_xml = (
         b'<pLaw xmlns="http://schemas.gpo.gov/xml/uslm">'
         b'<ref href="/us/usc/t5/s553"/><ref href="/us/pl/119/1"/>'
-        b'<ref href="/us/usc/t5/s553/nt"/>'  # note href stays unsupported_href, never collides with section
+        b'<ref href="/us/usc/t5/s553/nt"/>'  # note href carries sub_locator='nt', never collides with section
         b'<ref href="/us/usc/t10/s2304"/>'  # printed at release point, repealed in OLRC oracle
         b'<ref href="/us/usc/t41/s5"/>'  # annual-only (1994-2009), missing at release point
         b'</pLaw>'
@@ -541,7 +541,7 @@ def test_sealed_native_legal_references_generation_integrates_with_verdicts(tmp_
         assert rows == {
             ("5", "553", "section"): (0, 0, 0, 2, 1, "printed_at_release_point", None, "current", False),
             ("5", "553", "unstated"): (0, 0, 0, 1, 1, "printed_at_release_point", None, "current", False),
-            ("5", "553", "note"): (0, 1, 0, 0, 0, "not_checked_non_section_place", "non_section_place", None, None),
+            ("5", "553", "note"): (0, 1, 0, 1, 0, "not_checked_non_section_place", "non_section_place", None, None),
             ("10", "2304", "section"): (0, 0, 0, 1, 1, "printed_at_release_point", None, "repealed", False),
             ("41", "5", "section"): (0, 0, 0, 1, 0, "not_printed_at_release_point", "annual_only", None, True),
         }

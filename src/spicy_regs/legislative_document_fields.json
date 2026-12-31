@@ -4177,7 +4177,7 @@
       {
         "name": "interpretation_status",
         "source_type": "VARCHAR",
-        "meaning": "How the reading under rule_version read this observation: `native_section_href`, `native_statute_href`, `native_public_law_href` or `unsupported_href` for an href, `partial_text_findings` or `no_qualified_text_findings` for text; it does not claim exhaustive extraction.",
+        "meaning": "How the reading under rule_version read this observation: `native_section_href`, `native_statute_href`, `native_public_law_href`, `native_cfr_href`, `native_cfr_part_href`, `native_bill_href` or `unsupported_href` for an href, `native_bill_usc_cite` or `native_bill_public_law_cite` for a qualified bill DTD cite, `partial_text_findings` or `no_qualified_text_findings` for text; it does not claim exhaustive extraction.",
         "decision": "keep",
         "target": "interpretation_status",
         "target_type": "string",
@@ -4186,7 +4186,7 @@
       {
         "name": "target_candidates_json",
         "source_type": "VARCHAR",
-        "meaning": "The typed targets the reading found, as a JSON array in reading order, each with the outcome of the host's lookup in the target tables it selected; several targets in one note stay one row, and an unsupported href has none.",
+        "meaning": "The typed targets the reading found, as a JSON array in reading order, each with the outcome of the host's lookup in the target tables it selected (and an optional `sub_locator` string preserving any trailing provision path on a parent USLM target); several targets in one note stay one row, and an unsupported href has none.",
         "decision": "native-list",
         "target": "target_candidates",
         "target_type": "list<native-legal-target/4>",
@@ -5373,7 +5373,7 @@
       {
         "name": "stated_key",
         "source_type": "VARCHAR",
-        "meaning": "The act number as Table III states it: `119-4` in the bulk file, `119\u20134` (en dash) on a page.",
+        "meaning": "The act number normalized with ASCII hyphen (`119-4` from both bulk XML and `119\u20134` HTML pages); chapter keys stay verbatim.",
         "decision": "keep",
         "target": "stated_key",
         "target_type": "string",
@@ -5391,7 +5391,7 @@
       {
         "name": "congress",
         "source_type": "VARCHAR",
-        "meaning": "The Congress Table III states for the act: `119` in the bulk file, `119th Cong.` on a page.",
+        "meaning": "The Congress number for the act, normalized from captions such as `119th Cong.` or `2d Cong.` to `119` or `2`.",
         "decision": "keep",
         "target": "congress",
         "target_type": "string",
@@ -5400,7 +5400,7 @@
       {
         "name": "act_date",
         "source_type": "VARCHAR",
-        "meaning": "The act's date as Table III states it: `2025-03-15` in the bulk file, `Mar. 15, 2025` on a page.",
+        "meaning": "The act's date normalized to ISO `YYYY-MM-DD` when valid; invalid or unrecognized strings remain verbatim.",
         "decision": "keep",
         "target": "act_date",
         "target_type": "string",
@@ -5409,7 +5409,7 @@
       {
         "name": "statutes_at_large_volume",
         "source_type": "VARCHAR",
-        "meaning": "The volume Table III states for the act, or in the bulk file for the fragment holding this record: `139` there, `139 Stat.` on a page.",
+        "meaning": "The Statutes at Large volume for the act or bulk fragment, normalized from captions such as `139 Stat.` or `76A Stat.` to `139` or `76A`.",
         "decision": "keep",
         "target": "statutes_at_large_volume",
         "target_type": "string",

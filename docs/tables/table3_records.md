@@ -25,11 +25,11 @@ Table III only grows: across the eight consecutive releases from 116-150 (2020-0
 | Column | Type | Description |
 | --- | --- | --- |
 | `act_key` | `VARCHAR` | The act key: a public law number, or a pre-1957 session-law chapter. |
-| `stated_key` | `VARCHAR` | The act number as Table III states it: `119-4` in the bulk file, `119–4` (en dash) on a page. |
+| `stated_key` | `VARCHAR` | The act number normalized with ASCII hyphen (`119-4` from both bulk XML and `119–4` HTML pages); chapter keys stay verbatim. |
 | `seq` | `BIGINT` | Zero-based position of this record in its act, in the source's own order. |
-| `congress` | `VARCHAR` | The Congress Table III states for the act: `119` in the bulk file, `119th Cong.` on a page. |
-| `act_date` | `VARCHAR` | The act's date as Table III states it: `2025-03-15` in the bulk file, `Mar. 15, 2025` on a page. |
-| `statutes_at_large_volume` | `VARCHAR` | The volume Table III states for the act, or in the bulk file for the fragment holding this record: `139` there, `139 Stat.` on a page. |
+| `congress` | `VARCHAR` | The Congress number for the act, normalized from captions such as `119th Cong.` or `2d Cong.` to `119` or `2`. |
+| `act_date` | `VARCHAR` | The act's date normalized to ISO `YYYY-MM-DD` when valid; invalid or unrecognized strings remain verbatim. |
+| `statutes_at_large_volume` | `VARCHAR` | The Statutes at Large volume for the act or bulk fragment, normalized from captions such as `139 Stat.` or `76A Stat.` to `139` or `76A`. |
 | `release_point` | `VARCHAR` | The release point Table III states it is current through: the bulk member's name, or a page's banner. |
 | `act_section` | `VARCHAR` | The native act section; NULL when a meaningful source row leaves its label blank. |
 | `record_volume` | `VARCHAR` | The volume of this record's Statutes at Large page: its statviewer link's on a page, its fragment's in the bulk file; NULL where neither is stated. |

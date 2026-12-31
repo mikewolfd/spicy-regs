@@ -82,7 +82,7 @@ DUCKDB_TYPES: dict[str, str] = {
         "resolution_rule VARCHAR, source_record_key VARCHAR, source_status VARCHAR, target_resolved BOOLEAN, "
         'target_snapshot STRUCT(status VARCHAR, sha256 VARCHAR, "family" VARCHAR, artifact_digest VARCHAR, '
         "generation_id VARCHAR, receipt_sha256 VARCHAR), target_status VARCHAR, target_table_selected VARCHAR, "
-        "text_sha256 VARCHAR, match_basis VARCHAR, error_type VARCHAR)[]"
+        "text_sha256 VARCHAR, match_basis VARCHAR, error_type VARCHAR, sub_locator VARCHAR)[]"
     ),
 }
 
@@ -146,7 +146,7 @@ def _arrow_types() -> dict[str, pa.DataType]:
             "target_kind", "target_key", "target_grain", "candidate_keys", "derivation_rule", "derivation_version",
             "document_key", "document_kind", "expected_cardinality", "match_count", "occurrence_key", "reason",
             "resolution_rule", "source_record_key", "source_status", "target_resolved", "target_snapshot",
-            "target_status", "target_table_selected", "text_sha256", "match_basis", "error_type",
+            "target_status", "target_table_selected", "text_sha256", "match_basis", "error_type", "sub_locator",
         )
     ]
     struct_list(NATIVE_CANDIDATE_TYPE, native_candidate_fields)

@@ -1688,7 +1688,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The act number as Table III states it: `119-4` in the bulk file, `119–4` (en dash) on a page."
+          "description": "The act number normalized with ASCII hyphen (`119-4` from both bulk XML and `119–4` HTML pages); chapter keys stay verbatim."
         },
         {
           "name": "seq",
@@ -1719,7 +1719,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The Congress Table III states for the act: `119` in the bulk file, `119th Cong.` on a page."
+          "description": "The Congress number for the act, normalized from captions such as `119th Cong.` or `2d Cong.` to `119` or `2`."
         },
         {
           "name": "act_date",
@@ -1732,7 +1732,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The act's date as Table III states it: `2025-03-15` in the bulk file, `Mar. 15, 2025` on a page."
+          "description": "The act's date normalized to ISO `YYYY-MM-DD` when valid; invalid or unrecognized strings remain verbatim."
         },
         {
           "name": "statutes_at_large_volume",
@@ -1745,7 +1745,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The volume Table III states for the act, or in the bulk file for the fragment holding this record: `139` there, `139 Stat.` on a page."
+          "description": "The Statutes at Large volume for the act or bulk fragment, normalized from captions such as `139 Stat.` or `76A Stat.` to `139` or `76A`."
         },
         {
           "name": "release_point",
@@ -2013,7 +2013,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "ad8170c64d19f97819ab16317a51a6a7020f288848ba4479cfe118a65a30d631"
+      "value": "0210185b60f49a54ae04f6e6f9151f623a5a108169cdc32c56041d0219763e53"
     },
     {
       "vendor": "spicy-regs",
