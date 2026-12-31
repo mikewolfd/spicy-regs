@@ -21,6 +21,7 @@ from spicy_regs.pipelines import grants_opportunities as pipeline
 from spicy_regs.sources import publication
 from spicy_regs.transforms import build_grants_opportunities as module
 from tests.generation_fakes import Store
+from tests.private_evidence import private_receipt
 from tests.published_paths import local_paths
 
 
@@ -318,7 +319,9 @@ def test_acquire_retains_the_export_in_raw_and_builds_from_its_capture(tmp_path,
     assert json.loads(first["source_locator_json"])["request_url"] == official
     (retained,) = [event for line in (evidence / "journal.jsonl").read_text().splitlines()
                    if (event := json.loads(line))["event"] == "retained-file"]
-    assert (retained["original_location"], retained["sha256"]) == (official, digest)
+    assert (retained["resolved_url"], retained["sha256"]) == (official, digest)
+    private = private_receipt(retained)
+    assert (private["original_location"], private["sha256"]) == (official, digest)
     assert local_paths(output / "generation", evidence, also=(str(tmp_path),)) == []
     index = publication.publish_generation(
         output / "generation", client=Store(), bucket="fixture",

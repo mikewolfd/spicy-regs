@@ -321,6 +321,10 @@ def _recover_captures(output_dir: Path, *, max_bytes: int, max_rows: int) -> dic
                 event = json.loads(line)
                 if (event.get("event") == "capture" and event.get("stage") == "crs-file"
                         and event.get("response_complete") is True and event.get("status_code") == 200):
+                    # Earlier digest-only journals omitted the update instant. Never
+                    # attach their bodies to a revision on URL alone.
+                    if not event.get("metadata_update_date"):
+                        continue
                     key = (event["requested_url"], event["metadata_update_date"])
                     if key in matches and matches[key]["sha256"] != event["sha256"]:
                         raise ValueError("CRS interrupted capture recovery has conflicting bodies")

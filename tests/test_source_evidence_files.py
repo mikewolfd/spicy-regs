@@ -197,6 +197,16 @@ def test_retained_bytes_refuse_credentials_before_store_or_receipt(tmp_path, pol
     assert list((evidence.local_store.root / "sha256").iterdir()) == []
 
 
+@pytest.mark.parametrize(("policy", "raw_source"), [("full", False), ("metadata_only", False), ("hash_only", True)])
+def test_private_control_cannot_become_a_public_body_or_a_publisher_original(tmp_path, policy, raw_source):
+    evidence = CaptureEvidence(tmp_path, "test", policy="full" if policy == "full" else "hash_only")
+    source = evidence.for_source("retained", policy, parser_version="fixture-v1", policy_decision_id="rights-v1")
+    with pytest.raises(SourceEvidenceError, match="Private controls"):
+        source.retain_bytes(b"{}", stage="selection", raw_source=raw_source, private_control=True)
+    assert not any(row["event"] == "retained-file" for row in events(evidence))
+    assert not any(key.startswith("blobs/") for key in EvidenceMemberSource(evidence.artifact_dir).keys())
+
+
 def test_failed_retained_byte_write_cannot_seal_complete(tmp_path, monkeypatch):
     evidence = CaptureEvidence(tmp_path, "test", policy="full")
 

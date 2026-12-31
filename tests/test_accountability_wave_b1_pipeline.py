@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pyarrow.parquet as pq
 import pytest
+from spicy_docs.storage.raw_archive import CentralRawArchiveStore, iter_acquisition_receipts
 
 from spicy_regs import ddk_bridge, local_publication, odcs_contracts, publisher_terms
 from spicy_regs.generations import verify_generation
@@ -15,6 +16,7 @@ from spicy_regs.pipelines import accountability_wave_b1 as pipeline
 from spicy_regs.schemas.accountability_wave_b1 import FAMILY, SCHEMAS
 from spicy_regs.source_evidence import INPUT_ROLE
 from spicy_regs.sources import publication, r2, wave_b1
+from tests.private_evidence import private_receipt
 from tests.test_accountability_wave_b1 import PERSON, Bucket, _zip
 
 pytestmark = pytest.mark.usefixtures("ample_disk_space")
@@ -64,9 +66,15 @@ def test_pipeline_cli_builds_verifiable_complete_family_generation(tmp_path: Pat
     assert parity["contract_id"] == f"urn:spicy-regs:odcs:family:{FAMILY}"
     assert set(parity["tables"]) == set(SCHEMAS)
 
-    # Evidence keeps manifest metadata only: zero raw FJC bytes and zero synthetic PII anywhere on output paths.
-    blobs = list((evidence_dir / "blobs").rglob("*")) if (evidence_dir / "blobs").exists() else []
-    assert len([p for p in blobs if p.is_file()]) == 1
+    # Only the verified manifest enters private custody. No archive part or manifest is public.
+    assert not any(p.is_file() for p in (evidence_dir / "blobs").rglob("*"))
+    events = [json.loads(line) for line in (evidence_dir / "journal.jsonl").read_text().splitlines()]
+    [manifest] = [event for event in events if event.get("stage") == "wave-b1-manifest"]
+    private_receipt(manifest, role="control")
+    store = CentralRawArchiveStore(create=False)
+    assert sum(len(doc["files"]) for _, doc in iter_acquisition_receipts(store.root)) == 1
+    with store.open(manifest["sha256"]) as stream:
+        assert stream.read() == bucket.objects[wave_b1.MANIFEST_KEY]
     for artifact_file in (*gen_dir.rglob("*"), *evidence_dir.rglob("*")):
         if artifact_file.is_file():
             assert PERSON.encode() not in artifact_file.read_bytes(), artifact_file.name

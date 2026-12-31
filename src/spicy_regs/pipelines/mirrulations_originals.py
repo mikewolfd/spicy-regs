@@ -160,7 +160,7 @@ class MirrulationsOriginals:
                 root = self.output_dir / "mirrulations-originals" / uuid4().hex if self.scratch else None
                 self._current = CaptureEvidence(self.output_dir, FAMILY, archive_root=root, policy="hash_only")
             receipt = self._current.retain_bytes(
-                content, raw_source=True, stage="mirrulations-object",
+                content, raw_source=True, private_control=False, stage="mirrulations-object",
                 source_url=f"s3://{self.bucket}/{key}", source_record_key=key, **source,
             )
             digest = receipt["sha256"]

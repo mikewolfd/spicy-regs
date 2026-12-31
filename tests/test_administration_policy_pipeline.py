@@ -8,12 +8,14 @@ import shutil
 import httpx
 import pyarrow.parquet as pq
 import pytest
+from spicy_docs.storage.raw_archive import CentralRawArchiveStore
 
 from spicy_regs import generation_retention
 from spicy_regs.pipelines import administration_policy as pipeline
 from spicy_regs.source_evidence import INPUT_ROLE
 from spicy_regs.sources import publication
 from tests.generation_fakes import Store
+from tests.private_evidence import private_receipt
 from tests.published_paths import local_paths
 
 OCTOBER, NOVEMBER = "a" * 40, "b" * 40
@@ -89,17 +91,20 @@ def test_refresh_keeps_unchanged_observations_and_binds_the_generation_to_its_so
     assert {table: output["rows"] for table, output in built["outputs"].items()} == {
         "administration_policy_statements": 3, "administration_policy_bill_links": 4}
 
-    # The generation pins its evidence, and the evidence names and holds each selected file under its URL.
+    # The generation pins both observations. Only the private archive holds the YAML.
     (pinned,) = [item for item in artifact.root["inputs"] if item["role"] == INPUT_ROLE]
     assert pinned["artifactDigest"] == json.loads((evidence / "artifact.json").read_bytes())["artifactDigest"]
     events = [json.loads(line) for line in (evidence / "journal.jsonl").read_text().splitlines()]
     assert [(event["administration"], event["url"], event["sha256"])
             for event in events if event["event"] == "administration-policy-source"] == [
         ("46-Biden", biden["url"], biden["sha256"]), ("47-Trump", trump["url"], trump["sha256"])]
-    assert [(event["original_location"], event["sha256"], event["body_retained"])
-            for event in events if event["event"] == "retained-file"] == [
-        (biden["url"], biden["sha256"], True), (trump["url"], trump["sha256"], True)]
-    assert (evidence / "blobs" / "sha256" / trump["sha256"].removeprefix("sha256:")).read_bytes() == TRUMP_LATER
+    originals = CentralRawArchiveStore(create=False)
+    retained = [event for event in events if event["event"] == "retained-file"]
+    for event, source, expected in zip(retained, (biden, trump), (BIDEN, TRUMP_LATER), strict=True):
+        assert (event["resolved_url"], event["sha256"]) == (source["url"], source["sha256"])
+        assert private_receipt(event)["original_location"] == source["url"]
+        with originals.open(event["sha256"]) as stream:
+            assert stream.read() == expected
     assert local_paths(tmp_path / "november" / "generation", evidence, also=(str(tmp_path),)) == []
     index = publication.publish_generation(
         tmp_path / "november" / "generation", client=store, bucket="fixture", prior_index=live,

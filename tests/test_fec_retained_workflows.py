@@ -18,10 +18,13 @@ from zipfile import ZipFile, is_zipfile
 import pyarrow.parquet as pq
 import pytest
 import yaml
+from spicy_docs.storage.raw_archive import CentralRawArchiveStore
 
 from scripts.prepare_fec_retained_inputs import prepare_inputs
 from spicy_regs.pipelines.rollups.fec_observations import FecObservationsRollup
 from spicy_regs.transforms.build_fec_observations import build_fec_observations
+
+from tests.private_evidence import private_receipt
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = Path(__file__).parent / "fixtures/fec-retained-inputs"
@@ -107,11 +110,15 @@ def test_real_release_and_capture_transfer_build_complete_generation(tmp_path, m
     artifact = json.loads((generation / "artifact.json").read_text())
     assert [entry["role"] for entry in artifact["inputs"]] == ["source-evidence"]
     evidence_root = next((tmp_path / "output/source-evidence").glob("*/artifact"))
-    # The fixture's implementation id is a git+file: URL on its author's machine: published cut, bound by digest.
+    # Keep the path-stripped selection private and bind it to the exact input manifest.
     (selection,) = [json.loads(line) for line in (evidence_root / "journal.jsonl").read_text().splitlines()
                     if '"retained-fec-selection"' in line]
     assert selection["local_sha256"] == "sha256:" + _digest(manifest)
-    cut = json.loads((evidence_root / selection["blob_member"]).read_bytes())
+    private_receipt(selection, role="control")
+    assert not any(p.is_file() for p in (evidence_root / "blobs").rglob("*"))
+    store = CentralRawArchiveStore(create=False)
+    with store.open(selection["sha256"]) as stream:
+        cut = json.load(stream)
     assert cut["collections"][0]["verifier_implementation_id"] == (
         "git+file://<local>/spicy-docs-fec-interfaces@59f8e4b7360428e49635cb0f4e56d0d802fa651f")
     exact = json.loads(manifest.read_bytes())["collections"][0]

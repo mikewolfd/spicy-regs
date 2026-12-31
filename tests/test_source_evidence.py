@@ -90,6 +90,48 @@ def test_gao_rss_contact_body_is_hash_only_while_source_values_survive(tmp_path)
     assert verify_evidence(evidence.artifact_dir, expected_pin=artifact.pin).pin == artifact.pin
 
 
+@pytest.fixture
+def crs_revision():
+    return dict(native_id="RL12345", source_version="2", metadata_update_date="2026-10-01T00:00:00Z")
+
+
+@pytest.mark.parametrize(("family", "capture_stage", "input_stage"), [
+    ("other", "crs-file", "crs-file-metadata-input"),
+    ("crs-report-files", "other", "other"),
+])
+def test_crs_fields_stay_private_outside_file_stages(tmp_path, family, capture_stage, input_stage, crs_revision):
+    evidence = CaptureEvidence(tmp_path, family)
+    evidence.capture(capture(), stage=capture_stage, **crs_revision)
+    evidence.retain_bytes(b"input", stage=input_stage, **crs_revision)
+    evidence.seal(outcome="build-complete")
+    assert all(crs_revision.keys().isdisjoint(event) for event in journal(evidence))
+
+
+@pytest.mark.parametrize(("field", "invalid"), [
+    ("native_id", "unreviewed text"), ("source_version", "2 private"), ("metadata_update_date", "2026-02-30T00:00:00Z"),
+])
+def test_crs_revision_is_validated_at_capture_and_admission(tmp_path, field, invalid, crs_revision):
+    evidence = CaptureEvidence(tmp_path, "crs-report-files")
+    with pytest.raises(SourceEvidenceError, match="Invalid CRS"):
+        evidence.capture(capture(), stage="crs-file", **{**crs_revision, field: invalid})
+    evidence.capture(capture(), stage="crs-file", **crs_revision, excerpt="private detail")
+    events = journal(evidence)
+    [record] = [e for e in events if e["event"] == "capture"]
+    assert "excerpt" not in record and "blob_member" not in record
+    record[field] = invalid
+    (evidence.artifact_dir / "journal.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+    with pytest.raises(SourceEvidenceError, match="Invalid CRS"):
+        evidence.seal(outcome="build-complete")
+
+
+@pytest.mark.parametrize("status", ["403 private detail", 99, 600, True])
+def test_refusal_status_must_be_an_http_integer(tmp_path, status):
+    evidence = CaptureEvidence(tmp_path, "test")
+    evidence.event("refusal", stage="run", status_code=status)
+    with pytest.raises(SourceEvidenceError, match="Invalid refusal HTTP status"):
+        evidence.seal(outcome="failed")
+
+
 def test_exact_capture_metadata_and_request_bytes_are_admitted(tmp_path):
     from spicy_docs.storage.raw_archive import iter_acquisition_receipts
 

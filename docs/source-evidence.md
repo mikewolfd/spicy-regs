@@ -127,6 +127,14 @@ rollups that capture private originals require transfer receipts. Rollups built
 solely from existing tables need no acquisition receipts. Successful unchanged
 runs skip the transfer.
 
+Digest-only receipts omit free-form input metadata and refusal messages.
+An HTTP refusal can include its numeric status. For Congressional Research
+Service files, only the file capture and metadata input can also carry a
+validated report ID, edition and update time. Recovery skips older captures
+without an update time because the URL alone cannot identify a revision.
+FEC selections and Wave B-1 manifests stay in the private archive as controls.
+Their public receipts identify the bytes by digest and size.
+
 Sanitizing a Parquet row does not clear the original response, file or request
 for public release. Before any evidence upload, the publisher checks the pinned
 journal and every blob in the batch. Only reviewed family, publisher and stage
@@ -355,10 +363,11 @@ replace an owner-set receipt field, and such a field is dropped. Full-policy
 refusal records validate any claimed body identity. An unavailable response
 remains a current observation with metadata and no invented body claim.
 
-Journals, retained build inputs and input proofs are public, so none may name
-the build machine's folders (ss-81bv). A local file is journaled by its name,
-the default `original_location`; pass the URL its bytes came from when there is
-one. The journal refuses any other string naming a home, temporary, system or
+Public journals, build inputs and input proofs must omit the build machine's
+folders (ss-81bv). Full receipts default to the file name for `original_location`.
+Pass the publisher URL when available. Digest-only receipts for originals
+can record that URL as `resolved_url` while file names stay private.
+The journal refuses any other string naming a home, temporary, system or
 volume folder or a runner workspace, alone or in a `file:` URL, and says
 which family, event, stage and field; a diagnostic (`message`, `error`,
 `reason`) keeps only the file name. A retained derived JSON input that names one

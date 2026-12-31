@@ -177,13 +177,20 @@ def test_modified_original_refuses_and_prior_outputs_are_preserved(tmp_path):
     assert held.read_bytes() == b"foreign"
 
 
-def test_explicit_empty_and_credential_refusal_remain_distinct(tmp_path):
+@pytest.mark.parametrize("status", [401, 403])
+def test_explicit_empty_and_credential_refusal_remain_distinct(tmp_path, status):
     header = RAW[:RAW.index(b"\n") + 1]
     source, _ = reader(tmp_path / "empty", header)
     paths = build_fjc([source], tmp_path / "tables")
     assert pq.read_table(paths[0]).num_rows == 0
     assert pq.read_table(paths[4]).to_pylist()[0]["judge_count"] == 0
     with pytest.raises(HttpRefusal):
-        pipeline.acquire(tmp_path / "refused", transport=httpx.MockTransport(lambda request: httpx.Response(403)))
-    journals = list((tmp_path / "refused/source-evidence").glob("*/artifact/journal.jsonl"))
-    assert journals and any('403' in p.read_text() for p in journals)
+        pipeline.acquire(tmp_path / "refused", transport=httpx.MockTransport(
+            lambda request: httpx.Response(status, content=b"private refusal detail")
+        ))
+    [journal] = (tmp_path / "refused/source-evidence").glob("*/artifact/journal.jsonl")
+    events = [json.loads(line) for line in journal.read_text().splitlines()]
+    [refusal] = [e for e in events if e["event"] == "refusal" and e["stage"] == "run"]
+    assert refusal["status_code"] == status and refusal["credential_refused"] is True
+    assert refusal["message"] is None and refusal["response"] is None
+    assert "private refusal detail" not in journal.read_text()

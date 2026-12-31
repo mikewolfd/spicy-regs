@@ -61,7 +61,8 @@ def build(readers, output_dir: Path, *, archives, read_index: Path | None = None
                 if original.stat().st_size != capture["byte_size"]:
                     raise ValueError("OFAC original differs from the selected size")
                 # The request URL, not the local path: this journal is published.
-                saved = evidence.retain_file(original, stage=STAGE, original_location=capture["request_url"])
+                saved = evidence.retain_file(original, stage=STAGE, raw_source=True,
+                                             original_location=capture["request_url"])
                 if saved.get("sha256") != ref:
                     raise ValueError("OFAC original differs from the admitted digest")
                 retained.add(ref)
