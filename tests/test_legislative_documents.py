@@ -262,7 +262,9 @@ def test_court_keys_refuse_incomplete_or_unqualified_identity(key):
         court_opinion_document_key(key)
 
 
-def test_printing_dates_only_correct_the_verified_typo_and_sentinels():
+def test_printing_dates_reject_impossible_years_and_preserve_plausible_drafts():
+    from spicy_regs.legislative_documents import printing_date
+
     def published(bill, value):
         raw = printing("bill_versions", version_date=value) | {"bill_id": bill}
         return required_subject("bill_versions", raw)["version_date"]
@@ -271,6 +273,13 @@ def test_printing_dates_only_correct_the_verified_typo_and_sentinels():
     assert published("119-s-1", "2066-06-07") == "2066-06-07"
     assert published("119-s-1", "2099-01-01") is None
     assert published("119-s-1", "2027-01-02") == "2027-01-02"
+    assert published("110-hr-6124", "2000-07-14T03:59:59Z") is None
+    assert printing_date("110-hr-6124", "2000-07-14", "2008-05-22") is None
+    assert printing_date("110-hr-1", "2007-01-02") is None
+    assert printing_date("110-hr-1", "2007-01-03") == "2007-01-03"
+    assert printing_date("110-hr-1", "2007-05-22", "2008-05-22") is None
+    assert printing_date("110-hr-1", "2008-05-22", "2008-05-22") == "2008-05-22"
+    assert printing_date("110-hr-1", "2008-05-19", "2008-05-22") == "2008-05-19"
 
 
 def test_report_sections_replace_noise_without_moving_character_offsets():

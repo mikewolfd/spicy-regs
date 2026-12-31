@@ -430,6 +430,8 @@ def test_a_split_table_keeps_every_partition_its_prior_generation_holds(tmp_path
 
 @pytest.mark.parametrize(("layout", "message"), [
     ({"fixture_bill_sections/congress=118/part-000000.parquet": "119"}, "differ from the partition"),
+    ({f"fixture_bill_sections/congress={pub.HIVE_DEFAULT_PARTITION}/part-000000.parquet":
+      pub.HIVE_DEFAULT_PARTITION}, "differ from the partition"),
     ({"fixture_bill_sections/congress=118/data.parquet": "118"}, "is not <col>=<value>"),
     ({"fixture_bill_sections/session=1/part-000000.parquet": "118"}, "is not <col>=<value>"),
     ({"fixture_bill_sections/part-000000.parquet": "118"}, "is not <col>=<value>"),
@@ -442,6 +444,18 @@ def test_a_split_output_whose_layout_or_rows_disagree_with_its_partitions_refuse
     with pytest.raises(ValueError, match=message):
         build_generation(tmp_path / "artifact", family="bills", files=_outputs(out), expected_keys=KEYS,
                          partitioned=SPLIT)
+
+
+def test_compaction_requires_real_nulls_for_the_hive_default_partition(tmp_path):
+    key = "fixture.parquet"
+    table = {"columns": [["kind", "VARCHAR"]], "rows": 1, "byteSize": 100}
+    prior = {**table, "partitionColumns": ["kind"],
+             "members": [{"partition": {"kind": pub.HIVE_DEFAULT_PARTITION}, "rows": 1}]}
+    pq.write_table(pa.table({"kind": pa.array([None], type=pa.string())}), tmp_path / key)
+    pub._verify_compacted_table_partitions(tmp_path, key, table, prior)
+    pq.write_table(pa.table({"kind": [pub.HIVE_DEFAULT_PARTITION]}), tmp_path / key)
+    with pytest.raises(pub.PublicationError, match="literal Hive null marker"):
+        pub._verify_compacted_table_partitions(tmp_path, key, table, prior)
 
 
 def test_members_of_one_split_table_must_share_their_columns(tmp_path):

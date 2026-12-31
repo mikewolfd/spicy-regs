@@ -2,7 +2,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from spicy_regs.bill_source_pointers import POINTER, write_pointers
+from spicy_regs.bill_source_pointers import POINTER, retain_pointers, write_pointers
 from spicy_regs.processing_checkpoints import (
     SOURCE_COLUMNS_KEY,
     column_schema,
@@ -13,6 +13,19 @@ from spicy_regs.processing_checkpoints import (
 
 _A = "sha256:" + "a" * 64
 _B = "sha256:" + "b" * 64
+
+
+def test_sections_match_across_changed_part_boundaries_within_each_congress(tmp_path):
+    prior = tmp_path / "prior/bill_sections/congress=118"
+    current = tmp_path / "current/bill_sections/congress=118"
+    for folder in (prior, current):
+        folder.mkdir(parents=True)
+    for index, digest in enumerate((_A, _B)):
+        _member(prior / f"part-{index:06d}.parquet", [(index, "same")], {}, pointers=[digest])
+    target = current / "part-000000.parquet"
+    _member(target, [(1, "same"), (0, "same")], {})
+    retain_pointers("bill_sections", current.parent, tuple(sorted(prior.glob("*.parquet"))))
+    assert pq.ParquetFile(target).read()["source_sha256"].to_pylist() == [_B, _A]
 
 
 def _member(path, rows, sources, *, pointers=None, legacy_embedded=False):

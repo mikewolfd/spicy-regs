@@ -24,7 +24,9 @@ import pyarrow.parquet as pq
 from loguru import logger
 
 from spicy_regs.parquet_layout import TableLayoutPolicy, write_query, write_table
+from spicy_regs.parquet_rows import cap_partition, stage_partition
 from spicy_regs.sources import r2
+from spicy_regs.sources.publication import TARGET_PARTITION_SHARD_MAX_BYTES
 
 ReplacementScope = tuple[str, Collection[str]] | tuple[tuple[str, ...], Collection[tuple[str, ...]]]
 
@@ -245,7 +247,7 @@ def published_members(
 
 @dataclass(frozen=True, slots=True)
 class Partitioning:
-    """A table stored one file per value of ``column``, which ``value`` derives from the identity column ``source``.
+    """A table grouped by ``column``, which ``value`` derives from the identity column ``source``.
 
     The value must be a function of the identity (multi-file design §4.2): a row then lives in one partition only, so
     carrying an untouched partition forward can never keep a stale copy of a row whose fresh copy lands in another.
@@ -267,14 +269,14 @@ def merge_partitioned_table(
     partitioning: Partitioning,
     prior: Sequence[Path] | None,
     replace_parents: ReplacementScope | None = None,
+    max_shard_bytes: int = TARGET_PARTITION_SHARD_MAX_BYTES,
 ) -> Path:
-    """Merge ``rows`` into the table stored one file per partition; return its directory, ``output_dir / name``.
+    """Merge ``rows`` into bounded parts per partition and return ``output_dir / name``.
 
     A partition is merged, by :func:`merge_table`, when it has fresh rows, a ``replace_parents`` scope, or a file
     whose columns are not ``columns``: the contract gained a column since it was written, and every member of a
-    split table must share one column list. It is written as ``<column>=<value>/part-000000.parquet`` in a directory
-    of its own, so no prior part file survives beside it to publish its rows twice. Every other prior partition is
-    carried byte for byte, which publication copies server-side (multi-file design §4.3). A scope that does not name
+    split table must share one column list. A fresh directory holds its numbered parts, so no stale files survive.
+    Untouched parts within the cap retain their bytes for server-side copy. A scope that does not name
     ``partitioning.source`` could reach any partition, so it rewrites them all.
 
     ``prior`` is what :func:`published_members` returned. The first split's prior is one ``<name>.parquet``: it is
@@ -289,6 +291,8 @@ def merge_partitioned_table(
     file; the first split adds one pass over the prior. An empty table has no partition, hence no member, which
     ``build_generation`` refuses.
     """
+    if type(max_shard_bytes) is not int or not 0 < max_shard_bytes <= TARGET_PARTITION_SHARD_MAX_BYTES:
+        raise ValueError("max_shard_bytes must be a positive integer at most 180 MiB")
     column, source = partitioning.column, partitioning.source
     if column not in columns or source not in identity:
         raise ValueError(f"{name}: the partition column must be a column, derived from an identity column")
@@ -314,6 +318,7 @@ def merge_partitioned_table(
             directory.mkdir()
             for path in held[value]:
                 _link(path, directory / path.name)
+            cap_partition(directory, max_shard_bytes=max_shard_bytes)
             continue
         if value not in held and value not in fresh:
             continue  # a scope over a partition that holds nothing
@@ -335,8 +340,7 @@ def merge_partitioned_table(
             replace_parents=replace_parents if everywhere else scopes.get(value),
             prior_constants={column: value},
         )
-        directory.mkdir()
-        os.replace(merged, directory / PARTITION_MEMBER)
+        stage_partition(merged, directory, max_shard_bytes=max_shard_bytes)
         rewritten += 1
     shutil.rmtree(work)
     shutil.rmtree(prior_members_path(output_dir, name), ignore_errors=True)

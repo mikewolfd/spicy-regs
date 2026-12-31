@@ -578,10 +578,14 @@ def add_missing_bills(prior: Path, out: Path, bill_ids: Sequence[str], source: A
 
 def missing_bills_rollup(bill_ids: Sequence[str]) -> type[RollupPipeline]:
     """A bounded partial writer: preserve bill-family siblings and retain every new detail response."""
-    class MissingBillsRollup(RollupPipeline):
+    from spicy_regs.pipelines.rollups.subject_receipts import LegislativeTableRollup
+
+    class MissingBillsRollup(LegislativeTableRollup):
         name: ClassVar[str] = "prior-repair-missing-bills"
         publication_family: ClassVar[str | None] = "bill-family"
         output: ClassVar[str] = "congress_bills.parquet"
+        congress_outputs = True
+        source_pointer_datasets = frozenset({"congress_bills"})
         retain_source_evidence: ClassVar[bool] = True
 
         def invocation_scope(self) -> dict[str, Any]:
@@ -590,20 +594,22 @@ def missing_bills_rollup(bill_ids: Sequence[str]) -> type[RollupPipeline]:
             return scope
 
         def build(self, output_dir: Path) -> Path:
-            from spicy_regs.sources import r2
+            return self.build_tables(output_dir, self._repair)
+
+        def _repair(self, work: Path, *, download_prior) -> Path:
             from spicy_regs.sources.congress_bills import _resolve_api_key
             from spicy_regs.transforms.build_bill_family import CongressListBackfill
 
             key = _resolve_api_key()
             if not key:
                 raise ValueError("Missing Congress.gov API key")
-            prior = output_dir / ".prior-congress_bills.parquet"
-            if not r2.download(self.output, prior):
+            prior = work / ".prior-congress_bills.parquet"
+            if not download_prior(self.output, prior):
                 raise FileNotFoundError("congress_bills.parquet is not published")
             if self.source_evidence is not None:
                 self.source_evidence.credential = key
                 self.source_evidence.event("selection", bill_ids=list(bill_ids))
-            out = output_dir / self.output
+            out = work / self.output
             with CongressListBackfill(key, evidence=self.source_evidence) as source:
                 counts = add_missing_bills(prior, out, bill_ids, source)
             if self.source_evidence is not None:

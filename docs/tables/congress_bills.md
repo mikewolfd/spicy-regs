@@ -8,7 +8,7 @@ Bills and resolutions introduced in Congress, with their titles, sponsors and la
 
 **One row.** One bill or resolution.
 
-**Technical notes.** One bill or resolution. Full BILLSTATUS records, older API details and retained archive-list rows provide different amounts of detail. An explicitly selected 82nd–107th Congress bill may have a completed API action list and publisher summaries. The `child_routes` inventory separates the detail's advertised links and counts from child observations and their page pins. A detail's `cosponsor_count` is a declaration. Its acquired cosponsor population requires a separate read. Main identifiers support navigation. Source method and processing evidence are inspected separately.
+**Technical notes.** One bill or resolution. Full BILLSTATUS records, older API details and retained archive-list rows provide different amounts of detail. An explicitly selected 82nd–107th Congress bill may have a completed API action list and publisher summaries. The `child_routes` inventory separates the detail's advertised links and counts from child observations and their page pins. A detail's `cosponsor_count` is a declaration. Its acquired cosponsor population requires a separate read. On rebuilt tables, `action_count` counts the rows in `bill_actions` after removing exact repeats. A bill with no action list can have a NULL count. Main identifiers support navigation. Source method and processing evidence are inspected separately.
 
 **Coverage.** True range on the archive index, mixed on enrichment. The index reaches the earliest Congresses, with latest actions from 1799-12-16. Scoped bill-family runs enrich the 108th Congress onward from GovInfo BILLSTATUS and the 82nd–107th from Congress.gov details. Older list-only rows can remain where enrichment has not run. Missing child records or CBO estimates do not prove source absence. *(measured 2026-09-29)*
 
@@ -40,7 +40,7 @@ Bills and resolutions introduced in Congress, with their titles, sponsors and la
 | `cosponsor_count` | `BIGINT` | Number of items in the publisher's separate cosponsors list, including withdrawn entries; NULL when that list was not examined. |
 | `latest_action_code` | `VARCHAR` | Action code of the actions[] entry the publisher's latestAction names; latestAction itself states no code, so the two are linked on date and text. |
 | `latest_action_time` | `VARCHAR` | The publisher's actionTime on the latestAction entry. |
-| `action_count` | `BIGINT` | How many action entries this document carries; the bill_actions row count for this bill. |
+| `action_count` | `BIGINT` | Number of bill_actions rows for this bill after duplicate removal on rebuilt tables. NULL when the action list is unknown. |
 | `committee_count` | `BIGINT` | How many committees and subcommittees this document names, at any nesting depth.  This is the bill_committees row count except where the publisher states a committee with no systemCode, which cannot be keyed and is refused. |
 | `version_count` | `BIGINT` | How many text versions this BILLSTATUS document offers.  Not the bill_versions row count: a PDF twin and an upload are rows the publisher's own list does not name. |
 | `public_law_number` | `VARCHAR` | Public law number from the publisher's laws entry, when the measure became a public law; NULL on a private law (law_type says which; its number is laws.law_number). |

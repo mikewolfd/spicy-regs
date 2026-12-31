@@ -661,12 +661,14 @@ def _duplicate_hearings(transcripts: Path, links: list[dict]) -> set[tuple[str, 
         covers.setdefault(key, set()).add(tuple(v for k, v in link.items() if k != "last_modified"))
     latest: dict[tuple, str] = {}
     discard = set()
-    # Check actual text as well as the stated digest. Do not group placeholders
-    # or a changed detail response under a shared package/body identifier.
+    populated = set()
+    stubs = set()
+    # Check actual text as well as the stated digest. A package can acquire
+    # a body before or after a failed extraction, regardless of revision order.
     with duckdb.connect(config={"threads": 1}) as db:
         result = db.execute(
             """SELECT * EXCLUDE (body_text, observed_at), sha256(body_text) AS actual
-               FROM read_parquet(?) WHERE text_sha256 IS NOT NULL AND body_text IS NOT NULL""",
+               FROM read_parquet(?)""",
             [str(transcripts)],
         )
         columns = [column[0] for column in result.description]
@@ -674,9 +676,16 @@ def _duplicate_hearings(transcripts: Path, links: list[dict]) -> set[tuple[str, 
             row = dict(zip(columns, values, strict=True))
             package = row["package_id"]
             stamp = row.pop("last_modified")
+            if row["actual"] is None:
+                stubs.add((package, stamp))
+                continue
+            populated.add(package)
+            if row["text_sha256"] is None:
+                continue
             if row.get("hearing_detail_json"):
                 detail = json.loads(row["hearing_detail_json"])
                 detail.pop("observed_at", None)
+                detail.pop("sha256", None)
                 row["hearing_detail_json"] = json.dumps(detail, sort_keys=True)
             identity = (tuple(row.values()), frozenset(covers.get((package, stamp), ())))
             previous = latest.get(identity)
@@ -684,7 +693,7 @@ def _duplicate_hearings(transcripts: Path, links: list[dict]) -> set[tuple[str, 
                 previous, stamp = sorted((previous, stamp), key=lambda value: (revision_instant(value), value))
                 discard.add((package, previous))
             latest[identity] = stamp
-    return discard
+    return discard | {key for key in stubs if key[0] in populated}
 
 
 def _clean_hearings(transcripts: Path, links: Path) -> None:
