@@ -69,6 +69,7 @@ from spicy_regs.parquet_layout import ParquetWriter, write_table
 from spicy_regs.court_bulk import EXCEPTION_SCHEMA, MAX_EXCEPTIONS
 from spicy_regs.court_subjects import SUBJECT_SCHEMAS
 from spicy_regs.court_text_search import court_opinion_search_text
+from spicy_regs.sources.publication import TARGET_PARTITION_SHARD_MAX_BYTES
 from spicy_regs.transforms.table_merge import Partitioning
 
 DATASET = "court_opinion_texts"
@@ -79,8 +80,8 @@ OPINION_BLOCK_WIDTH = 150_000
 SPILL_WIDTH = 50_000
 #: Uncompressed Markdown bytes per subject row group at most.
 ROW_GROUP_TEXT_BYTES = 8 << 20
-#: Target shard size ceiling (240 MiB, safely under the 280 MiB edge cap) when splitting oversized opinion blocks.
-TARGET_SHARD_BYTES = 240 * 1024 * 1024
+#: Target shard size ceiling (180 MiB, matching publication policy, safely under the 280 MiB edge cap).
+TARGET_SHARD_BYTES = TARGET_PARTITION_SHARD_MAX_BYTES
 #: Uncompressed CSV piece size passed to ``CourtListenerLocalDump`` (halves rolling piece disk vs 256 MiB default).
 PIECE_BYTES = 128 << 20
 #: Default zstd compression level for Phase 1 spill files (trades small CPU overhead for ~25% smaller peak spill).
@@ -386,7 +387,7 @@ def build_court_opinion_texts(
     spill_compression_level: int = DEFAULT_SPILL_COMPRESSION_LEVEL,
     phase2_workers: int = 1,
     compression_level: int = DEFAULT_COMPRESSION_LEVEL,
-    max_shard_bytes: int | None = None,
+    max_shard_bytes: int | None = TARGET_PARTITION_SHARD_MAX_BYTES,
 ) -> dict[str, Any]:
     """Write ``output_dir/court_opinion_texts/`` (receipts-free); return the run summary.
 
@@ -990,7 +991,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--spill-compression-level", type=int, default=DEFAULT_SPILL_COMPRESSION_LEVEL)
     parser.add_argument("--phase2-workers", type=int, default=1)
     parser.add_argument("--compression-level", type=int, default=DEFAULT_COMPRESSION_LEVEL)
-    parser.add_argument("--max-shard-bytes", type=int)
+    parser.add_argument("--max-shard-bytes", type=int, default=TARGET_PARTITION_SHARD_MAX_BYTES)
     parser.add_argument("--source-id", help="the publisher's file name, when the export is a raw archive object")
     args = parser.parse_args(argv)
     run = build_court_opinion_texts(

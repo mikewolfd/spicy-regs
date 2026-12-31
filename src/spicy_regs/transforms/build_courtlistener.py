@@ -101,7 +101,11 @@ def _shape(docket: dict) -> dict:
         "nature_of_suit": docket.get("suitNature"),
         "cause": docket.get("cause"),
         "jurisdiction_type": docket.get("jurisdictionType"),
-        "jury_demand": docket.get("juryDemand"),
+        "jury_demand": (
+            None
+            if docket.get("juryDemand") is None or not str(docket.get("juryDemand")).strip()
+            else str(docket.get("juryDemand"))
+        ),
         "assigned_to": docket.get("assignedTo"),
         "referred_to": docket.get("referredTo"),
         "parties_json": _array_input(docket.get("party")),

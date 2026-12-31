@@ -2689,7 +2689,7 @@ tables:
       nature_of_suit: "Nature-of-suit label as CourtListener spells it. Every row came from the 899 (Administrative Procedure Act) selection, but the label varies: with or without the number (appellate dockets write 2899 or 3899), abbreviated as APA or Admin Proc Act, blank or NULL, and on a few rows another code. Filtering on one exact string misses most rows; you do not need this column to find APA suits."
       cause: "Statutory cause of action as recorded in PACER (e.g. `05:551 Administrative Procedure Act`)."
       jurisdiction_type: "Basis of federal jurisdiction (e.g. `U.S. Government Defendant`)."
-      jury_demand: "Jury demand recorded on the docket (e.g. `None`)."
+      jury_demand: "Jury demand recorded on the docket (e.g. `None` when CourtListener records no jury demand). Blank or whitespace-only values are normalized to NULL."
       assigned_to: "Name of the judge assigned to the case."
       referred_to: "Name of the magistrate/referral judge, if any. Often null."
       parties_json: "JSON array of party names on the docket (plaintiffs and defendants, including the defendant agency). `[]` when the publisher names none; NULL when the docket came from the bulk edition and its names have not been read yet."
@@ -4092,14 +4092,14 @@ tables:
       `SCDB_Legacy_07` + 84,256 Modern `SCDB_2026_01`): zero duplicate
       `(case_id, justice)` keys and zero date/integer parse errors. Preserves
       25 Legacy historical sentinel rows (`justice = -99`, `justice_name =
-      '-99'`, `vote_id = 'NULL'`) whose `case_id`s are absent from
+      '-99'`, literal `vote_id = 'NULL'` normalized to NULL) whose `case_id`s are absent from
       `caseCentered_Citation` (29,270 of 29,295 distinct `case_id` values =
       99.91% resolve to `scdb_cases`).
     columns:
       case_id: "SCDB unique case identifier referencing `scdb_cases.case_id` (`VARCHAR`). Part of composite primary key."
       docket_id: "SCDB docket-level identifier (`VARCHAR`)."
       case_issues_id: "SCDB case-issue identifier (`VARCHAR`)."
-      vote_id: "SCDB vote identifier (`VARCHAR`, nullable; preserves `'NULL'` in Legacy `-99` sentinel rows)."
+      vote_id: "SCDB vote identifier (`VARCHAR`, nullable; literal `'NULL'` in Legacy `-99` sentinel rows is normalized to NULL)."
       term: "Supreme Court October Term year (`BIGINT`, 1791-2025)."
       date_decision: "Decision date parsed to native `DATE` (nullable)."
       date_decision_raw: "Raw publisher `dateDecision` string (`M/D/YYYY`; `VARCHAR`, nullable)."
@@ -16341,8 +16341,9 @@ tables:
         exact original ZIP digest is recorded in source_locator_json and fara_snapshots.capture_sha256.
       source_locator_json: Original URL, digest, capture time, ZIP member digest and
         original XML XPath or CSV line coordinates. Encoding corrections are explicit.
-      raw_fields_json: Literal native field names and values. Absent XML fields stay
-        absent; empty elements stay empty strings; unknown fields survive.
+      raw_fields_json: Literal native field names and values, except `Address_1` and `Address_2` are
+        redacted to null while city, state, ZIP and registrant metadata remain intact. Absent XML fields
+        stay absent; empty elements stay empty strings; unknown fields survive.
   fara_foreign_principals:
     label: "Foreign clients of registered agents"
     subject: lobbying
@@ -16390,8 +16391,9 @@ tables:
         exact original ZIP digest is recorded in source_locator_json and fara_snapshots.capture_sha256.
       source_locator_json: Original URL, digest, capture time, ZIP member digest and
         original XML XPath or CSV line coordinates. Encoding corrections are explicit.
-      raw_fields_json: Literal native field names and values. Absent XML fields stay
-        absent; empty elements stay empty strings; unknown fields survive.
+      raw_fields_json: Literal native field names and values, except `Address_1` and `Address_2` are
+        redacted to null while city, state, ZIP and registrant metadata remain intact. Absent XML fields
+        stay absent; empty elements stay empty strings; unknown fields survive.
   fara_filings:
     label: "Documents filed by registered foreign agents"
     subject: lobbying
@@ -16499,8 +16501,8 @@ tables:
         current activity.
       short_form_status: 'Date-derived short-form status: terminated, no_termination_reported,
         or unresolved. No termination reported is not independently verified active status.'
-      address_1: Literal first address line supplied by DOJ's ShortForms export.
-      address_2: Literal second address line supplied by DOJ's ShortForms export, null when absent.
+      address_1: Redacted to NULL to exclude residential street lines.
+      address_2: Redacted to NULL to exclude residential street lines.
       city: Literal city value supplied by DOJ's ShortForms export; empty XML elements remain
         empty strings distinct from null.
       state: Literal state code supplied by DOJ's ShortForms export, null when absent.
@@ -16514,8 +16516,9 @@ tables:
         exact original ZIP digest is recorded in source_locator_json and fara_snapshots.capture_sha256.
       source_locator_json: Original URL, digest, capture time, ZIP member digest and
         original XML XPath or CSV line coordinates. Encoding corrections are explicit.
-      raw_fields_json: Literal native field names and values. Absent XML fields stay
-        absent; empty elements stay empty strings; unknown fields survive.
+      raw_fields_json: Literal native field names and values, except `Address_1` and `Address_2` are
+        redacted to null while city, state, ZIP and registrant metadata remain intact. Absent XML fields
+        stay absent; empty elements stay empty strings; unknown fields survive.
   fara_snapshots:
     label: "When the foreign agent files were downloaded"
     subject: lobbying
@@ -17233,7 +17236,7 @@ tables:
       last_name: Literal FJC Last Name, without name matching.
       first_name: Literal FJC First Name.
       middle_name_raw: Literal Middle Name, including whitespace.
-      suffix_raw: Literal Suffix, including whitespace.
+      suffix_raw: Literal Suffix with surrounding whitespace trimmed; blank/whitespace-only values normalized to NULL (original preserved in raw_fields_json).
       gender_raw: Literal publisher Gender; no analytical recoding.
       race_or_ethnicity_raw: Literal publisher Race or Ethnicity; subjective historical and self-reported categories
         remain unchanged.
@@ -17304,8 +17307,8 @@ tables:
       committee_action_raw: Literal FJC Judiciary Committee Action; empty strings and whitespace remain.
       senate_vote_type_raw: Literal FJC Senate Vote Type; empty strings and whitespace remain. Voice votes are never
         assigned numeric shares.
-      ayes_nays_raw: Literal FJC Ayes/Nays; empty strings and whitespace remain. No vote share is inferred; blank
-        voice-vote counts remain blank.
+      ayes_nays_raw: Literal FJC Ayes/Nays with surrounding whitespace trimmed; blank/whitespace-only values normalized to NULL (original preserved in
+        raw_appointment_json). No vote share is inferred.
       recess_appointment_date: Full native Recess Appointment Date, if parseable as YYYY-MM-DD or MM/DD/YYYY; otherwise
         NULL with explicit date status and original string retained.
       nomination_date: Full native Nomination Date, if parseable as YYYY-MM-DD or MM/DD/YYYY; otherwise NULL with
@@ -17486,7 +17489,8 @@ tables:
       access_status: not_requested, requested, available, unavailable, expired or access_refused; none implies
         an empty filing.
       access_basis: public_posting, form201_required, agency_request_required or human_attestation_required.
-        Only public postings are replayed by this build.
+        Route A official archived postings use public_posting; Route B OGE filings require
+        human_attestation_required (5 U.S.C. § 13107 caller attestation).
       access_reason: Observed access condition/outcome and its limitations.
       access_evidence_ref: Retained acquisition or authoritative access-condition evidence reference.
       amendment_status: none_observed_in_retained_document, included_unreconciled or unknown; no claim of
@@ -17983,12 +17987,13 @@ tables:
         identity inference.
       suffix_raw: Original Suffix CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source
         identity inference.
-      uei: Original Unique Entity ID CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source
-        identity inference.
-      cage_code: Original CAGE CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source
-        identity inference.
-      npi: Original NPI CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity
-        inference.
+      uei: Original Unique Entity ID CSV cell. Blank, whitespace-only, and all-zero sentinels are normalized
+        to NULL; literal values remain in raw_fields_json. No cross-source identity inference.
+      cage_code: Original CAGE CSV cell. Blank, whitespace-only, and all-zero sentinels are normalized to NULL;
+        literal values remain in raw_fields_json. No cross-source identity inference.
+      npi: Original NPI CSV cell. Blank, all-zero, non-ASCII, non-Type-1/2 prefix (not starting with 1 or 2),
+        and values failing CMS 10-digit NPI Luhn validation (80840 prefix) are normalized to NULL; literal
+        values remain in raw_fields_json. No cross-source identity inference.
       exclusion_program_raw: Original Exclusion Program CSV cell. Empty stays empty; NULL means this column was not
         supplied. No cross-source identity inference.
       excluding_agency_raw: Original Excluding Agency CSV cell. Empty stays empty; NULL means this column was not
@@ -17999,10 +18004,12 @@ tables:
         No cross-source identity inference.
       additional_comments_raw: Original Additional Comments CSV cell. Empty stays empty; NULL means this column was
         not supplied. No cross-source identity inference.
-      active_date_raw: Original Active Date CSV cell. Empty stays empty; NULL means this column was not supplied.
-        No cross-source identity inference.
-      termination_date_raw: Original Termination Date CSV cell. Empty stays empty; NULL means this column was not
-        supplied. No cross-source identity inference.
+      active_date_raw: Original Active Date CSV cell. Blank values and impossible sentinel dates (year
+        < 1900 or >= 2099, e.g. 2099-12-30, 20991230, 00000000) are normalized to NULL; literal values remain
+        in raw_fields_json. No cross-source identity inference.
+      termination_date_raw: Original Termination Date CSV cell. Blank values and out-of-range date typos
+        (year < 1900 or > 2099, including compact YYYYMMDD e.g. 00000000) are normalized to NULL; Indefinite
+        and literal values remain in raw_fields_json. No cross-source identity inference.
       record_status_raw: Original Record Status CSV cell. Empty stays empty; NULL means this column was not supplied.
         No cross-source identity inference.
       cross_reference_raw: Original Cross-Reference CSV cell. Empty stays empty; NULL means this column was not supplied.
@@ -21174,12 +21181,16 @@ tables:
       level_or_grade: Executive level or pay grade.
       tenure: Statutory term length when specified.
       location: Duty station city and state.
-      incumbent_start_date: Reported incumbent start date when available.
-      expiration_date: Statutory term expiration date when fixed-term.
+      incumbent_start_date: Reported incumbent start date when available; impossible sentinel dates
+        (year < 1900 or >= 2099, or zero-dates 00/00/0000 / 0000-00-00, e.g. 01/01/0001) are normalized to NULL.
+      expiration_date: Statutory term expiration date when fixed-term; impossible sentinel dates
+        (year < 1900 or >= 2099, or zero-dates 00/00/0000 / 0000-00-00, e.g. 01/01/0001) are normalized to NULL.
       position_status: "OPM's status, as published: Filled, or Historical when the named person has left this
         position. A person can be Historical here and Filled in another row. Empty for rows from the printed book."
-      vacate_date: Date the named person left the position, from OPM. Someone with a date here no longer held
-        the position; empty means OPM gave no departure date, not that the person is still there today.
+      vacate_date: Date the named person left the position, from OPM; impossible sentinel dates (year < 1900 or
+        >= 2099, or zero-dates 00/00/0000 / 0000-00-00, e.g. 01/01/0001) are normalized to NULL. Someone with a
+        date here no longer held the position; empty means OPM gave no departure date, not that the person is still
+        there today.
       publication_date: Plum Book or SPA snapshot publication date.
       edition_year: Year of the selected Plum Book edition. Empty for rolling OPM exports without a specified edition.
       source_edition: GovInfo package identifier for a printed edition or the official URL of the OPM export.

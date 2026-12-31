@@ -29,6 +29,7 @@ from spicy_regs.generations import build_generation
 from spicy_regs.native_types import described_schema
 from spicy_regs.pipelines.raw_releases import READ_INDEX_HELP, inherit_read_index, raw_original
 from spicy_regs.source_evidence import CaptureEvidence
+from spicy_regs.sources.publication import TARGET_PARTITION_SHARD_MAX_BYTES
 from spicy_regs.transforms.build_court_opinion_texts import (
     DATASET,
     DEFAULT_COMPRESSION_LEVEL,
@@ -115,7 +116,7 @@ def build_court_opinion_texts_generation(
     spill_compression_level: int = DEFAULT_SPILL_COMPRESSION_LEVEL,
     phase2_workers: int = 1,
     compression_level: int = DEFAULT_COMPRESSION_LEVEL,
-    max_shard_bytes: int | None = None,
+    max_shard_bytes: int | None = TARGET_PARTITION_SHARD_MAX_BYTES,
     convert: Converter | None = None,
     read_index: Path | None = None,
     disk_usage: Callable[[Path], Any] | None = None,
@@ -314,7 +315,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--max-shard-bytes",
         type=int,
-        help="Optional shard byte ceiling for rolling oversized opinion_block directories into multiple part files",
+        default=TARGET_PARTITION_SHARD_MAX_BYTES,
+        help="Shard byte ceiling for rolling oversized opinion_block directories into multiple part files (default: 180 MiB)",
     )
     parser.add_argument("--read-index", type=Path, help=READ_INDEX_HELP)
     args = parser.parse_args(argv)

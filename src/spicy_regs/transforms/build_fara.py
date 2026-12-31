@@ -114,13 +114,13 @@ def _source_record_id(row: dict) -> str:
     return f"fara:{row['kind']}:{row['source_locator']['response_sha256']}:{row['ordinal']}"
 
 
-_SHORT_FORM_REDACTED_KEYS = frozenset({"address_1", "address_2"})
+_ADDRESS_REDACTED_KEYS = frozenset({"address_1", "address_2"})
 
 
-def _redact_short_form_native_fields(native_fields: dict) -> dict:
-    """Redact residential street lines from individual short-form raw JSON while preserving city/state/ZIP."""
+def _redact_address_native_fields(native_fields: dict) -> dict:
+    """Redact street address lines from registrant and short-form raw JSON while preserving city/state/ZIP."""
     return {
-        key: (None if re.sub(r"[^a-z0-9]+", "_", str(key).lower()).strip("_") in _SHORT_FORM_REDACTED_KEYS else value)
+        key: (None if re.sub(r"[^a-z0-9]+", "_", str(key).lower()).strip("_") in _ADDRESS_REDACTED_KEYS else value)
         for key, value in native_fields.items()
     }
 
@@ -154,7 +154,12 @@ def _write_tables(selected: dict[str, list[tuple[str, dict, str | None]]], snaps
             "termination_date": end[0],
             "registration_status": _status(fields["Termination Date"]),
             "date_diagnostics_json": _json({"registration": start[1], "termination": end[1]}),
-            **common(record_id, row, release_digest),
+            **common(
+                record_id,
+                row,
+                release_digest,
+                raw_fields=_redact_address_native_fields(row["native_fields"]),
+            ),
         })
 
     for record_id, row, release_digest in selected["ForeignPrincipals"]:
@@ -174,7 +179,12 @@ def _write_tables(selected: dict[str, list[tuple[str, dict, str | None]]], snaps
             "termination_date": end[0],
             "relationship_status": _status(fields["Foreign Principal Termination Date"]),
             "date_diagnostics_json": _json({"registration": start[1], "termination": end[1]}),
-            **common(record_id, row, release_digest),
+            **common(
+                record_id,
+                row,
+                release_digest,
+                raw_fields=_redact_address_native_fields(row["native_fields"]),
+            ),
         })
 
     used_documents = set()
@@ -253,7 +263,7 @@ def _write_tables(selected: dict[str, list[tuple[str, dict, str | None]]], snaps
                 record_id,
                 row,
                 release_digest,
-                raw_fields=_redact_short_form_native_fields(row["native_fields"]),
+                raw_fields=_redact_address_native_fields(row["native_fields"]),
             ),
         })
 

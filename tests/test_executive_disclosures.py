@@ -948,17 +948,34 @@ def test_acquire_manifest_reuses_retained_originals_and_refuses_route_b_by_defau
     assert updated["filings"][1]["access_status"] == "available"
     assert updated["filings"][2]["source_sha256"] is None
 
-    # Route B OGE Level I/II PDF MUST fail closed when accepted_terms=False (default).
+    # Route B OGE Level I/II PDF MUST fail closed when mislabeled as public_posting or when accepted_terms=False.
     route_b_url = (
         "https://extapps2.oge.gov/201/Presiden.nsf/PAS+Index/"
         "0123456789abcdef0123456789abcdef/$FILE/Cabinet-Annual-2024.pdf"
     )
+    route_b_mislabeled = deepcopy(manifest)
+    route_b_mislabeled["filings"] = [
+        {
+            **manifest["filings"][1],
+            "filing_id": "route-b-mislabeled",
+            "source_url": route_b_url,
+            "access_basis": "public_posting",
+        }
+    ]
+    with pytest.raises(ValueError, match="human_attestation_required"):
+        pipeline.acquire_manifest(
+            route_b_mislabeled,
+            tmp_path / "acq-route-b-mislabeled",
+            archive_root=raw_root,
+            transport=httpx.MockTransport(handler),
+        )
     route_b_manifest = deepcopy(manifest)
     route_b_manifest["filings"] = [
         {
             **manifest["filings"][1],
             "filing_id": "route-b-filing",
             "source_url": route_b_url,
+            "access_basis": "human_attestation_required",
         }
     ]
     with pytest.raises(ExecutiveDisclosureError, match="accepted_terms=True"):
@@ -1510,7 +1527,15 @@ def test_expanded_selection_uses_explicit_profiles_and_rejects_qualified_section
     }
     assert filings["whitehouse-biden-2024-annual"]["parse_sections"] == ["part2", "part5", "part6"]
     rubio = filings["oge-rubio-2025-nominee"]
+    assert rubio["access_basis"] == "human_attestation_required"
+    assert filings["oge-rubio-2026-annual"]["access_basis"] == "human_attestation_required"
+    assert filings["oge-bessent-2025-12-05-periodic"]["access_basis"] == "human_attestation_required"
+    assert filings["whitehouse-harris-2024-annual"]["access_basis"] == "public_posting"
     assert rubio["layout_profile"] == "integrity_278e" and rubio["parse_sections"] == ["part2"]
+    bad_basis = deepcopy(cohort)
+    next(f for f in bad_basis["filings"] if f["filing_id"] == "oge-rubio-2025-nominee")["access_basis"] = "public_posting"
+    with pytest.raises(ValueError, match="human_attestation_required"):
+        validate_selection(bad_basis)
     rubio["parse_sections"].append("part7")
     with pytest.raises(ValueError, match="sections qualified by integrity_278e"):
         validate_selection(cohort)

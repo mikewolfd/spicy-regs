@@ -603,7 +603,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Literal native field names and values. Absent XML fields stay absent; empty elements stay empty strings; unknown fields survive."
+          "description": "Literal native field names and values, except `Address_1` and `Address_2` are redacted to null while city, state, ZIP and registrant metadata remain intact. Absent XML fields stay absent; empty elements stay empty strings; unknown fields survive."
         }
       ],
       "dataGranularityDescription": "One agent and one foreign client.",
@@ -831,7 +831,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Literal native field names and values. Absent XML fields stay absent; empty elements stay empty strings; unknown fields survive."
+          "description": "Literal native field names and values, except `Address_1` and `Address_2` are redacted to null while city, state, ZIP and registrant metadata remain intact. Absent XML fields stay absent; empty elements stay empty strings; unknown fields survive."
         }
       ],
       "dataGranularityDescription": "One registration as listed by the Justice Department.",
@@ -1002,7 +1002,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Literal first address line supplied by DOJ's ShortForms export."
+          "description": "Redacted to NULL to exclude residential street lines."
         },
         {
           "name": "address_2",
@@ -1015,7 +1015,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Literal second address line supplied by DOJ's ShortForms export, null when absent."
+          "description": "Redacted to NULL to exclude residential street lines."
         },
         {
           "name": "city",
@@ -1154,7 +1154,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Literal native field names and values. Absent XML fields stay absent; empty elements stay empty strings; unknown fields survive."
+          "description": "Literal native field names and values, except `Address_1` and `Address_2` are redacted to null while city, state, ZIP and registrant metadata remain intact. Absent XML fields stay absent; empty elements stay empty strings; unknown fields survive."
         }
       ],
       "dataGranularityDescription": "One person's short-form registration.",
@@ -1445,7 +1445,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "f10405f08455e72ede09b6df3f32ecd52ad3a4e2325f15a091244ddb84e3cb48"
+      "value": "813c0458371ced88324556b05e6572854c13365907aa829b985b227758bf9a8f"
     },
     {
       "vendor": "spicy-regs",

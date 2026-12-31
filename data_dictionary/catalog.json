@@ -6012,7 +6012,7 @@
       "coverage": "True range. Complete U.S. Supreme Court Database justice-centered (organized by Supreme Court citation) vote records from October Term 1791 through October Term 2025, combining Legacy (`SCDB_Legacy_07`, OT1791-OT1945) and Modern (`SCDB_2026_01`, OT1946-OT2025, decisions through June 2026). Refreshed annually after each Term's SCDB release.",
       "kind": "true_range",
       "measured_on": "2026-12-03",
-      "data_quality": "Measured 2026-12-03 across all 256,469 rows (172,213 Legacy `SCDB_Legacy_07` + 84,256 Modern `SCDB_2026_01`): zero duplicate `(case_id, justice)` keys and zero date/integer parse errors. Preserves 25 Legacy historical sentinel rows (`justice = -99`, `justice_name = '-99'`, `vote_id = 'NULL'`) whose `case_id`s are absent from `caseCentered_Citation` (29,270 of 29,295 distinct `case_id` values = 99.91% resolve to `scdb_cases`).",
+      "data_quality": "Measured 2026-12-03 across all 256,469 rows (172,213 Legacy `SCDB_Legacy_07` + 84,256 Modern `SCDB_2026_01`): zero duplicate `(case_id, justice)` keys and zero date/integer parse errors. Preserves 25 Legacy historical sentinel rows (`justice = -99`, `justice_name = '-99'`, literal `vote_id = 'NULL'` normalized to NULL) whose `case_id`s are absent from `caseCentered_Citation` (29,270 of 29,295 distinct `case_id` values = 99.91% resolve to `scdb_cases`).",
       "columns": [
         "case_id",
         "docket_id",

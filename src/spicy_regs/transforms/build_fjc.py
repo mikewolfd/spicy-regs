@@ -67,6 +67,11 @@ def _json(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
+def _strip_or_none(raw: str) -> str | None:
+    stripped = raw.strip()
+    return stripped or None
+
+
 def _date(raw):
     """A full native date or explicit missing/invalid status; never guess a day or shorten to a year."""
     if raw == "":
@@ -122,7 +127,7 @@ def _collect(readers):
             tables["fjc_judges"].append({
                 **common, "jid_raw": person["jid"], "last_name": person["Last Name"],
                 "first_name": person["First Name"], "middle_name_raw": person["Middle Name"],
-                "suffix_raw": person["Suffix"], "gender_raw": person["Gender"],
+                "suffix_raw": _strip_or_none(person["Suffix"]), "gender_raw": person["Gender"],
                 "race_or_ethnicity_raw": person["Race or Ethnicity"],
                 **{f"{prefix}_{part}_raw": person[f"{prefix.title()} {part.title()}"]
                    for prefix in ("birth", "death") for part in ("month", "day", "year")},
@@ -152,7 +157,10 @@ def _collect(readers):
                 dates = {column: _date(group[native]) for native, column in APPOINTMENT_DATES.items()}
                 tables["fjc_appointments"].append({
                     **key, "appointment_kind": kind,
-                    **{column: group[native] for native, column in APPOINTMENT_TEXT.items()},
+                    **{
+                        column: (_strip_or_none(group[native]) if column == "ayes_nays_raw" else group[native])
+                        for native, column in APPOINTMENT_TEXT.items()
+                    },
                     **{column: result[0] for column, result in dates.items()},
                     "date_status_json": _json({column: result[1] for column, result in dates.items()}),
                     "raw_appointment_json": _json(group),

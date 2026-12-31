@@ -38,7 +38,7 @@ Selected financial reports posted publicly for White House and other executive b
 | `source_sha256` | `VARCHAR` | Exact original PDF digest; reopen through CentralRawArchiveStore and verify before replay. |
 | `acquired_at` | `VARCHAR` | Original-response observation timestamp; not the report filing or certification date. |
 | `access_status` | `VARCHAR` | not_requested, requested, available, unavailable, expired or access_refused; none implies an empty filing. |
-| `access_basis` | `VARCHAR` | public_posting, form201_required, agency_request_required or human_attestation_required. Only public postings are replayed by this build. |
+| `access_basis` | `VARCHAR` | public_posting, form201_required, agency_request_required or human_attestation_required. Route A official archived postings use public_posting; Route B OGE filings require human_attestation_required (5 U.S.C. § 13107 caller attestation). |
 | `access_reason` | `VARCHAR` | Observed access condition/outcome and its limitations. |
 | `access_evidence_ref` | `VARCHAR` | Retained acquisition or authoritative access-condition evidence reference. |
 | `amendment_status` | `VARCHAR` | none_observed_in_retained_document, included_unreconciled or unknown; no claim of global amendment completeness. |

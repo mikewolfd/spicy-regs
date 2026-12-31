@@ -12,7 +12,7 @@ Each justice's vote in every case in the Supreme Court Database, from the Octobe
 
 **Coverage.** True range. Complete U.S. Supreme Court Database justice-centered (organized by Supreme Court citation) vote records from October Term 1791 through October Term 2025, combining Legacy (`SCDB_Legacy_07`, OT1791-OT1945) and Modern (`SCDB_2026_01`, OT1946-OT2025, decisions through June 2026). Refreshed annually after each Term's SCDB release. *(measured 2026-12-03)*
 
-**Data quality.** Measured 2026-12-03 across all 256,469 rows (172,213 Legacy `SCDB_Legacy_07` + 84,256 Modern `SCDB_2026_01`): zero duplicate `(case_id, justice)` keys and zero date/integer parse errors. Preserves 25 Legacy historical sentinel rows (`justice = -99`, `justice_name = '-99'`, `vote_id = 'NULL'`) whose `case_id`s are absent from `caseCentered_Citation` (29,270 of 29,295 distinct `case_id` values = 99.91% resolve to `scdb_cases`).
+**Data quality.** Measured 2026-12-03 across all 256,469 rows (172,213 Legacy `SCDB_Legacy_07` + 84,256 Modern `SCDB_2026_01`): zero duplicate `(case_id, justice)` keys and zero date/integer parse errors. Preserves 25 Legacy historical sentinel rows (`justice = -99`, `justice_name = '-99'`, literal `vote_id = 'NULL'` normalized to NULL) whose `case_id`s are absent from `caseCentered_Citation` (29,270 of 29,295 distinct `case_id` values = 99.91% resolve to `scdb_cases`).
 
 - **Parquet file:** `scdb_justice_votes.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -24,7 +24,7 @@ Each justice's vote in every case in the Supreme Court Database, from the Octobe
 | `case_id` | `VARCHAR` | SCDB unique case identifier referencing `scdb_cases.case_id` (`VARCHAR`). Part of composite primary key. |
 | `docket_id` | `VARCHAR` | SCDB docket-level identifier (`VARCHAR`). |
 | `case_issues_id` | `VARCHAR` | SCDB case-issue identifier (`VARCHAR`). |
-| `vote_id` | `VARCHAR` | SCDB vote identifier (`VARCHAR`, nullable; preserves `'NULL'` in Legacy `-99` sentinel rows). |
+| `vote_id` | `VARCHAR` | SCDB vote identifier (`VARCHAR`, nullable; literal `'NULL'` in Legacy `-99` sentinel rows is normalized to NULL). |
 | `term` | `BIGINT` | Supreme Court October Term year (`BIGINT`, 1791-2025). |
 | `date_decision` | `DATE` | Decision date parsed to native `DATE` (nullable). |
 | `date_decision_raw` | `VARCHAR` | Raw publisher `dateDecision` string (`M/D/YYYY`; `VARCHAR`, nullable). |

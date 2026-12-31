@@ -183,7 +183,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Reported incumbent start date when available."
+          "description": "Reported incumbent start date when available; impossible sentinel dates (year < 1900 or >= 2099, or zero-dates 00/00/0000 / 0000-00-00, e.g. 01/01/0001) are normalized to NULL."
         },
         {
           "name": "expiration_date",
@@ -196,7 +196,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Statutory term expiration date when fixed-term."
+          "description": "Statutory term expiration date when fixed-term; impossible sentinel dates (year < 1900 or >= 2099, or zero-dates 00/00/0000 / 0000-00-00, e.g. 01/01/0001) are normalized to NULL."
         },
         {
           "name": "position_status",
@@ -222,7 +222,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Date the named person left the position, from OPM. Someone with a date here no longer held the position; empty means OPM gave no departure date, not that the person is still there today."
+          "description": "Date the named person left the position, from OPM; impossible sentinel dates (year < 1900 or >= 2099, or zero-dates 00/00/0000 / 0000-00-00, e.g. 01/01/0001) are normalized to NULL. Someone with a date here no longer held the position; empty means OPM gave no departure date, not that the person is still there today."
         },
         {
           "name": "publication_date",
@@ -355,7 +355,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "f10405f08455e72ede09b6df3f32ecd52ad3a4e2325f15a091244ddb84e3cb48"
+      "value": "813c0458371ced88324556b05e6572854c13365907aa829b985b227758bf9a8f"
     },
     {
       "vendor": "spicy-regs",

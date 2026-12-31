@@ -22540,7 +22540,7 @@
       {
         "column_name": "jury_demand",
         "column_type": "VARCHAR",
-        "description": "Jury demand recorded on the docket (e.g. `None`)."
+        "description": "Jury demand recorded on the docket (e.g. `None` when CourtListener records no jury demand). Blank or whitespace-only values are normalized to NULL."
       },
       {
         "column_name": "assigned_to",
@@ -25508,7 +25508,7 @@
     "coverage": "True range. Complete U.S. Supreme Court Database justice-centered (organized by Supreme Court citation) vote records from October Term 1791 through October Term 2025, combining Legacy (`SCDB_Legacy_07`, OT1791-OT1945) and Modern (`SCDB_2026_01`, OT1946-OT2025, decisions through June 2026). Refreshed annually after each Term's SCDB release.",
     "kind": "true_range",
     "measured_on": "2026-12-03",
-    "data_quality": "Measured 2026-12-03 across all 256,469 rows (172,213 Legacy `SCDB_Legacy_07` + 84,256 Modern `SCDB_2026_01`): zero duplicate `(case_id, justice)` keys and zero date/integer parse errors. Preserves 25 Legacy historical sentinel rows (`justice = -99`, `justice_name = '-99'`, `vote_id = 'NULL'`) whose `case_id`s are absent from `caseCentered_Citation` (29,270 of 29,295 distinct `case_id` values = 99.91% resolve to `scdb_cases`).",
+    "data_quality": "Measured 2026-12-03 across all 256,469 rows (172,213 Legacy `SCDB_Legacy_07` + 84,256 Modern `SCDB_2026_01`): zero duplicate `(case_id, justice)` keys and zero date/integer parse errors. Preserves 25 Legacy historical sentinel rows (`justice = -99`, `justice_name = '-99'`, literal `vote_id = 'NULL'` normalized to NULL) whose `case_id`s are absent from `caseCentered_Citation` (29,270 of 29,295 distinct `case_id` values = 99.91% resolve to `scdb_cases`).",
     "columns": [
       {
         "column_name": "case_id",
@@ -25528,7 +25528,7 @@
       {
         "column_name": "vote_id",
         "column_type": "VARCHAR",
-        "description": "SCDB vote identifier (`VARCHAR`, nullable; preserves `'NULL'` in Legacy `-99` sentinel rows)."
+        "description": "SCDB vote identifier (`VARCHAR`, nullable; literal `'NULL'` in Legacy `-99` sentinel rows is normalized to NULL)."
       },
       {
         "column_name": "term",
@@ -30616,12 +30616,12 @@
       {
         "column_name": "incumbent_start_date",
         "column_type": "VARCHAR",
-        "description": "Reported incumbent start date when available."
+        "description": "Reported incumbent start date when available; impossible sentinel dates (year < 1900 or >= 2099, or zero-dates 00/00/0000 / 0000-00-00, e.g. 01/01/0001) are normalized to NULL."
       },
       {
         "column_name": "expiration_date",
         "column_type": "VARCHAR",
-        "description": "Statutory term expiration date when fixed-term."
+        "description": "Statutory term expiration date when fixed-term; impossible sentinel dates (year < 1900 or >= 2099, or zero-dates 00/00/0000 / 0000-00-00, e.g. 01/01/0001) are normalized to NULL."
       },
       {
         "column_name": "position_status",
@@ -30631,7 +30631,7 @@
       {
         "column_name": "vacate_date",
         "column_type": "VARCHAR",
-        "description": "Date the named person left the position, from OPM. Someone with a date here no longer held the position; empty means OPM gave no departure date, not that the person is still there today."
+        "description": "Date the named person left the position, from OPM; impossible sentinel dates (year < 1900 or >= 2099, or zero-dates 00/00/0000 / 0000-00-00, e.g. 01/01/0001) are normalized to NULL. Someone with a date here no longer held the position; empty means OPM gave no departure date, not that the person is still there today."
       },
       {
         "column_name": "publication_date",
@@ -34196,7 +34196,7 @@
       {
         "column_name": "raw_fields_json",
         "column_type": "VARCHAR",
-        "description": "Literal native field names and values. Absent XML fields stay absent; empty elements stay empty strings; unknown fields survive."
+        "description": "Literal native field names and values, except `Address_1` and `Address_2` are redacted to null while city, state, ZIP and registrant metadata remain intact. Absent XML fields stay absent; empty elements stay empty strings; unknown fields survive."
       }
     ],
     "subject": "lobbying",
@@ -34273,7 +34273,7 @@
       {
         "column_name": "raw_fields_json",
         "column_type": "VARCHAR",
-        "description": "Literal native field names and values. Absent XML fields stay absent; empty elements stay empty strings; unknown fields survive."
+        "description": "Literal native field names and values, except `Address_1` and `Address_2` are redacted to null while city, state, ZIP and registrant metadata remain intact. Absent XML fields stay absent; empty elements stay empty strings; unknown fields survive."
       }
     ],
     "subject": "lobbying",
@@ -34457,12 +34457,12 @@
       {
         "column_name": "address_1",
         "column_type": "VARCHAR",
-        "description": "Literal first address line supplied by DOJ's ShortForms export."
+        "description": "Redacted to NULL to exclude residential street lines."
       },
       {
         "column_name": "address_2",
         "column_type": "VARCHAR",
-        "description": "Literal second address line supplied by DOJ's ShortForms export, null when absent."
+        "description": "Redacted to NULL to exclude residential street lines."
       },
       {
         "column_name": "city",
@@ -34502,7 +34502,7 @@
       {
         "column_name": "raw_fields_json",
         "column_type": "VARCHAR",
-        "description": "Literal native field names and values. Absent XML fields stay absent; empty elements stay empty strings; unknown fields survive."
+        "description": "Literal native field names and values, except `Address_1` and `Address_2` are redacted to null while city, state, ZIP and registrant metadata remain intact. Absent XML fields stay absent; empty elements stay empty strings; unknown fields survive."
       }
     ],
     "subject": "lobbying",
@@ -38310,7 +38310,7 @@
       {
         "column_name": "suffix_raw",
         "column_type": "VARCHAR",
-        "description": "Literal Suffix, including whitespace."
+        "description": "Literal Suffix with surrounding whitespace trimmed; blank/whitespace-only values normalized to NULL (original preserved in raw_fields_json)."
       },
       {
         "column_name": "gender_raw",
@@ -38483,7 +38483,7 @@
       {
         "column_name": "ayes_nays_raw",
         "column_type": "VARCHAR",
-        "description": "Literal FJC Ayes/Nays; empty strings and whitespace remain. No vote share is inferred; blank voice-vote counts remain blank."
+        "description": "Literal FJC Ayes/Nays with surrounding whitespace trimmed; blank/whitespace-only values normalized to NULL (original preserved in raw_appointment_json). No vote share is inferred."
       },
       {
         "column_name": "recess_appointment_date",
@@ -38871,17 +38871,17 @@
       {
         "column_name": "uei",
         "column_type": "VARCHAR",
-        "description": "Original Unique Entity ID CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference."
+        "description": "Original Unique Entity ID CSV cell. Blank, whitespace-only, and all-zero sentinels are normalized to NULL; literal values remain in raw_fields_json. No cross-source identity inference."
       },
       {
         "column_name": "cage_code",
         "column_type": "VARCHAR",
-        "description": "Original CAGE CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference."
+        "description": "Original CAGE CSV cell. Blank, whitespace-only, and all-zero sentinels are normalized to NULL; literal values remain in raw_fields_json. No cross-source identity inference."
       },
       {
         "column_name": "npi",
         "column_type": "VARCHAR",
-        "description": "Original NPI CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference."
+        "description": "Original NPI CSV cell. Blank, all-zero, non-ASCII, non-Type-1/2 prefix (not starting with 1 or 2), and values failing CMS 10-digit NPI Luhn validation (80840 prefix) are normalized to NULL; literal values remain in raw_fields_json. No cross-source identity inference."
       },
       {
         "column_name": "exclusion_program_raw",
@@ -38911,12 +38911,12 @@
       {
         "column_name": "active_date_raw",
         "column_type": "VARCHAR",
-        "description": "Original Active Date CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference."
+        "description": "Original Active Date CSV cell. Blank values and impossible sentinel dates (year < 1900 or >= 2099, e.g. 2099-12-30, 20991230, 00000000) are normalized to NULL; literal values remain in raw_fields_json. No cross-source identity inference."
       },
       {
         "column_name": "termination_date_raw",
         "column_type": "VARCHAR",
-        "description": "Original Termination Date CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference."
+        "description": "Original Termination Date CSV cell. Blank values and out-of-range date typos (year < 1900 or > 2099, including compact YYYYMMDD e.g. 00000000) are normalized to NULL; Indefinite and literal values remain in raw_fields_json. No cross-source identity inference."
       },
       {
         "column_name": "record_status_raw",
@@ -39818,7 +39818,7 @@
       {
         "column_name": "access_basis",
         "column_type": "VARCHAR",
-        "description": "public_posting, form201_required, agency_request_required or human_attestation_required. Only public postings are replayed by this build."
+        "description": "public_posting, form201_required, agency_request_required or human_attestation_required. Route A official archived postings use public_posting; Route B OGE filings require human_attestation_required (5 U.S.C. § 13107 caller attestation)."
       },
       {
         "column_name": "access_reason",

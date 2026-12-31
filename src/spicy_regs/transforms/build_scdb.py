@@ -233,6 +233,13 @@ def _str_or_none(raw: str) -> str | None:
     return None if raw == "" else raw
 
 
+def _vote_id_or_none(raw: str) -> str | None:
+    stripped = raw.strip()
+    if not stripped or stripped.upper() == "NULL":
+        return None
+    return raw
+
+
 def _int_or_none(raw: str, *, field: str, case_id: str) -> int | None:
     if raw == "":
         return None
@@ -334,7 +341,7 @@ def _map_justice_row(row: Mapping[str, str], *, era: str, release_version: str, 
         "case_id": case_id,
         "docket_id": _str_or_none(row["docketId"]),
         "case_issues_id": _str_or_none(row["caseIssuesId"]),
-        "vote_id": _str_or_none(row["voteId"]),
+        "vote_id": _vote_id_or_none(row["voteId"]),
         "term": _int_or_none(row["term"], field="term", case_id=case_id),
         "date_decision": _date_or_none(row["dateDecision"], field="dateDecision", case_id=case_id),
         "date_decision_raw": _str_or_none(row["dateDecision"]),
