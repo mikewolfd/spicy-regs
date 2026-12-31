@@ -23,6 +23,14 @@ from spicy_regs.transforms.native_publication_fields import (
     SOURCE_LOCATOR_COLUMNS,
 )
 
+# These fields cannot supply public text, identifiers, facets, URLs or keys.
+PRIVATE_SEARCH_FIELDS = {
+    "fara_short_forms": {"address_1", "address_2"},
+    "court_people": {"dob_city", "dob_state"},
+    "lobbying_registrants": {"address_1", "address_2", "address_3", "address_4", "contact_telephone"},
+    "lobbying_foreign_entities": {"address"},
+}
+
 #: Minimum raw UTF-8 byte size before mass-mail paragraph deduplication activates.
 BOILERPLATE_DEDUP_MIN_TEXT_BYTES = 64 * 1024
 #: Minimum normalized paragraph length (chars) hashed for within-comment deduplication.
@@ -283,6 +291,8 @@ TABLE_FIELD_CLEANERS: dict[tuple[str, str], Callable[[str | None], str | None]] 
 
 def clean_table_field(table: str, field: str, value: str | None) -> str | None:
     """Apply the registered Lane B hygiene cleaner for ``(table, field)`` when present."""
+    if field.lower() in PRIVATE_SEARCH_FIELDS.get(table.lower().replace("-", "_"), ()):
+        return None
     cleaner = TABLE_FIELD_CLEANERS.get((table, field))
     if cleaner is None:
         return value

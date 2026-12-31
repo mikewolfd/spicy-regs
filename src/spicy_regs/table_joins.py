@@ -100,10 +100,12 @@ REMOVED_JOINS = {
         "Aggregate each table to package_id grain before comparing.",
 }
 
-#: Joins the catalog leaves out, by ``Join.name``. A catalog link compares values as published, and these find their
-#: rows only after a value is rewritten, so the link would look like missing data. Counts are of distinct values on
-#: the live tables, 2026-12-27; the joins themselves stay declared and checked.
+#: An exact catalog link would miss valid matches or pair missing identifiers. Keep the normalized joins
+#: declared and checked. Counts are distinct values on the live tables on 2026-12-27 unless noted.
 NOT_IN_CATALOG = {
+    "sam_exclusion_observations.npi -> cms_open_payments_summaries.npi":
+        "On 2026-12-31 exact equality produced 731,545,637 pairs, including matches between blank NPIs. "
+        "The checked join excludes blank identifiers and matched 263 rows.",
     "gsa_iolp_leases.state+congressional_district -> sam_entities.state+congressional_district":
         "Matched 0 of 439 districts: leases write DC 1198 where the other table writes DC 98.",
     "gsa_iolp_leases.state+congressional_district -> fec_election_results.state+district":
@@ -156,7 +158,7 @@ def catalog_link_id(name: str) -> str:
 def contract_link_id(name: str) -> str:
     """The id DDK gives a link it takes from the table contract's foreign key instead of from the catalog.
 
-    The joins in ``NOT_IN_CATALOG`` were published this way on 2026-12-28, so their removal needs these ids.
+    A join in ``NOT_IN_CATALOG`` may have been published under either id.
     """
     child, parent = (side.replace(".", "-").replace("+", "_") for side in name.split(" -> "))
     return f"urn:spicy-regs:catalog:public:relationship:fk-{child}-to-{parent}"
@@ -1546,9 +1548,9 @@ JOINS += (
           expected_cardinality="one", child_transforms="nonempty", parent_transforms="nonempty"),
     _join("sam_exclusion_observations", "npi", "cms_open_payments_summaries", "npi",
           5_109, 4_919, "scope",
-          "CMS Open Payments summary matched by 10-digit NPI (190 of 5,109 excluded NPIs matched). "
-          "nonempty normalization excludes blank sentinel strings present on both sides (preventing false empty-string "
-          f"matches); non-empty parent NPIs are unique in the published summary. {_SS1Z3L}",
+          "Match CMS Open Payments summaries by 10-digit NPI (190 of 5,109 excluded NPIs matched). "
+          "Trim both columns and exclude blank NPIs before joining. An empty string on either side identifies "
+          f"no provider. Non-empty parent NPIs are unique in the published summary. {_SS1Z3L}",
           expected_cardinality="one", child_transforms="nonempty", parent_transforms="nonempty"),
     _join("sam_opportunity_observations", "snapshot_id", "sam_opportunity_snapshots", "snapshot_id",
           1, 0, "complete",
@@ -1887,8 +1889,8 @@ JOINS += (
     _join("fara_foreign_principals", "country", "lobbying_foreign_entities", "country_display",
           265, 128, "scope",
           "Match country names in Foreign Agents Registration Act records to foreign-entity disclosures under the "
-          "Lobbying Disclosure Act, ignoring case and surrounding spaces. The two sources cover different countries "
-          "and historical jurisdictions.",
+          "Lobbying Disclosure Act. Use UPPER(TRIM(...)) on both columns and skip blanks. This many-to-many "
+          "comparison groups records by country and does not identify a common principal or entity.",
           expected_cardinality="many", child_transforms="upper", parent_transforms="upper"),
 
     # Cluster 7: Campaign finance & election outcomes (fec-election-results, fec-research-profiles, fec-query,

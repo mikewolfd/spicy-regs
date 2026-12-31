@@ -7,7 +7,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from scripts import check_table_joins as live
-from spicy_regs.table_joins import Join
+from spicy_regs.table_joins import JOINS, NOT_IN_CATALOG, Join
 
 
 def test_cached_projections_measure_every_scope_from_one_scan(tmp_path):
@@ -75,3 +75,19 @@ def test_key_cache_drops_live_projections_if_the_run_is_interrupted(tmp_path):
         with pytest.raises(InterruptedError, match="stop"):
             live.check(con, [first, second], lambda _: [str(path)], on_result=stop_after_first)
         assert con.execute("SELECT table_name FROM duckdb_tables() WHERE temporary").fetchall() == []
+
+
+@pytest.mark.parametrize(("name", "children", "parents"), [
+    ("fara_foreign_principals.country -> lobbying_foreign_entities.country_display",
+     [" EXAMPLE", "", None], ["Example ", "", ""]),
+    ("sam_exclusion_observations.npi -> cms_open_payments_summaries.npi",
+     ["1234567890", "", " ", None], ["1234567890", "", "", " "]),
+])
+def test_normalized_oversight_links_never_fall_back_to_catalog_equality(tmp_path, name, children, parents):
+    join = next(j for j in JOINS if j.name == name)
+    assert name in NOT_IN_CATALOG
+    pq.write_table(pa.table({join.child_columns[0]: children}), tmp_path / f"{join.child}.parquet")
+    pq.write_table(pa.table({join.parent_columns[0]: parents}), tmp_path / f"{join.parent}.parquet")
+    with duckdb.connect() as con:
+        result = live.measure(con, join, lambda table: [str(tmp_path / f"{table}.parquet")])
+    assert (result["keys"], result["missing"], result["inner_join_rows"]) == (1, 0, 1)

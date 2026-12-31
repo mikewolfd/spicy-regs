@@ -657,61 +657,6 @@
           ]
         },
         {
-          "id": "fk-sam_exclusion_observations-npi-to-cms_open_payments_summaries-npi",
-          "type": "foreignKey",
-          "from": "sam_exclusion_observations.npi",
-          "to": "cms_open_payments_summaries.npi",
-          "customProperties": [
-            {
-              "vendor": "spicy-regs",
-              "property": "joinKind",
-              "value": "scope"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "expectedCardinality",
-              "value": "one"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "baselineKeys",
-              "value": 5109
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "baselineMissing",
-              "value": 4919
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "floorPct",
-              "value": 3.7189
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "targetFamily",
-              "value": "cms-open-payments"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "keyNormalization",
-              "value": {
-                "child_transforms": [
-                  "nonempty"
-                ],
-                "parent_transforms": [
-                  "nonempty"
-                ]
-              }
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "reason",
-              "value": "CMS Open Payments summary matched by 10-digit NPI (190 of 5,109 excluded NPIs matched). nonempty normalization excludes blank sentinel strings present on both sides (preventing false empty-string matches); non-empty parent NPIs are unique in the published summary. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
-            }
-          ]
-        },
-        {
           "id": "fk-sam_exclusion_observations-cage_code-to-sam_entities-cage_code",
           "type": "foreignKey",
           "from": "sam_exclusion_observations.cage_code",
@@ -1211,12 +1156,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "2137563a6bf0d1d7ce3a96072c3e395229c7f6cac2d2b2e94c0f6f2d4e2dec2c"
+      "value": "e3a40c1b7a266f423c8270fe505e1b9310c4dff0181709d72f4d4b8f964d9dae"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "7627ac71cb851123ac45d40d2d2c0426c5d629db37de65564744f259b3c5f060"
+      "value": "5b60e38f03710d54d2b50f62f04877031fdcfd9128a5957000cec1624c058982"
     }
   ]
 }

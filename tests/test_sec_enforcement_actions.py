@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from pathlib import Path
 from zipfile import ZipFile
 
+import duckdb
 import pyarrow.parquet as pq
 import pytest
 
@@ -56,6 +58,12 @@ def test_build_keeps_names_numbers_and_links(tmp_path):
     assert artifact.pin.artifact_digest
     assert counts == {"administrative_proceeding": 2, "litigation_release": 1, "trading_suspension": 1}
     assert [row["release_date"] for row in rows] == ["2026-12-22", "2026-05-03", "1996-03-29", "1995-09-19"]
+    with duckdb.connect() as con:
+        values = con.execute(
+            "SELECT typeof(release_date), CAST(release_date AS DATE) FROM read_parquet(?) ORDER BY 2 DESC",
+            [str(tmp_path / "out/generation/sec_enforcement_actions.parquet")],
+        ).fetchall()
+    assert values == [("VARCHAR", date.fromisoformat(row["release_date"])) for row in rows]
     acme, case, suspension, old = rows
     assert (acme["release_number"], acme["all_release_numbers"], acme["file_number"]) == ("34-1", "34-1; IA-2", None)
     assert json.loads(case["related_documents_json"]) == [

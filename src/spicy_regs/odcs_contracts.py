@@ -549,7 +549,7 @@ FAMILY_DOMAIN_ASSIGNMENTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "document-attributes": ("spicygov", ()),
     "documents": ("spicygov", ()),
     "epa-tri": ("spicygov", ("SpicyEntities",)),
-    "executive-disclosures": ("spicygov", ("SpicyEntities",)),
+    "executive-disclosures": ("spicygov", ()),
     "executive-orders": ("spicygov", ("RefSpec",)),
     "fcc-filings": ("spicygov", ()),
     "fcc-proceedings": ("spicygov", ()),

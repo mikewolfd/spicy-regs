@@ -29983,7 +29983,7 @@
       {
         "column_name": "release_date",
         "column_type": "VARCHAR",
-        "description": "Day of the release."
+        "description": "The SEC release day as validated ISO text (YYYY-MM-DD). Use CAST(release_date AS DATE) for date arithmetic. The source page identified by source_sha256 preserves the original spelling."
       },
       {
         "column_name": "respondents",
@@ -34270,7 +34270,7 @@
       {
         "column_name": "registration_date",
         "column_type": "DATE",
-        "description": "Parsed source registration date; original text and absent/blank/unparsed diagnostics remain available."
+        "description": "Parsed registration date. See raw_fields_json for the original text and date_diagnostics_json for the parse result."
       },
       {
         "column_name": "termination_date",
@@ -34285,7 +34285,7 @@
       {
         "column_name": "date_diagnostics_json",
         "column_type": "VARCHAR",
-        "description": "Per-date parse status: value, absent, blank or unparsed; original fields remain unchanged."
+        "description": "Each date has status value, absent, blank, unparsed or out_of_range. Dates before 1938 or more than two calendar years after the capture year are null. See raw_fields_json for the original text."
       },
       {
         "column_name": "source_record_id",
@@ -34347,7 +34347,7 @@
       {
         "column_name": "registration_date",
         "column_type": "DATE",
-        "description": "Parsed source registration date; original text and absent/blank/unparsed diagnostics remain available."
+        "description": "Parsed registration date. See raw_fields_json for the original text and date_diagnostics_json for the parse result."
       },
       {
         "column_name": "termination_date",
@@ -34362,7 +34362,7 @@
       {
         "column_name": "date_diagnostics_json",
         "column_type": "VARCHAR",
-        "description": "Per-date parse status: value, absent, blank or unparsed; original fields remain unchanged."
+        "description": "Each date has status value, absent, blank, unparsed or out_of_range. Dates before 1938 or more than two calendar years after the capture year are null. See raw_fields_json for the original text."
       },
       {
         "column_name": "source_record_id",
@@ -34429,12 +34429,12 @@
       {
         "column_name": "date_diagnostic",
         "column_type": "VARCHAR",
-        "description": "Stamped-date parse status: value, absent, blank or unparsed."
+        "description": "The stamped date has status value, absent, blank, unparsed or out_of_range. Dates before 1938 or more than two calendar years after the capture year are null. See raw_fields_json for the original text."
       },
       {
         "column_name": "date_after_capture",
         "column_type": "BOOLEAN",
-        "description": "True when the literal stamped date is later than the capture date. The publisher date is retained and flagged, not guessed or corrected."
+        "description": "For in-range stamped dates, true when the stamped date is later than the capture date and false otherwise. Null when either date is unavailable."
       },
       {
         "column_name": "principal_name",
@@ -34551,7 +34551,7 @@
       {
         "column_name": "short_form_date",
         "column_type": "DATE",
-        "description": "Parsed short-form registration date; original text and absent/blank/unparsed diagnostics remain available."
+        "description": "Parsed short-form registration date. See raw_fields_json for the original text and date_diagnostics_json for the parse result."
       },
       {
         "column_name": "termination_date",
@@ -34591,7 +34591,7 @@
       {
         "column_name": "date_diagnostics_json",
         "column_type": "VARCHAR",
-        "description": "Per-date parse status (registration, short_form, termination): value, absent, blank or unparsed; original fields remain unchanged."
+        "description": "Each date has status value, absent, blank, unparsed or out_of_range. Dates before 1938 or more than two calendar years after the capture year are null. See raw_fields_json for the original text."
       },
       {
         "column_name": "source_record_id",

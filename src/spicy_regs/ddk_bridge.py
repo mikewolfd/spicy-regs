@@ -42,6 +42,7 @@ import pyarrow.parquet as pq
 
 from spicy_regs import key_index, odcs_contracts, publisher_terms, table_joins
 from spicy_regs.sources import cloudflare, publication as pub, r2
+from spicy_regs.transforms.search_hygiene import PRIVATE_SEARCH_FIELDS
 
 BRIDGE_PREFIX = "ddk-catalogs/spicy-regs"
 BRIDGE_POINTER_KEY = f"{BRIDGE_PREFIX}/current.json"
@@ -1074,7 +1075,8 @@ _IRS_527_PUBLIC_INSPECTION_NOTICE = (
     "source terms and privacy review."
 )
 _FEC_STATUTORY_MARKERS = ("52 U.S.C. § 30111(a)(4)", "11 CFR § 104.15")
-_CONGRESSIONAL_DISCLOSURES = frozenset({
+_FINANCIAL_DISCLOSURE_ALIASES = frozenset({
+    *(name.replace("_", "-") for name in odcs_contracts.FAMILY_TABLES["executive-disclosures"]),
     "house-disclosure-amendment-links", "house-disclosure-filings", "house-disclosure-pages",
     "house-disclosure-reports", "house-disclosure-transactions",
     "senate-disclosure-reports", "senate-disclosure-transactions",
@@ -1101,7 +1103,7 @@ def _table_data_quality() -> dict[str, str]:
 
 @cache
 def _statutory_usage_notices() -> dict[str, tuple[str, ...]]:
-    """Select reviewed usage notices for FEC, IRS 527 and congressional disclosures."""
+    """Select reviewed usage notices for FEC, IRS 527 and financial disclosures."""
     review = publisher_terms._review()
     by_alias: dict[str, tuple[str, ...]] = {}
     for record in review.get("records", ()):
@@ -1123,7 +1125,7 @@ def _statutory_usage_notices() -> dict[str, tuple[str, ...]]:
             if alias in _PROJECT_RESTRICTION_ALIASES:
                 if clean.startswith(_PROJECT_RESTRICTION_PREFIX):
                     labels.append(clean)
-            elif alias in _CONGRESSIONAL_DISCLOSURES and clean.startswith("5 U.S.C. § 13107(c)."):
+            elif alias in _FINANCIAL_DISCLOSURE_ALIASES and clean.startswith("5 U.S.C. § 13107(c)."):
                 labels.append(clean)
             elif any(marker in clean for marker in _FEC_STATUTORY_MARKERS):
                 labels.append(clean)
@@ -1169,7 +1171,7 @@ def _table_contract_for_ddk(table: CollectedTable) -> dict[str, Any]:
             desc["limitations"] = updated_limits
     alias = _normalize_dataset_alias(table.table_name)
     for notice in _statutory_usage_notices().get(alias, ()):
-        if alias in _CONGRESSIONAL_DISCLOSURES:
+        if alias in _FINANCIAL_DISCLOSURE_ALIASES:
             desc["limitations"] = _append_section(desc.get("limitations"), notice)
         updated_usage = _append_section(desc.get("usage"), notice)
         if updated_usage:
@@ -1541,7 +1543,7 @@ PUBLIC_SEARCH_EXCLUSIONS = frozenset({
     "irs990_officers",
     "irs990_grants",
     "ofac_entity_observations",
-    *(alias.replace("-", "_") for alias in _CONGRESSIONAL_DISCLOSURES),
+    *(alias.replace("-", "_") for alias in _FINANCIAL_DISCLOSURE_ALIASES),
     "scorecard_members",
     "scorecard_member_ratings",
     "scorecard_member_item_results",
@@ -1567,11 +1569,21 @@ PUBLIC_SEARCH_EXCLUSIONS = frozenset({
     "state_comments",
     "fcc_filings",
 })
-PRIVATE_SEARCH_FIELDS = {
-    "court_people": {"dob_city", "dob_state"},
-    "lobbying_registrants": {"address_1", "address_2", "address_3", "address_4", "contact_telephone"},
-    "lobbying_foreign_entities": {"address"},
-}
+
+
+def validate_public_search_fields(source_id: str, tables: Iterable[str], columns: Iterable[str | None]) -> None:
+    """Check every contributing table, including aliases and joins, before building a map or a pack."""
+    names = {name.lower().replace("-", "_") for name in (source_id, *tables)}
+    if names & PUBLIC_SEARCH_EXCLUSIONS:
+        raise ValueError(f"Excluded from public search: {source_id}")
+    fields = {column.lower() for column in columns if column}
+    for table in names & PRIVATE_SEARCH_FIELDS.keys():
+        if PRIVATE_SEARCH_FIELDS[table] & fields:
+            label = {
+                "court_people": "Judge birth locations",
+                "fara_short_forms": "FARA street addresses",
+            }.get(table, "Lobbying contact details")
+            raise ValueError(f"{label} are excluded from public search")
 
 
 @dataclass(frozen=True)
@@ -1696,16 +1708,10 @@ class SearchSourceMapping:
             frozen_derived[field_name] = cols_tuple
         object.__setattr__(self, "derived_field_sources", MappingProxyType(frozen_derived))
 
-        names = {self.source_id.replace("-", "_"), self.dataset_alias.replace("-", "_")}
-        if names & PUBLIC_SEARCH_EXCLUSIONS:
-            raise ValueError(f"Excluded from public search: {self.source_id}")
-        for table in names & PRIVATE_SEARCH_FIELDS.keys():
-            fields = {*self.key_fields, self.source_url_field}
-            for columns in (*frozen_snippets.values(), *frozen_derived.values()):
-                fields.update(columns)
-            if PRIVATE_SEARCH_FIELDS[table].intersection(fields):
-                label = "Judge birth locations" if table == "court_people" else "Lobbying contact details"
-                raise ValueError(f"{label} are excluded from public search")
+        fields = {*self.key_fields, self.source_url_field}
+        for columns in (*frozen_snippets.values(), *frozen_derived.values()):
+            fields.update(columns)
+        validate_public_search_fields(self.source_id, (self.dataset_alias,), fields)
 
     @property
     def dataset_alias(self) -> str:

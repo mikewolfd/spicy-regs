@@ -24,7 +24,7 @@ Individuals who filed a short registration form with the Justice Department beca
 | `registration_date` | `DATE` | Parsed registrant registration date; source text remains in raw_fields_json. |
 | `short_form_last_name` | `VARCHAR` | Literal short-form individual last name; absent in a small number of DOJ records and preserved as null without guessing. |
 | `short_form_first_name` | `VARCHAR` | Literal short-form individual first name; absent in a small number of DOJ records and preserved as null without guessing. |
-| `short_form_date` | `DATE` | Parsed short-form registration date; original text and absent/blank/unparsed diagnostics remain available. |
+| `short_form_date` | `DATE` | Parsed short-form registration date. See raw_fields_json for the original text and date_diagnostics_json for the parse result. |
 | `termination_date` | `DATE` | Parsed short-form termination date; null alone does not establish current activity. |
 | `short_form_status` | `VARCHAR` | Date-derived short-form status: terminated, no_termination_reported, or unresolved. No termination reported is not independently verified active status. |
 | `address_1` | `VARCHAR` | Redacted to NULL to exclude residential street lines. |
@@ -32,7 +32,7 @@ Individuals who filed a short registration form with the Justice Department beca
 | `city` | `VARCHAR` | Literal city value supplied by DOJ's ShortForms export; empty XML elements remain empty strings distinct from null. |
 | `state` | `VARCHAR` | Literal state code supplied by DOJ's ShortForms export, null when absent. |
 | `zip` | `VARCHAR` | Literal postal code preserved as text without trimming leading/trailing spaces. |
-| `date_diagnostics_json` | `VARCHAR` | Per-date parse status (registration, short_form, termination): value, absent, blank or unparsed; original fields remain unchanged. |
+| `date_diagnostics_json` | `VARCHAR` | Each date has status value, absent, blank, unparsed or out_of_range. Dates before 1938 or more than two calendar years after the capture year are null. See raw_fields_json for the original text. |
 | `source_record_id` | `VARCHAR` | Export kind, exact original digest and row ordinal. Identifies an observation, not an inferred entity. |
 | `source_release_digest` | `VARCHAR` | Admitted SpicyDocs source-release digest when materialized from a source-native cohort release; null for direct full-export bulk builds whose exact original ZIP digest is recorded in source_locator_json and fara_snapshots.capture_sha256. |
 | `source_locator_json` | `VARCHAR` | Original URL, digest, capture time, ZIP member digest and original XML XPath or CSV line coordinates. Encoding corrections are explicit. |

@@ -24,8 +24,8 @@ A list of documents filed with the Justice Department under the Foreign Agents R
 | `document_url` | `VARCHAR` | Source-stated production PDF URL validated against its native registration number, or DOJ's literal Available-FARA-Public-Office sentinel for pre-digitization paper filings. |
 | `document_type` | `VARCHAR` | Literal publisher filing type. No document content is extracted into structured activity or financial facts. |
 | `stamped_date` | `DATE` | Parsed publisher Date Stamped; source text remains in raw_fields_json. |
-| `date_diagnostic` | `VARCHAR` | Stamped-date parse status: value, absent, blank or unparsed. |
-| `date_after_capture` | `BOOLEAN` | True when the literal stamped date is later than the capture date. The publisher date is retained and flagged, not guessed or corrected. |
+| `date_diagnostic` | `VARCHAR` | The stamped date has status value, absent, blank, unparsed or out_of_range. Dates before 1938 or more than two calendar years after the capture year are null. See raw_fields_json for the original text. |
+| `date_after_capture` | `BOOLEAN` | For in-range stamped dates, true when the stamped date is later than the capture date and false otherwise. Null when either date is unavailable. |
 | `principal_name` | `VARCHAR` | Literal foreign-principal label supplied by the DOJ bulk export. Labels do not establish entity equivalence. |
 | `principal_country` | `VARCHAR` | Literal filing-export principal country; null/empty is distinct from a match. |
 | `foreign_principal_observation_id` | `VARCHAR` | Relationship observation matched only by exact registration number, principal label and country within the export. Null for absent, unmatched or ambiguous labels. |

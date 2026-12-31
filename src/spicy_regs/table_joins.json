@@ -7943,7 +7943,7 @@
         "npi"
       ],
       "kind": "scope",
-      "reason": "CMS Open Payments summary matched by 10-digit NPI (190 of 5,109 excluded NPIs matched). nonempty normalization excludes blank sentinel strings present on both sides (preventing false empty-string matches); non-empty parent NPIs are unique in the published summary. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "reason": "Match CMS Open Payments summaries by 10-digit NPI (190 of 5,109 excluded NPIs matched). Trim both columns and exclude blank NPIs before joining. An empty string on either side identifies no provider. Non-empty parent NPIs are unique in the published summary. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
       "measured_via": null,
       "baseline_keys": 5109,
       "baseline_missing": 4919,
@@ -9530,7 +9530,7 @@
         "country_display"
       ],
       "kind": "scope",
-      "reason": "Match country names in Foreign Agents Registration Act records to foreign-entity disclosures under the Lobbying Disclosure Act, ignoring case and surrounding spaces. The two sources cover different countries and historical jurisdictions.",
+      "reason": "Match country names in Foreign Agents Registration Act records to foreign-entity disclosures under the Lobbying Disclosure Act. Use UPPER(TRIM(...)) on both columns and skip blanks. This many-to-many comparison groups records by country and does not identify a common principal or entity.",
       "measured_via": null,
       "baseline_keys": 265,
       "baseline_missing": 128,

@@ -322,7 +322,25 @@ def test_markup_and_lists_become_text(tmp_path: Path) -> None:
     assert bill["text"] == "Taxation\nIncome tax; Tax credits"
 
 
-@pytest.mark.parametrize("table", ["irs990_grants", "irs990_officers", "ofac_entity_observations"])
+def test_fara_pack_ignores_legacy_street_columns_and_refuses_rebinding(tmp_path):
+    fields = {
+        "source_record_id": ["record"], "registrant_name": ["Example"], "city": ["City"],
+        "address_1": ["private-line-one"], "address_2": ["private-line-two"],
+    }
+    [doc] = _docs(_build(tmp_path, "accountability_disclosures", {"fara_short_forms": fields}))
+    assert "Example" in doc["text"] and "City" in doc["text"] and "private-line" not in str(doc)
+    spec = get_collection_spec("accountability_disclosures")
+    source = next(s for s in spec.sources if s.table_name == "fara_short_forms")
+    with pytest.raises(ValueError, match="FARA street addresses"):
+        replace(source, text_source_columns=("ADDRESS_1",))
+    with pytest.raises(ValueError, match="FARA street addresses"):
+        replace(source, facet_column_map={"states": ("address_2",)})
+
+
+@pytest.mark.parametrize("table", [
+    "irs990_grants", "irs990_officers", "ofac_entity_observations",
+    *ddk_bridge.odcs_contracts.FAMILY_TABLES["executive-disclosures"],
+])
 def test_private_reference_tables_cannot_be_rebound(table):
     from spicy_regs.transforms.search_hygiene import TABLE_FIELD_CLEANERS
 

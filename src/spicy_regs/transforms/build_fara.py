@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 from collections import defaultdict
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import pyarrow as pa
@@ -94,20 +94,25 @@ def _json(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
-def _date(value):
+def _date(value: str | None, observed: date | None = None) -> tuple[date | None, str]:
     if value is None:
         return None, "absent"
     if value == "":
         return None, "blank"
     try:
-        return datetime.strptime(value, "%m/%d/%Y").date(), "value"
+        parsed = datetime.strptime(value, "%m/%d/%Y").date()
     except ValueError:
         return None, "unparsed"
+    if not 1938 <= parsed.year <= (observed or date.today()).year + 2:
+        return None, "out_of_range"
+    return parsed, "value"
 
 
-def _status(value):
-    # A malformed termination date is not evidence of an active relationship.
-    return "no_termination_reported" if value in (None, "") else "terminated" if _date(value)[1] == "value" else "unresolved"
+def _status(termination_diagnostic: str) -> str:
+    # An invalid termination date is not evidence of an active relationship.
+    if termination_diagnostic in ("absent", "blank"):
+        return "no_termination_reported"
+    return "terminated" if termination_diagnostic == "value" else "unresolved"
 
 
 def _source_record_id(row: dict) -> str:
@@ -144,15 +149,22 @@ def _write_tables(selected: dict[str, list[tuple[str, dict, str | None]]], snaps
     registrants, principals, filings, short_forms = [], [], [], []
     candidates: dict[tuple[str, str, str], list[str]] = defaultdict(list)
 
+    # Each export has its own capture time. Parse it once so replays use the original calendar year.
+    observed_dates = {
+        snapshot["kind"]: datetime.fromisoformat(snapshot["observed_at"]).date()
+        for snapshot in snapshots if snapshot.get("observed_at") is not None
+    }
+    observed = observed_dates.get("Registrants")
     for record_id, row, release_digest in selected["Registrants"]:
         fields = row["fields"]
-        start, end = _date(fields["Registration Date"]), _date(fields["Termination Date"])
+        start = _date(fields["Registration Date"], observed)
+        end = _date(fields["Termination Date"], observed)
         registrants.append({
             "registration_number": fields["Registration Number"],
             "registrant_name": fields["Name"],
             "registration_date": start[0],
             "termination_date": end[0],
-            "registration_status": _status(fields["Termination Date"]),
+            "registration_status": _status(end[1]),
             "date_diagnostics_json": _json({"registration": start[1], "termination": end[1]}),
             **common(
                 record_id,
@@ -162,10 +174,11 @@ def _write_tables(selected: dict[str, list[tuple[str, dict, str | None]]], snaps
             ),
         })
 
+    observed = observed_dates.get("ForeignPrincipals")
     for record_id, row, release_digest in selected["ForeignPrincipals"]:
         fields = row["fields"]
-        start = _date(fields["Foreign Principal Registration Date"])
-        end = _date(fields["Foreign Principal Termination Date"])
+        start = _date(fields["Foreign Principal Registration Date"], observed)
+        end = _date(fields["Foreign Principal Termination Date"], observed)
         number = fields["Registration Number"]
         name = fields["Foreign Principal"]
         country = fields["Country/Location Represented"]
@@ -177,7 +190,7 @@ def _write_tables(selected: dict[str, list[tuple[str, dict, str | None]]], snaps
             "country": country,
             "registration_date": start[0],
             "termination_date": end[0],
-            "relationship_status": _status(fields["Foreign Principal Termination Date"]),
+            "relationship_status": _status(end[1]),
             "date_diagnostics_json": _json({"registration": start[1], "termination": end[1]}),
             **common(
                 record_id,
@@ -188,6 +201,7 @@ def _write_tables(selected: dict[str, list[tuple[str, dict, str | None]]], snaps
         })
 
     used_documents = set()
+    observed = observed_dates.get("RegistrantDocs")
     for record_id, row, release_digest in selected["RegistrantDocs"]:
         fields = row["fields"]
         number = fields["Registration Number"]
@@ -208,8 +222,7 @@ def _write_tables(selected: dict[str, list[tuple[str, dict, str | None]]], snaps
         document = None if is_public_office else documents.get(url)
         if document:
             used_documents.add(url)
-        stamped, diagnostic = _date(fields["Date Stamped"])
-        observed = datetime.fromisoformat(row["source_locator"]["observed_at"]).date()
+        stamped, diagnostic = _date(fields["Date Stamped"], observed)
         filings.append({
             "registration_number": number,
             "document_id": None if is_public_office else url.rsplit("/", 1)[-1],
@@ -217,7 +230,7 @@ def _write_tables(selected: dict[str, list[tuple[str, dict, str | None]]], snaps
             "document_type": fields["Document Type"],
             "stamped_date": stamped,
             "date_diagnostic": diagnostic,
-            "date_after_capture": stamped > observed if stamped else None,
+            "date_after_capture": stamped > observed if stamped and observed else None,
             "principal_name": name,
             "principal_country": country,
             "foreign_principal_observation_id": matches[0] if len(matches) == 1 else None,
@@ -235,11 +248,12 @@ def _write_tables(selected: dict[str, list[tuple[str, dict, str | None]]], snaps
             **common(record_id, row, release_digest),
         })
 
+    observed = observed_dates.get("ShortForms")
     for record_id, row, release_digest in selected["ShortForms"]:
         fields = row["fields"]
-        reg_date = _date(fields["Registration Date"])
-        sf_date = _date(fields["Short Form Date"])
-        term_date = _date(fields["Short Form Termination Date"])
+        reg_date = _date(fields["Registration Date"], observed)
+        sf_date = _date(fields["Short Form Date"], observed)
+        term_date = _date(fields["Short Form Termination Date"], observed)
         short_forms.append({
             "registration_number": fields["Registration Number"],
             "registrant_name": fields["Registrant Name"],
@@ -248,7 +262,7 @@ def _write_tables(selected: dict[str, list[tuple[str, dict, str | None]]], snaps
             "short_form_first_name": fields["Short Form First Name"],
             "short_form_date": sf_date[0],
             "termination_date": term_date[0],
-            "short_form_status": _status(fields["Short Form Termination Date"]),
+            "short_form_status": _status(term_date[1]),
             "address_1": None,
             "address_2": None,
             "city": fields["City"],

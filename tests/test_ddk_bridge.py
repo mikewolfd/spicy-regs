@@ -1094,6 +1094,8 @@ def test_table_contract_surfaces_data_quality_and_statutory_notices() -> None:
         assert expected in ddk_bridge._table_contract_for_ddk(_fake_table(table))["description"]["limitations"]
 
     disclosure_tables = {
+        "executive_disclosure_facts", "executive_disclosure_filings",
+        "executive_disclosure_pages", "executive_disclosure_transactions",
         "house_disclosure_amendment_links", "house_disclosure_filings", "house_disclosure_pages",
         "house_disclosure_reports", "house_disclosure_transactions",
         "senate_disclosure_reports", "senate_disclosure_transactions",
@@ -1179,10 +1181,10 @@ def test_table_contract_surfaces_data_quality_and_statutory_notices() -> None:
     assert ddk_bridge._append_section(None, "   ") == ""
 
 
-def test_e2e_irs527_fec_and_tri_contract_notices_published() -> None:
+def test_e2e_contract_notices_published() -> None:
     """Published catalog.ddk.json carries valid non-empty limitations/usage without duplicate notices."""
     pytest.importorskip("ddk")
-    families = ("irs-527", "fec-committees", "epa-tri")
+    families = ("irs-527", "fec-committees", "epa-tri", "executive-disclosures")
     with _LoopbackR2Server(require_explicit_ua=True) as srv:
         _seed_pilot_subset_bucket(srv, families=families)
         adapter = ddk_bridge.Boto3BridgeStorageAdapter(srv, bucket="spicy-regs")
@@ -1210,6 +1212,12 @@ def test_e2e_irs527_fec_and_tri_contract_notices_published() -> None:
             for key in ("purpose", "usage", "limitations"):
                 if key in desc:
                     assert isinstance(desc[key], str) and desc[key].strip(), (ds["alias"], key)
+
+        for table in odcs_contracts.FAMILY_TABLES["executive-disclosures"]:
+            contract = ds_by_alias[table.replace("_", "-")]["contract"]
+            assert "ddk-secondary-domain:SpicyEntities" not in contract["tags"]
+            for field in ("limitations", "usage"):
+                assert contract["description"][field].count("5 U.S.C. § 13107(c)") == 1
 
         fec_usage = ds_by_alias["fec-committees"]["contract"]["description"]["usage"]
         assert "52 U.S.C. § 30111(a)(4)" in fec_usage
@@ -2393,6 +2401,7 @@ def test_public_search_excludes_dockets_ao10_comments_and_judge_birth_locations(
         "scorecard_members", "scorecard_member_ratings", "scorecard_member_item_results",
         "scorecard_metric_components", "scorecard_metric_items", "scorecard_action_comparisons",
     })
+    excluded.update(odcs_contracts.FAMILY_TABLES["executive-disclosures"])
     assert excluded <= ddk_bridge.PUBLIC_SEARCH_EXCLUSIONS
     assert excluded.isdisjoint(TEXT_FIELDS) and excluded.isdisjoint(CIVIC_FIELDS)
     for sources in (wave, ddk_bridge.build_search_source_map(indexed_collections=ddk_bridge.SEARCH_COLLECTIONS)):
@@ -2411,20 +2420,27 @@ def test_public_search_excludes_dockets_ao10_comments_and_judge_birth_locations(
             ddk_bridge.search_source_mapping_from_dict("alias", {**wave["court_people"], "keyFields": [field]})
 
 
-@pytest.mark.parametrize(("table", "forbidden"), [
-    ("lobbying_registrants", {"address_1", "address_2", "address_3", "address_4", "contact_telephone"}),
-    ("lobbying_foreign_entities", {"address"}),
+@pytest.mark.parametrize(("table", "forbidden", "public"), [
+    ("lobbying_registrants", {"address_1", "address_2", "address_3", "address_4", "contact_telephone"},
+     {"name", "country_display"}),
+    ("lobbying_foreign_entities", {"address"}, {"name", "country_display"}),
+    ("fara_short_forms", {"address_1", "address_2"}, {"registrant_name", "city", "state", "zip"}),
 ])
-def test_lobbying_search_never_uses_street_addresses(table, forbidden):
+def test_search_never_uses_street_addresses(table, forbidden, public):
+    from spicy_regs.transforms.engine_citation_fields import CIVIC_FIELDS, TEXT_FIELDS
+    from spicy_regs.transforms.search_hygiene import clean_table_field
+
     wave = json.loads(ddk_bridge.WAVE_SEARCH_SOURCEMAP_PATH.read_text())["ddk_sourcemap"]
     for sources in (wave, ddk_bridge.build_search_source_map(indexed_collections=ddk_bridge.SEARCH_COLLECTIONS)):
-        assert {"name", "country_display"} <= set(sources[table]["snippetSourceFields"]["body"])
+        assert public <= set(sources[table]["snippetSourceFields"]["body"])
         for field in forbidden:
             assert json.dumps(field) not in json.dumps(sources[table])
     for field in forbidden:
+        assert clean_table_field(table, field, "private") is None
+        assert field not in TEXT_FIELDS.get(table, "") and field not in CIVIC_FIELDS.get(table, "")
         for override in ({"snippetSourceFields": {"body": [field]}}, {"derivedFieldSources": {"domains": [field]}},
-                         {"sourceUrlField": field}):
-            with pytest.raises(ValueError, match="Lobbying contact"):
+                         {"sourceUrlField": field}, {"keyFields": [field]}):
+            with pytest.raises(ValueError, match="excluded from public search"):
                 ddk_bridge.search_source_mapping_from_dict("alias", wave[table] | override)
 
 

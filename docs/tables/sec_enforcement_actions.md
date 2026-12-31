@@ -25,7 +25,7 @@ Administrative proceedings, court cases and trading suspensions that the Securit
 | `release_number` | `VARCHAR` | First release number, such as 34-107320 or LR-26729. |
 | `all_release_numbers` | `VARCHAR` | Every release number the list gives, separated by semicolons. |
 | `file_number` | `VARCHAR` | The SEC's file number for an administrative proceeding. Releases in the same proceeding share it. |
-| `release_date` | `VARCHAR` | Day of the release. |
+| `release_date` | `VARCHAR` | The SEC release day as validated ISO text (YYYY-MM-DD). Use CAST(release_date AS DATE) for date arithmetic. The source page identified by source_sha256 preserves the original spelling. |
 | `respondents` | `VARCHAR` | The people and companies the release names, as typed in the SEC's list. "et al." means there are more. |
 | `release_url` | `VARCHAR` | The release on SEC.gov. |
 | `related_documents_json` | `VARCHAR` | Other documents the list links to, such as the complaint, as a JSON array of label and url. |
