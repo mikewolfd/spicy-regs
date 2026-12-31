@@ -696,6 +696,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "limitations",
+          "value": "Committee memberships require a matching person in the selected archive. Some memberships may be absent."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -737,7 +742,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "2b40f4f96e18f31768a66cc9d9e7815b97bb852518a9c16a16574d9ebdee1bab"
+      "value": "a62c4ee438b04fb33cd9f9d94ea315e0ea3049e4bc89b8a6dcdd4617d68f9849"
     },
     {
       "vendor": "spicy-regs",

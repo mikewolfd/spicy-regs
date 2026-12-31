@@ -8,6 +8,8 @@ Pinned CMS PECOS Medicare provider enrollments across Hospitals, Skilled Nursing
 
 **One row.** One pinned PECOS provider enrollment record keyed by (provider_type, enrollment_id). CCN identifies a facility certification slot and is never a legal-entity merge key.
 
+**Limitations.** Enrollment identifiers need the provider type. Release dates can differ across provider types.
+
 **Coverage.** Not a range. Explicitly pinned DCAT-US 3 CSV releases from data.cms.gov verified against /data/stats and full-body SHA-256. Leading zeros preserved on pac_id, ccn, npi, and zip5. *(measured 2026-12-23)*
 
 - **Parquet file:** `cms_provider_enrollments.parquet`

@@ -8,6 +8,8 @@ Annual, quarterly and major-event reports that companies filed with the Securiti
 
 **One row.** One filing by one company.
 
+**Limitations.** A Form 6-K can show a report date after its filing date. Use filing_date for filing windows. The build preserves report_date_raw as supplied.
+
 **Technical notes.** Forms 10-K, 10-Q, 20-F, 40-F, 8-K and 6-K, with transition reports and separate amendment accessions. Grain: One CIK and accession in the selected filing-date window.
 
 **Coverage.** Window. Every company with an annual or quarterly report (10-K, 10-Q, 20-F or 40-F) filed since 2023-01-01, and selected forms, dates and concepts only. SEC submissions continuation inventories are checked for the filing-date window. Companyfacts covers standard-taxonomy whole-entity facts; custom taxonomies, original XBRL contextRef and dimensional detail are outside this API scope. Comparative reports and amendments remain separate observations. The generation evidence records the selection; no publisher-wide completeness is inferred. *(measured 2026-12-26)*
@@ -24,7 +26,7 @@ Annual, quarterly and major-event reports that companies filed with the Securiti
 | `form` | `VARCHAR` | Source form code, including /A amendments. |
 | `is_amendment` | `BOOLEAN` | Whether the source form ends in /A. Does not infer which accession is replaced. |
 | `filing_date` | `VARCHAR` | Publisher filing date, retained as YYYY-MM-DD. |
-| `report_date_raw` | `VARCHAR` | Literal report date; empty string and JSON null remain distinct. |
+| `report_date_raw` | `VARCHAR` | Report date as filed. Empty strings and JSON nulls remain distinct. |
 | `acceptance_datetime_raw` | `VARCHAR` | Literal submissions acceptanceDateTime, without inferring or correcting time zone. |
 | `filing_url` | `VARCHAR` | Official accession index locator. Link retention does not establish downloaded filing-body content. |
 | `primary_document_url` | `VARCHAR` | Official primary-document locator, including publisher stylesheet directories; missing/blank source names have no link. |

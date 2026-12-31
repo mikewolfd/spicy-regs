@@ -1089,6 +1089,10 @@ def test_table_contract_surfaces_data_quality_and_statutory_notices() -> None:
             published_at=None,
         )
 
+    for table in ("cms_provider_owners", "sec_filings", "irs990_officers"):
+        expected = ddk_bridge.odcs_contracts.load_table_metadata()[0][table]["limitations"]
+        assert expected in ddk_bridge._table_contract_for_ddk(_fake_table(table))["description"]["limitations"]
+
     disclosure_tables = {
         "house_disclosure_amendment_links", "house_disclosure_filings", "house_disclosure_pages",
         "house_disclosure_reports", "house_disclosure_transactions",

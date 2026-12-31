@@ -8,6 +8,8 @@ The words of the U.S. Code, the official collection of general federal laws. Cov
 
 **One row.** One section, or range of sections, in one edition.
 
+**Limitations.** Section numbers can recur across titles and editions. Use the edition and native identifier when comparing text.
+
 **Technical notes.** One section, range, stub or other content observation within a selected edition member. Native identifiers, source context and readable text preserve the retained source meaning. Grain: One native content observation linked to an edition member.
 
 **Coverage.** Sampled. The selected editions' members (the 2000 annual XHTML archive; release points 119-102 and 119-138); complete body qualification is recorded separately for each accepted edition. These observations do not establish normalized legal status or replace enacted-law tables. *(measured 2026-11-11)*

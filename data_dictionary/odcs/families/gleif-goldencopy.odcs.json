@@ -1648,6 +1648,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "limitations",
+          "value": "The build omits self-links and relationships whose parent identifier is absent from the same entity snapshot. Missing links do not establish independence."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1899,7 +1904,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "2b40f4f96e18f31768a66cc9d9e7815b97bb852518a9c16a16574d9ebdee1bab"
+      "value": "a62c4ee438b04fb33cd9f9d94ea315e0ea3049e4bc89b8a6dcdd4617d68f9849"
     },
     {
       "vendor": "spicy-regs",

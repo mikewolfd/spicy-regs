@@ -8,6 +8,8 @@ Dated state legislator chamber tenures and legislative committee memberships lin
 
 **One row.** One state legislative or committee tenure row keyed by role_record_id.
 
+**Limitations.** Committee memberships require a matching person in the selected archive. Some memberships may be absent.
+
 **Coverage.** Not a range. Pinned CC0-1.0 snapshot of dated state legislator chamber tenures and legislative committee memberships. *(measured 2026-12-23)*
 
 - **Parquet file:** `openstates_roles.parquet`

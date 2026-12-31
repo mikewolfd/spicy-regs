@@ -467,6 +467,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "limitations",
+          "value": "A matching seller and buyer PAC ID can accompany different provider numbers. Check same_party_pac_id in source_locator_json before counting transfers between parties."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -807,6 +812,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "limitations",
+          "value": "Enrollment identifiers need the provider type. Release dates can differ across provider types."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -823,7 +833,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "CMS PECOS healthcare provider ownership and managerial control",
-      "description": "Pinned CMS PECOS All-Owners and historical change-of-ownership owner disclosures across Hospitals, SNFs, HHAs, and Hospices, preserving publisher PE, REIT, holding, and chain flags and nullable ownership percentages while withholding individual owner PII. Filter to active All-Owners rows before joining enrollments or summing ownership percentages.",
+      "description": "Ownership and managerial control disclosures for enrolled hospitals, skilled nursing facilities, home health agencies and hospices. Only named organizations have public owner identifiers and locations.",
       "properties": [
         {
           "name": "ownership_record_id",
@@ -997,7 +1007,7 @@
               "value": "DATE"
             }
           ],
-          "description": "Ownership or managerial association effective date."
+          "description": "Ownership or managerial association effective date. The build withholds future dates."
         },
         {
           "name": "percentage_ownership",
@@ -1010,7 +1020,7 @@
               "value": "DECIMAL(6,2)"
             }
           ],
-          "description": "Nullable stated ownership percentage; blank cells stay NULL and are never coerced to 0.00."
+          "description": "Reported share. Missing or inconsistent values stay blank."
         },
         {
           "name": "is_private_equity",
@@ -1284,6 +1294,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "limitations",
+          "value": "Each provider type uses one release shared with enrollments. Historical owner lists can overlap current lists. For direct role 34, groups above 100.5% retain the reported values only in source_locator_json."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1324,7 +1339,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "2b40f4f96e18f31768a66cc9d9e7815b97bb852518a9c16a16574d9ebdee1bab"
+      "value": "a62c4ee438b04fb33cd9f9d94ea315e0ea3049e4bc89b8a6dcdd4617d68f9849"
     },
     {
       "vendor": "spicy-regs",

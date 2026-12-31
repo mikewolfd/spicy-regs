@@ -780,6 +780,11 @@
         },
         {
           "vendor": "spicy-regs",
+          "property": "limitations",
+          "value": "Grant purposes contain filer-supplied text and can include contact details."
+        },
+        {
+          "vendor": "spicy-regs",
           "property": "technicalNotes",
           "value": "Repeated Schedule I Part II domestic organization grant entries partitioned by submission_year; cash and noncash assistance remain separate. Grain: One source-ordered repeated Schedule I Part II recipient entry in a Form 990 filing."
         },
@@ -877,7 +882,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Reported officer name with consumer emails and dashed Social Security numbers redacted. Corporate trustees use business_name instead."
+          "description": "Reported officer name with consumer emails and dashed or undashed Social Security numbers redacted. Corporate trustees use business_name instead."
         },
         {
           "name": "business_name",
@@ -994,7 +999,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Public XML entry with source positions preserved. Omits address elements and redacts consumer emails and dashed Social Security numbers in text and attributes."
+          "description": "Public XML entry with source positions preserved. Omits address elements and redacts consumer emails, dashed Social Security numbers and nine-digit numbers in personal name and SSN fields."
         },
         {
           "name": "source_locator_json",
@@ -1154,6 +1159,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "limitations",
+          "value": "The same person can appear on several returns. Name matching alone cannot establish identity. The build redacts nine-digit numbers in personal name fields."
         },
         {
           "vendor": "spicy-regs",
@@ -3076,7 +3086,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "2b40f4f96e18f31768a66cc9d9e7815b97bb852518a9c16a16574d9ebdee1bab"
+      "value": "a62c4ee438b04fb33cd9f9d94ea315e0ea3049e4bc89b8a6dcdd4617d68f9849"
     },
     {
       "vendor": "spicy-regs",
