@@ -468,9 +468,9 @@ def test_ddk_routes_every_hit_to_its_table_and_the_columns_of_its_key(tmp_path: 
     assert json.loads(result.manifest_path.read_text())["exactKey"]["sources"].keys() == {
         source.default_source_id for source in sources
     }
-    # The one collection whose rows merge is the one that needs a list of their URLs.
+    # Only a collection that merges rows needs a list of their URLs.
     listing = {"source_urls" in pq.read_schema(shard.docs_path).names for shard in result.shards}
-    assert listing == {collection == "rulemaking_dockets"}
+    assert listing == {get_collection_spec(collection).lists_source_urls}
 
 
 @pytest.mark.parametrize("collection", ALL_COLLECTION_NAMES)
@@ -705,10 +705,13 @@ def test_keys_that_ddk_cannot_split_are_counted(tmp_path: Path) -> None:
     assert result.unresolved_keys_by_source == {"entity_labels": 3}
 
 
-def test_meetings_that_read_alike_stay_apart_and_keep_all_their_pages(tmp_path: Path, read_with_ddk: Any) -> None:
-    """The first two would join to one key. The other two have one key, so they are one document with two pages."""
-    pages = [f"https://example.gov/{i}" for i in range(4)]
+def test_ddk_opens_each_meeting_by_raw_key_and_keeps_its_own_page(tmp_path: Path, read_with_ddk: Any) -> None:
+    """Ambiguous contacts, a missing ID and a repeated ID each have an exact locator."""
+    pages = [None, "https://example.gov/1", "https://example.gov/2", "https://example.gov/2"]
+    keys = ["mtg:abcd", "mid:1", "mid:2", "mid:2-2"]
     meetings = {
+        "meeting_key": keys,
+        "meeting_id": [None, "1", "2", "2"],
         "rin": ["2060-AA01"] * 4,
         "meeting_date": ["2026-02-01"] * 4,
         "requestor_organization": ["Acme", "Acme@amy", "Org", "Org"],
@@ -717,20 +720,12 @@ def test_meetings_that_read_alike_stay_apart_and_keep_all_their_pages(tmp_path: 
         "url": pages,
     }
     reader = read_with_ddk(_build(tmp_path, "rulemaking_dockets", {"oira_meetings": meetings}))
-    read = [(hit, reader.record(name)) for name, hit in reader.search("oira-meetings", query="air").items()]
-    key = {"rin": "2060-AA01", "meeting_date": "2026-02-01"}
-    apart = [
-        r"""["2060-AA01","2026-02-01","Acme","amy\u0040example.org"]""",
-        r"""["2060-AA01","2026-02-01","Acme\u0040amy","example.org"]""",
-    ]
-    assert sorted(
-        ((hit["locator"]["primaryKey"], record["source_url"], record["source_urls"]) for hit, record in read),
-        key=lambda meeting: meeting[2],
-    ) == [
-        ({"member_key": apart[0]}, pages[0], pages[:1]),
-        ({"member_key": apart[1]}, pages[1], pages[1:2]),
-        (key | {"requestor_organization": "Org", "requestor_name": ""}, None, pages[2:]),
-    ]
+    hits = reader.search("oira-meetings", query="air")
+    assert len(hits) == 4
+    for name, hit in hits.items():
+        key = hit["locator"]["primaryKey"]["meeting_key"]
+        assert name == f"oira_meetings:{key}"
+        assert reader.record(name)["source_url"] == pages[keys.index(key)]
 
 
 # --------------------------------------------------------------------------- #

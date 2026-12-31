@@ -515,37 +515,51 @@ def test_an_overlong_key_without_free_text_is_refused(tmp_path: Path) -> None:
         _build(tmp_path, "oversight_and_spending", {"gao_reports": {"report_id": ["R" * 1001], "title": ["Audit"]}})
 
 
-def test_rows_of_a_repeated_record_make_one_document(tmp_path: Path) -> None:
-    """The log lists one meeting twice, within a file and between two; a key names both rows, so both are kept."""
+def test_meeting_keys_preserve_all_entries_across_files_and_shards(tmp_path: Path) -> None:
     first = {
-        "meeting_id": ["m2", "m1", "m9"],
+        "meeting_key": ["mid:m2", "mid:m1", "mtg:abc"],
+        "meeting_id": ["m2", "m1", None],
         "rin": ["2060-AA01", "2060-AA01", "0938-AB12"],
         "meeting_date": ["2026-02-01"] * 3,
         "requestor_organization": ["Org"] * 3,
-        "requestor_name": [None, "", "A. Person"],  # NULL and "" are one key text
+        "requestor_name": [None, "", "A. Person"],
         "title": ["Air Rule", "Air Rule", "Medicare Rule"],
         "summary": ["Costs.", "Benefits.", "Payment."],
         "url": ["https://example.gov/2", "https://example.gov/1", None],
     }
-    second = {name: values[:1] for name, values in first.items()} | {"meeting_id": ["m3"], "summary": [None]}
+    second = {name: values[:1] for name, values in first.items()} | {"meeting_key": ["mid:m2-2"], "summary": [None]}
     files = [_parquet(tmp_path / f"{i}.parquet", columns) for i, columns in enumerate((first, second))]
     spec = get_core_collection_spec("rulemaking_dockets")
-    built = [
-        build_collection_pack(spec, {"oira_meetings": paths}, tmp_path / f"out{i}", shard_count=shards)
-        for i, (paths, shards) in enumerate(((files, 1), (files[::-1], 1), (files, 5)))
-    ]
-    for result in built:
+    for i, (paths, shards) in enumerate(((files, 1), (files[::-1], 1), (files, 5))):
+        result = build_collection_pack(spec, {"oira_meetings": paths}, tmp_path / f"out{i}", shard_count=shards)
         rows = {row["member_key"]: row for row in _docs(result)}
-        assert set(rows) == {"2060-AA01@2026-02-01@Org@", "0938-AB12@2026-02-01@Org@A. Person"}
-        meeting = rows["2060-AA01@2026-02-01@Org@"]
-        assert meeting["identifiers"] == ["2060-AA01", "m1", "m2", "m3"]
-        assert (meeting["title"], meeting["text"]) == ("Air Rule", "Air Rule\nBenefits.; Costs.\nOrg")
-        assert (meeting["source_url"], meeting["source_urls"]) == (
-            None,
-            ["https://example.gov/1", "https://example.gov/2"],
-        )
-        assert (result.global_stats.num_docs, result.duplicate_keys_by_source) == (2, {"oira_meetings": 2})
-        assert json.loads(result.manifest_path.read_text())["duplicateKeysBySource"] == {"oira_meetings": 2}
+        assert set(rows) == {"mid:m1", "mid:m2", "mid:m2-2", "mtg:abc"}
+        assert rows["mid:m1"]["identifiers"] == ["2060-AA01", "m1"]
+        assert rows["mid:m1"]["text"] == "Air Rule\nBenefits.\nOrg"
+        assert rows["mid:m2"]["source_url"] == "https://example.gov/2"
+        assert rows["mtg:abc"]["source_url"] is None
+        assert (result.global_stats.num_docs, result.duplicate_keys_by_source) == (4, {"oira_meetings": 0})
+        assert json.loads(result.manifest_path.read_text())["duplicateKeysBySource"] == {"oira_meetings": 0}
+
+
+@pytest.mark.parametrize(("source", "key"), [("oira_reviews", "review_key"), ("oira_meetings", "meeting_key")])
+def test_oira_rejects_repeated_row_keys(tmp_path: Path, source: str, key: str) -> None:
+    with pytest.raises(ValueError, match="Duplicate FSEK0002 key"):
+        _build(tmp_path, "rulemaking_dockets", {source: {key: ["same", "same"], "title": ["Air", "Air"]}})
+
+
+def _build_repeating_log(tmp_path: Path, columns: dict[str, list[Any]], **options: Any):
+    """Exercise optional merging with a synthetic source. OIRA now requires distinct row keys."""
+    spec = get_core_collection_spec("rulemaking_dockets")
+    meeting = next(s for s in spec.sources if s.source_id == "oira_meetings")
+    fields = ("rin", "meeting_date", "requestor_organization", "requestor_name")
+    log = replace(
+        meeting, source_id="log", default_source_id="log", table_name="log", key_fields=fields, key_encoding="at",
+        nullable_key_fields=frozenset(fields), allow_at_in_free_text_keys=frozenset(fields[2:]), allow_duplicate_keys=True,
+    )
+    return build_collection_pack(
+        replace(spec, sources=(log,)), {"log": _parquet(tmp_path / "log.parquet", columns)}, tmp_path / "out", **options
+    )
 
 
 def _meetings(rows: int, **columns: list[Any]) -> dict[str, list[Any]]:
@@ -568,7 +582,7 @@ def test_a_merged_document_links_only_to_a_page_its_rows_share(
 ) -> None:
     """One meeting's page is not the source of what another's row says."""
     meetings = _meetings(2, summary=["Costs.", "Benefits."], url=urls)
-    [row] = _docs(_build(tmp_path, "rulemaking_dockets", {"oira_meetings": meetings}))
+    [row] = _docs(_build_repeating_log(tmp_path, meetings))
     assert (row["text"], row["source_url"], row["source_urls"]) == ("Air Rule\nBenefits.; Costs.\nOrg\nA", link, listed)
 
 
@@ -578,38 +592,38 @@ def test_records_whose_key_parts_join_alike_stay_apart(tmp_path: Path, shard_cou
     met = [("Acme", "amy@example.org"), ("Acme@amy", "example.org")]
     organizations, names = zip(*met, *met, strict=True)
     meetings = _meetings(4, requestor_organization=list(organizations), requestor_name=list(names))
-    result = _build(tmp_path, "rulemaking_dockets", {"oira_meetings": meetings}, shard_count=shard_count)
+    result = _build_repeating_log(tmp_path, meetings, shard_count=shard_count)
     rows = _docs(result)
     assert {row["key_encoding"] for row in rows} == {"json"}
     assert sorted(json.loads(row["member_key"]) for row in rows) == [["2060-AA01", "2026-02-01", *pair] for pair in met]
-    assert result.duplicate_keys_by_source == result.unresolved_keys_by_source == {"oira_meetings": 2}
+    assert result.duplicate_keys_by_source == result.unresolved_keys_by_source == {"log": 2}
     assert result.overlong_keys == ()
 
 
 def test_a_publisher_may_put_a_quote_in_a_column_name(tmp_path: Path) -> None:
     """Merging lists every column of the file, whether or not a pack has a use for it."""
     meetings = _meetings(2, summary=["Costs.", "Costs."], **{'Notes "internal"': ["a", "b"], '"': [1, 2]})
-    result = _build(tmp_path, "rulemaking_dockets", {"oira_meetings": meetings})
+    result = _build_repeating_log(tmp_path, meetings)
     [row] = _docs(result)
-    assert (row["text"], result.duplicate_keys_by_source) == ("Air Rule\nCosts.\nOrg\nA", {"oira_meetings": 1})
+    assert (row["text"], result.duplicate_keys_by_source) == ("Air Rule\nCosts.\nOrg\nA", {"log": 1})
 
 
-def test_a_review_listed_twice_is_one_document(tmp_path: Path) -> None:
-    """Seven of the real table's 49,274 rows are copies, two of them but for a ``published_date`` no pack holds."""
-    key = {"rin": "2060-AA01", "agency_code": "EPA", "stage": "Final Rule", "received_date": "2026-01-01"}
-    rest = {"concluded_date": None, "title": "100% Rule", "source_sha256": "abc", "review_status": "Pending"}
-    copies = pa.Table.from_pylist([{**key, **rest, "published_date": day} for day in ("2026-02-01", "2026-02-02")])
-    result = _build(tmp_path, "rulemaking_dockets", {"oira_reviews": copies.to_pydict()})
-    [row] = _docs(result)
-    assert row["member_key"] == "2060-AA01@EPA@Final Rule@2026-01-01@@100% Rule@abc"
-    assert (row["date_value"], row["review_status"]) == ("2026-01-01", ["Pending"])
-    assert result.duplicate_keys_by_source == {"oira_reviews": 1}
+def test_review_keys_preserve_rows_that_differ_only_by_publication_date(tmp_path: Path) -> None:
+    shared = {"rin": "2060-AA01", "agency_code": "EPA", "stage": "Final Rule", "received_date": "2026-01-01"}
+    rows = [
+        {**shared, "title": "100% Rule", "published_date": f"2026-02-0{i}", "review_key": f"rev:{i}"}
+        for i in (1, 2)
+    ]
+    result = _build(tmp_path, "rulemaking_dockets", {"oira_reviews": pa.Table.from_pylist(rows).to_pydict()})
+    assert {row["member_key"] for row in _docs(result)} == {"rev:1", "rev:2"}
+    assert result.duplicate_keys_by_source == {"oira_reviews": 0}
 
 
 def test_oira_reviews_nullable_rin_builds_search_pack(tmp_path: Path) -> None:
     """Placeholder RINs ('Unknown'/'None'/'N/A') normalize to NULL and must not crash FSEK0002 pack building."""
     rows = pa.Table.from_pylist([
         {
+            "review_key": "rev:abcd",
             "rin": None,
             "agency_code": "EPA",
             "stage": "Final Rule",
@@ -622,7 +636,7 @@ def test_oira_reviews_nullable_rin_builds_search_pack(tmp_path: Path) -> None:
     ])
     result = _build(tmp_path, "rulemaking_dockets", {"oira_reviews": rows.to_pydict()})
     [row] = _docs(result)
-    assert row["member_key"] == "@EPA@Final Rule@1995-01-01@1995-01-10@Historical Placeholder Review@abc"
+    assert row["member_key"] == "rev:abcd"
     assert row["identifiers"] == []
 
 

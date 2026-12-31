@@ -991,6 +991,7 @@ def test_e2e_scope_guidance_and_lookup_keys_published_into_catalog() -> None:
         "usaspending-recipients",
         "grants-opportunities",
         "oira-reviews",
+        "oira-meetings",
         "press-releases",
         "scorecards",
         "scorecard-analysis",
@@ -1015,6 +1016,12 @@ def test_e2e_scope_guidance_and_lookup_keys_published_into_catalog() -> None:
         manifest_doc = json.loads(srv.objects[ptr_doc["release_manifest"]["remote_key"]])
         cat_art = next(a for a in manifest_doc["catalog_artifacts"] if a["name"] == "catalog.ddk.json")
         catalog_doc = json.loads(srv.objects[cat_art["remote_key"]])
+
+        for alias, field in (("oira-reviews", "review_key"), ("oira-meetings", "meeting_key")):
+            [identity] = [item for item in catalog_doc["identities"] if item["dataset"] == alias]
+            assert (identity["kind"], identity["scope"]) == ("key", "dataset_version")
+            [column] = identity["fields"]
+            assert column["path"] == [{"field": field}] and not column["virtual"]
 
         lks = catalog_doc["extensions"]["urn:ddk:catalog:lookup-keys"]
         lk_pairs = {(entry["dataset"], tuple(entry["fields"]), entry["cardinality"]) for entry in lks}
@@ -2446,7 +2453,7 @@ def test_search_source_map_matches_odcs_contracts_and_primary_keys() -> None:
             expected_enc = "raw" if len(odcs_pk) == 1 else "at"
             assert target["keyEncoding"] == expected_enc
         else:
-            # Keyless ODCS tables (including deduplicated oira_reviews) declare explicit keyFields + safe encoding.
+            # Keyless ODCS tables declare explicit keyFields + safe encoding.
             assert mapping.key_fields, f"{mapping.source_id}: expected explicit key_fields for 100% pkDisclosed"
             assert target["keyFields"] == list(mapping.key_fields)
             expected_enc = "raw" if len(mapping.key_fields) == 1 else "at"
@@ -2524,16 +2531,8 @@ def test_search_source_map_matches_odcs_contracts_and_primary_keys() -> None:
 
     # Spot-check audited edge-case contracts explicitly.
     oira_r = ddk_bridge.SEARCH_SOURCES_BY_ID["oira_reviews"].to_ddk_target()
-    assert oira_r["keyFields"] == [
-        "rin",
-        "agency_code",
-        "stage",
-        "received_date",
-        "concluded_date",
-        "title",
-        "source_sha256",
-    ]
-    assert oira_r["keyEncoding"] == "at"
+    assert oira_r["keyFields"] == ["review_key"]
+    assert oira_r["keyEncoding"] == "raw"
 
     eo = ddk_bridge.SEARCH_SOURCES_BY_ID["executive_order_observations"].to_ddk_target()
     assert eo["keyFields"] == ["source_record_id"]
@@ -2541,8 +2540,8 @@ def test_search_source_map_matches_odcs_contracts_and_primary_keys() -> None:
     assert eo["sourceUrlField"] == "body_url"
 
     oira_m = ddk_bridge.SEARCH_SOURCES_BY_ID["oira_meetings"].to_ddk_target()
-    assert oira_m["keyFields"] == ["rin", "meeting_date", "requestor_organization", "requestor_name"]
-    assert oira_m["keyEncoding"] == "at"
+    assert oira_m["keyFields"] == ["meeting_key"]
+    assert oira_m["keyEncoding"] == "raw"
     assert oira_m["sourceUrlField"] == "url"
 
     grants = ddk_bridge.SEARCH_SOURCES_BY_ID["grants_opportunity_observations"].to_ddk_target()

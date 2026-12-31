@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+import re
 
+import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from spicy_docs.sources.oira import (
@@ -19,6 +21,7 @@ from spicy_docs.sources.oira import (
     xml_file_url,
 )
 
+from spicy_regs import odcs_contracts
 from spicy_regs.pipelines.rollups.oira_meetings import OiraMeetingsRollup
 from spicy_regs.pipelines.rollups.oira_reviews import OiraReviewsRollup
 from spicy_regs.source_evidence import CaptureEvidence
@@ -29,6 +32,7 @@ from spicy_regs.transforms.build_oira import (
     REVIEW_COLUMNS,
     REVIEW_SCHEMA,
     UNDER_REVIEW,
+    _validate_keys,
     build_oira_meetings,
     build_oira_reviews,
 )
@@ -425,3 +429,71 @@ def test_oira_shape_turns_blank_rin_to_none():
         assert _shape_review({"rin": blank}, {})["rin"] is None
         mtg = _shape_meeting({"rin": blank, "meeting_id": "999"}, {})
         assert mtg["rin"] is None and mtg["url"] is None
+
+
+def _check_primary_key(table: pa.Table, family: str, key: str) -> None:
+    loaded = odcs_contracts.load_enrolled_family_contract(family)
+    assert loaded is not None
+    [schema] = loaded[0]["schema"]
+    [primary] = [prop for prop in schema["properties"] if prop.get("primaryKey")]
+    assert (primary["name"], primary["primaryKeyPosition"], primary["required"]) == (key, 1, True)
+    assert odcs_contracts.odcs_schema_to_pyarrow(schema) == table.schema
+    assert not table.schema.field(key).nullable and table[key].null_count == 0
+    keys = table[key].to_pylist()
+    assert len(set(keys)) == len(keys)
+    assert all(re.fullmatch(r"[a-z]+:[a-z0-9-]+", value) for value in keys)
+
+
+def test_review_keys_keep_exact_copies_and_publication_date_ties(tmp_path: Path):
+    # The old seven-column locator collapses all three rows. Two are identical even in the XML.
+    record = b"<REGACT><RIN>Unknown</RIN><DATE_RECEIVED>1981-07-13</DATE_RECEIVED><TITLE>Rule @ EPA</TITLE>"
+    original = record + b"</REGACT>"
+    updated = record + b"<DATE_PUBLISHED>1981-08-01</DATE_PUBLISHED></REGACT>"
+    name = "EO_RULE_COMPLETED_1981.xml"
+
+    def build(records):
+        urls = _all_urls()
+        urls[xml_file_url(name)] = b"<OIRA_DATA>" + records + b"</OIRA_DATA>"
+        reader = OiraReviewsReader(files=[name], fetch_bytes=_mock_fetcher(urls))
+        return pq.read_table(build_oira_reviews(tmp_path, reader=reader))
+
+    table = build(original * 2 + updated)
+    _check_primary_key(table, "oira-reviews", "review_key")
+    assert table.num_rows == table["rin"].null_count == 3
+    first, second = sorted(row["review_key"] for row in table.to_pylist() if row["published_date"] is None)
+    assert re.fullmatch(r"rev:[0-9a-f]{24}", first) and second == f"{first}-2"
+    assert table.equals(build(original * 2 + updated))
+    shuffled = build(updated + original * 2)
+    assert not table["source_sha256"].equals(shuffled["source_sha256"])
+    assert table.drop(["source_sha256"]).equals(shuffled.drop(["source_sha256"]))
+
+
+def test_meeting_keys_keep_missing_and_repeated_publisher_ids(tmp_path: Path):
+    h1 = "EO_12866_Meeting_Data_First_Half_2024.xml"
+    h2 = "EO_12866_Meeting_Data_Second_Half_2024.xml"
+    missing = b"<ROW><RIN>Unknown</RIN><MEETINGDATETIME>12-FEB-24</MEETINGDATETIME></ROW>"
+    entry = b"<ROW><RIN>0938-AU68</RIN><MEETING_ID> 42 </MEETING_ID><MEETINGDATETIME>02-OCT-24</MEETINGDATETIME>"
+    a, b = (entry + b"<REQUESTOR_NAME>" + name + b"</REQUESTOR_NAME></ROW>" for name in (b"A@Work", b"B"))
+
+    def build(records):
+        urls = _all_urls()
+        urls[xml_file_url(h1)] = b"<RESULTS>" + missing * 2 + b"</RESULTS>"
+        urls[xml_file_url(h2)] = b"<RESULTS>" + records + b"</RESULTS>"
+        reader = OiraMeetingsReader(files=[h1, h2], fetch_bytes=_mock_fetcher(urls))
+        return pq.read_table(build_oira_meetings(tmp_path, reader=reader))
+
+    table = build(b + a)
+    _check_primary_key(table, "oira-meetings", "meeting_key")
+    assert table.num_rows == 4
+    assert table["meeting_id"].null_count == table["rin"].null_count == 2
+    first, second = sorted(row["meeting_key"] for row in table.to_pylist() if row["meeting_id"] is None)
+    assert re.fullmatch(r"mtg:[0-9a-f]{24}", first) and second == f"{first}-2"
+    assert {r["meeting_key"] for r in table.to_pylist() if r["meeting_id"] == "42"} == {"mid:42", "mid:42-2"}
+    assert table.equals(build(b + a))
+    assert table.drop(["source_sha256"]).equals(build(a + b).drop(["source_sha256"]))
+
+
+@pytest.mark.parametrize("bad_key", [None, "", "mid:@", "mid:a b", "mid:a\n", "mid:é", "mid:42"])
+def test_oira_rejects_missing_unsafe_or_duplicate_keys(bad_key):
+    with pytest.raises(ValueError, match="OIRA meeting_key"):
+        _validate_keys([{"meeting_key": "mid:42"}, {"meeting_key": bad_key}], "meeting_key")

@@ -2,8 +2,8 @@
 
 Both tables cover OIRA's Executive Order 12866 review of significant rules, the
 lifecycle stage between an agency finishing a draft and the rule appearing in
-the Federal Register. Both are keyed by RIN, so they join to ``unified_agenda``
-and ``federal_register``. Source acquisition and XML parsing live in
+the Federal Register. RIN joins both tables to ``unified_agenda`` and
+``federal_register`` when available. Source acquisition and XML parsing live in
 ``spicy_docs.sources.oira``.
 
 Both builds are **full refreshes**, not incremental merges: OIRA review records
@@ -17,10 +17,12 @@ the exact XML file that produced it (ss-vse3; no per-row ETL receipts).
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Mapping
 from datetime import date
+from hashlib import sha256
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import pyarrow as pa
 from loguru import logger
@@ -53,8 +55,12 @@ REVIEW_COLUMNS = (
     "flags_json",
     "source_file",
     "source_sha256",
+    "review_key",
 )
-REVIEW_SCHEMA = pa.schema([(c, pa.int64() if c == "review_days" else pa.string()) for c in REVIEW_COLUMNS])
+REVIEW_SCHEMA = pa.schema([
+    pa.field(c, pa.int64() if c == "review_days" else pa.string(), nullable=c != "review_key")
+    for c in REVIEW_COLUMNS
+])
 _REVIEW_SCHEMA = REVIEW_SCHEMA
 
 MEETING_COLUMNS = (
@@ -72,8 +78,9 @@ MEETING_COLUMNS = (
     "source_file",
     "source_sha256",
     "url",
+    "meeting_key",
 )
-MEETING_SCHEMA = pa.schema([(c, pa.string()) for c in MEETING_COLUMNS])
+MEETING_SCHEMA = pa.schema([pa.field(c, pa.string(), nullable=c != "meeting_key") for c in MEETING_COLUMNS])
 _MEETING_SCHEMA = MEETING_SCHEMA
 
 UNDER_REVIEW = "Under Review"
@@ -83,6 +90,41 @@ _PLACEHOLDER_RINS = frozenset({"unknown", "none", "n/a"})
 _MEETING_URL_TEMPLATE = "https://www.reginfo.gov/public/do/viewEO12866Meeting?viewRule=true&rin={rin}&meetingId={meeting_id}"
 
 AgencyLookup = Mapping[str, Any]
+
+
+def _validate_keys(rows: list[dict[str, Any]], key_field: str) -> None:
+    """Reject unusable raw search keys before Arrow can write the table."""
+    seen = set()
+    for row in rows:
+        key = row.get(key_field)
+        if not isinstance(key, str) or not key or not key.isascii() or not key.isprintable() or " " in key or "@" in key:
+            raise ValueError(f"Invalid OIRA {key_field}: {key!r}")
+        if key in seen:
+            raise ValueError(f"Duplicate OIRA {key_field}: {key!r}")
+        seen.add(key)
+
+
+def _assign_keys(rows: list[dict[str, Any]], key_field: Literal["review_key", "meeting_key"]) -> None:
+    """Number occurrences across the whole refresh without reordering XML positions.
+
+    A changed XML checksum alone must not change a row's key. It only breaks
+    ties between otherwise identical rows. Exact copies are interchangeable.
+    """
+    prefix = "rev" if key_field == "review_key" else "mtg"
+    ordered = []
+    for row in rows:
+        content = {k: v for k, v in row.items() if k != "source_sha256" and k != key_field}
+        payload = json.dumps(content, sort_keys=True, separators=(",", ":"))
+        ordered.append((payload, row))
+    ordered.sort(key=lambda pair: (pair[0], pair[1]["source_sha256"] or ""))
+
+    counts: Counter[str] = Counter()
+    for payload, row in ordered:
+        meeting_id = row.get("meeting_id")
+        base = f"mid:{meeting_id}" if meeting_id else f"{prefix}:{sha256(payload.encode()).hexdigest()[:24]}"
+        counts[base] += 1
+        row[key_field] = base if counts[base] == 1 else f"{base}-{counts[base]}"
+    _validate_keys(rows, key_field)
 
 
 def _normalize_oira_rin(value: object) -> str | None:
@@ -191,7 +233,8 @@ def _shape_review(doc: Mapping[str, Any], agencies: AgencyLookup) -> dict[str, A
 def _shape_meeting(doc: Mapping[str, Any], agencies: AgencyLookup) -> dict[str, Any]:
     """Map one ``spicy_docs.sources.oira`` meeting dict onto published ``oira_meetings`` columns."""
     agency_code, agency_name = _agency(agencies, doc.get("agency_number"), doc.get("agency_acronym"))
-    rin, meeting_id = _normalize_oira_rin(doc.get("rin")), doc.get("meeting_id")
+    rin = _normalize_oira_rin(doc.get("rin"))
+    meeting_id = (doc.get("meeting_id") or "").strip() or None
     return {
         "meeting_id": meeting_id,
         "rin": rin,
@@ -226,8 +269,9 @@ def build_oira_reviews(
     if not docs:
         raise OiraUnavailableError("no EO 12866 review records fetched")
     rows = [_shape_review(doc, active_reader.agencies) for doc in docs]
+    _assign_keys(rows, "review_key")
     rows.sort(
-        key=lambda r: (r["received_date"] or "", r["rin"] or "", r["source_file"] or ""),
+        key=lambda r: (r["received_date"] or "", r["rin"] or "", r["source_file"] or "", r["review_key"]),
         reverse=True,
     )
 
@@ -268,12 +312,14 @@ def build_oira_meetings(
     if not docs:
         raise OiraUnavailableError("no EO 12866 meeting records fetched")
     rows = [_shape_meeting(doc, active_reader.agencies) for doc in docs]
+    _assign_keys(rows, "meeting_key")
     rows.sort(
         key=lambda r: (
             r["meeting_date"] or "",
             r["rin"] or "",
             r["requestor_organization"] or "",
             r["meeting_id"] or "",
+            r["meeting_key"],
         ),
         reverse=True,
     )

@@ -2095,7 +2095,7 @@
     "label": "White House reviews of federal rules",
     "summary": "Rules sent to the White House regulatory office, OIRA, for review under Executive Order 12866, with how each review ended. Runs from 1981 and includes reviews still under way. A rule can be reviewed more than once.",
     "grain": "One review of one rule.",
-    "technical_notes": "One row per Executive Order 12866 regulatory review conducted by OMB's Office of Information and Regulatory Affairs (OIRA), ingested from reginfo.gov bulk XML exports via `spicy_docs.sources.oira` and `build_oira_reviews`. Covers both concluded reviews and rules currently pending at OIRA (`review_status = 'Under Review'`), filling the lifecycle stage between agency drafting and Federal Register publication. Keyed by `rin` (not unique: a rule may undergo multiple reviews across stages or resubmissions) for joining to `unified_agenda`, `federal_register`, and `oira_meetings`. Each downloaded XML original is retained once in the shared raw archive and referenced by `source_sha256`.",
+    "technical_notes": "One row per Executive Order 12866 regulatory review conducted by OMB's Office of Information and Regulatory Affairs (OIRA), ingested from reginfo.gov bulk XML exports via `spicy_docs.sources.oira` and `build_oira_reviews`. Covers both concluded reviews and rules currently pending at OIRA (`review_status = 'Under Review'`), filling the lifecycle stage between agency drafting and Federal Register publication. Use `review_key` to find one row in this release. It can change when OIRA updates a review or moves it to a different file. Use `rin` when available to join to `unified_agenda`, `federal_register`, and `oira_meetings`. Several reviews can share a RIN. Each row's `source_sha256` identifies the original XML in the shared raw archive.",
     "coverage": "True range. RegInfo.gov bulk XML exports of EO 12866 reviews from 1981 through the current year-to-date file plus rules currently under review; `source_file` names each XML export and `source_sha256` pins its retained bytes. Rebuilt in full on each run because reviews carry no publisher ID and reginfo.gov backfills `published_date` after review concludes.",
     "kind": "true_range",
     "measured_on": "2026-11-25",
@@ -2190,17 +2190,24 @@
         "column_name": "source_sha256",
         "column_type": "VARCHAR",
         "description": "SHA-256 digest (`sha256:<hex>`) of the retained RegInfo.gov XML export that supplied the row."
+      },
+      {
+        "column_name": "review_key",
+        "column_type": "VARCHAR",
+        "description": "Unique row key within this release. SpicyRegs prefixes the first 24 hexadecimal digits of the row's SHA-256 digest with `rev:`. The digest includes `source_file` and excludes `source_sha256`. Repeated copies get suffixes starting at `-2`."
       }
     ],
     "subject": "rulemaking",
-    "identity_columns": []
+    "identity_columns": [
+      "review_key"
+    ]
   },
   "oira_meetings": {
     "table": "oira_meetings",
     "label": "White House meetings about rules under review",
     "summary": "Meetings that the White House regulatory office, OIRA, held with outside groups about rules under review. Covers 2024 only. Other years are on reginfo.gov but aren't in this dataset.",
     "grain": "One request for a meeting, naming the group that asked. A meeting can have several rows.",
-    "technical_notes": "OIRA's Executive Order 12866 meeting log: meetings OIRA held with outside parties about rules under review, ingested from reginfo.gov bulk XML exports via `spicy_docs.sources.oira` and `build_oira_meetings`. One row per log entry (requesting organization and contact for a meeting on a rule). Keyed by `rin` for joining to `oira_reviews`, `unified_agenda`, and `federal_register`. Each downloaded Cp1252 XML original is retained once in the shared raw archive and referenced by `source_sha256`.",
+    "technical_notes": "OIRA's Executive Order 12866 meeting log: meetings OIRA held with outside parties about rules under review, ingested from reginfo.gov bulk XML exports via `spicy_docs.sources.oira` and `build_oira_meetings`. One row per log entry (requesting organization and contact for a meeting on a rule). Use `meeting_key` to find one log entry in this release, even when the publisher omits `meeting_id` or repeats it for several requests. Use `rin` when available to join to `oira_reviews`, `unified_agenda`, and `federal_register`. Each row's `source_sha256` identifies the original Cp1252 XML in the shared raw archive.",
     "coverage": "Window. RegInfo.gov currently publishes EO 12866 meeting logs in bulk XML only for the first and second halves of 2024 (`source_file` names the export and `source_sha256` pins its retained bytes); other years exist only in reginfo.gov's interactive HTML search. Rebuilt in full on each run.",
     "kind": "window",
     "measured_on": "2026-11-25",
@@ -2275,10 +2282,17 @@
         "column_name": "url",
         "column_type": "VARCHAR",
         "description": "RegInfo.gov meeting detail page URL listing attendees and handout documents; null when `meeting_id` is null."
+      },
+      {
+        "column_name": "meeting_key",
+        "column_type": "VARCHAR",
+        "description": "Unique log entry within this release. SpicyRegs prefixes the publisher's meeting ID with `mid:`. Without an ID it uses `mtg:` and the first 24 hexadecimal digits of the row's SHA-256 digest, including `source_file` and excluding `source_sha256`. Repeated keys get suffixes starting at `-2` in canonical row order."
       }
     ],
     "subject": "rulemaking",
-    "identity_columns": []
+    "identity_columns": [
+      "meeting_key"
+    ]
   },
   "rule_targets": {
     "table": "rule_targets",

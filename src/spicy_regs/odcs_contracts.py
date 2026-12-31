@@ -2005,9 +2005,11 @@ def build_table_schema_object(
     """Build one ODCS v3.2.0 SchemaObject from ``table_metadata`` (+ optional verified Parquet Arrow footer)."""
     from spicy_regs.legislative_documents import field_registry
 
-    # Dictionary types omit nullability. Carry explicit legislative writer requirements into the declaration.
+    # Dictionary types omit nullability. Carry explicit writer requirements into the declaration.
     required = {field["target"] for field in field_registry().get(table_name, {}).get("fields", ())
                 if field["target"] is not None and field.get("nullable") is False}
+    if table_name in {"oira_reviews", "oira_meetings"}:
+        required.update(table_meta.get("identity_columns") or ())
     metadata_schema = _metadata_arrow_schema(table_meta, required=required)
     if verified_parquet_schema is not None:
         issues = parquet_schema_diff(metadata_schema, verified_parquet_schema, check_order=True)

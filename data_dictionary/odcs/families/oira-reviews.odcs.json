@@ -321,6 +321,22 @@
             }
           ],
           "description": "SHA-256 digest (`sha256:<hex>`) of the retained RegInfo.gov XML export that supplied the row."
+        },
+        {
+          "name": "review_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Unique row key within this release. SpicyRegs prefixes the first 24 hexadecimal digits of the row's SHA-256 digest with `rev:`. The digest includes `source_file` and excludes `source_sha256`. Repeated copies get suffixes starting at `-2`."
         }
       ],
       "dataGranularityDescription": "One review of one rule.",
@@ -425,7 +441,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "d7b37d7c925c42fd9822734633cf6ab2941d6695f0af710bb96904161726f3ae"
+          "value": "4f68458393895a55a4de1eb7c21e3b53889914e7c35bc7f2609ee604347171c9"
         },
         {
           "vendor": "spicy-regs",
@@ -435,7 +451,14 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "One row per Executive Order 12866 regulatory review conducted by OMB's Office of Information and Regulatory Affairs (OIRA), ingested from reginfo.gov bulk XML exports via `spicy_docs.sources.oira` and `build_oira_reviews`. Covers both concluded reviews and rules currently pending at OIRA (`review_status = 'Under Review'`), filling the lifecycle stage between agency drafting and Federal Register publication. Keyed by `rin` (not unique: a rule may undergo multiple reviews across stages or resubmissions) for joining to `unified_agenda`, `federal_register`, and `oira_meetings`. Each downloaded XML original is retained once in the shared raw archive and referenced by `source_sha256`."
+          "value": "One row per Executive Order 12866 regulatory review conducted by OMB's Office of Information and Regulatory Affairs (OIRA), ingested from reginfo.gov bulk XML exports via `spicy_docs.sources.oira` and `build_oira_reviews`. Covers both concluded reviews and rules currently pending at OIRA (`review_status = 'Under Review'`), filling the lifecycle stage between agency drafting and Federal Register publication. Use `review_key` to find one row in this release. It can change when OIRA updates a review or moves it to a different file. Use `rin` when available to join to `unified_agenda`, `federal_register`, and `oira_meetings`. Several reviews can share a RIN. Each row's `source_sha256` identifies the original XML in the shared raw archive."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "review_key"
+          ]
         }
       ]
     }
@@ -469,7 +492,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "813c0458371ced88324556b05e6572854c13365907aa829b985b227758bf9a8f"
+      "value": "7b215ac99ca855d1e8fae0da0c9a3ace31267572c5b6a9b21fde155fbf42621e"
     },
     {
       "vendor": "spicy-regs",

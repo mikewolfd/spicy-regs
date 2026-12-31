@@ -469,11 +469,6 @@ _PHYSICAL_BINDINGS: dict[str, SourceExtractionBinding] = {
         },
         date_column="received_date",
         identifiers_columns=("rin",),
-        nullable_key_fields=frozenset(
-            {"rin", "agency_code", "stage", "received_date", "concluded_date", "title", "source_sha256"}
-        ),
-        allow_at_in_free_text_keys=frozenset({"title"}),
-        allow_duplicate_keys=True,  # seven of 49,274 rows on 2026-12-27, each a copy but for an unindexed date
     ),
     "oira_meetings": SourceExtractionBinding(
         title_columns=("title",),
@@ -492,9 +487,6 @@ _PHYSICAL_BINDINGS: dict[str, SourceExtractionBinding] = {
         },
         date_column="meeting_date",
         identifiers_columns=("rin", "meeting_id"),
-        nullable_key_fields=frozenset({"rin", "meeting_date", "requestor_organization", "requestor_name"}),
-        allow_at_in_free_text_keys=frozenset({"requestor_organization", "requestor_name"}),
-        allow_duplicate_keys=True,  # civic_oira_meetings.py: "Search keys can repeat"
     ),
     "court_opinions": SourceExtractionBinding(
         title_columns=("case_name",),

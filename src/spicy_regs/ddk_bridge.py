@@ -2041,23 +2041,12 @@ CORE_SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
             "cited_reference": ("docket_ids", "rins", "fr_document_numbers", "cfr_refs", "authority_refs"),
         },
     ),
-    # Deduplicated in search shards on the 7-column disclosed ODCS compound key (resolving the 5
-    # exact all-18-column upstream XML duplicates + 2 published_date ties) so 100% of SpicyGov
-    # indexed datasets disclose typed primaryKey locators (pkDisclosed=True).
     SearchSourceMapping(
         source_id="oira_reviews",
         table_name="oira_reviews",
         search_collection="rulemaking_dockets",
-        key_fields=(
-            "rin",
-            "agency_code",
-            "stage",
-            "received_date",
-            "concluded_date",
-            "title",
-            "source_sha256",
-        ),
-        key_encoding="at",
+        key_fields=("review_key",),
+        key_encoding="raw",
         source_url_field=None,
         snippet_source_fields={
             "title": ("title",),
@@ -2084,8 +2073,8 @@ CORE_SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
         source_id="oira_meetings",
         table_name="oira_meetings",
         search_collection="rulemaking_dockets",
-        key_fields=("rin", "meeting_date", "requestor_organization", "requestor_name"),
-        key_encoding="at",
+        key_fields=("meeting_key",),
+        key_encoding="raw",
         source_url_field="url",
         snippet_source_fields={
             "title": ("title",),

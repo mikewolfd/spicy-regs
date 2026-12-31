@@ -793,6 +793,7 @@ tables:
   oira_reviews:
     label: "White House reviews of federal rules"
     subject: rulemaking
+    identity_columns: [review_key]
     coverage: >-
       True range. RegInfo.gov bulk XML exports of EO 12866 reviews from 1981
       through the current year-to-date file plus rules currently under review;
@@ -813,11 +814,12 @@ tables:
       reginfo.gov bulk XML exports via `spicy_docs.sources.oira` and
       `build_oira_reviews`. Covers both concluded reviews and rules currently
       pending at OIRA (`review_status = 'Under Review'`), filling the lifecycle
-      stage between agency drafting and Federal Register publication. Keyed by
-      `rin` (not unique: a rule may undergo multiple reviews across stages or
-      resubmissions) for joining to `unified_agenda`, `federal_register`, and
-      `oira_meetings`. Each downloaded XML original is retained once in the
-      shared raw archive and referenced by `source_sha256`.
+      stage between agency drafting and Federal Register publication.
+      Use `review_key` to find one row in this release. It can change when
+      OIRA updates a review or moves it to a different file. Use `rin` when
+      available to join to `unified_agenda`, `federal_register`, and `oira_meetings`.
+      Several reviews can share a RIN. Each row's `source_sha256` identifies
+      the original XML in the shared raw archive.
     columns:
       rin: "Regulation Identifier Number of the rule reviewed. Join key to `unified_agenda`, `federal_register`, and `oira_meetings`."
       agency_code: "Acronym of the agency that owns the RIN, matching `unified_agenda.agency_code`. Falls back to the numeric 4-digit agency code when the agency is absent from `AGY_AGENCY_LIST.xml` (such as defunct historical agencies)."
@@ -837,9 +839,11 @@ tables:
       flags_json: "JSON object of additional review flag tags keyed by lower-cased XML tag name (e.g. `expedited_review`, `tcja`, `unfunded_mandates`, `federalism_implications`, `regulatory_flexibility_analysis`, `small_entities_affected`, `homeland_security`, `international_impacts`, `health_care_act`, `dodd_frank_act`, `pandemic_response`). Null when the source file carries none."
       source_file: "RegInfo.gov XML export file name that supplied the row (e.g. `EO_RULE_COMPLETED_2025.xml`, `EO_RULE_COMPLETED_YTD.xml`, `EO_RULES_UNDER_REVIEW.xml`)."
       source_sha256: "SHA-256 digest (`sha256:<hex>`) of the retained RegInfo.gov XML export that supplied the row."
+      review_key: "Unique row key within this release. SpicyRegs prefixes the first 24 hexadecimal digits of the row's SHA-256 digest with `rev:`. The digest includes `source_file` and excludes `source_sha256`. Repeated copies get suffixes starting at `-2`."
   oira_meetings:
     label: "White House meetings about rules under review"
     subject: rulemaking
+    identity_columns: [meeting_key]
     coverage: >-
       Window. RegInfo.gov currently publishes EO 12866 meeting logs in bulk XML
       only for the first and second halves of 2024 (`source_file` names the
@@ -858,9 +862,11 @@ tables:
       parties about rules under review, ingested from reginfo.gov bulk XML
       exports via `spicy_docs.sources.oira` and `build_oira_meetings`. One row
       per log entry (requesting organization and contact for a meeting on a
-      rule). Keyed by `rin` for joining to `oira_reviews`, `unified_agenda`,
-      and `federal_register`. Each downloaded Cp1252 XML original is retained
-      once in the shared raw archive and referenced by `source_sha256`.
+      rule). Use `meeting_key` to find one log entry in this release, even
+      when the publisher omits `meeting_id` or repeats it for several requests.
+      Use `rin` when available to join to `oira_reviews`, `unified_agenda`,
+      and `federal_register`. Each row's `source_sha256` identifies the original
+      Cp1252 XML in the shared raw archive.
     columns:
       meeting_id: "RegInfo.gov meeting identifier. Present on second-half 2024 rows; omitted (null) in the first-half 2024 export."
       rin: "Regulation Identifier Number of the rule discussed. Join key to `oira_reviews`, `unified_agenda`, and `federal_register`."
@@ -876,6 +882,7 @@ tables:
       source_file: "RegInfo.gov XML export file name that supplied the row (e.g. `EO_12866_Meeting_Data_First_Half_2024.xml`)."
       source_sha256: "SHA-256 digest (`sha256:<hex>`) of the retained RegInfo.gov XML export that supplied the row."
       url: "RegInfo.gov meeting detail page URL listing attendees and handout documents; null when `meeting_id` is null."
+      meeting_key: "Unique log entry within this release. SpicyRegs prefixes the publisher's meeting ID with `mid:`. Without an ID it uses `mtg:` and the first 24 hexadecimal digits of the row's SHA-256 digest, including `source_file` and excluding `source_sha256`. Repeated keys get suffixes starting at `-2` in canonical row order."
   # The materialized rulemaking dataset (`materialize-rulemaking`): eight tables that publish as one
   # snapshot under `materialized/rulemaking/latest.json`, not the publication index. Meanings follow
   # docs/ontology.md and each builder's docstring.
