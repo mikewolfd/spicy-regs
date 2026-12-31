@@ -152,6 +152,8 @@ def test_foia_adv_normalizes_filing_dates_to_iso_and_preserves_unparseable(tmp_p
                 b"300003,801-33333,Blank Date,Blank Date LLC,,,Austin,TX,US,\n"
                 b"300004,801-44444,Trailing Garbage,Trailing Garbage LLC,,,Seattle,WA,US,01/05/2025 garbage\n"
                 b"300005,801-55555,Space Date,Space Date LLC,,,Denver,CO,US,   \n"
+                b"300006,801-66666,Invalid Clock,Invalid Clock LLC,,,Denver,CO,US,04/15/2026 13:00:00 PM\n"
+                b"300007,801-77777,Clock,Clock LLC,,,Denver,CO,US,04/15/2026 13:00:00\n"
             )
         },
     )
@@ -178,3 +180,7 @@ def test_foia_adv_normalizes_filing_dates_to_iso_and_preserves_unparseable(tmp_p
     assert "raw_filing_date" not in json.loads(by_crd["300004"]["source_locator_json"])
     assert by_crd["300005"]["filing_date"] is None
     assert "raw_filing_date" not in json.loads(by_crd["300005"]["source_locator_json"])
+    assert by_crd["300006"]["filing_date"] == "04/15/2026 13:00:00 PM"
+    assert "raw_filing_date" not in json.loads(by_crd["300006"]["source_locator_json"])
+    assert by_crd["300007"]["filing_date"] == "2026-04-15"
+    assert json.loads(by_crd["300007"]["source_locator_json"])["raw_filing_date"] == "04/15/2026 13:00:00"

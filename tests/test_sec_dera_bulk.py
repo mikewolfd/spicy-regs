@@ -125,6 +125,31 @@ def test_dera_dates_and_incorporation_status_keep_the_original_values(tmp_path):
     assert {r["filing_date"] for r in issuers} == {"2026-04-20"}
 
 
+def test_formd_placeholders_follow_source_rows_past_skipped_issuers(tmp_path):
+    path = tmp_path / "formd.zip"
+    path.write_bytes(_zip_bytes({
+        "FORMDSUBMISSION.tsv": "ACCESSIONNUMBER\tFILING_DATE\tSUBMISSIONTYPE\nA\t20260420\tD\n",
+        "ISSUERS.tsv": (
+            "ACCESSIONNUMBER\tCIK\tENTITYNAME\tPREVIOUSNAMES\tJURISDICTIONOFINC\tYEAROFINC_VALUE_ENTERED\tYEAROFINC_STATUS\n"
+            "A\t1\tFirst\t\tDE\t0000\t\n"
+            "A\t\tSkipped\t\tDE\t1111\t\n"
+            "A\t2\tSecond\t\tDE\t1999\toverFiveYears\n"
+            "A\t3\tThird\t\tDE\t\t9999\n"
+        ),
+    }))
+    rows = transform.extract_quarter_rows(
+        "formd", "2026q2", path, source_sha256="fixture", source_url="https://example.test/",
+        observed_at="2026-04-22T00:00:00Z",
+    )
+    assert [row["year_of_inc"] for row in rows] == [None, "1999", None]
+    locators = [json.loads(row["source_locator_json"]) for row in rows]
+    assert [(loc["row"], loc["year_of_inc_status"]) for loc in locators] == [
+        (2, "0000"), (4, "overFiveYears"), (5, "9999"),
+    ]
+    assert all(row["filing_date"] == "2026-04-20" for row in rows)
+    assert all(loc["raw_filing_date"] == "20260420" for loc in locators)
+
+
 @pytest.mark.parametrize("raw", [
     "31-APR-2026", "29-FEB-2025", "2026-13-01", "7-XYZ-2026", "2025-W01-1", "2025W011", "0000-01-01", "", None,
 ])

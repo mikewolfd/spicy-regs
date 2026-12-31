@@ -38,7 +38,21 @@ name, so their digests are recorded here, hashed from the bytes at `000770ea`:
 | `spicy_docs-0.63.0-py3-none-any.whl` | `7e5786e93d2bd8dc9773313b6b4dcc5f8d96513da02de734f9011097b44d82e4` | 2,587,129 |
 | `spicy_docs-0.64.0-py3-none-any.whl` | `fbe34056c040b624c00b38117eb57f8b945e9ce5d188ec59de46454e2141ff0e` | 2,613,712 |
 
-- **Current reader provider** `spicy_docs-0.85.0+readers.20261231.1`, paired with
+- **Current reader provider** `spicy_docs-0.85.0+readers.20261231.2`, paired with
+  `spicy_docs_citations-1.2.3+ss.kew8.20261231.2` and `spicy_docs_persons-0.1.5`, comes from
+  `mikewolfd/spicy-docs` `main` commit `f2b3264ab4bb21dd9df6cb863e9aef1d0eb8b71a` (tree
+  `9a0403532f3262252233c9e09af0458ac5bec688`). It includes all 14 Round 2 PRs `#120`–`#133`.
+  All 669 reader files, 35 citations files and 7 persons files match the source tree, including
+  the symlink target for `spicy_docs/schemas/citation_keys.py`. All wheel `RECORD` hashes verified.
+  The receipts include the 42 non-Python files omitted from the build receipts.
+  Reader `sha256:53634467...` (4,083,714 bytes), citations `sha256:514aea96...` (325,288 bytes),
+  persons `sha256:b1b96cde...` (76,962 bytes). The parent commit holds the superseded
+  `20261231.1` and `0.1.4` wheels. Their receipts remain here.
+  [Reader receipt](spicy_docs-0.85.0+readers.20261231.2.json) ·
+  [Citations receipt](spicy_docs_citations-1.2.3+ss.kew8.20261231.2.json) ·
+  [Persons receipt](spicy_docs_persons-0.1.5.json)
+
+- **Prior reader provider** `spicy_docs-0.85.0+readers.20261231.1`, paired with
   `spicy_docs_citations-1.2.3+ss.kew8.20261231.1` and vendored `spicy_docs_persons-0.1.4`, is built
   from `spicy-docs` commit `bb45d85f3fd260964082f85bde4e1cc33c408cac` (tree
   `603ecdbd680badc3211a732679bc116439e22bb3`, `mikewolfd/spicy-docs` `chore/release-20261231-1`).
