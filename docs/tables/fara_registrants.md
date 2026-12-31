@@ -28,4 +28,4 @@ Firms and people registered with the Justice Department to represent foreign gov
 | `source_record_id` | `VARCHAR` | Export kind, exact original digest and row ordinal. Identifies an observation, not an inferred entity. |
 | `source_release_digest` | `VARCHAR` | Admitted SpicyDocs source-release digest when materialized from a source-native cohort release; null for direct full-export bulk builds whose exact original ZIP digest is recorded in source_locator_json and fara_snapshots.capture_sha256. |
 | `source_locator_json` | `VARCHAR` | Original URL, digest, capture time, ZIP member digest and original XML XPath or CSV line coordinates. Encoding corrections are explicit. |
-| `raw_fields_json` | `VARCHAR` | Literal native field names and values. Absent XML fields stay absent; empty elements stay empty strings; unknown fields survive. |
+| `raw_fields_json` | `VARCHAR` | Literal native field names and values, except `Address_1` and `Address_2` are redacted to null while city, state, ZIP and registrant metadata remain intact. Absent XML fields stay absent; empty elements stay empty strings; unknown fields survive. |

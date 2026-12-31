@@ -397,3 +397,36 @@ def test_escs_post_acquisition_and_parse(tmp_path: Path, monkeypatch: pytest.Mon
 
     with pytest.raises(ValueError, match="allowlist"):
         acquire_escs_csv(tmp_path / "evil.csv", url="https://example.invalid/plum.csv")
+
+
+def test_sentinel_dates_are_nulled_without_rejecting_valid_dates(tmp_path: Path) -> None:
+    from spicy_docs.sources.opm_plumbook import parse_plum_csv
+
+    body = (
+        "Agency Name,Position Title,Incumbent Name,Type of Appointment,Begin Date,Expiration Date,Position Status,Vacate Date\n"
+        "Energy,Secretary,Alex One,PAS,01/01/0001,1753-01-01,Historical,01/01/0001\n"
+        "Energy,Counsel,Sam Two,PA,1899-12-30,9999-12-31,Historical,9999-12-31\n"
+        "Energy,Deputy,Jo Zero,SC,00/00/0000,0000-00-00,Historical,00/00/0000\n"
+        "Energy,Analyst,Lee Future,NA,0000-00-00,2099-12-31,Historical,2999-12-31\n"
+        "Energy,Director,Pat Three,NA,01/20/2025,2029-01-20,Historical,05/08/2025\n"
+    ).encode("utf-8")
+    _, records, _ = parse_plum_csv(body, source_url=SPA_URL, observed_at=OBSERVED_AT, publication_date="2026-12-30")
+    enriched = with_departures(records, body, "opm_spa_csv")
+    rows = {r["incumbent_name"]: r for r in pq.read_table(build_opm_plumbook(enriched, tmp_path)).to_pylist()}
+
+    assert (rows["Alex One"]["incumbent_start_date"], rows["Alex One"]["expiration_date"], rows["Alex One"]["vacate_date"]) == (None, None, None)
+    assert (rows["Sam Two"]["incumbent_start_date"], rows["Sam Two"]["expiration_date"], rows["Sam Two"]["vacate_date"]) == (None, None, None)
+    assert (rows["Jo Zero"]["incumbent_start_date"], rows["Jo Zero"]["expiration_date"], rows["Jo Zero"]["vacate_date"]) == (None, None, None)
+    assert (rows["Lee Future"]["incumbent_start_date"], rows["Lee Future"]["expiration_date"], rows["Lee Future"]["vacate_date"]) == (None, None, None)
+    assert (rows["Pat Three"]["incumbent_start_date"], rows["Pat Three"]["expiration_date"], rows["Pat Three"]["vacate_date"]) == ("2025-01-20", "2029-01-20", "2025-05-08")
+
+    for bad_vacate in ("N/A", "Indefinite", "01/20/25"):
+        bad_body = (
+            "Agency Name,Position Title,Incumbent Name,Type of Appointment,Position Status,Vacate Date\n"
+            f"Energy,Secretary,Bad Date,PAS,Historical,{bad_vacate}\n"
+        ).encode("utf-8")
+        _, bad_records, _ = parse_plum_csv(
+            bad_body, source_url=SPA_URL, observed_at=OBSERVED_AT, publication_date="2026-12-30"
+        )
+        with pytest.raises(ValueError, match="unreadable vacate date"):
+            with_departures(bad_records, bad_body, "opm_spa_csv")

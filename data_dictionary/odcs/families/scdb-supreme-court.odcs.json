@@ -1361,7 +1361,7 @@
               "value": "Identifier for a recorded vote in a chamber, Congress and session."
             }
           ],
-          "description": "SCDB vote identifier (`VARCHAR`, nullable; preserves `'NULL'` in Legacy `-99` sentinel rows).",
+          "description": "SCDB vote identifier (`VARCHAR`, nullable; literal `'NULL'` in Legacy `-99` sentinel rows is normalized to NULL).",
           "logicalTypeOptions": {
             "pattern": "^[0-9]+-(house|senate)-[1-2]-[0-9]+$"
           }
@@ -1937,7 +1937,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "b1ba7cedb4148fbb76cfb36ddb8b8ac8cd71fe8d9ff574e1146a99bcf0db0662"
+      "value": "7b215ac99ca855d1e8fae0da0c9a3ace31267572c5b6a9b21fde155fbf42621e"
     },
     {
       "vendor": "spicy-regs",

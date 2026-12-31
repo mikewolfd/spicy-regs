@@ -22,7 +22,16 @@ from spicy_regs.source_evidence import JOURNAL, stat_raw_blob
 READ_INDEX_HELP = "The published index this build read, as `spicy-regs mirror` saved it; recorded in the generation"
 
 
-def download_original(evidence, download, *, stage: str, max_bytes: int, validate_url, transport=None) -> dict:
+def download_original(
+    evidence,
+    download,
+    *,
+    stage: str,
+    max_bytes: int,
+    validate_url,
+    transport=None,
+    headers=None,
+) -> dict:
     """Run the source owner's ``download(acquirer, store)`` through the evidence transport; return its descriptor.
 
     The transport retains the bytes in the raw archive with a receipt, and the descriptor is read back from that
@@ -33,7 +42,13 @@ def download_original(evidence, download, *, stage: str, max_bytes: int, validat
 
     retained = evidence.transport(transport, stage=stage, max_bytes=max_bytes)
     with TemporaryDirectory(dir=evidence.directory, prefix="download-") as scratch:
-        with BoundedAcquirer(validate_url=validate_url, transport=retained, max_requests=6, timeout=120) as acquirer:
+        with BoundedAcquirer(
+            validate_url=validate_url,
+            headers=headers,
+            transport=retained,
+            max_requests=6,
+            timeout=120,
+        ) as acquirer:
             result = download(acquirer, Path(scratch))
         events = [json.loads(line) for line in (evidence.artifact_dir / JOURNAL).read_text().splitlines()]
         received = [event for event in events if event["event"] == "capture" and event["stage"] == stage

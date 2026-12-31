@@ -10,12 +10,31 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from spicy_regs.contract_types import described_schema
 from spicy_regs.generations import build_generation
 from spicy_regs.pipelines.raw_releases import download_original, open_raw
 from spicy_regs.source_evidence import CaptureEvidence, acquisition_evidence
 from spicy_regs.transforms.build_sam_sources import SCHEMAS, SNAPSHOTS, TABLES, build_sam_source, validate_capture
+
+_SAM_PUBLIC_HEADERS = {
+    "Accept": "application/hal+json, */*;q=0.8",
+}
+
+
+def _sam_request_headers(url: str) -> dict[str, str]:
+    """Advertise HAL+JSON on ``sam.gov`` endpoints while sending no extra headers to S3 redirects.
+
+    ``BoundedAcquirer`` already sets its own default ``User-Agent`` and ``Accept-Encoding: identity``,
+    and scans every value returned here as a secret API credential against streamed response bytes.
+    Returning ``{}`` for non-``sam.gov`` hosts avoids leaking ``Accept: application/hal+json`` or
+    triggering false-positive ``CredentialRefusedError`` hits on S3 payloads.
+    """
+    parts = urlsplit(url)
+    if parts.scheme == "https" and parts.hostname == "sam.gov":
+        return dict(_SAM_PUBLIC_HEADERS)
+    return {}
 
 
 def acquire(kind, filename, output_dir, *, max_bytes, transport=None):
@@ -25,7 +44,8 @@ def acquire(kind, filename, output_dir, *, max_bytes, transport=None):
     with acquisition_evidence("sam-" + kind, output_dir=Path(output_dir)) as evidence:
         descriptor = download_original(evidence,
             lambda acquirer, store: acquirer.download(url, store=store, max_bytes=max_bytes),
-            stage="sam-public-file", max_bytes=max_bytes, transport=transport, validate_url=validate_public_url)
+            stage="sam-public-file", max_bytes=max_bytes, transport=transport,
+            validate_url=validate_public_url, headers=_sam_request_headers)
     return descriptor
 
 

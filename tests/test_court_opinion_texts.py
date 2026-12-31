@@ -1446,3 +1446,57 @@ def test_pipeline_forwards_and_validates_max_shard_bytes(tmp_path, monkeypatch):
             max_shard_bytes=65_536,
         )
     assert seen["max_shard_bytes"] == 65_536
+
+
+def test_default_max_shard_bytes_uses_180_mib_publication_ceiling(tmp_path, monkeypatch):
+    import inspect
+
+    from spicy_regs.sources.publication import TARGET_PARTITION_SHARD_MAX_BYTES
+
+    assert TARGET_PARTITION_SHARD_MAX_BYTES == 180 * 1024 * 1024
+    assert inspect.signature(build.build_court_opinion_texts).parameters["max_shard_bytes"].default == TARGET_PARTITION_SHARD_MAX_BYTES
+    assert build.TARGET_SHARD_BYTES == TARGET_PARTITION_SHARD_MAX_BYTES
+    assert inspect.signature(pipeline.build_court_opinion_texts_generation).parameters["max_shard_bytes"].default == TARGET_PARTITION_SHARD_MAX_BYTES
+
+    rows = [(str(n), str(n * 2), "2026-09-01T00:00:00Z", "<p>hello</p>", None, None) for n in range(1, 3)]
+    export = _export(tmp_path, rows, name="default-shard.csv.bz2")
+    run = build.build_court_opinion_texts(
+        export,
+        tmp_path / "out",
+        dump_date=date(2026, 9, 30),
+        workers=0,
+        convert=stand_in,
+        parse_workers=1,
+    )
+    assert run["max_shard_bytes"] == TARGET_PARTITION_SHARD_MAX_BYTES
+
+    cli_seen: dict[str, object] = {}
+    monkeypatch.setattr(
+        build,
+        "build_court_opinion_texts",
+        lambda *_a, **kw: cli_seen.setdefault("build_max_shard_bytes", kw.get("max_shard_bytes")) and {"ok": True},
+    )
+    assert build.main([str(export), str(tmp_path / "cli-build"), "--dump-date", "2026-09-30"]) == 0
+    assert cli_seen["build_max_shard_bytes"] == TARGET_PARTITION_SHARD_MAX_BYTES
+
+    monkeypatch.setattr(
+        pipeline,
+        "build_court_opinion_texts_generation",
+        lambda out_dir, **kw: (
+            cli_seen.setdefault("pipeline_max_shard_bytes", kw.get("max_shard_bytes")),
+            SimpleNamespace(
+                family="court-opinion-texts",
+                artifact_digest="sha256:" + "0" * 64,
+                logical_id="urn:test",
+                evidence_digest="sha256:" + "1" * 64,
+                generation_dir=out_dir / "generation",
+                evidence_dir=out_dir / "evidence",
+                run_path=out_dir / "run.json",
+                exceptions_path=None,
+                disk_preflight=None,
+                run={"max_shard_bytes": kw.get("max_shard_bytes")},
+            ),
+        )[1],
+    )
+    assert pipeline.main(["--output-dir", str(tmp_path / "cli-pipe")]) == 0
+    assert cli_seen["pipeline_max_shard_bytes"] == TARGET_PARTITION_SHARD_MAX_BYTES

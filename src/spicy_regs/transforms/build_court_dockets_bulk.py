@@ -122,11 +122,22 @@ def _absolute_url(row: dict) -> str:
     return f"{CL_BASE_URL}/docket/{docket_id}/"
 
 
+def _blank_to_null(value: object) -> str | None:
+    if value is None:
+        return None
+    text = str(value)
+    return None if not text.strip() else text
+
+
 def shape_bulk_docket(row: dict, courts: dict[str, dict], *, source_sha256: str | None = None) -> dict:
     """Map one native bulk docket row onto the host columns."""
     out: dict[str, str | None] = {}
     for native, host in _DIRECT:
-        out[host] = _empty_to_null(row.get(native), normalize=False)
+        out[host] = (
+            _blank_to_null(row.get(native))
+            if host == "jury_demand"
+            else _empty_to_null(row.get(native), normalize=False)
+        )
     out["date_filed"] = _date_prefix(row.get("date_filed"))
     out["date_terminated"] = _date_prefix(row.get("date_terminated"))
     out["date_argued"] = _date_prefix(row.get("date_argued"))

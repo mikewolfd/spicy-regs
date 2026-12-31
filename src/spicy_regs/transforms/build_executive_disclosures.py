@@ -360,9 +360,14 @@ def _validate_common_access(item: Mapping[str, Any]) -> None:
     if item["access_status"] == "available":
         from spicy_docs.sources.executive_disclosures import classify_filing_url
 
-        classify_filing_url(item["source_url"])
-        if item["access_basis"] != "public_posting":
-            raise ValueError("this route only replays public postings; human access is separate")
+        route, _ = classify_filing_url(item["source_url"])
+        expected_basis = "human_attestation_required" if route == "route_b" else "public_posting"
+        if item["access_basis"] != expected_basis:
+            if route == "route_b":
+                raise ValueError(
+                    "Route B OGE filings require access_basis='human_attestation_required' (5 U.S.C. § 13107)"
+                )
+            raise ValueError("Route A filings require access_basis='public_posting'; human access is separate")
         if not isinstance(item.get("source_sha256"), str) or not _SHA256_RE.fullmatch(item["source_sha256"]):
             raise ValueError("available filing requires an exact original digest")
         if type(item.get("byte_size")) is not int or item["byte_size"] <= 0:

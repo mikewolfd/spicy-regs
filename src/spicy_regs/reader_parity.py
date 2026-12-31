@@ -568,8 +568,14 @@ def registered_reader_specs() -> tuple[ReaderTableParitySpec, ...]:
                 "Name": "registrant_name",
             },
             exclusions={
-                field: "Retained verbatim in raw_fields_json; unpromoted registrant address/business metadata."
-                for field in ("Business Name", "Address 1", "Address 2", "City", "State", "Zip")
+                **{
+                    field: "Retained verbatim in raw_fields_json; unpromoted registrant address/business metadata."
+                    for field in ("Business Name", "City", "State", "Zip")
+                },
+                **{
+                    field: "Redacted to null in raw_fields_json to exclude street address lines."
+                    for field in ("Address 1", "Address 2")
+                },
             },
             reader_identity_mapping={"sourceRecordId": "source_record_id"},
             expected_identity_columns=("source_record_id",),
@@ -589,8 +595,14 @@ def registered_reader_specs() -> tuple[ReaderTableParitySpec, ...]:
                 "Registration Number": "registration_number",
             },
             exclusions={
-                field: "Retained verbatim in raw_fields_json; registrant echo fields live in fara_registrants."
-                for field in ("Registrant Date", "Registrant Name", "Address 1", "Address 2", "City", "State", "Zip")
+                **{
+                    field: "Retained verbatim in raw_fields_json; registrant echo fields live in fara_registrants."
+                    for field in ("Registrant Date", "Registrant Name", "City", "State", "Zip")
+                },
+                **{
+                    field: "Redacted to null in raw_fields_json to exclude street address lines."
+                    for field in ("Address 1", "Address 2")
+                },
             },
             reader_identity_mapping={"sourceRecordId": "source_record_id"},
             expected_identity_columns=("source_record_id",),

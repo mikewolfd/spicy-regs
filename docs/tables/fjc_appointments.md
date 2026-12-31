@@ -37,7 +37,7 @@ Who nominated each federal judge, to which court, and when they were confirmed, 
 | `new_seat_statute_raw` | `VARCHAR` | Literal FJC Statute Authorizing New Seat; empty strings and whitespace remain. |
 | `committee_action_raw` | `VARCHAR` | Literal FJC Judiciary Committee Action; empty strings and whitespace remain. |
 | `senate_vote_type_raw` | `VARCHAR` | Literal FJC Senate Vote Type; empty strings and whitespace remain. Voice votes are never assigned numeric shares. |
-| `ayes_nays_raw` | `VARCHAR` | Literal FJC Ayes/Nays; empty strings and whitespace remain. No vote share is inferred; blank voice-vote counts remain blank. |
+| `ayes_nays_raw` | `VARCHAR` | Literal FJC Ayes/Nays with surrounding whitespace trimmed; blank/whitespace-only values normalized to NULL (original preserved in raw_appointment_json). No vote share is inferred. |
 | `recess_appointment_date` | `DATE` | Full native Recess Appointment Date, if parseable as YYYY-MM-DD or MM/DD/YYYY; otherwise NULL with explicit date status and original string retained. |
 | `nomination_date` | `DATE` | Full native Nomination Date, if parseable as YYYY-MM-DD or MM/DD/YYYY; otherwise NULL with explicit date status and original string retained. |
 | `committee_referral_date` | `DATE` | Full native Committee Referral Date, if parseable as YYYY-MM-DD or MM/DD/YYYY; otherwise NULL with explicit date status and original string retained. |

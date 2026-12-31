@@ -79,7 +79,7 @@ def test_native_multiple_commissions_reassignment_recess_and_ordinary_consumer(t
     assert ackerman[0][2] == "U.S. District Court for the Southern District of Illinois"
     assert ackerman[1][2] == "U.S. District Court for the Central District of Illinois"
     assert ackerman[1][3:5] == ("reassignment", "None (reassignment)")
-    assert ackerman[0][5:7] == ("Voice", "  ")
+    assert ackerman[0][5:7] == ("Voice", None)
     ginsburg = [row for row in rows if row[0] == "1381271"]
     assert ginsburg[1][7] == date(1993, 8, 5) and ginsburg[0][9] == date(1993, 8, 10)
     rehnquist = [row for row in rows if row[0] == "1386831"]
@@ -89,6 +89,18 @@ def test_native_multiple_commissions_reassignment_recess_and_ordinary_consumer(t
     assert andrews[10] == "Recess Appointment-Not Confirmed"
     assert all(row[-2:] == (None, None) for row in rows)
     assert pq.read_table(output / "generation/fjc_snapshots.parquet").to_pylist()[0]["service_count"] == 7
+
+
+def test_whitespace_only_suffix_and_ayes_nays_normalize_to_none_preserving_raw(tmp_path):
+    raw = mutated(**{"Suffix": " ", "Ayes/Nays": "  "})
+    source, _ = reader(tmp_path / "source", raw)
+    paths = build_fjc([source], tmp_path / "tables")
+    judge = pq.read_table(paths[0]).to_pylist()[0]
+    appt = pq.read_table(paths[1]).to_pylist()[0]
+    assert judge["suffix_raw"] is None
+    assert json.loads(judge["raw_fields_json"])["Suffix"] == " "
+    assert appt["ayes_nays_raw"] is None
+    assert json.loads(appt["raw_appointment_json"])["Ayes/Nays"] == "  "
 
 
 def test_invalid_partial_dates_and_senior_status_are_preserved_without_imputation(tmp_path):
