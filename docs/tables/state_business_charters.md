@@ -20,7 +20,7 @@ One row per jurisdiction-scoped state corporate charter filing, partitioned by j
 | `state_charter_id` | `VARCHAR` | Composite RefSpec state-charter-id formatted as US-<STATE>\|<charter_number> preserving leading zeros verbatim. |
 | `jurisdiction` | `VARCHAR` | ISO 3166-2 US state/territory code (e.g. US-CT, US-NY, US-CO). Partition column. |
 | `charter_number_raw` | `VARCHAR` | State-issued filing/charter identifier preserved strictly as text (never integer/float coerced). |
-| `legal_name` | `VARCHAR` | Registered legal entity name as published by the state registry. |
+| `legal_name` | `VARCHAR` | Registered legal entity name with any embedded consumer email address redacted. |
 | `normalized_name` | `VARCHAR` | Deterministic uppercase ASCII-normalized legal name for matching and deduplication. |
 | `entity_type_raw` | `VARCHAR` | Raw publisher legal-entity form (LLC, CORP, LP, LLP, NONPROFIT, FOREIGN_CORP, etc.). |
 | `domestic_or_foreign` | `VARCHAR` | Domestic vs foreign qualification indicator ('domestic', 'foreign', or 'unknown'). |
@@ -29,13 +29,13 @@ One row per jurisdiction-scoped state corporate charter filing, partitioned by j
 | `status_norm` | `VARCHAR` | Normalized status ('active', 'dissolved', 'forfeited', 'merged', 'withdrawn', 'unknown'); blank status always stays 'unknown'. |
 | `formation_date` | `DATE` | Date of initial state charter formation or registration. |
 | `dissolution_date` | `DATE` | Date of dissolution, withdrawal, or termination when reported. |
-| `principal_address_norm` | `VARCHAR` | USPS building-level normalized principal office address ('STREET \| CITY \| ST', suite/unit stripped). |
+| `principal_address_norm` | `VARCHAR` | USPS building-level normalized principal office address ('STREET \| CITY \| ST', suite/unit stripped). Withholds copies of private agent addresses and scrubs consumer emails. |
 | `principal_zip5` | `VARCHAR` | 5-digit US ZIP code for the principal office address (placeholders 00000/99999 nulled). |
-| `mailing_address_norm` | `VARCHAR` | USPS building-level normalized mailing address ('STREET \| CITY \| ST'). |
-| `registered_agent_name_raw` | `VARCHAR` | Verbatim registered agent name as published by the state registry. |
-| `registered_agent_name_norm` | `VARCHAR` | Normalized registered agent name used by the statutory-agent stoplist brake. |
-| `registered_agent_address_norm` | `VARCHAR` | USPS building-level normalized registered agent office address. |
-| `is_statutory_agent_name` | `BOOLEAN` | TRUE when registered_agent_name_norm matches a commercial RA seed or dynamic >20-charter fanout brake; forbidden as a merge/blocking key. |
-| `is_statutory_agent_address` | `BOOLEAN` | TRUE when registered agent or principal address matches a commercial RA hub, PO_BOX/PMB/CMRA mail-drop, or dynamic >20-charter fanout brake; forbidden as a merge/blocking key. |
+| `mailing_address_norm` | `VARCHAR` | Normalized mailing address with consumer emails and copies of private agent addresses withheld. |
+| `registered_agent_name_raw` | `VARCHAR` | Known commercial agent or recurring corporate agent name with consumer email addresses removed. NULL for other agents. |
+| `registered_agent_name_norm` | `VARCHAR` | Normalized public agent name. NULL for other agents. |
+| `registered_agent_address_norm` | `VARCHAR` | Known commercial building or recurring office of a commercial agent. NULL for individual agents, unverified addresses and residential unit markers. |
+| `is_statutory_agent_name` | `BOOLEAN` | TRUE for a known commercial agent or a corporate agent on more than 20 charters. Do not use this shared name to merge businesses. |
+| `is_statutory_agent_address` | `BOOLEAN` | Flags shared offices, known agent buildings and mail drops. The flag alone never releases an agent name or address. |
 | `release_date` | `DATE` | UTC date of the published state registry export snapshot. |
 | `source_locator_json` | `VARCHAR` | Compact JSON locator naming jurisdiction, request_url, response_sha256, observed_at, ordinal, and raw charter number. |

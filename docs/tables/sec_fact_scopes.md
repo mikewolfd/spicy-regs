@@ -31,4 +31,4 @@ Shows whether each requested figure was found for each selected company. It lets
 | `source_sha256` | `VARCHAR` | SHA-256 of the retained original response. A capture identity, not a publisher release date. |
 | `source_url` | `VARCHAR` | Exact official SEC JSON locator. |
 | `observed_at` | `VARCHAR` | Original capture instant; not the filing date or financial period. |
-| `source_pointer` | `VARCHAR` | JSON Pointer into the retained original. A filing pointer identifies its accession in compact arrays; matching indexes locate other columns. |
+| `source_pointer` | `VARCHAR` | Location checked for this concept. Uses /facts when the file exists and "#" for the whole response or archive when the issuer has no company facts file. |

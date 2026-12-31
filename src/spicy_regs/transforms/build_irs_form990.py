@@ -19,7 +19,9 @@ import pyarrow as pa
 
 from spicy_regs.enclave_sidecar import EnclaveParquetWriter
 from spicy_regs.parquet_layout import ParquetWriter
-from spicy_regs.parquet_rows import write_rows
+from spicy_regs.parquet_rows import stage_partition, write_rows
+from spicy_regs.sources.publication import TARGET_PARTITION_SHARD_MAX_BYTES
+from spicy_regs.transforms.public_contacts import redact_consumer_emails
 
 if TYPE_CHECKING:
     from spicy_regs.sources.irs990_reposts import Reviewed2020Reposts
@@ -841,7 +843,13 @@ def _additional_details(
 _OFFICER_ADDRESS_FIELDS = frozenset({
     "USAddress", "ForeignAddress", "AddressLine1Txt", "AddressLine2Txt", "AddressLine1", "AddressLine2",
 })
-_OFFICER_SSN = re.compile(r"(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)")
+_OFFICER_SSN = re.compile(r"(?<![\w-])\d{3}-\d{2}-\d{4}(?![\w-])")
+
+
+def _public_officer_text(value: str) -> str:
+    if "-" in value:
+        value = _OFFICER_SSN.sub("[redacted]", value)
+    return redact_consumer_emails(value)
 
 
 def _public_officer_node(node: Mapping[str, Any]) -> dict[str, Any]:
@@ -853,10 +861,10 @@ def _public_officer_node(node: Mapping[str, Any]) -> dict[str, Any]:
             if child["tag"].rsplit("}", 1)[-1] not in _OFFICER_ADDRESS_FIELDS
         ]
     for field in ("text", "tail"):
-        if (value := node.get(field)) and "-" in value:
-            public[field] = _OFFICER_SSN.sub("[redacted]", value)
+        if value := node.get(field):
+            public[field] = _public_officer_text(value)
     if attributes := node.get("attributes"):
-        public["attributes"] = {key: _OFFICER_SSN.sub("[redacted]", value) for key, value in attributes.items()}
+        public["attributes"] = {key: _public_officer_text(value) for key, value in attributes.items()}
     return public
 
 
@@ -1096,6 +1104,7 @@ def build_irs_form990_year(
     output_dir: Path,
     *,
     batch_size: int = DEFAULT_BATCH_SIZE,
+    max_shard_bytes: int = TARGET_PARTITION_SHARD_MAX_BYTES,
     max_quarantined_rows: int = DEFAULT_MAX_QUARANTINED_ROWS,
     max_quarantined_ratio: float = DEFAULT_MAX_QUARANTINED_RATIO,
     strict_versions: bool = False,
@@ -1110,7 +1119,7 @@ def build_irs_form990_year(
 ) -> dict[str, Any]:
     """Stream one submission year of Form 990 returns directly into partitioned Zstd Parquet files.
 
-    Writes ``<output_dir>/<table>/submission_year=<YYYY>/part-000000.parquet`` atomically
+    Writes ``<output_dir>/<table>/submission_year=<YYYY>/part-NNNNNN.parquet`` atomically
     through a sibling temporary directory. Deduplicates byte-identical reposted ``OBJECT_ID``
     members within the year, keeps the first filing for proven 2020 reposts, and quarantines
     other conflicting-bytes duplicates and bounded anomalies
@@ -1141,7 +1150,7 @@ def build_irs_form990_year(
         validate_enclave_dir(enclave_dir, (output_dir,))
     output_dir.mkdir(parents=True, exist_ok=True)
     destinations = {
-        name: output_dir / name / f"submission_year={submission_year}" / "part-000000.parquet"
+        name: output_dir / name / f"submission_year={submission_year}"
         for name in SCHEMAS
     }
     if any(dest.exists() for dest in destinations.values()):
@@ -1239,14 +1248,16 @@ def build_irs_form990_year(
     with TemporaryDirectory(dir=output_dir, prefix=f".irs990-{submission_year}-") as scratch, enclave_ctx as active_enclave:
         scratch_dir = Path(scratch)
         scratch_files = {name: scratch_dir / f"{name}.parquet" for name in SCHEMAS}
+        dictionaries = {
+            name: [col for col in schema.names if not col.endswith("_json") and col != "source_xpath"]
+            for name, schema in SCHEMAS.items()
+        }
         writers = {
             name: ParquetWriter(
                 scratch_files[name],
                 schema,
                 compression="zstd",
-                use_dictionary=[
-                    col for col in schema.names if not col.endswith("_json") and col != "source_xpath"
-                ],
+                use_dictionary=dictionaries[name],
             )
             for name, schema in SCHEMAS.items()
         }
@@ -1478,6 +1489,17 @@ def build_irs_form990_year(
         if read_exclusion_hashes is None and disposition_excluded:
             excluded_by_return_type = disposition_excluded
 
+        members = {
+            name: stage_partition(
+                scratch_files[name], scratch_dir / name, max_shard_bytes=max_shard_bytes,
+                use_dictionary=dictionaries[name],
+            )
+            for name in SCHEMAS
+        }
+        partition_members = {
+            name: [(dest / part.name).relative_to(output_dir).as_posix() for part in members[name]]
+            for name, dest in destinations.items()
+        }
         summary: dict[str, Any] = {
             "format": "spicy-irs-form990-year-summary",
             "version": 1,
@@ -1500,8 +1522,11 @@ def build_irs_form990_year(
             "quarantined_count": len(quarantined),
             "quarantined_by_reason": dict(sorted(quarantined_by_reason.items())),
             "partition_files": {
-                name: dest.relative_to(output_dir).as_posix() for name, dest in destinations.items()
+                # A directory points readers at all members of a split year. Keep single-file paths compatible.
+                name: paths[0] if len(paths) == 1 else destinations[name].relative_to(output_dir).as_posix()
+                for name, paths in partition_members.items()
             },
+            "partition_members": partition_members,
         }
         if index_summary is not None:
             summary["index"] = dict(index_summary)
@@ -1518,11 +1543,11 @@ def build_irs_form990_year(
         try:
             for name, dest in destinations.items():
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                scratch_files[name].replace(dest)
+                (scratch_dir / name).rename(dest)
                 moved.append(dest)
         except BaseException:
             for dest in moved:
-                dest.unlink(missing_ok=True)
+                dest.rename(scratch_dir / dest.parent.name)
             raise
 
         if quarantined_out is not None and quarantined:

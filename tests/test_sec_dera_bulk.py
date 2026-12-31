@@ -105,7 +105,7 @@ def test_dera_dates_and_incorporation_status_keep_the_original_values(tmp_path):
     locator = json.loads(manager["source_locator_json"])
     assert (locator["raw_filing_date"], locator["raw_report_period"]) == ("7-May-2026", "31-MAR-2026")
 
-    values = ["overFiveYears", "yetToBeFormed", "withinFiveYears", "1999", ""]
+    values = ["overFiveYears", "yetToBeFormed", "withinFiveYears", "1999", "", "0000"]
     issuers = extract(
         "formd",
         {
@@ -115,16 +115,19 @@ def test_dera_dates_and_incorporation_status_keep_the_original_values(tmp_path):
             ),
         },
     )
-    assert [r["year_of_inc"] for r in issuers] == [None, None, None, "1999", None]
+    assert [r["year_of_inc"] for r in issuers] == [None, None, None, "1999", None, None]
     assert [json.loads(r["source_locator_json"]).get("year_of_inc_status") for r in issuers] == [
         *values[:3],
         None,
         None,
+        "0000",
     ]
     assert {r["filing_date"] for r in issuers} == {"2026-04-20"}
 
 
-@pytest.mark.parametrize("raw", ["31-APR-2026", "29-FEB-2025", "2026-13-01", "7-XYZ-2026", "", None])
+@pytest.mark.parametrize("raw", [
+    "31-APR-2026", "29-FEB-2025", "2026-13-01", "7-XYZ-2026", "2025-W01-1", "2025W011", "0000-01-01", "", None,
+])
 def test_invalid_dera_dates_are_null(raw):
     assert transform._dera_date(raw) is None
 

@@ -200,58 +200,13 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "JSON Pointer into the retained original. A filing pointer identifies its accession in compact arrays; matching indexes locate other columns."
+          "description": "Location checked for this concept. Uses /facts when the file exists and \"#\" for the whole response or archive when the issuer has no company facts file."
         }
       ],
       "dataGranularityDescription": "One figure looked for at one company.",
       "tags": [
         "subject:reference",
         "coverage:window"
-      ],
-      "relationships": [
-        {
-          "id": "fk-sec_fact_scopes-cik-to-sec_issuer_sources-cik",
-          "type": "foreignKey",
-          "from": "sec_fact_scopes.cik",
-          "to": "sec_issuer_sources.cik",
-          "customProperties": [
-            {
-              "vendor": "spicy-regs",
-              "property": "joinKind",
-              "value": "complete"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "expectedCardinality",
-              "value": "many"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "baselineKeys",
-              "value": 2
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "baselineMissing",
-              "value": 0
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "floorPct",
-              "value": 100.0
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "targetFamily",
-              "value": "sec-edgar"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "reason",
-              "value": "Every SEC EDGAR fact scope resolves 100% to its issuer source capture (2 of 2 CIKs). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
-            }
-          ]
-        }
       ],
       "customProperties": [
         {
@@ -509,51 +464,6 @@
         "subject:reference",
         "coverage:window"
       ],
-      "relationships": [
-        {
-          "id": "fk-sec_filings-cik-to-sec_issuer_sources-cik",
-          "type": "foreignKey",
-          "from": "sec_filings.cik",
-          "to": "sec_issuer_sources.cik",
-          "customProperties": [
-            {
-              "vendor": "spicy-regs",
-              "property": "joinKind",
-              "value": "complete"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "expectedCardinality",
-              "value": "many"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "baselineKeys",
-              "value": 2
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "baselineMissing",
-              "value": 0
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "floorPct",
-              "value": 100.0
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "targetFamily",
-              "value": "sec-edgar"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "reason",
-              "value": "Every SEC EDGAR filing resolves 100% to its issuer source capture (2 of 2 CIKs). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
-            }
-          ]
-        }
-      ],
       "customProperties": [
         {
           "vendor": "ddk",
@@ -660,7 +570,7 @@
           ],
           "primaryKey": true,
           "primaryKeyPosition": 3,
-          "description": "Advertised history filename; NULL identifies the root route."
+          "description": "SEC history filename for a submissions page, or CIK followed by the ten-digit issuer ID and .json for root submissions and company facts."
         },
         {
           "name": "source_bytes",
@@ -741,7 +651,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "JSON Pointer into the retained original. A filing pointer identifies its accession in compact arrays; matching indexes locate other columns."
+          "description": "Location within the retained file. Uses /filings for root submissions, /accessionNumber for a history page, /facts for company facts and \"#\" for the whole response or archive when facts are absent."
         }
       ],
       "dataGranularityDescription": "One saved file for one company.",
@@ -1262,12 +1172,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "4125408c7bca3a86e4f10fb1ebc35e3191d9c6252c2c0056861c36bd04e4e658"
+      "value": "3308fdf310886a4ac992ed027f8d437afb4abc5a102745d711a55f76dc7681b1"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "37c206e1551113f76a66833d1439cfbadfdf973177dd2370feea1e3a7e036ccd"
+      "value": "f02b762c5304aeba9a5c1ed291f94bfaacbfd11ea62de11ad12d653710c4c21e"
     }
   ]
 }

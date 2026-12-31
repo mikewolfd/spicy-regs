@@ -619,7 +619,8 @@ tables:
       metadata, not regulatory body text. Enclosing parts come from annual volume PART
       headings, preserving compound and unusual numbering; printed section numbers alone do
       not identify a part. `cfr_ref` supplies the printed citation. Unchanged or unread
-      volumes can retain earlier placement; the annual index package is excluded. A granule's
+      volumes can retain earlier placement. Excludes the annual index package and table-of-contents
+      rows with the -toc- marker in the identifier or section. A granule's
       GovInfo page is `https://www.govinfo.gov/app/details/{package_id}/{granule_id}`, composed
       from the identifiers and not stored (until 2026-11 only the per-row receipts held it).
     columns:
@@ -627,14 +628,14 @@ tables:
       package_id: "GovInfo package identifier for the enclosing annual CFR title and volume."
       cfr_ref: "Join key to Federal Register `cfr_references_json`. For a section, the title and its printed citation (e.g. `43-1601.0-1`, `41-50-201.1`); Title 43 keeps its subpart-numbered spelling while `part` names the enclosing part. The Federal Register side cuts every Title 41 compound part at the hyphen (`41 CFR 60-1.4` reads `41-60`), so a Title 41 reference there names a chapter, not a part, and matches no structural row here once the generation carries Title 41's compound parts (see the summary): match it at chapter level (`title = '41' AND part LIKE '60-%'`). NULL for ranges, publisher typos, unprefixed numbers (`Sec. 1-1`), parenthesized citations (`1.401(k)-1`), sections outside a numbered PART and section tokens the volume does not hold; 12 single sections printed with `§§` (`§§ 2.188`) are read as ranges until spicy-docs 0.31.0. For other granules, composed from the part and the identifier's tokens (e.g. `48-700`, `15-746.10-app1`); NULL without a part. A part-level reference (`40-60`) equals `cfr_ref` only on a part's structural rows, of which the part's own granule has `part_granule` `'true'`, and a part held only as sections has none (50 CFR 622 among 12 on 2026-10-03): match a part on `title` and `part`, which section rows carry."
       title: "CFR title number from the package or granule identifier (e.g. `40`)."
-      part: "For a section, the number in the enclosing PART heading of the package's annual volume XML (e.g. `1600`, `50-201`, `241`); NULL outside a numbered PART or when the volume does not hold the section. For a section's appendix or TOC (`sec746-10-app1`), its host section's part when the volume holds the host, else its token's leading number. For other granules, the identifier's part token including letter suffixes (e.g. `1203a`); in Title 41, whose identifiers cut a compound part at the hyphen, the compound part its part granule's heading states (`60-2`)."
-      section: "For a section, the printed number less its `{part}.` prefix (e.g. `1` for § 50-201.1, `19-8.1` in Part 241, `1601.0-1` in Part 1600, `401(k)-1`). For a section's appendix or TOC, the rest of its token after the leading number (`10-app1`); for a section token the volume does not hold, the whole token. NULL for other granules."
+      part: "For a section, the number in the enclosing PART heading of the package's annual volume XML (e.g. `1600`, `50-201`, `241`); NULL outside a numbered PART or when the volume does not hold the section. For a section's appendix (`sec746-10-app1`), its host section's part when the volume holds the host, else its token's leading number. For other granules, the identifier's part token including letter suffixes (e.g. `1203a`); in Title 41, whose identifiers cut a compound part at the hyphen, the compound part its part granule's heading states (`60-2`)."
+      section: "For a section, the printed number less its `{part}.` prefix (e.g. `1` for § 50-201.1, `19-8.1` in Part 241, `1601.0-1` in Part 1600, `401(k)-1`). For a section's appendix, the rest of its token after the leading number (`10-app1`); for a section token the volume does not hold, the whole token. NULL for other granules."
       heading: "Granule heading / caption text from GovInfo's list-level `title` field."
       structure_level: "GovInfo granule class / structural level (e.g. `CONTENT`, `NODE`, `TOC`, `APPENDIX`)."
       edition_year: "Annual edition year from the package or granule identifier, falling back to the year in `dateIssued`. This is not necessarily the printed body revision year or proof of a substantive edition."
       last_modified: "Granule `lastModified` when supplied, otherwise the enclosing package's `lastModified`. GovInfo's granule listing supplies none, so in practice every row carries its package's stamp."
       url: "Canonical GovInfo details URL composed from the package and granule identifiers."
-      part_granule: "`'true'` on the granule that is a part itself (an id ending `-part200`, or `-part60-id334` in Title 41), `'false'` on every other row. A part's subparts, subject groups, appendices and table of contents share its `cfr_ref` and read `'false'`, so `part_granule = 'true'` picks the part out of them; a part citation's lookup does exactly that. Read from the granule id alone by SpicyDocs' grammar, never from the heading. A part held in two annual editions has one such row per edition, and a part printed across volumes one per volume (40 CFR part 60 spans volumes 7 to 9 of the 2025 edition)."
+      part_granule: "`'true'` on the granule that is a part itself (an id ending `-part200`, or `-part60-id334` in Title 41), `'false'` on every other row. A part's subparts, subject groups and appendices share its `cfr_ref` and read `'false'`, so `part_granule = 'true'` picks the part out of them; a part citation's lookup does exactly that. Read from the granule id alone by SpicyDocs' grammar, never from the heading. A part held in two annual editions has one such row per edition, and a part printed across volumes one per volume (40 CFR part 60 spans volumes 7 to 9 of the 2025 edition)."
   congress_bills:
     label: "Bills and resolutions in Congress"
     subject: congress
@@ -16693,14 +16694,11 @@ tables:
       ein: Filing organization EIN as nine-character text with leading zeros retained.
       source_xpath: Namespace-independent positional XPath of the complete repeated
         entry in the original XML member.
-      person_name: Literal PersonNm for this Part VII Section A entry; not a resolved
-        person identifier. Corporate trustee entries populate business_name and leave
-        person_name NULL.
-      business_name: Literal BusinessName lines joined with a space for corporate trustees
-        or management companies reported in Part VII Section A; NULL for individual
-        entries. Exact separate lines remain in native_entry_json.
-      title: Literal TitleTxt for this officer, director, trustee, employee or organization
-        entry.
+      person_name: Reported officer name with consumer emails and dashed Social Security numbers redacted.
+        Corporate trustees use business_name instead.
+      business_name: BusinessName lines joined with a space for corporate trustees and management companies.
+        The public XML entry retains separate lines with the same redactions. NULL for individuals.
+      title: Reported title with consumer emails and dashed Social Security numbers redacted.
       compensation_raw: Literal XML spelling of Part VII reportable compensation from
         the filing organization; NULL may mean absent or empty as its status records.
       compensation_status: exact, absent or empty. Only exact supplies a numeric amount;
@@ -16713,8 +16711,8 @@ tables:
         may mean absent or empty as its status records.
       other_compensation_status: exact, absent or empty. Only exact supplies a numeric
         amount; unknown amount syntax quarantines or refuses the build.
-      native_entry_json: Complete original entry with expanded XML names, literal values,
-        attributes, repeated children and XML positions.
+      native_entry_json: Public XML entry with source positions preserved. Omits address elements and
+        redacts consumer emails and dashed Social Security numbers in text and attributes.
       source_locator_json: Same archive descriptor, member name, and byte digests as the
         parent filing. For 2019–2020, index_match is same_year or adjacent_year with the
         actual CSV and row ordinal, or xml_only_unindexed with JSON null for index,
@@ -16859,8 +16857,7 @@ tables:
         distinguishing independent, central, and subordinate group-ruling entities.
       classification_codes: Literal four-digit classification code string
         (CSV CLASSIFICATION) retaining leading zeros.
-      ruling_month: Literal ruling date in YYYYMM format (CSV RULING); 000000 where
-        the IRS holds no ruling date. NULL when empty.
+      ruling_month: IRS ruling month in YYYYMM format. Blank, 000000 and invalid year or month values are NULL.
       deductibility_code: Literal deductibility status code (CSV DEDUCTIBILITY)
         indicating whether contributions are deductible.
       foundation_code: Literal two-digit foundation classification code
@@ -16976,15 +16973,16 @@ tables:
     columns:
       cik: SEC Central Index Key, zero-padded to ten digits. Stable issuer identity; tickers are descriptive metadata.
       kind: 'Official API route: submissions or companyfacts.'
-      continuation: Advertised history filename; NULL identifies the root route.
+      continuation: SEC history filename for a submissions page, or CIK followed by the ten-digit issuer ID
+        and .json for root submissions and company facts.
       source_bytes: Exact original response byte size.
       metadata_json: Complete native issuer metadata and advertised continuation inventory; parsed decimal numbers
         use exact text.
       source_sha256: SHA-256 of the retained original response. A capture identity, not a publisher release date.
       source_url: Exact official SEC JSON locator.
       observed_at: Original capture instant; not the filing date or financial period.
-      source_pointer: JSON Pointer into the retained original. A filing pointer identifies its accession in compact
-        arrays; matching indexes locate other columns.
+      source_pointer: Location within the retained file. Uses /filings for root submissions, /accessionNumber for
+        a history page, /facts for company facts and "#" for the whole response or archive when facts are absent.
   sec_enforcement_actions:
     label: SEC enforcement actions
     subject: reference
@@ -17218,8 +17216,8 @@ tables:
       source_sha256: SHA-256 of the retained original response. A capture identity, not a publisher release date.
       source_url: Exact official SEC JSON locator.
       observed_at: Original capture instant; not the filing date or financial period.
-      source_pointer: JSON Pointer into the retained original. A filing pointer identifies its accession in compact
-        arrays; matching indexes locate other columns.
+      source_pointer: Location checked for this concept. Uses /facts when the file exists and "#" for the whole
+        response or archive when the issuer has no company facts file.
 
   fjc_judges:
     label: "Federal judges since 1789"
@@ -20231,9 +20229,8 @@ tables:
       nullable ownership percentages while withholding individual owner PII. Filter to active All-Owners
       rows before joining enrollments or summing ownership percentages.
     coverage: Not a range. Combines active All-Owners ('owner') and historical CHOW-Owner ('chow_owner')
-      releases distinguished by dataset_kind. Individual owners (type_owner = 'I') have personal names
-      and addresses withheld from public columns (owner_org_name/city/state/zip5 = NULL;
-      privacy_segregation = 'individual_owner_withheld').
+      releases distinguished by dataset_kind. Only named organizations have public owner identifiers
+      and locations.
     measured_on: '2026-12-23'
     grain: One PECOS ownership or managerial control disclosure row keyed by ownership_record_id
       (distinguished by dataset_kind in {'owner', 'chow_owner'}). Blank percentages stay NULL and
@@ -20247,7 +20244,7 @@ tables:
         row.
       enrollee_ccn: 6-character CCN enriched from matching (provider_type, enrollment_id) when present.
       enrollee_npi: 10-digit NPI enriched from matching (provider_type, enrollment_id) when present.
-      owner_pac_id: 10-digit zero-padded PAC ID of the owning or managing party.
+      owner_pac_id: 10-digit zero-padded PAC ID for named organizations, otherwise NULL.
       type_owner: 'Literal CMS owner type code: ''O'' (Organization) or ''I'' (Individual).'
       owner_org_name: Organization owner legal name; strictly NULL when type_owner = 'I'.
       owner_role_code: Literal PECOS owner role code (e.g. 34 direct, 35 indirect, 43 operational/managerial
@@ -20267,12 +20264,13 @@ tables:
       owner_city: Organization owner city; strictly NULL when type_owner = 'I'.
       owner_state: Organization owner state; strictly NULL when type_owner = 'I'.
       owner_zip5: Organization owner 5-digit ZIP; strictly NULL when type_owner = 'I'.
-      privacy_segregation: 'Privacy segregation marker: ''public_org'' for ''O'', ''individual_owner_withheld''
-        for ''I''.'
+      privacy_segregation: Only organizations coded O with a reported name qualify as public_org. For all
+        other owners, individual_owner_withheld means owner_pac_id, raw_owner_pac_id in the locator,
+        owner_org_name, owner_city, owner_state and owner_zip5 are NULL.
       release_date: Catalog release startDate for the pinned PECOS drop.
       dataset_kind: 'Source release discriminator: ''owner'' for active All-Owners rows or ''chow_owner'' for historical Change-of-Ownership owner rows.'
-      source_locator_json: JSON provenance locator with raw PAC IDs, raw flags, and CSV record coordinates
-        (zero individual PII).
+      source_locator_json: JSON provenance locator with the enrollee PAC ID, raw flags and CSV record coordinates.
+        The raw owner PAC ID is present only for named organizations.
   cms_provider_chows:
     label: CMS PECOS healthcare provider changes of ownership (CHOW)
     subject: reference
@@ -20952,7 +20950,8 @@ tables:
       previous_names_json: JSON array of distinct former names from PREVIOUSNAMES.
       jurisdiction_of_inc: Jurisdiction of incorporation.
       entity_type: Reported entity type.
-      year_of_inc: Reported year of incorporation or status.
+      year_of_inc: Four-digit incorporation year, otherwise NULL. The source locator retains status labels
+        and invalid values such as 0000 in year_of_inc_status.
       state_or_country: Issuer state or country.
       industry_group_type: Form D industry group.
       is_primary_issuer: Primary issuer flag.
@@ -20989,12 +20988,10 @@ tables:
     subject: reference
     identity_columns:
     - ocd_person_id
-    summary: CC0-1.0 state legislators across all 50 states, DC, and PR keyed by ocd-person UUID with official
-      capitol and district offices plus credential-free HTTP(S) links and sources, and personal phone/email/residential
-      addresses and full birth dates stripped.
+    summary: State legislators across all 50 states, DC, and Puerto Rico, with official legislative
+      offices for active members only. Public exports withhold birth years and district offices.
     coverage: Not a range. Pinned CC0-1.0 snapshot of github.com/openstates/people across all 50 states,
-      DC, and Puerto Rico; retains official capitol/district offices and credential-free HTTP(S) links/sources
-      while stripping personal/home/campaign/cell offices, email, contact_details, image, and full birth dates.
+      DC, and Puerto Rico. Includes current and retired members and credential-free HTTP(S) links and sources.
     measured_on: '2026-12-23'
     grain: One state legislator record keyed by ocd_person_id.
     columns:
@@ -21002,17 +20999,17 @@ tables:
       name: Full display name of the state legislator.
       given_name: Given name when reported in OpenStates YAML.
       family_name: Family name when reported in OpenStates YAML.
-      birth_year: Four-digit birth year only (month and day stripped for privacy).
+      birth_year: New public exports withhold birth years (NULL) for privacy. The column remains for schema compatibility.
       primary_party: Primary political party affiliation.
       other_names_json: JSON array of alternate names or former spellings.
       external_ids_json: JSON object of publisher-stated external identifiers (bioguide, wikidata, votesmart,
         ballotpedia).
-      offices_json: JSON array of official capitol or district legislative offices (classification, name, address,
-        voice, fax) with personal, home, residential, campaign, cell, and email entries stripped.
+      offices_json: JSON array of official capitol and legislative chamber offices for active legislators.
+        Excludes district and personal offices. Retired and other non-serving people have an empty array.
       links_json: JSON array of credential-free HTTP(S) external profile links (url, note) with emails stripped.
       sources_json: JSON array of credential-free HTTP(S) source URLs (url, note) with emails stripped.
       state_code: Two-letter US state or territory postal code.
-      record_status: OpenStates directory bucket status (current or retired).
+      record_status: OpenStates directory status (active or retired). Missing status is unknown and hides all offices.
       role_bucket: Normalized legislative role category.
       source_locator_json: JSON provenance locator retaining pinned git commit, YAML path, and SHA-256.
   openstates_organizations:
@@ -21233,7 +21230,7 @@ tables:
       jurisdiction: ISO 3166-2 US state/territory code (e.g. US-CT, US-NY, US-CO). Partition column.
       charter_number_raw: State-issued filing/charter identifier preserved strictly as text (never integer/float
         coerced).
-      legal_name: Registered legal entity name as published by the state registry.
+      legal_name: Registered legal entity name with any embedded consumer email address redacted.
       normalized_name: Deterministic uppercase ASCII-normalized legal name for matching and deduplication.
       entity_type_raw: Raw publisher legal-entity form (LLC, CORP, LP, LLP, NONPROFIT, FOREIGN_CORP, etc.).
       domestic_or_foreign: Domestic vs foreign qualification indicator ('domestic', 'foreign', or 'unknown').
@@ -21244,17 +21241,18 @@ tables:
       formation_date: Date of initial state charter formation or registration.
       dissolution_date: Date of dissolution, withdrawal, or termination when reported.
       principal_address_norm: USPS building-level normalized principal office address ('STREET | CITY | ST',
-        suite/unit stripped).
+        suite/unit stripped). Withholds copies of private agent addresses and scrubs consumer emails.
       principal_zip5: 5-digit US ZIP code for the principal office address (placeholders 00000/99999 nulled).
-      mailing_address_norm: USPS building-level normalized mailing address ('STREET | CITY | ST').
-      registered_agent_name_raw: Verbatim registered agent name as published by the state registry.
-      registered_agent_name_norm: Normalized registered agent name used by the statutory-agent stoplist brake.
-      registered_agent_address_norm: USPS building-level normalized registered agent office address.
-      is_statutory_agent_name: TRUE when registered_agent_name_norm matches a commercial RA seed or dynamic
-        >20-charter fanout brake; forbidden as a merge/blocking key.
-      is_statutory_agent_address: TRUE when registered agent or principal address matches a commercial RA
-        hub, PO_BOX/PMB/CMRA mail-drop, or dynamic >20-charter fanout brake; forbidden as a merge/blocking
-        key.
+      mailing_address_norm: Normalized mailing address with consumer emails and copies of private agent addresses withheld.
+      registered_agent_name_raw: Known commercial agent or recurring corporate agent name with consumer email
+        addresses removed. NULL for other agents.
+      registered_agent_name_norm: Normalized public agent name. NULL for other agents.
+      registered_agent_address_norm: Known commercial building or recurring office of a commercial
+        agent. NULL for individual agents, unverified addresses and residential unit markers.
+      is_statutory_agent_name: TRUE for a known commercial agent or a corporate agent on more than 20 charters.
+        Do not use this shared name to merge businesses.
+      is_statutory_agent_address: Flags shared offices, known agent buildings and mail drops.
+        The flag alone never releases an agent name or address.
       release_date: UTC date of the published state registry export snapshot.
       source_locator_json: Compact JSON locator naming jurisdiction, request_url, response_sha256, observed_at,
         ordinal, and raw charter number.
@@ -21274,10 +21272,9 @@ tables:
     grain: One row per unique (charter_id, manager_name_norm, manager_role_raw) corporate manager assertion.
     columns:
       charter_id: Managed entity's composite state_charter_id (US-<STATE>|<charter_number>).
-      manager_name_raw: Verbatim corporate manager/officer legal name (strictly non-natural-person, non-statutory-agent).
+      manager_name_raw: Corporate manager name with consumer emails removed. Excludes people and statutory agents.
       manager_name_norm: Normalized uppercase corporate manager name.
-      manager_role_raw: Verbatim role/title reported by the state registry (e.g. Managing Member, Manager,
-        General Partner).
+      manager_role_raw: Role or title from the registry with consumer emails redacted.
       manager_charter_id_optional: Optional composite state_charter_id of the corporate manager when explicitly
         reported by the state registry.
       source_locator_json: Compact JSON locator pointing to the retained state principals/officers export
@@ -21288,21 +21285,21 @@ tables:
     identity_columns:
     - entry_kind
     - normalized_key
-    summary: Combined deterministic seed list and dynamic DuckDB >20-charter high-fanout brake for commercial
-      registered-agent names, commercial RA office buildings, and PO Box, PMB, or CMRA mail-drops. Consumed
-      read-only by SpicyEntities to forbid false merges and blocking collapses.
+    summary: Shared registered agents and mail drops that could incorrectly link unrelated businesses.
+      Includes known agents and corporate agents on more than 20 charters. Addresses must occur on at least
+      10 distinct charters, including known buildings and mail drops. Excludes residential unit markers.
     coverage: Not a range. Snapshot stoplist combining deterministic commercial registered-agent seeds with
-      dynamic >20-charter high-fanout keys mined over the corresponding state_business_charters build.
+      recurring corporate names and addresses from the corresponding state_business_charters build.
     measured_on: '2026-12-24'
     grain: One row per (entry_kind, normalized_key) stoplisted registered agent name or building address.
     columns:
       entry_kind: 'Stoplist key domain: ''agent_name'' or ''address''.'
       normalized_key: Canonical uppercase suffix-stripped registered-agent name or USPS building key ('STREET
         | CITY | ST').
-      distinct_charter_count: Count of distinct state_charter_id filings observed at this key in the corpus
-        (0 for unobserved deterministic seeds).
+      distinct_charter_count: Number of distinct qualifying charters for the key. Only known agent names
+        can have zero observations.
       jurisdictions: JSON array of ISO 3166-2 jurisdictions (e.g. ['US-CT','US-DE']) where this key was observed.
-      source_basis: 'Basis for stoplisting: ''seed_known_ra'', ''dynamic_fanout_gt_20'', ''both'', or ''mail_drop_pobox''.'
+      source_basis: 'Basis for stoplisting: ''seed_known_ra'', ''dynamic_fanout_gt_20'', ''both'', ''recurring_agent_office'' or ''mail_drop_pobox''.'
   geo_zip_cd119:
     label: ZIP Code to congressional district (119th Congress)
     subject: reference

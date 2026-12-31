@@ -59,6 +59,13 @@ def test_notice_window_keeps_amendments_missing_deadlines_and_no_award_join(tmp_
         kind="opportunities",capture=capture(body,"opportunities","ContractOpportunitiesFullCSV.csv"),
         selection={"agency_code":"047","posted_from":"2026-11-01","posted_to":"2026-11-07"})
     rows=pq.read_table(paths[0]).to_pylist()
+    group = pq.read_metadata(paths[0]).row_group(0)
+    columns = {group.column(i).path_in_schema: group.column(i) for i in range(group.num_columns)}
+    for field in (
+        "source_url", "title_raw", "description_raw", "source_link", "additional_info_link",
+        "source_locator_json", "raw_fields_json", "solicitation_number",
+    ):
+        assert columns[field].has_offset_index and not columns[field].has_dictionary_page, field
     assert [row["title_raw"] for row in rows]==["original","revision"]
     assert rows[0]["response_deadline_raw"]=="" and rows[1]["response_deadline_raw"]=="2026-11-20"
     assert summary["source_rows"]==4 and summary["selected_rows"]==2

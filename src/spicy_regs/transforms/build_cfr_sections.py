@@ -11,7 +11,8 @@ Incremental by design: best-effort prior from R2, fetch bounded by
 run never trips the R2 catastrophic-shrink guard. With no prior table the
 output covers only the requested year window, not a full historical backfill.
 GovInfo's annual index package (``GPO-CFR-INDEX-2025``) is not a title volume:
-the walk skips it and its prior rows are dropped.
+the walk skips it and its prior rows are dropped. Both new and carried rows
+exclude table-of-contents identifiers containing the -toc- segment.
 
 Neither a granule id nor a printed section number establishes the enclosing
 part, so section granules are placed from their package's annual volume XML:
@@ -398,8 +399,12 @@ class _Prior:
     packages: frozenset[str]
 
 
+def _is_toc(granule_id: str, section: str | None) -> bool:
+    return "-toc-" in granule_id.lower() or "-toc-" in (section or "").lower()
+
+
 def _read_prior(prior_file: Path) -> _Prior:
-    """Read the prior table, first rewriting it without the index package's rows, with Title 41's compound parts
+    """Read the prior table, first rewriting it without index and table-of-contents rows, with Title 41's compound parts
     and with every row's ``part_granule`` read from its id.
 
     An unchanged package keeps its prior rows unread by this run, so the prior carries :func:`compound_parts` and
@@ -410,12 +415,17 @@ def _read_prior(prior_file: Path) -> _Prior:
     table = pq.read_table(prior_file)
     rewrite = False
     packages = table["package_id"].to_pylist()
-    keep = [package_id is None or not INDEX_PACKAGE_RE.fullmatch(package_id) for package_id in packages]
+    keep = [
+        (package_id is None or not INDEX_PACKAGE_RE.fullmatch(package_id)) and not _is_toc(gid, section)
+        for package_id, gid, section in zip(
+            packages, table["granule_id"].to_pylist(), table["section"].to_pylist(), strict=True
+        )
+    ]
     if not all(keep):
         table = table.filter(pa.array(keep))
         packages = table["package_id"].to_pylist()
         rewrite = True
-        logger.info("CFR: dropped {} prior index-package row(s); they are not CFR sections", keep.count(False))
+        logger.info("CFR: dropped {} prior index or table-of-contents row(s)", keep.count(False))
     from spicy_docs.sources.cfr import COMPOUND_PART_TITLE
 
     compound = [title == COMPOUND_PART_TITLE for title in table["title"].to_pylist()]
@@ -502,7 +512,8 @@ def build_cfr_sections(
     packages: dict[str | None, list[dict]] = {}
     for granule in records:
         row = _shape(granule)
-        packages.setdefault(row["package_id"], []).append(row)
+        if not _is_toc(row["granule_id"], row["section"]):
+            packages.setdefault(row["package_id"], []).append(row)
     packages = {package_id: compound_parts(rows) for package_id, rows in packages.items()}
 
     # 3. Re-place only changed packages, and only against a prior this rule placed

@@ -33,7 +33,7 @@ Charities and other groups that the IRS currently lists as tax-exempt, with thei
 | `subsection_code` | `VARCHAR` | Literal two-digit IRC Section 501(c) or related subsection code (CSV SUBSECTION) with leading zeros preserved (for example 03 for 501(c)(3)). |
 | `affiliation_code` | `VARCHAR` | Literal one-digit affiliation code (CSV AFFILIATION) distinguishing independent, central, and subordinate group-ruling entities. |
 | `classification_codes` | `VARCHAR` | Literal four-digit classification code string (CSV CLASSIFICATION) retaining leading zeros. |
-| `ruling_month` | `VARCHAR` | Literal ruling date in YYYYMM format (CSV RULING); 000000 where the IRS holds no ruling date. NULL when empty. |
+| `ruling_month` | `VARCHAR` | IRS ruling month in YYYYMM format. Blank, 000000 and invalid year or month values are NULL. |
 | `deductibility_code` | `VARCHAR` | Literal deductibility status code (CSV DEDUCTIBILITY) indicating whether contributions are deductible. |
 | `foundation_code` | `VARCHAR` | Literal two-digit foundation classification code (CSV FOUNDATION) distinguishing private foundations from public charities. |
 | `activity_codes` | `VARCHAR` | Literal nine-digit activity code string (CSV ACTIVITY) of up to three three-digit IRS activity codes. |

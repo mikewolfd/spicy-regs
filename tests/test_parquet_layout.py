@@ -510,6 +510,8 @@ def _has_dict(column) -> bool:
 
 
 def test_table_layouts_match_published_fields():
+    from spicy_regs.transforms.build_executive_orders import SCHEMA as ORDER_SCHEMA
+    from spicy_regs.transforms.build_sam_sources import SCHEMAS as SAM_SCHEMAS
     from spicy_regs.court_subjects import SUBJECT_SCHEMAS
     from spicy_regs.scorecards.etl import POLICIES as SCORECARD_POLICIES
     from spicy_regs.transforms.build_cms_provider import SCHEMA as CMS_SCHEMA
@@ -519,6 +521,8 @@ def test_table_layouts_match_published_fields():
     from spicy_regs.transforms.regulations_shape import subject_schema
 
     schemas = {
+        "executive_order_observations": ORDER_SCHEMA,
+        "sam_opportunity_observations": SAM_SCHEMAS["sam_opportunity_observations"],
         "court_opinion_clusters": SUBJECT_SCHEMAS["court_opinion_clusters"],
         "documents": subject_schema("documents"),
         "federal_register": subject_schema("federal_register"),
@@ -1594,3 +1598,15 @@ def test_scorecard_table_layouts_bound_zstd_expansion_with_dictionaries(tmp_path
     assert items_policy is not None
     assert "references.list.element.source_path" in items_policy.disable_dictionary
     assert "title" in items_policy.disable_dictionary
+
+
+@pytest.mark.parametrize("layout", [None, parquet_layout.TableLayoutPolicy(512, ())])
+def test_url_stays_plain_even_when_a_table_supplies_a_layout(tmp_path, layout):
+    # Cover the standalone url field reported for omb_control_numbers and executive_orders.
+    values = [f"https://example.invalid/{i}" for i in range(256)]
+    table = pa.table({"status": ["active"] * len(values), "url": values})
+    path = tmp_path / "urls.parquet"
+    write_table(table, path, compression="zstd", layout=layout)
+    columns = _column_meta(path)
+    assert _has_dict(columns["status"])
+    assert columns["url"].has_offset_index and not columns["url"].has_dictionary_page

@@ -144,6 +144,13 @@ def test_comment_descriptions_agree_for_shared_source_and_public_columns():
         assert {key: inline[key] for key in shared} == {key: public[key] for key in shared}
 
 
+def test_cfr_section_descriptions_match_the_curated_granule_rules():
+    source = dd.load_curated_descriptions()["cfr_sections"]["columns"]
+    public = dd.load_descriptions()["cfr_sections"]["columns"]
+    for field in ("part", "section", "part_granule"):
+        assert public[field] == source[field]
+
+
 def test_descriptions_match_schema():
     """The shipped descriptions.yaml must fully cover the in-code schema."""
     descriptions = dd.load_descriptions()

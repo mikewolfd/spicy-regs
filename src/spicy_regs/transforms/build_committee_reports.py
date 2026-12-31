@@ -70,6 +70,7 @@ from spicy_regs.sources import r2
 from spicy_regs.sources.hearing_detail import hearing_detail_facts, hearing_detail_urls
 from spicy_regs.sources.congress_bills import API_KEY_ENV_VARS, _resolve_api_key, listing_reader
 from spicy_regs.phase_log import annotate
+from spicy_regs.transforms.public_contacts import redact_consumer_emails
 from spicy_regs.transforms.read_checkpoints import checkpoint_metadata, read_checkpoints
 from spicy_regs.transforms.table_merge import (
     merge_contract_table,
@@ -639,12 +640,6 @@ _DOCUMENT_NUMBER = re.compile(
     r"\b(?:docket|hearing|bill|report|serial|case|file|h\.?\s*r\.?|[hs]\.?\s*(?:rept|hrg|prt|rg)\.?)"
     r"\s*(?:(?:no\.?|number|id)\s*)?[:#-]?\s*$", re.I,
 )
-_CONSUMER_EMAIL = re.compile(
-    r"(?<![\w.+%-])[\w.+%-]{1,64}@(?:gmail|googlemail|yahoo|hotmail|outlook|live|msn|icloud|me|mac|"
-    r"aol|protonmail|fastmail|ymail|mail)\.com\b(?!\.\w)|"
-    r"(?<![\w.+%-])[\w.+%-]{1,64}@(?:proton\.me|comcast\.net|att\.net|verizon\.net|cox\.net)\b(?!\.\w)",
-    re.I,
-)
 
 
 def _hearing_prose(value: str) -> str:
@@ -655,9 +650,7 @@ def _hearing_prose(value: str) -> str:
             return match[0] if _DOCUMENT_NUMBER.search(prefix) else "[REDACTED]"
 
         value = _SSN.sub(redact, value)
-    if "@" in value:
-        value = _CONSUMER_EMAIL.sub("[REDACTED]", value)
-    return value
+    return redact_consumer_emails(value, "[REDACTED]")
 
 
 def _duplicate_hearings(transcripts: Path, links: list[dict]) -> set[tuple[str, str]]:

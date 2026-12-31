@@ -24,6 +24,7 @@ from zipfile import ZipFile
 import pyarrow.parquet as pq
 
 from spicy_regs.source_evidence import CaptureEvidence, JOURNAL, acquisition_evidence
+from spicy_regs.sources.publication import TARGET_PARTITION_SHARD_MAX_BYTES
 from spicy_regs.transforms.build_irs_form990 import (
     ADDITIONAL_TABLES,
     CHILD_TABLES,
@@ -88,10 +89,10 @@ def require_disk_headroom(work_root: Path | str, *, min_free_bytes: int = MIN_FR
 def _parser_version() -> str:
     from spicy_docs.sources import irs_form990 as source
 
-    from spicy_regs.transforms import build_irs_form990 as transform
+    from spicy_regs.transforms import build_irs_form990 as transform, public_contacts
 
     digest = hashlib.sha256()
-    for module in (source, transform):
+    for module in (source, transform, public_contacts):
         digest.update(hashlib.sha256(Path(module.__file__).read_bytes()).digest())
     return "irs-form990-v3:sha256:" + digest.hexdigest()
 
@@ -486,6 +487,8 @@ def _can_copy_year_partitions(carry_forward_dir: Path | None, year: int) -> bool
             return False
         for part_path in parts:
             try:
+                if part_path.stat().st_size > TARGET_PARTITION_SHARD_MAX_BYTES:
+                    return False
                 actual = pq.read_schema(part_path)
             except Exception:
                 return False

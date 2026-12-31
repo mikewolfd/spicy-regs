@@ -17,21 +17,27 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from datetime import date
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 import duckdb
 import pyarrow as pa
 
-from spicy_regs.parquet_rows import write_rows
+from spicy_regs.parquet_rows import stage_partition, write_rows
+from spicy_regs.sources.publication import TARGET_PARTITION_SHARD_MAX_BYTES
+from spicy_regs.transforms.public_contacts import redact_consumer_emails
 
 CHARTERS_TABLE = "state_business_charters"
 MANAGERS_TABLE = "state_corporate_managers"
 STOPLIST_TABLE = "state_statutory_agent_stoplist"
 
 FANOUT_THRESHOLD = 20
+MIN_ADDRESS_CHARTERS = 10
+# Commercial suites and mail drops also use "#". Require an explicit residential marker.
+_UNIT_MARKER = re.compile(r"\b(?:APT|APARTMENT|UNIT|CONDO|TRAILER|LOT)(?:\b|(?=\d))", re.I)
 
 CHARTERS_SCHEMA = pa.schema(
     [
@@ -87,8 +93,7 @@ SCHEMAS = {
     STOPLIST_TABLE: STOPLIST_SCHEMA,
 }
 
-# Deterministic seed commercial registered agents & commercial mail-drop building keys
-# (mirrored 1:1 with spicyentities.statutory_agent_stoplist for zero cross-repo runtime coupling).
+# Known commercial agents and buildings. Public address counts still need the minimum above.
 SEED_STATUTORY_AGENT_NAMES: frozenset[str] = frozenset(
     {
         "CT CORPORATION SYSTEM",
@@ -97,6 +102,7 @@ SEED_STATUTORY_AGENT_NAMES: frozenset[str] = frozenset(
         "CORPORATION SERVICE COMPANY",
         "CSC LAWYERS INCORPORATING",
         "CSC GLOBAL",
+        "CSC",
         "REGISTERED AGENTS INC",
         "A REGISTERED AGENT",
         "NORTHWEST REGISTERED AGENT",
@@ -279,131 +285,91 @@ def _open_duckdb() -> duckdb.DuckDBPyConnection:
     return con
 
 
+def _address(value: str | None) -> str | None:
+    if not value:
+        return None
+    return redact_consumer_emails(value).strip().upper() or None
+
+
 def _compute_stoplist_rows_duckdb(
     charter_rows: list[dict[str, Any]],
     *,
     fanout_threshold: int = FANOUT_THRESHOLD,
-) -> tuple[list[dict[str, Any]], frozenset[str], frozenset[str]]:
-    """Run the DuckDB ``COUNT(DISTINCT state_charter_id) > 20`` brake and merge with deterministic seeds."""
-    con = _open_duckdb()
-    name_counts: dict[str, tuple[int, list[str]]] = {}
-    addr_counts: dict[str, tuple[int, list[str], bool]] = {}
-    try:
-        name_items: list[tuple[str, str, str]] = []
-        addr_items: list[tuple[str, str, str, bool]] = []
-        for row in charter_rows:
-            cid = row["state_charter_id"]
-            jur = row["jurisdiction"]
-            aname = row.get("registered_agent_name_raw") or row.get("registered_agent_name_norm")
-            if aname:
-                stripped_key = _norm_agent(aname, strip_suffixes=True)
-                if stripped_key:
-                    name_items.append((cid, jur, stripped_key))
-            seen_addrs: set[str] = set()
-            for col in ("registered_agent_address_norm", "principal_address_norm", "mailing_address_norm"):
-                aval = row.get(col)
-                if aval and aval not in seen_addrs:
-                    seen_addrs.add(aval)
-                    addr_items.append((cid, jur, str(aval).upper(), _is_mail_drop(aval)))
-
-        if name_items:
-            con.register(
-                "t_names",
-                pa.table(
-                    {
-                        "cid": pa.array([r[0] for r in name_items], type=pa.string()),
-                        "jur": pa.array([r[1] for r in name_items], type=pa.string()),
-                        "k": pa.array([r[2] for r in name_items], type=pa.string()),
-                    }
-                ),
-            )
-            for k, cnt, jurs in con.execute(
-                "SELECT k, COUNT(DISTINCT cid), LIST(DISTINCT jur ORDER BY jur) FROM t_names GROUP BY k"
-            ).fetchall():
-                name_counts[str(k)] = (int(cnt), [str(j) for j in (jurs or ())])
-
-        if addr_items:
-            con.register(
-                "t_addrs",
-                pa.table(
-                    {
-                        "cid": pa.array([r[0] for r in addr_items], type=pa.string()),
-                        "jur": pa.array([r[1] for r in addr_items], type=pa.string()),
-                        "k": pa.array([r[2] for r in addr_items], type=pa.string()),
-                        "is_drop": pa.array([r[3] for r in addr_items], type=pa.bool_()),
-                    }
-                ),
-            )
-            for k, cnt, jurs, any_drop in con.execute(
-                "SELECT k, COUNT(DISTINCT cid), LIST(DISTINCT jur ORDER BY jur), BOOL_OR(is_drop) FROM t_addrs GROUP BY k"
-            ).fetchall():
-                addr_counts[str(k)] = (int(cnt), [str(j) for j in (jurs or ())], bool(any_drop))
-    finally:
-        con.close()
-
+) -> tuple[list[dict[str, Any]], set[str], set[str]]:
+    """Count only commercial candidates. Never release a one-off seed address or mail drop."""
     entries: dict[tuple[str, str], dict[str, Any]] = {}
     flagged_names: set[str] = set()
     flagged_addrs: set[str] = set()
 
-    for seed in sorted(SEED_STATUTORY_AGENT_NAMES):
-        nk = _norm_agent(seed, strip_suffixes=True)
-        entries[("agent_name", nk)] = {
-            "entry_kind": "agent_name",
-            "normalized_key": nk,
-            "distinct_charter_count": 0,
-            "jurisdictions": "[]",
-            "source_basis": "seed_known_ra",
-        }
-        flagged_names.add(nk)
-    for seed_addr in sorted(SEED_STATUTORY_AGENT_ADDRESSES):
-        entries[("address", seed_addr)] = {
-            "entry_kind": "address",
-            "normalized_key": seed_addr,
-            "distinct_charter_count": 0,
-            "jurisdictions": "[]",
-            "source_basis": "seed_known_ra",
-        }
-        flagged_addrs.add(seed_addr)
-
-    for nk, (cnt, jurs) in name_counts.items():
-        is_seed = _matches_seed_name(nk)
-        is_dyn = cnt > fanout_threshold
-        if not (is_seed or is_dyn):
-            continue
-        basis = "both" if (is_seed and is_dyn) else ("dynamic_fanout_gt_20" if is_dyn else "seed_known_ra")
-        entries[("agent_name", nk)] = {
-            "entry_kind": "agent_name",
-            "normalized_key": nk,
-            "distinct_charter_count": cnt,
-            "jurisdictions": _json_str(jurs),
+    def add(kind: str, key: str, count: int, jurisdictions: list[str], basis: str) -> None:
+        entries[kind, key] = {
+            "entry_kind": kind,
+            "normalized_key": key,
+            "distinct_charter_count": count,
+            "jurisdictions": _json_str(jurisdictions),
             "source_basis": basis,
         }
-        flagged_names.add(nk)
 
-    for ak, (cnt, jurs, is_drop) in addr_counts.items():
-        is_seed = ak in SEED_STATUTORY_AGENT_ADDRESSES
-        is_dyn = cnt > fanout_threshold
-        if not (is_seed or is_dyn or is_drop):
-            continue
-        if is_seed and is_dyn:
-            basis = "both"
-        elif is_dyn:
-            basis = "dynamic_fanout_gt_20"
-        elif is_drop:
-            basis = "mail_drop_pobox"
-        else:
-            basis = "seed_known_ra"
-        entries[("address", ak)] = {
-            "entry_kind": "address",
-            "normalized_key": ak,
-            "distinct_charter_count": cnt,
-            "jurisdictions": _json_str(jurs),
-            "source_basis": basis,
-        }
-        flagged_addrs.add(ak)
+    for seed in SEED_STATUTORY_AGENT_NAMES:
+        key = _norm_agent(seed, strip_suffixes=True)
+        flagged_names.add(key)
+        add("agent_name", key, 0, [], "seed_known_ra")
 
-    rows = [entries[k] for k in sorted(entries)]
-    return rows, frozenset(flagged_names), frozenset(flagged_addrs)
+    with _open_duckdb() as con:
+        # Charter IDs are unique on entry. Count each candidate at most once per charter.
+        def counts(
+            items: Iterable[tuple[str, str]], minimum: int
+        ) -> Iterator[tuple[str, int, list[str]]]:
+            keys, jurisdictions = [], []
+            for key, jur in items:
+                keys.append(key)
+                jurisdictions.append(jur)
+            con.register("candidates", pa.table({
+                "k": pa.array(keys, type=pa.string()),
+                "jur": pa.array(jurisdictions, type=pa.string()),
+            }))
+            del keys, jurisdictions
+            result = con.execute(
+                "SELECT k, count(*), list(DISTINCT jur ORDER BY jur) FROM candidates GROUP BY k HAVING count(*) >= ?",
+                [minimum],
+            )
+            while batch := result.fetchmany(8192):
+                yield from batch
+            con.unregister("candidates")
+
+        names = ((r["_agent_key"], r["jurisdiction"]) for r in charter_rows if r["_agent_key"])
+        for key, count, jurs in counts(names, 1):
+            seed = key.removesuffix(" COM") in _SEED_EXACT
+            dynamic = count > fanout_threshold
+            if seed or dynamic:
+                flagged_names.add(key)
+                basis = "both" if seed and dynamic else "seed_known_ra" if seed else "dynamic_fanout_gt_20"
+                add("agent_name", key, count, jurs, basis)
+
+        def addresses() -> Iterator[tuple[str, str]]:
+            for row in charter_rows:
+                agent = row["registered_agent_address_norm"]
+                for addr in {agent, row["principal_address_norm"], row["mailing_address_norm"]}:
+                    if not addr or _UNIT_MARKER.search(addr) or "[REDACTED]" in addr:
+                        continue
+                    commercial_office = addr == agent and row["_agent_key"] in flagged_names
+                    if commercial_office or addr in SEED_STATUTORY_AGENT_ADDRESSES or _is_mail_drop(addr):
+                        yield addr, row["jurisdiction"]
+
+        for key, count, jurs in counts(addresses(), MIN_ADDRESS_CHARTERS):
+            seed = key in SEED_STATUTORY_AGENT_ADDRESSES
+            if count > fanout_threshold:
+                basis = "both" if seed else "dynamic_fanout_gt_20"
+            elif seed:
+                basis = "seed_known_ra"
+            elif _is_mail_drop(key):
+                basis = "mail_drop_pobox"
+            else:
+                basis = "recurring_agent_office"
+            flagged_addrs.add(key)
+            add("address", key, count, jurs, basis)
+
+    return [entries[k] for k in sorted(entries)], flagged_names, flagged_addrs
 
 
 def build_state_charters(
@@ -412,6 +378,7 @@ def build_state_charters(
     output_dir: Path,
     *,
     fanout_threshold: int = FANOUT_THRESHOLD,
+    max_shard_bytes: int = TARGET_PARTITION_SHARD_MAX_BYTES,
 ) -> tuple[Path, Path, Path]:
     """Build partitioned ``state_business_charters/``, ``state_corporate_managers.parquet``, and ``state_statutory_agent_stoplist.parquet``."""
     from spicy_docs.sources.state_charters import (
@@ -450,26 +417,18 @@ def build_state_charters(
         if not legal_name:
             raise ValueError(f"Missing legal_name on {cid}")
 
-        norm_name = str(rec.get("normalized_name") or normalize_legal_name(legal_name))
-        agent_name_raw = rec.get("registered_agent_name_raw")
-        # Always recompute registered_agent_name_norm from raw when available so upstream drift never defeats stoplist matching!
-        raw_or_norm_agent = (
-            agent_name_raw
-            if (isinstance(agent_name_raw, str) and agent_name_raw.strip())
-            else rec.get("registered_agent_name_norm")
-        )
-        agent_name_norm = _norm_agent(raw_or_norm_agent) if raw_or_norm_agent else None
-        agent_addr_norm = rec.get("registered_agent_address_norm")
-        if isinstance(agent_addr_norm, str):
-            agent_addr_norm = agent_addr_norm.strip().upper() or None
-
-        principal_addr_norm = rec.get("principal_address_norm")
-        if isinstance(principal_addr_norm, str):
-            principal_addr_norm = principal_addr_norm.strip().upper() or None
-
-        mailing_addr_norm = rec.get("mailing_address_norm")
-        if isinstance(mailing_addr_norm, str):
-            mailing_addr_norm = mailing_addr_norm.strip().upper() or None
+        clean_name = redact_consumer_emails(legal_name)
+        supplied_norm = rec.get("normalized_name") if clean_name == legal_name else None
+        norm_name = redact_consumer_emails(str(supplied_norm or normalize_legal_name(clean_name)))
+        raw = str(rec.get("registered_agent_name_raw") or "").strip()
+        agent_name_raw = redact_consumer_emails(raw, "").strip() or None
+        # Do not fall back to a stale normalized value when the raw name was an email.
+        agent_name = agent_name_raw if raw else redact_consumer_emails(rec.get("registered_agent_name_norm") or "", "")
+        agent_name_norm = _norm_agent(agent_name) or None
+        # Shared personal names and loose substring matches do not establish a commercial agent.
+        agent_key = _norm_agent(agent_name, strip_suffixes=True)
+        if agent_key and agent_key.removesuffix(" COM") not in _SEED_EXACT and not is_corporate_manager_name(agent_name):
+            agent_key = ""
 
         locator = rec.get("source_locator_json")
         if locator is None:
@@ -480,7 +439,7 @@ def build_state_charters(
                 "state_charter_id": cid,
                 "jurisdiction": jur,
                 "charter_number_raw": raw_num,
-                "legal_name": legal_name,
+                "legal_name": clean_name,
                 "normalized_name": norm_name,
                 "entity_type_raw": rec.get("entity_type_raw"),
                 "domestic_or_foreign": str(rec.get("domestic_or_foreign") or "unknown"),
@@ -489,12 +448,13 @@ def build_state_charters(
                 "status_norm": status_norm,
                 "formation_date": _coerce_date(rec.get("formation_date")),
                 "dissolution_date": _coerce_date(rec.get("dissolution_date")),
-                "principal_address_norm": principal_addr_norm,
+                "principal_address_norm": _address(rec.get("principal_address_norm")),
                 "principal_zip5": rec.get("principal_zip5"),
-                "mailing_address_norm": mailing_addr_norm,
+                "mailing_address_norm": _address(rec.get("mailing_address_norm")),
+                "_agent_key": agent_key,
                 "registered_agent_name_raw": agent_name_raw,
                 "registered_agent_name_norm": agent_name_norm,
-                "registered_agent_address_norm": agent_addr_norm,
+                "registered_agent_address_norm": _address(rec.get("registered_agent_address_norm")),
                 "is_statutory_agent_name": False,
                 "is_statutory_agent_address": False,
                 "release_date": _coerce_date(rec.get("release_date")) or date.today(),
@@ -507,24 +467,31 @@ def build_state_charters(
         validated_charters, fanout_threshold=fanout_threshold
     )
     for row in validated_charters:
-        anorm = row["registered_agent_name_norm"]
-        astripped = _norm_agent(anorm, strip_suffixes=True) if anorm else ""
-        row["is_statutory_agent_name"] = bool(
-            anorm and (_matches_seed_name(anorm) or anorm in flagged_names or astripped in flagged_names)
+        commercial = row.pop("_agent_key") in flagged_names
+        agent = row["registered_agent_address_norm"]
+        principal = row["principal_address_norm"]
+        # Keep the known commercial building signal even for a small state canary.
+        known = agent in flagged_addrs or agent in SEED_STATUTORY_AGENT_ADDRESSES
+        row["is_statutory_agent_name"] = commercial
+        row["is_statutory_agent_address"] = (
+            known or principal in flagged_addrs or principal in SEED_STATUTORY_AGENT_ADDRESSES
+            or _is_mail_drop(agent) or _is_mail_drop(principal)
         )
-        aaddr = row["registered_agent_address_norm"]
-        paddr = row["principal_address_norm"]
-        row["is_statutory_agent_address"] = bool(
-            (aaddr and (aaddr in flagged_addrs or _is_mail_drop(aaddr)))
-            or (paddr and (paddr in flagged_addrs or _is_mail_drop(paddr)))
-        )
+        if not commercial:
+            row["registered_agent_name_raw"] = row["registered_agent_name_norm"] = None
+        if not (commercial and known):
+            row["registered_agent_address_norm"] = None
+            if agent:
+                for col in ("principal_address_norm", "mailing_address_norm"):
+                    if row[col] == agent:
+                        row[col] = None
 
     # Strict corporate-only manager filter: strip natural persons AND statutory agents at transform boundary!
     validated_managers: list[dict[str, Any]] = []
     seen_mgr_keys: set[tuple[str, str, str]] = set()
     for mrec in manager_records:
         cid = mrec.get("charter_id")
-        mname = str(mrec.get("manager_name_raw") or "").strip()
+        mname = redact_consumer_emails(str(mrec.get("manager_name_raw") or ""), "").strip()
         if not isinstance(cid, str) or not STATE_CHARTER_ID_RE.fullmatch(cid):
             raise ValueError(f"Invalid manager charter_id: {cid!r}")
         if not mname or not is_corporate_manager_name(mname):
@@ -535,7 +502,7 @@ def build_state_charters(
         if _matches_seed_name(mnorm) or mnorm in flagged_names or mstripped in flagged_names:
             # Statutory registered agents are never corporate managers!
             continue
-        mrole = str(mrec.get("manager_role_raw") or "MANAGER").strip()
+        mrole = redact_consumer_emails(str(mrec.get("manager_role_raw") or "MANAGER")).strip()
         mcid = mrec.get("manager_charter_id_optional")
         if mcid is not None:
             if not isinstance(mcid, str) or not STATE_CHARTER_ID_RE.fullmatch(mcid):
@@ -558,27 +525,31 @@ def build_state_charters(
             }
         )
 
-    out_dir = Path(output_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    # Partition state_business_charters by jurisdiction: state_business_charters/jurisdiction=US-CT/part-000000.parquet
-    charters_dir = out_dir / CHARTERS_TABLE
-    charters_dir.mkdir(parents=True, exist_ok=True)
     by_jur: dict[str, list[dict[str, Any]]] = {}
     for row in validated_charters:
         by_jur.setdefault(row["jurisdiction"], []).append(row)
     if not by_jur:
-        # Empty table still writes a valid placeholder partition directory only if callers pass non-empty rows;
-        # fail closed on zero charters so generations never silently empty out.
         raise ValueError("Cannot build state_business_charters with zero validated charter rows")
-    for jur in sorted(by_jur):
-        part_dir = charters_dir / f"jurisdiction={jur}"
-        part_dir.mkdir(parents=True, exist_ok=True)
-        write_rows(
-            sorted(by_jur[jur], key=lambda r: r["state_charter_id"]),
-            part_dir / "part-000000.parquet",
-            CHARTERS_SCHEMA,
-        )
+
+    # Check every destination before exposing the first jurisdiction of a new build.
+    out_dir = Path(output_dir)
+    charters_dir = out_dir / CHARTERS_TABLE
+    destinations = {jur: charters_dir / f"jurisdiction={jur}" for jur in sorted(by_jur)}
+    for part_dir in destinations.values():
+        if part_dir.exists() or part_dir.is_symlink():
+            raise FileExistsError(f"Charter partition {part_dir.name} already exists. Use a fresh output directory.")
+
+    charters_dir.mkdir(parents=True, exist_ok=True)
+    for jur, part_dir in destinations.items():
+        with TemporaryDirectory(dir=charters_dir) as scratch:
+            staged = Path(scratch) / "parts"
+            source = write_rows(
+                sorted(by_jur[jur], key=lambda r: r["state_charter_id"]),
+                Path(scratch) / "rows.parquet",
+                CHARTERS_SCHEMA,
+            )
+            stage_partition(source, staged, max_shard_bytes=max_shard_bytes)
+            staged.rename(part_dir)
 
     managers_path = write_rows(
         sorted(validated_managers, key=lambda r: (r["charter_id"], r["manager_name_norm"], r["manager_role_raw"])),

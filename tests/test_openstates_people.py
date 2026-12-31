@@ -122,7 +122,7 @@ def test_openstates_pipeline_builds_three_tables_without_personal_pii(
     roles = pq.read_table(out_dir / "generation" / f"{ROLES_TABLE}.parquet").to_pylist()
 
     assert len(people) == 1
-    assert people[0]["birth_year"] == 1974
+    assert people[0]["birth_year"] is None
     assert json.loads(people[0]["external_ids_json"]) == {"bioguide": ["A000371"]}
     assert json.loads(people[0]["offices_json"]) == [
         {
@@ -133,24 +133,10 @@ def test_openstates_pipeline_builds_three_tables_without_personal_pii(
             "voice": "512-555-0101",
         },
         {
-            "address": "200 Main St, Suite 4, San Marcos, TX 78666",
-            "classification": "district",
-            "fax": None,
-            "name": "District Office",
-            "voice": "512-555-0103",
-        },
-        {
             "address": "1100 Congress Ave, Room E2.104, Austin, TX 78701",
             "classification": "primary",
             "fax": None,
             "name": "State House Office",
-            "voice": None,
-        },
-        {
-            "address": "300 Civic Blvd, Room 12",
-            "classification": "district",
-            "fax": None,
-            "name": None,
             "voice": None,
         },
     ]
@@ -208,6 +194,7 @@ def test_openstates_transform_screens_direct_caller_records_and_rejects_extra_ke
     pid = "ocd-person/00018a08-3a14-4d62-9214-2d845f5080f1"
     unscreened = {
         "record_kind": "person",
+        "record_status": "active",
         "ocd_person_id": pid,
         "name": "Maria Alvarez",
         "offices": [
@@ -253,13 +240,6 @@ def test_openstates_transform_screens_direct_caller_records_and_rejects_extra_ke
             "name": "Capitol Office",
             "voice": "512-555-0101",
         },
-        {
-            "address": "300 Civic Blvd",
-            "classification": "district",
-            "fax": None,
-            "name": None,
-            "voice": None,
-        },
     ]
     assert json.loads(rows[0]["links_json"]) == [{"note": "Official", "url": "https://house.texas.gov/profile"}]
     assert json.loads(rows[0]["sources_json"]) == [{"note": "Roster", "url": "http://capitol.texas.gov/roster"}]
@@ -275,3 +255,27 @@ def test_openstates_transform_screens_direct_caller_records_and_rejects_extra_ke
         bad_rec = {"record_kind": "person", "ocd_person_id": pid, "name": "Maria Alvarez", bad_field: bad_value}
         with pytest.raises(ValueError, match="unexpected keys|must be mappings"):
             build_openstates_people([bad_rec], tmp_path / f"bad-{bad_field}")
+
+
+@pytest.mark.parametrize(("status", "bucket"), [
+    (None, "legislature"), ("retired", "retired"), ("former", "legislature"),
+    ("active", "retired"), ("active", "executive"),
+])
+def test_inactive_or_nonlegislative_people_keep_roles_without_contacts(tmp_path, status, bucket):
+    rec = {
+        "record_kind": "person", "record_status": status, "role_bucket": bucket,
+        "ocd_person_id": "ocd-person/00000000-0000-4000-8000-000000000001",
+        "name": "Fixture", "birth_year": 1900, "primary_party": "Test",
+        "roles": [{"type": "lower", "district": "D1"}],
+        "offices": [
+            {"classification": "capitol", "address": "CAPITOL_FIXTURE"},
+            {"classification": "district", "address": "DISTRICT_FIXTURE"},
+        ],
+    }
+    people, _, roles = build_openstates_people([rec], tmp_path)
+    [person] = pq.read_table(people).to_pylist()
+    assert person["birth_year"] is None and json.loads(person["offices_json"]) == []
+    [role] = pq.read_table(roles).to_pylist()
+    assert (role["ocd_person_id"], role["party"], role["role_type"], role["district"]) == (
+        person["ocd_person_id"], "Test", "lower", "D1",
+    )

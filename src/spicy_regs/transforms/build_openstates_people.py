@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
@@ -75,6 +76,7 @@ SCHEMAS = {
 
 
 _OFFICE_KEYS = frozenset({"classification", "name", "address", "voice", "fax"})
+_LEGISLATIVE_OFFICE = re.compile(r"\b(?:capitol|senate|house|assembly|legislature|legislative)\b", re.I)
 _LINK_KEYS = frozenset({"url", "note"})
 
 
@@ -136,26 +138,29 @@ def build_openstates_people(records: Iterable[Mapping[str, Any]], output_dir: Pa
             seen_people.add(pid)
             birth_year = rec.get("birth_year")
             if birth_year is not None and (not isinstance(birth_year, int) or isinstance(birth_year, bool)):
-                raise ValueError(f"birth_year must be an integer or None, got {birth_year!r}")
+                raise ValueError("birth_year must be an integer or None")
+            status = str(rec.get("record_status") or "unknown")
+            bucket = str(rec.get("role_bucket") or "legislature")
+            contacts = _validated_contact_list(rec.get("offices"), field_name="offices", allowed_keys=_OFFICE_KEYS)
+            offices = []
+            if status == "active" and bucket == "legislature":
+                for office in _extract_official_offices({"offices": contacts}):
+                    label = office["name"] or ""
+                    if "district" in label.lower() or "district" in (office["classification"] or ""):
+                        continue
+                    if office["classification"] == "capitol" or _LEGISLATIVE_OFFICE.search(label):
+                        offices.append(office)
             people_rows.append(
                 {
                     "ocd_person_id": pid,
                     "name": str(rec["name"]),
                     "given_name": rec.get("given_name"),
                     "family_name": rec.get("family_name"),
-                    "birth_year": birth_year,
+                    "birth_year": None,
                     "primary_party": rec.get("primary_party"),
                     "other_names_json": _json_str(rec.get("other_names") or []),
                     "external_ids_json": _json_str(rec.get("external_ids") or {}),
-                    "offices_json": _json_str(
-                        _extract_official_offices(
-                            {
-                                "offices": _validated_contact_list(
-                                    rec.get("offices"), field_name="offices", allowed_keys=_OFFICE_KEYS
-                                )
-                            }
-                        )
-                    ),
+                    "offices_json": _json_str(offices),
                     "links_json": _json_str(
                         _extract_safe_links(
                             _validated_contact_list(rec.get("links"), field_name="links", allowed_keys=_LINK_KEYS)
@@ -169,8 +174,8 @@ def build_openstates_people(records: Iterable[Mapping[str, Any]], output_dir: Pa
                         )
                     ),
                     "state_code": rec.get("state_code"),
-                    "record_status": str(rec.get("record_status") or "active"),
-                    "role_bucket": str(rec.get("role_bucket") or "legislature"),
+                    "record_status": status,
+                    "role_bucket": bucket,
                     "source_locator_json": locator_json,
                 }
             )

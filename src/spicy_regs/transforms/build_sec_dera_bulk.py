@@ -143,6 +143,9 @@ def _dera_date(raw: str | None) -> str | None:
         if match := re.fullmatch(r"([0-9]{1,2})-([A-Za-z]{3})-([0-9]{4})", text):
             day, month, year = match.groups()
             return date(int(year), _MONTHS[month.upper()], int(day)).isoformat()
+        # fromisoformat also accepts week dates, which can resolve to a different calendar year.
+        if not re.fullmatch(r"[0-9]{4}(?:-[0-9]{2}-[0-9]{2}|[0-9]{4})", text):
+            return None
         return date.fromisoformat(text).isoformat()
     except (KeyError, ValueError):
         return None
@@ -250,7 +253,7 @@ def iter_extract_quarter_rows(
         for rec in iter_formd_issuers(zip_path):
             year = rec.year_of_inc
             status = getattr(rec, "year_of_inc_status", None)
-            if year and not re.fullmatch(r"[0-9]{4}", year):
+            if year and not re.fullmatch(r"(?!0000)[0-9]{4}", year):
                 status, year = year, None
             yield {
                 **source_fields(rec, year_of_inc_status=status),

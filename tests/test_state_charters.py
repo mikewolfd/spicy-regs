@@ -131,8 +131,8 @@ def test_ct_canary_pipeline_builds_partitioned_generation_and_dynamic_stoplist(
     assert sl_rows[("agent_name", "NUTMEG CORPORATE FILING AGENCY")]["source_basis"] == "dynamic_fanout_gt_20"
     assert sl_rows[("address", "500 CUSTOM MILL ST | HARTFORD | CT")]["distinct_charter_count"] == 22
     assert sl_rows[("address", "500 CUSTOM MILL ST | HARTFORD | CT")]["source_basis"] == "dynamic_fanout_gt_20"
-    assert sl_rows[("address", "67 BURNSIDE AVE | EAST HARTFORD | CT")]["distinct_charter_count"] == 1
-    assert sl_rows[("address", "PO BOX 77 | NEW HAVEN | CT")]["source_basis"] == "mail_drop_pobox"
+    # Even a known building or a mail drop needs repeated observations before public listing.
+    assert [row["distinct_charter_count"] for row in sl_rows.values() if row["entry_kind"] == "address"] == [22]
 
 
 def test_phase2_multi_state_requires_ct_canary_and_degrades_gracefully_on_captcha(
@@ -337,3 +337,106 @@ def test_stream_4a_meta_fragment_matches_arrow_schemas_and_table_joins() -> None
         assert j["kind"] in KINDS and j["kind"] == "unmeasured"
         assert j["baseline_keys"] == 0
         assert j["baseline_missing"] == 0
+
+
+def _charter(index, name=None, address=None, **extra):
+    return {
+        "jurisdiction": "US-NY", "state_charter_id": f"US-NY|{index:07d}", "charter_number_raw": f"{index:07d}",
+        "legal_name": "Fixture Holdings LLC", "registered_agent_name_raw": name,
+        "registered_agent_address_norm": address, "release_date": "2026-01-01", **extra,
+    }
+
+
+def test_only_commercial_agents_and_recurring_offices_are_public(tmp_path):
+    email = "synthetic+inbox" + "@outlook.com"
+    rows = [
+        _charter(i, "Private Fixture", "PRIVATE_BUILDING", principal_address_norm="PRIVATE_BUILDING",
+                 mailing_address_norm="PRIVATE_BUILDING")
+        for i in range(21)
+    ]
+    rows.extend(_charter(100 + i, "CSC", "OFFICE_FIXTURE") for i in range(10))
+    rows.extend(_charter(200 + i, "CT Corp", "LOW_VOLUME") for i in range(9))
+    rows.extend(_charter(300 + i, "Registered Agents Inc", "SUITE_FIXTURE") for i in range(21))
+    for start, marker in enumerate(("APT 4B", "UNIT 2", "CONDO #3"), 4):
+        rows.extend(_charter(start * 100 + i, "CSC", f"FIXTURE {marker}") for i in range(21))
+    rows.extend([
+        _charter(700, f"CSC {email}", "OFFICE_FIXTURE", mailing_address_norm=f"MAIL {email}"),
+        _charter(701, "Private Fixture", "OFFICE_FIXTURE", principal_address_norm=f"OTHER {email}"),
+        _charter(702, email, "PRIVATE_BUILDING", registered_agent_name_norm="CSC"),
+        _charter(703, "Private Fixture", "RA_FIXTURE", principal_address_norm="OFFICE_FIXTURE"),
+        _charter(704, "CT Corp", "PO BOX FIXTURE"),
+        _charter(705, legal_name=f"Fixture Holdings LLC {email}", normalized_name="STALE CONTACT"),
+    ])
+    managers = [{"charter_id": rows[0]["state_charter_id"], "manager_name_raw": f"Test Parent LLC {email}",
+                 "manager_role_raw": f"Manager {email}"}]
+    directory, manager_file, stop_file = build_state_charters(rows, managers, tmp_path)
+    public = pq.read_table(directory, partitioning=None).to_pylist()
+    stoplist = pq.read_table(stop_file).to_pylist()
+    offices = {r["normalized_key"]: r["distinct_charter_count"] for r in stoplist if r["entry_kind"] == "address"}
+    assert offices == {"OFFICE_FIXTURE": 11, "SUITE_FIXTURE": 21}
+    by_id = {int(row["charter_number_raw"]): row for row in public}
+    for i in (0, 701, 702, 703):
+        assert not by_id[i]["is_statutory_agent_name"]
+        assert by_id[i]["registered_agent_name_raw"] is by_id[i]["registered_agent_name_norm"] is None
+        assert by_id[i]["registered_agent_address_norm"] is None
+        assert by_id[i]["legal_name"] == "Fixture Holdings LLC"
+    for i in (200, 400, 500, 600, 704):
+        assert by_id[i]["is_statutory_agent_name"]
+        assert by_id[i]["registered_agent_address_norm"] is None
+    assert by_id[704]["is_statutory_agent_address"]  # A mail-drop flag is safe even when its address is withheld.
+    assert by_id[300]["registered_agent_name_raw"] == "Registered Agents Inc"
+    assert by_id[300]["registered_agent_address_norm"] == "SUITE_FIXTURE"
+    assert by_id[700]["registered_agent_name_raw"] == "CSC"
+    assert by_id[705]["legal_name"] == "Fixture Holdings LLC [redacted]"
+    assert by_id[705]["normalized_name"] != "STALE CONTACT"
+    [manager] = pq.read_table(manager_file).to_pylist()
+    assert manager["manager_name_raw"] == "Test Parent LLC"
+    serialized = json.dumps([public, manager, stoplist], default=str).upper()
+    assert email.upper() not in serialized
+    assert "PRIVATE FIXTURE" not in serialized and "PRIVATE_BUILDING" not in serialized
+
+
+def test_recurring_commercial_suites_and_mail_drops_keep_number_signs(tmp_path):
+    rows = [_charter(i, "CSC", "600 MAIN AVE #400", mailing_address_norm="PMB #331") for i in range(10)]
+    rows.extend(_charter(100 + i, "CSC", "SUITE #107") for i in range(21))
+    rows.extend(_charter(200 + i, "CSC", "SUITE #108") for i in range(9))
+
+    _, _, stop_file = build_state_charters(rows, [], tmp_path)
+    addresses = {
+        row["normalized_key"]: row["distinct_charter_count"]
+        for row in pq.read_table(stop_file).to_pylist() if row["entry_kind"] == "address"
+    }
+    assert addresses == {"600 MAIN AVE #400": 10, "SUITE #107": 21, "PMB #331": 10}
+
+
+def test_existing_charter_partition_blocks_entire_rerun(tmp_path):
+    directory, _, _ = build_state_charters([_charter(1)], [], tmp_path)
+    before = {p: p.read_bytes() for p in tmp_path.rglob("*.parquet")}
+    earlier = _charter(2, jurisdiction="US-CT", state_charter_id="US-CT|0000002")
+    for rows in ([_charter(1)], [earlier, _charter(3)]):
+        with pytest.raises(FileExistsError, match="jurisdiction=US-NY"):
+            build_state_charters(rows, [], tmp_path)
+        assert not (directory / "jurisdiction=US-CT").exists()
+        assert {p: p.read_bytes() for p in tmp_path.rglob("*.parquet")} == before
+
+
+def test_charter_shards_are_bounded_sorted_and_repeatable(tmp_path):
+    import hashlib
+
+    rows = [_charter(i, source_locator={"token": hashlib.sha256(str(i).encode()).hexdigest()}) for i in range(512)]
+    limit = 16 * 1024
+    outputs = []
+    for index, records in enumerate((rows, reversed(rows))):
+        directory, _, _ = build_state_charters(records, [], tmp_path / str(index), max_shard_bytes=limit)
+        parts = sorted((directory / "jurisdiction=US-NY").glob("*.parquet"))
+        assert len(parts) > 1
+        ids = []
+        for i, part in enumerate(parts):
+            assert part.name == f"part-{i:06d}.parquet" and part.stat().st_size <= limit
+            with pq.ParquetFile(part) as f:
+                column = f.metadata.row_group(0).column(0)
+                assert column.compression == "ZSTD" and column.has_offset_index and column.has_column_index
+                ids.extend(f.read(columns=["state_charter_id"])["state_charter_id"].to_pylist())
+        assert ids == [r["state_charter_id"] for r in rows]
+        outputs.append([part.read_bytes() for part in parts])
+    assert outputs[0] == outputs[1]

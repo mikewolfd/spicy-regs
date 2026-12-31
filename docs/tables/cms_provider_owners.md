@@ -8,7 +8,7 @@ Pinned CMS PECOS All-Owners and historical change-of-ownership owner disclosures
 
 **One row.** One PECOS ownership or managerial control disclosure row keyed by ownership_record_id (distinguished by dataset_kind in {'owner', 'chow_owner'}). Blank percentages stay NULL and individual owner PII is segregated.
 
-**Coverage.** Not a range. Combines active All-Owners ('owner') and historical CHOW-Owner ('chow_owner') releases distinguished by dataset_kind. Individual owners (type_owner = 'I') have personal names and addresses withheld from public columns (owner_org_name/city/state/zip5 = NULL; privacy_segregation = 'individual_owner_withheld'). *(measured 2026-12-23)*
+**Coverage.** Not a range. Combines active All-Owners ('owner') and historical CHOW-Owner ('chow_owner') releases distinguished by dataset_kind. Only named organizations have public owner identifiers and locations. *(measured 2026-12-23)*
 
 - **Parquet file:** `cms_provider_owners.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -24,7 +24,7 @@ Pinned CMS PECOS All-Owners and historical change-of-ownership owner disclosures
 | `enrollee_org_name` | `VARCHAR` | Literal ORGANIZATION NAME of the enrolled healthcare provider from the owner disclosure row. |
 | `enrollee_ccn` | `VARCHAR` | 6-character CCN enriched from matching (provider_type, enrollment_id) when present. |
 | `enrollee_npi` | `VARCHAR` | 10-digit NPI enriched from matching (provider_type, enrollment_id) when present. |
-| `owner_pac_id` | `VARCHAR` | 10-digit zero-padded PAC ID of the owning or managing party. |
+| `owner_pac_id` | `VARCHAR` | 10-digit zero-padded PAC ID for named organizations, otherwise NULL. |
 | `type_owner` | `VARCHAR` | Literal CMS owner type code: 'O' (Organization) or 'I' (Individual). |
 | `owner_org_name` | `VARCHAR` | Organization owner legal name; strictly NULL when type_owner = 'I'. |
 | `owner_role_code` | `VARCHAR` | Literal PECOS owner role code (e.g. 34 direct, 35 indirect, 43 operational/managerial control, 72 SNF ADP). |
@@ -42,7 +42,7 @@ Pinned CMS PECOS All-Owners and historical change-of-ownership owner disclosures
 | `owner_city` | `VARCHAR` | Organization owner city; strictly NULL when type_owner = 'I'. |
 | `owner_state` | `VARCHAR` | Organization owner state; strictly NULL when type_owner = 'I'. |
 | `owner_zip5` | `VARCHAR` | Organization owner 5-digit ZIP; strictly NULL when type_owner = 'I'. |
-| `privacy_segregation` | `VARCHAR` | Privacy segregation marker: 'public_org' for 'O', 'individual_owner_withheld' for 'I'. |
+| `privacy_segregation` | `VARCHAR` | Only organizations coded O with a reported name qualify as public_org. For all other owners, individual_owner_withheld means owner_pac_id, raw_owner_pac_id in the locator, owner_org_name, owner_city, owner_state and owner_zip5 are NULL. |
 | `release_date` | `DATE` | Catalog release startDate for the pinned PECOS drop. |
 | `dataset_kind` | `VARCHAR` | Source release discriminator: 'owner' for active All-Owners rows or 'chow_owner' for historical Change-of-Ownership owner rows. |
-| `source_locator_json` | `VARCHAR` | JSON provenance locator with raw PAC IDs, raw flags, and CSV record coordinates (zero individual PII). |
+| `source_locator_json` | `VARCHAR` | JSON provenance locator with the enrollee PAC ID, raw flags and CSV record coordinates. The raw owner PAC ID is present only for named organizations. |

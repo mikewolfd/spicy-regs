@@ -4,11 +4,11 @@
 
 **Statutory registered-agent and commercial mail-drop stoplist**
 
-Combined deterministic seed list and dynamic DuckDB >20-charter high-fanout brake for commercial registered-agent names, commercial RA office buildings, and PO Box, PMB, or CMRA mail-drops. Consumed read-only by SpicyEntities to forbid false merges and blocking collapses.
+Shared registered agents and mail drops that could incorrectly link unrelated businesses. Includes known agents and corporate agents on more than 20 charters. Addresses must occur on at least 10 distinct charters, including known buildings and mail drops. Excludes residential unit markers.
 
 **One row.** One row per (entry_kind, normalized_key) stoplisted registered agent name or building address.
 
-**Coverage.** Not a range. Snapshot stoplist combining deterministic commercial registered-agent seeds with dynamic >20-charter high-fanout keys mined over the corresponding state_business_charters build. *(measured 2026-12-24)*
+**Coverage.** Not a range. Snapshot stoplist combining deterministic commercial registered-agent seeds with recurring corporate names and addresses from the corresponding state_business_charters build. *(measured 2026-12-24)*
 
 - **Parquet file:** `state_statutory_agent_stoplist.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -19,6 +19,6 @@ Combined deterministic seed list and dynamic DuckDB >20-charter high-fanout brak
 | --- | --- | --- |
 | `entry_kind` | `VARCHAR` | Stoplist key domain: 'agent_name' or 'address'. |
 | `normalized_key` | `VARCHAR` | Canonical uppercase suffix-stripped registered-agent name or USPS building key ('STREET \| CITY \| ST'). |
-| `distinct_charter_count` | `BIGINT` | Count of distinct state_charter_id filings observed at this key in the corpus (0 for unobserved deterministic seeds). |
+| `distinct_charter_count` | `BIGINT` | Number of distinct qualifying charters for the key. Only known agent names can have zero observations. |
 | `jurisdictions` | `VARCHAR` | JSON array of ISO 3166-2 jurisdictions (e.g. ['US-CT','US-DE']) where this key was observed. |
-| `source_basis` | `VARCHAR` | Basis for stoplisting: 'seed_known_ra', 'dynamic_fanout_gt_20', 'both', or 'mail_drop_pobox'. |
+| `source_basis` | `VARCHAR` | Basis for stoplisting: 'seed_known_ra', 'dynamic_fanout_gt_20', 'both', 'recurring_agent_office' or 'mail_drop_pobox'. |

@@ -20,6 +20,7 @@ from types import SimpleNamespace
 
 import pyarrow as pa
 
+from spicy_regs.parquet_layout import table_layout
 from spicy_regs.parquet_rows import write_rows
 from spicy_regs.transforms.build_federal_register import FR_EPOCH
 
@@ -308,4 +309,7 @@ def build_executive_orders(reader, output_dir: Path, *, body_paths, load_body, e
         collection_outcome=outcome,
     )
     coverage = json_value({**scope, "sourceReleaseDigest": reader.pin.artifact_digest})
-    return write_rows(rows(), output_dir / OUTPUT, SCHEMA.with_metadata({COVERAGE_KEY: coverage}), batch_size=32)
+    return write_rows(
+        rows(), output_dir / OUTPUT, SCHEMA.with_metadata({COVERAGE_KEY: coverage}),
+        batch_size=32, layout=table_layout(TABLE),
+    )

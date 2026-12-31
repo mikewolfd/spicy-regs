@@ -4115,6 +4115,20 @@ def test_refresh_drops_only_the_reviewed_links_that_ddk_names(monkeypatch, tmp_p
     ddk_federation.main(["--output", str(tmp_path)])
     assert attempts == [set(), {reviewed}]
 
+    # The four broad matches are reviewed together. The exact grant-to-filing link stays.
+    published = {
+        "urn:spicy-regs:rel:irs990_grants:recipient_ein:to:irs990_filings:ein",
+        "urn:spicy-regs:rel:sec_filings:cik:to:sec_issuer_sources:cik",
+        "urn:spicy-regs:rel:sec_insider_trades:issuer_cik:to:sec_issuer_sources:cik",
+        "urn:spicy-regs:rel:sec_fact_scopes:cik:to:sec_issuer_sources:cik",
+    }
+    attempts.clear()
+    ddk_federation.main(["--output", str(tmp_path)])
+    assert attempts == [set(), published]
+    published.add("urn:spicy-regs:rel:irs990_grants:filing_id.ein:to:irs990_filings:filing_id.ein")
+    with pytest.raises(coded, match="need review"):
+        ddk_federation.main(["--output", str(tmp_path)])
+
     # A link nobody reviewed still stops the refresh, alone or beside a reviewed one.
     for links in ({"urn:spicy-regs:rel:a:b:to:c:d"}, {reviewed, "urn:spicy-regs:rel:a:b:to:c:d"}):
         published = links

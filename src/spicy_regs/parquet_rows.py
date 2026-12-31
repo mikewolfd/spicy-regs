@@ -6,8 +6,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import pyarrow as pa
+import pyarrow.parquet as pq
 
 from spicy_regs.parquet_layout import ROW_GROUP_BYTES, BufferedParquetWriter as ParquetWriter, TableLayoutPolicy
+from spicy_regs.parquet_layout import ParquetWriter as GroupWriter
+from spicy_regs.sources.publication import TARGET_PARTITION_SHARD_MAX_BYTES
 
 
 def write_rows(
@@ -68,3 +71,69 @@ def str_or_none(value: object) -> str | None:
     stays empty; the court clusters' rule, which reads it as NULL, is that transform's own.
     """
     return None if value is None else str(value)
+
+
+def stage_partition(
+    source: Path,
+    directory: Path,
+    *,
+    max_shard_bytes: int = TARGET_PARTITION_SHARD_MAX_BYTES,
+    use_dictionary: list[str] | None = None,
+) -> list[Path]:
+    """Turn a closed scratch file into ordered parts in a fresh staging directory.
+
+    Keep small files byte-for-byte. For large files, group consecutive row groups by
+    compressed size, then check actual bytes including indexes and footer. A single
+    large group can be split without ever loading the whole partition.
+    """
+    if type(max_shard_bytes) is not int or not 0 < max_shard_bytes <= TARGET_PARTITION_SHARD_MAX_BYTES:
+        raise ValueError("max_shard_bytes must be a positive integer at most 180 MiB")
+    directory.mkdir()
+    first = directory / "part-000000.parquet"
+    if source.stat().st_size <= max_shard_bytes:
+        return [source.replace(first)]
+
+    parts: list[Path] = []
+    with pq.ParquetFile(source) as parquet:
+        metadata = parquet.metadata
+
+        def emit(start: int, stop: int, rows: pa.Table | None = None) -> None:
+            path = directory / f"part-{len(parts):06d}.parquet"
+            with GroupWriter(
+                path, parquet.schema_arrow, compression="zstd", use_dictionary=use_dictionary
+            ) as writer:
+                if rows is None:
+                    for i in range(start, stop):
+                        writer.write_table(parquet.read_row_group(i))
+                else:
+                    writer.write_table(rows)
+            if path.stat().st_size <= max_shard_bytes:
+                parts.append(path)
+                return
+            path.unlink()
+            if stop - start > 1:
+                middle = (start + stop) // 2
+                emit(start, middle)
+                emit(middle, stop)
+                return
+            if rows is None:
+                rows = parquet.read_row_group(start)
+            if rows.num_rows < 2:
+                raise ValueError("Parquet row or footer exceeds max_shard_bytes")
+            middle = rows.num_rows // 2
+            emit(start, stop, rows.slice(0, middle))
+            emit(start, stop, rows.slice(middle))
+
+        if not metadata.num_rows:
+            raise ValueError("Empty Parquet footer exceeds max_shard_bytes")
+        start = size = 0
+        for i in range(metadata.num_row_groups):
+            group = metadata.row_group(i)
+            compressed = sum(group.column(j).total_compressed_size for j in range(group.num_columns))
+            if i > start and size + compressed + metadata.serialized_size > max_shard_bytes:
+                emit(start, i)
+                start, size = i, 0
+            size += compressed
+        emit(start, metadata.num_row_groups)
+    source.unlink()
+    return parts

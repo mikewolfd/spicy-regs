@@ -37,6 +37,24 @@ class TableLayoutPolicy:
 # Plain encoding avoids loading a large dictionary for high-cardinality strings.
 # On the two single-page scan keys, page indexes cost two extra HTTP reads per group.
 _TABLE_LAYOUTS = {
+    "sam_opportunity_observations": TableLayoutPolicy(
+        16_000,
+        (
+            "native_id", "source_url", "source_locator_json", "unqualified_text_fields_json", "raw_fields_json",
+            "record_content_sha256", "title_raw", "solicitation_number", "description_raw", "source_link",
+            "additional_info_link", "source_ordinal", "source_line_start", "source_line_end",
+        ),
+        bound_dictionary=True,
+    ),
+    "executive_order_observations": TableLayoutPolicy(
+        8_000,
+        (
+            "title", "disposition_notes", "executive_order_notes", "metadata_field_states_json", "body_text",
+            "body_url", "body_sha256", "text_sha256", "text_cleanup_json", "body_result_json",
+            "offered_renditions_json", "metadata_locator_json", "raw_metadata_json", "source_sha256",
+        ),
+        bound_dictionary=True,
+    ),
     "cms_medicare_provider": TableLayoutPolicy(8_000, ("observation_id", "raw_row_json"), page_index=False),
     "hospital_cost_report_cells": TableLayoutPolicy(16_000, ("value_raw",), page_index=False),
     # A company's page reads its rows straight from this file, one small row group at a time.
@@ -316,7 +334,8 @@ class ParquetWriter(pq.ParquetWriter):
         if "use_dictionary" not in options:
             if layout:
                 options["use_dictionary"] = [
-                    p for p in _leaf_paths(schema) if p not in layout.disable_dictionary
+                    # A table-specific policy must not re-enable the generic URL dictionary.
+                    p for p in _leaf_paths(schema) if p != "url" and p not in layout.disable_dictionary
                 ]
             else:
                 default_dict = _default_dictionary_columns(schema)

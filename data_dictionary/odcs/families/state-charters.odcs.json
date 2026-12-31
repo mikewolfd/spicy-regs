@@ -79,7 +79,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Registered legal entity name as published by the state registry."
+          "description": "Registered legal entity name with any embedded consumer email address redacted."
         },
         {
           "name": "normalized_name",
@@ -202,7 +202,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "USPS building-level normalized principal office address ('STREET | CITY | ST', suite/unit stripped)."
+          "description": "USPS building-level normalized principal office address ('STREET | CITY | ST', suite/unit stripped). Withholds copies of private agent addresses and scrubs consumer emails."
         },
         {
           "name": "principal_zip5",
@@ -228,7 +228,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "USPS building-level normalized mailing address ('STREET | CITY | ST')."
+          "description": "Normalized mailing address with consumer emails and copies of private agent addresses withheld."
         },
         {
           "name": "registered_agent_name_raw",
@@ -241,7 +241,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Verbatim registered agent name as published by the state registry."
+          "description": "Known commercial agent or recurring corporate agent name with consumer email addresses removed. NULL for other agents."
         },
         {
           "name": "registered_agent_name_norm",
@@ -254,7 +254,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Normalized registered agent name used by the statutory-agent stoplist brake."
+          "description": "Normalized public agent name. NULL for other agents."
         },
         {
           "name": "registered_agent_address_norm",
@@ -267,7 +267,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "USPS building-level normalized registered agent office address."
+          "description": "Known commercial building or recurring office of a commercial agent. NULL for individual agents, unverified addresses and residential unit markers."
         },
         {
           "name": "is_statutory_agent_name",
@@ -280,7 +280,7 @@
               "value": "BOOLEAN"
             }
           ],
-          "description": "TRUE when registered_agent_name_norm matches a commercial RA seed or dynamic >20-charter fanout brake; forbidden as a merge/blocking key."
+          "description": "TRUE for a known commercial agent or a corporate agent on more than 20 charters. Do not use this shared name to merge businesses."
         },
         {
           "name": "is_statutory_agent_address",
@@ -293,7 +293,7 @@
               "value": "BOOLEAN"
             }
           ],
-          "description": "TRUE when registered agent or principal address matches a commercial RA hub, PO_BOX/PMB/CMRA mail-drop, or dynamic >20-charter fanout brake; forbidden as a merge/blocking key."
+          "description": "Flags shared offices, known agent buildings and mail drops. The flag alone never releases an agent name or address."
         },
         {
           "name": "release_date",
@@ -390,7 +390,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Verbatim corporate manager/officer legal name (strictly non-natural-person, non-statutory-agent)."
+          "description": "Corporate manager name with consumer emails removed. Excludes people and statutory agents."
         },
         {
           "name": "manager_name_norm",
@@ -420,7 +420,7 @@
           ],
           "primaryKey": true,
           "primaryKeyPosition": 3,
-          "description": "Verbatim role/title reported by the state registry (e.g. Managing Member, Manager, General Partner)."
+          "description": "Role or title from the registry with consumer emails redacted."
         },
         {
           "name": "manager_charter_id_optional",
@@ -571,7 +571,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Statutory registered-agent and commercial mail-drop stoplist",
-      "description": "Combined deterministic seed list and dynamic DuckDB >20-charter high-fanout brake for commercial registered-agent names, commercial RA office buildings, and PO Box, PMB, or CMRA mail-drops. Consumed read-only by SpicyEntities to forbid false merges and blocking collapses.",
+      "description": "Shared registered agents and mail drops that could incorrectly link unrelated businesses. Includes known agents and corporate agents on more than 20 charters. Addresses must occur on at least 10 distinct charters, including known buildings and mail drops. Excludes residential unit markers.",
       "properties": [
         {
           "name": "entry_kind",
@@ -617,7 +617,7 @@
               "value": "BIGINT"
             }
           ],
-          "description": "Count of distinct state_charter_id filings observed at this key in the corpus (0 for unobserved deterministic seeds)."
+          "description": "Number of distinct qualifying charters for the key. Only known agent names can have zero observations."
         },
         {
           "name": "jurisdictions",
@@ -643,7 +643,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Basis for stoplisting: 'seed_known_ra', 'dynamic_fanout_gt_20', 'both', or 'mail_drop_pobox'."
+          "description": "Basis for stoplisting: 'seed_known_ra', 'dynamic_fanout_gt_20', 'both', 'recurring_agent_office' or 'mail_drop_pobox'."
         }
       ],
       "dataGranularityDescription": "One row per (entry_kind, normalized_key) stoplisted registered agent name or building address.",
@@ -709,12 +709,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "4125408c7bca3a86e4f10fb1ebc35e3191d9c6252c2c0056861c36bd04e4e658"
+      "value": "3308fdf310886a4ac992ed027f8d437afb4abc5a102745d711a55f76dc7681b1"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "37c206e1551113f76a66833d1439cfbadfdf973177dd2370feea1e3a7e036ccd"
+      "value": "f02b762c5304aeba9a5c1ed291f94bfaacbfd11ea62de11ad12d653710c4c21e"
     }
   ]
 }
