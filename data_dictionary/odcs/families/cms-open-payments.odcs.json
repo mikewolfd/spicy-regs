@@ -108,7 +108,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Publisher entity/hospital/state label, or display name from literal recipient first and last name. Full name components remain in raw_row_json."
+          "description": "Publisher entity/hospital/state label, or display name from literal recipient first name, last name, and suffix when present. Other name components remain in raw_row_json."
         },
         {
           "name": "recipient_type",
@@ -159,7 +159,7 @@
               "value": "National Provider Identifier assigned to a health care provider."
             }
           ],
-          "description": "Literal source NPI; empty stays empty. No NPPES enrichment or matching is required.",
+          "description": "Literal source NPI; blank or whitespace-only values are normalized to NULL. No NPPES enrichment or matching is required.",
           "businessName": "National Provider Identifier",
           "logicalTypeOptions": {
             "pattern": "^[0-9]{10}$"
@@ -509,7 +509,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "All literal source fields, including unknown columns, raw amount spelling, aliases, multiple-ID flags, means, medians and original values. No correction is inferred."
+          "description": "Non-contact literal source fields omitting street-address and direct contact keys (such as `covered_recipient_profile_address_line_1`, `covered_recipient_profile_address_line_2`, `teaching_hospital_address1`, and `teaching_hospital_address2`); retains unknown non-contact columns, raw amount spelling, aliases, multiple-ID flags, means, medians, and original values."
         }
       ],
       "dataGranularityDescription": "One total for one recipient, company or place.",
@@ -687,12 +687,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "367c5210718f5f6320bc370dce4d51e3099f8b1f099df4b566a8948567659065"
+      "value": "f10405f08455e72ede09b6df3f32ecd52ad3a4e2325f15a091244ddb84e3cb48"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "29dad31fe77c2f3e5621026107ec0a4470f9e9ec6f6bd4c0b6402c9fe75f1cc9"
+      "value": "da9ace332b37e7b265f3d1c07b8e79652b33124aa7db9708e604c67259c8156f"
     }
   ]
 }

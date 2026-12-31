@@ -25,6 +25,8 @@ from typing import IO, Any
 
 import httpx
 
+from spicy_regs.transforms.build_sam_entities import clean_entity_url
+
 PUBLIC_V2_DOMAIN = "Entity Registration/Public V2"
 PUBLIC_V2_BASE_URL = "https://sam.gov/api/prod/fileextractservices/v1/api"
 PUBLIC_V2_LIST_URL = f"{PUBLIC_V2_BASE_URL}/listfiles?domain=Entity%20Registration/Public%20V2&privacy=Public"
@@ -429,7 +431,7 @@ def _parse_record_line(line: str, *, expected_columns: int | None) -> tuple[dict
             "purposeOfRegistrationDesc": PURPOSE_CODES.get(purpose_code, _blank_to_none(purpose_code)),
         },
         "coreData": {
-            "entityInformation": {"entityURL": _blank_to_none(fields[_COL_ENTITY_URL])},
+            "entityInformation": {"entityURL": clean_entity_url(fields[_COL_ENTITY_URL])},
             "physicalAddress": {
                 "city": _blank_to_none(fields[_COL_CITY]),
                 "stateOrProvinceCode": _blank_to_none(fields[_COL_STATE]),

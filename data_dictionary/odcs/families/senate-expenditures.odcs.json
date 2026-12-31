@@ -432,51 +432,6 @@
         "subject:spending",
         "coverage:sampled"
       ],
-      "relationships": [
-        {
-          "id": "fk-senate_expenditures-package_id-to-senate_disbursements-package_id",
-          "type": "foreignKey",
-          "from": "senate_expenditures.package_id",
-          "to": "senate_disbursements.package_id",
-          "customProperties": [
-            {
-              "vendor": "spicy-regs",
-              "property": "joinKind",
-              "value": "scope"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "expectedCardinality",
-              "value": "many"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "baselineKeys",
-              "value": 6
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "baselineMissing",
-              "value": 1
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "floorPct",
-              "value": 83.3333
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "targetFamily",
-              "value": "senate-disbursements"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "reason",
-              "value": "Senate expenditure PDF packages matched to senate_disbursements by GovInfo package_id (5 of 6 = 83.33%; 1 newer package GPO-CDOC-119sdoc8 is not yet in senate_disbursements). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
-            }
-          ]
-        }
-      ],
       "customProperties": [
         {
           "vendor": "ddk",
@@ -822,12 +777,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "367c5210718f5f6320bc370dce4d51e3099f8b1f099df4b566a8948567659065"
+      "value": "f10405f08455e72ede09b6df3f32ecd52ad3a4e2325f15a091244ddb84e3cb48"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "29dad31fe77c2f3e5621026107ec0a4470f9e9ec6f6bd4c0b6402c9fe75f1cc9"
+      "value": "da9ace332b37e7b265f3d1c07b8e79652b33124aa7db9708e604c67259c8156f"
     }
   ]
 }

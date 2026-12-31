@@ -63,4 +63,4 @@ What Medicare paid each doctor or other provider in one year, with the number of
 | `source_selection_digest` | `VARCHAR` | Digest of the complete selected source identity and CSV capture; not an admitted source-release pin. |
 | `source_selection_json` | `VARCHAR` | Exact CMS series, release date, modification, versioned distribution and metadata pins. |
 | `source_locator_json` | `VARCHAR` | Original CSV URL, SHA-256, observation timestamp, zero-based ordinal, CSV record and physical line end. |
-| `raw_row_json` | `VARCHAR` | Complete literal CSV row including beneficiary demographics, risk scores, source blanks and unknown fields. CSV does not encode JSON null separately. |
+| `raw_row_json` | `VARCHAR` | Literal CSV row omitting street-address and direct contact fields (such as `Rndrng_Prvdr_St1` and `Rndrng_Prvdr_St2`); retains beneficiary demographics, risk scores, source blanks, and unknown non-contact fields. CSV does not encode JSON null separately. |

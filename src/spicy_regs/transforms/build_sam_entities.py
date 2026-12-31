@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
 from collections.abc import Mapping, Sequence
 from datetime import date, timedelta
@@ -136,12 +137,47 @@ _RANK_FIELDS = (
 _MAX_SAME_DAY_CREDIT_MIN = 100
 
 
+_EMAIL_PATTERN = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_SCHEME_PREFIX_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
+_URL_USERINFO_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*@")
+_URL_WS_CHARS = " \t\r\n"
+
+
 def _normalize_eft(value: object) -> str | None:
     """Normalize blank/whitespace EFT indicators to ``None`` so keys never split on ``''`` vs ``NULL``."""
     if value is None:
         return None
     text = str(value).strip()
     return text or None
+
+
+def clean_entity_url(value: object) -> str | None:
+    """Scrub blank values, ``mailto:`` links, emails, and userinfo URLs from ``entity_url`` without crashing on brackets."""
+    if value is None:
+        return None
+    text = str(value).strip(_URL_WS_CHARS)
+    if not text:
+        return None
+    if text.lower().startswith("mailto:"):
+        return None
+    if _EMAIL_PATTERN.search(text) or _URL_USERINFO_PATTERN.match(text):
+        return None
+    if not _SCHEME_PREFIX_PATTERN.match(text) and "@" in text:
+        return None
+    return text
+
+
+def clean_entity_url_sql(expr: str) -> str:
+    """Return a DuckDB SQL expression matching :func:`clean_entity_url` on ASCII whitespace."""
+    trimmed = f"TRIM({expr}, E' \\t\\r\\n')"
+    return (
+        f"CASE WHEN {expr} IS NULL OR {trimmed} = '' "
+        f"OR LOWER({trimmed}) LIKE 'mailto:%' "
+        f"OR regexp_matches({trimmed}, '{_EMAIL_PATTERN.pattern}') "
+        f"OR regexp_matches({trimmed}, '{_URL_USERINFO_PATTERN.pattern}') "
+        f"OR (NOT regexp_matches({trimmed}, '{_SCHEME_PREFIX_PATTERN.pattern}') AND strpos({trimmed}, '@') > 0) "
+        f"THEN NULL ELSE {trimmed} END"
+    )
 
 
 def _normalized_registration_key(record: Mapping[str, Any]) -> tuple[str, str | None]:
@@ -616,7 +652,7 @@ def _shape(doc: dict) -> dict:
         "registration_expiration_date": reg.get("registrationExpirationDate"),
         "exclusion_status_flag": reg.get("exclusionStatusFlag"),
         "purpose_of_registration_desc": reg.get("purposeOfRegistrationDesc"),
-        "entity_url": entity_info.get("entityURL"),
+        "entity_url": clean_entity_url(entity_info.get("entityURL")),
     }
 
 
@@ -745,6 +781,8 @@ def build_sam_entities(
                 for col in schema.names:
                     if col == "entity_eft_indicator":
                         parts.append(f"NULLIF(TRIM({prefix}\"entity_eft_indicator\"), '') AS \"entity_eft_indicator\"")
+                    elif col == "entity_url":
+                        parts.append(f"{clean_entity_url_sql(f'{prefix}\"entity_url\"')} AS \"entity_url\"")
                     else:
                         parts.append(f'{prefix}"{col}"')
                 return ", ".join(parts)
@@ -760,6 +798,8 @@ def build_sam_entities(
                     for col in schema.names:
                         if col == "entity_eft_indicator":
                             merged_new_parts.append("NULLIF(TRIM(n.\"entity_eft_indicator\"), '') AS \"entity_eft_indicator\"")
+                        elif col == "entity_url":
+                            merged_new_parts.append(f"{clean_entity_url_sql('n.\"entity_url\"')} AS \"entity_url\"")
                         elif col in _PUBLIC_V2_PRESERVE_PRIOR_COLS:
                             merged_new_parts.append(f'COALESCE(n."{col}", p."{col}") AS "{col}"')
                         else:

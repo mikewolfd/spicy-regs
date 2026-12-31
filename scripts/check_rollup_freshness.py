@@ -4,7 +4,7 @@
 Covers both the base tables the daily ETL publishes (``dockets``, ``documents``)
 and the external-source rollups. Date-backed sources are checked against
 source-appropriate age budgets. Sources without a meaningful update date are
-tracked by row-count change (``usaspending_recipients``) or checked against their
+tracked by row-count change (``usaspending_recipients``, ``sam_entities``) or checked against their
 publication metadata without a date-age rule. The state file lets the daily
 workflow remember when a row count last changed.
 
@@ -137,14 +137,13 @@ RULEMAKING_BUDGET_DAYS = 4
 #: How far back a cast vote must have a member term.
 VOTE_TERM_WINDOW_DAYS = 30
 COMMENTS_POINTER_BUDGET_DAYS = 4
-ROW_CHANGE_BUDGETS = {"usaspending_recipients": 14}
+ROW_CHANGE_BUDGETS = {"usaspending_recipients": 14, "sam_entities": 14}
 SKIPPED = {
     "hearing_bill_links": "derived cover links; recall unmeasured, no daily watermark",
     "cbo_cost_estimates": "sparse publication index; no daily publication guarantee",
     "committee_report_reads": "processing receipts; no source-date age rule (integrity checked only with --all-tables)",
     "unified_agenda": "semiannual edition, not a daily date watermark",
     "oira_meetings": "reginfo.gov bulk meeting XML covers 2024 only; no daily watermark",
-    "sam_entities": "registration_date does not change when an existing entity is refreshed",
     # Derived from comments + fec_committees, so it carries no date watermark of
     # its own; both of its sources are already watched above. Its row count is a
     # better signal — promote it to ROW_CHANGE_BUDGETS once the first publish

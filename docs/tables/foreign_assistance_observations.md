@@ -20,18 +20,18 @@ How much foreign aid the United States reported for each country, region or worl
 | Column | Type | Description |
 | --- | --- | --- |
 | `snapshot_id` | `VARCHAR` | Exact capture selection including summary and dictionary identities and observation times. |
-| `recipient_code` | `VARCHAR` | Literal source recipient code; includes publisher codes such as CS-KM and regional codes. Not a verified ISO roster. |
-| `recipient_name` | `VARCHAR` | Literal source recipient name, including historical names and territories. |
-| `recipient_scope` | `VARCHAR` | country_or_area, regional for names ending in Region, or global for World. The geographic grouping column is separate. |
-| `region_id` | `VARCHAR` | Literal publisher grouping identifier; not the recipient identity. |
-| `region_name` | `VARCHAR` | Literal geographic grouping name. World here does not make the recipient a global program. |
-| `income_group_acronym` | `VARCHAR` | Literal source income-group acronym, including NULL and blanks. |
-| `income_group_name` | `VARCHAR` | Literal source income-group name, including NULL and blanks. |
+| `recipient_code` | `VARCHAR` | Source recipient code; includes publisher codes such as CS-KM and regional codes. Not a verified ISO roster. Literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`). |
+| `recipient_name` | `VARCHAR` | Source recipient name, including historical names and territories. Literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`). |
+| `recipient_scope` | `VARCHAR` | country_or_area, regional for names ending in Region, global for World, or NULL when `recipient_name` is NULL. The geographic grouping column is separate. |
+| `region_id` | `VARCHAR` | Publisher grouping identifier; not the recipient identity. Literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`). |
+| `region_name` | `VARCHAR` | Geographic grouping name. World here does not make the recipient a global program. Literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`). |
+| `income_group_acronym` | `VARCHAR` | Literal source income-group acronym; literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`). |
+| `income_group_name` | `VARCHAR` | Literal source income-group name; literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`). |
 | `fiscal_period` | `VARCHAR` | Literal fiscal-year label; 1976tq remains a separate transition quarter. |
 | `period_start` | `DATE` | Inclusive period start under the dictionary fiscal calendar, including the pre-1977 calendar. |
 | `period_end` | `DATE` | Inclusive period end under the dictionary fiscal calendar. |
-| `measure_id` | `VARCHAR` | Literal transaction-type code; obligations, disbursements, planned assistance and budget requests remain separate. |
-| `measure` | `VARCHAR` | Literal publisher measure label; do not sum distinct measure types. |
+| `measure_id` | `VARCHAR` | Transaction-type code; obligations, disbursements, planned assistance and budget requests remain separate. Literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`). |
+| `measure` | `VARCHAR` | Publisher measure label; do not sum distinct measure types. Literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`). |
 | `dollar_basis` | `VARCHAR` | current or constant from the corresponding original amount column; do not combine the bases. |
 | `amount` | `DECIMAL(38,6)` | Exact signed USD amount; null for blank, publisher NULL, unparsed or unrepresentable cells. Never rounded. |
 | `amount_raw` | `VARCHAR` | Exact original amount cell before interpretation or correction. |

@@ -67,6 +67,18 @@ def test_the_bundled_joins_are_a_fresh_build_of_the_declarations():
     assert dd.joins_errors() == []
 
 
+def test_mn_fanout_bomb_joins_are_removed_with_evidence():
+    active = {join.name for join in table_joins.JOINS}
+    for name in (
+        "sam_opportunity_observations.naics_code_raw -> sam_entities.primary_naics",
+        "senate_expenditures.package_id -> senate_disbursements.package_id",
+    ):
+        assert name not in active
+        assert name in table_joins.REMOVED_JOINS
+        assert "2026-12-03" in table_joins.REMOVED_JOINS[name]
+        assert "docs/evidence/join-cross-family-2026-12-03.json" in table_joins.REMOVED_JOINS[name]
+
+
 @pytest.mark.parametrize(("filename", "join_count"), [
     ("join-fara-full-2026-12-03.json", 5),
     ("statute-compilations-joins.json", 6),

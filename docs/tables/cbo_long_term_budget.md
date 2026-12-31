@@ -12,6 +12,8 @@ What the Congressional Budget Office expected for federal revenue, spending and 
 
 **Coverage.** Sampled. Complete published CSV vintages from the pinned US-CBO/cbo-data commit only; earlier unarchived CBO editions are excluded. *(measured 2026-11-27)*
 
+**Data quality.** Do not run `SUM(value)` across all rows: this table stacks overlapping CBO projection vintages (`vintage`), mixes incompatible `unit` values, and includes aggregate totals (revenues, outlays, deficits, debt) alongside component and category lines (`variable`) across 30-year horizons (`date`). Filter to one `vintage`, one `unit`, and a single non-overlapping `variable` set before aggregating.
+
 - **Parquet file:** `cbo_long_term_budget.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
 - **Publication status:** Not established by this schema page or its measurement date.

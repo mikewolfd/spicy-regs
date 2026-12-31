@@ -12,6 +12,8 @@ What the federal government took in and spent, by month and by year, from the Tr
 
 **Coverage.** Sampled: complete declared Table 1 report issues. Supported shape requires current fiscal-year months from October through the report month, complete prior fiscal years, and a separate fiscal-year-to-date row per parent. Other layouts refuse. Table 2 cells are typed in treasury_statement_classification_cells; other statement tables are not typed here. *(measured 2026-10-20)*
 
+**Data quality.** Do not run `SUM(...)` across all rows of `budget_receipts_usd`, `budget_outlays_usd`, or `budget_deficit_usd`: this table stacks monthly rows alongside cumulative `fiscal_year_to_date` rows and retains multiple `report_date` issues and `source_release_digest` revisions covering the same economic periods. Filter to one `report_date` / `source_release_digest` and one `period_kind` (either monthly rows or the single `fiscal_year_to_date` row per `economic_fiscal_year`) before aggregating.
+
 - **Parquet file:** `treasury_statement_periods.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
 - **Publication status:** Not established by this schema page or its measurement date.
