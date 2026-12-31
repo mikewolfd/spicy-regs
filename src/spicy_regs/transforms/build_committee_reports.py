@@ -634,9 +634,9 @@ def _refuse_unsafe_reread(reread: Collection[str], checkpointed: set[str], reads
         raise ValueError(f"reread needs every prior row checkpointed; run discovery first: {unchecked}")
 
 
-_SSN = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
+_SSN = re.compile(r"(?<![\w-])\d{3}-\d{2}-\d{4}(?![\w-])")
 _DOCUMENT_NUMBER = re.compile(
-    r"\b(?:docket|hearing|bill|report|serial|case|file|h\.?\s*r\.?|[hs]\.?\s*(?:rept|rg)\.?)"
+    r"\b(?:docket|hearing|bill|report|serial|case|file|h\.?\s*r\.?|[hs]\.?\s*(?:rept|hrg|prt|rg)\.?)"
     r"\s*(?:(?:no\.?|number|id)\s*)?[:#-]?\s*$", re.I,
 )
 _CONSUMER_EMAIL = re.compile(

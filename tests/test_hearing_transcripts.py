@@ -24,6 +24,14 @@ def test_numbers_need_a_document_label_and_contacts_need_a_consumer_domain(label
     assert _hearing_prose(boundary) == boundary
 
 
+def test_privacy_scrub_preserves_longer_codes_and_labeled_senate_numbers():
+    number = "-".join(("123", "45", "6789"))
+    document = "-".join(("118", "01", "1234"))
+    isbn = "-".join(("978", "01", "2345", "678", "9"))
+    codes = f"Code {number}-01, Part 12-{number}, {isbn}, S. Prt. {document}, S. Hrg. {document}"
+    assert _hearing_prose(f"{codes}. SSN: {number} ({number})") == f"{codes}. SSN: [REDACTED] ([REDACTED])"
+
+
 def test_identical_text_keeps_newest_equivalent_revision_and_distinct_facts_and_links(tmp_path):
     def digest(text):
         return "sha256:" + sha256(text.encode()).hexdigest()
