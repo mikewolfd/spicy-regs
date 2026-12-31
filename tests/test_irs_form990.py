@@ -3983,6 +3983,57 @@ def test_selected_forms_preserve_scope_missing_amounts_and_path_identity(tmp_pat
     assert {row["filing_id"] for row in paid} == {pf["filing_id"]}
 
 
+@pytest.mark.parametrize("streaming", [True, False])
+@pytest.mark.parametrize("version", ["2023v5.0", "2024v5.5", "2025v4.0"])
+def test_ez_pf_officers_and_grants_reach_their_own_partitions(tmp_path, streaming, version):
+    def officers(group):
+        return (
+            f"<{group}><PersonNm>Test Chair</PersonNm><TitleTxt>Chair</TitleTxt>"
+            f"<CompensationAmt>0000</CompensationAmt></{group}>"
+            f"<{group}><BusinessName><BusinessNameLine1Txt>Test Trust</BusinessNameLine1Txt>"
+            f"</BusinessName><CompensationAmt>650</CompensationAmt></{group}>"
+        )
+
+    ez = _selected_xml("990EZ", officers("OfficerDirectorTrusteeEmplGrp"), _DEFAULT_SCHEDULE_I, version)
+    pf = _selected_xml("990PF", (
+        "<OfficerDirTrstKeyEmplInfoGrp>" + officers("OfficerDirTrstKeyEmplGrp") +
+        "</OfficerDirTrstKeyEmplInfoGrp><SupplementaryInformationGrp>"
+        "<GrantOrContributionPdDurYrGrp><RecipientPersonNm>Withheld recipient</RecipientPersonNm>"
+        "<Amt>75</Amt></GrantOrContributionPdDurYrGrp></SupplementaryInformationGrp>"
+    ), version=version)
+    records = []
+    for index, (form, body) in enumerate((("990EZ", ez), ("990PF", pf))):
+        oid = str(int(OID) + index)
+        records.append(record(body, streaming=streaming, oid=oid, index_row={**INDEX, "RETURN_TYPE": form, "OBJECT_ID": oid}))
+    result = transform.build_irs_form990_year(2023, records, tmp_path, batch_size=1)
+    rows = {k: pq.ParquetFile(tmp_path / v).read().to_pylist() for k, v in result["partition_files"].items()}
+    for filing in rows[transform.FILINGS]:
+        first, second = [r for r in rows[transform.OFFICERS] if r["filing_id"] == filing["filing_id"]]
+        assert (first["person_name"], first["title"], first["compensation_raw"], first["compensation_usd"]) == (
+            "Test Chair", "Chair", "0000", 0
+        )
+        assert first["related_compensation_status"] == "absent"
+        assert (second["business_name"], second["compensation_usd"]) == ("Test Trust", 650)
+        assert [first["entry_ordinal"], second["entry_ordinal"]] == [1, 2]
+        assert first["source_xpath"] != second["source_xpath"]
+        assert first["source_locator_json"] == filing["source_locator_json"]
+    assert [(r["filing_id"], r["cash_usd"]) for r in rows[transform.GRANTS]] == [(OID, 9007199254740993), (OID, 5)]
+    [paid] = rows[transform.PF_GRANTS]
+    assert paid["paid_usd"] == 75 and paid["filing_id"] == str(int(OID) + 1)
+    assert "Withheld recipient" not in json.dumps(rows, default=str)
+
+
+@pytest.mark.parametrize("streaming", [True, False])
+def test_nonstandard_forms_preserve_grant_and_officer_boundaries(streaming):
+    for form, version in (("990PF", "2025v4.0"), ("990T", "2020v1.3")):
+        xml = _selected_xml(form, documents=_DEFAULT_SCHEDULE_I, version=version)
+        with pytest.raises(ValueError, match="Unexpected Schedule I"):
+            transform.interpret(record(xml, streaming=streaming, index_row={**INDEX, "RETURN_TYPE": form}))
+    xml = _selected_xml("990EZ", "<Form990PartVIISectionAGrp/>", "<IRS990ScheduleO/><IRS990ScheduleB/>")
+    filing, officers, grants = transform.interpret(record(xml, streaming=streaming, index_row={**INDEX, "RETURN_TYPE": "990EZ"}))
+    assert filing["schedule_i_status"] == "not_applicable" and not officers and not grants
+
+
 def test_empty_documents_and_unsupported_cohorts_stay_distinct(tmp_path):
     xml = _selected_xml("990", documents="<IRS990ScheduleC/><IRS990ScheduleF><TotalSpentAmt>8</TotalSpentAmt></IRS990ScheduleF>")
     one = record(xml)
