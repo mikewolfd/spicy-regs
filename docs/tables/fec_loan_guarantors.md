@@ -8,7 +8,7 @@ People and organizations that promised to repay a campaign loan if the borrower 
 
 **One row.** One guarantor of one loan, as reported in one filing.
 
-**Technical notes.** One source guarantor record associated with a reported loan state. Keeps each guarantor's name, address and guaranteed amount separate from loan principal. Unresolved back-references remain explicit; multiple guarantors do not duplicate borrowing activity. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. For original-filing rows, definition_set_id joins fec_filing_definitions.record_id and its fec_filing_definition_evidence context witnesses; filing_header_record_id and filing_header_locator_json identify the separate actual header witness. Other source layouts retain their own dictionary evidence. Every row comes from `fec-electronic-filing-schedule`.
+**Technical notes.** One source guarantor record associated with a reported loan state. Keeps each guarantor's name, location and guaranteed amount separate from loan principal. Unresolved back-references remain explicit; multiple guarantors do not duplicate borrowing activity. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. For original-filing rows, definition_set_id joins fec_filing_definitions.record_id and its fec_filing_definition_evidence context witnesses; filing_header_record_id and filing_header_locator_json identify the separate actual header witness. Other source layouts retain their own dictionary evidence. Every row comes from `fec-electronic-filing-schedule`.
 
 **Coverage.** Sampled. Supported observations from retained Schedule C2 guarantor layouts. The retained selection is explicit in fec_collections and its source-generation evidence; this declaration does not establish complete FEC history or current publication. *(measured 2026-10-01)*
 
@@ -54,8 +54,8 @@ People and organizations that promised to repay a campaign loan if the borrower 
 | `guarantor_middle_name` | `VARCHAR` | The loan guarantor's reported middle name. |
 | `guarantor_prefix` | `VARCHAR` | The loan guarantor's reported name prefix. |
 | `guarantor_suffix` | `VARCHAR` | The loan guarantor's reported name suffix. |
-| `guarantor_street1` | `VARCHAR` | The loan guarantor's first reported street-address line. |
-| `guarantor_street2` | `VARCHAR` | The loan guarantor's second reported street-address line. |
+| `guarantor_street1` | `VARCHAR` | Guarantor street line 1. Public rows include it only when the filing identifies an organization. |
+| `guarantor_street2` | `VARCHAR` | Guarantor street line 2. Public rows include it only when the filing identifies an organization. |
 | `guarantor_city` | `VARCHAR` | The loan guarantor's reported city. |
 | `guarantor_state` | `VARCHAR` | The loan guarantor's reported state value. |
 | `guarantor_zip` | `VARCHAR` | The loan guarantor's reported postal code, preserving leading zeroes. |

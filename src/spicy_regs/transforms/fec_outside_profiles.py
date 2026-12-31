@@ -41,9 +41,14 @@ def _profile_total(value):
     """Accept USD amounts with optional currency sign and correctly grouped thousands."""
     if isinstance(value, bool) or not isinstance(value, (str, int, Decimal)):
         return None
+    if isinstance(value, Decimal):
+        return exact_amount(format(value, "f"))[0] if value.is_finite() else None
     if isinstance(value, str):
-        # Keep the sign on either side of the dollar symbol for exact_amount to validate.
-        value = re.sub(r"^([+-]?)\$\s*", r"\1", value.strip())
+        value = value.strip()
+        # Accounting parentheses supply the sign. Reject a second sign inside.
+        if match := re.fullmatch(r"\(\s*\$?\s*([0-9][^()]*)\)", value):
+            value = "-" + match[1].rstrip()
+        value = re.sub(r"^([+-]?)\s*\$\s*", r"\1", value)
         if "," in value and not re.fullmatch(r"[+-]?[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?", value):
             return None
         return exact_amount(value.replace(",", ""))[0]

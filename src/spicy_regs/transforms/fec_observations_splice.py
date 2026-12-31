@@ -55,7 +55,7 @@ from spicy_regs.transforms.build_fec_observations import (
     _shape,
 )
 from spicy_regs.sources.publication import TARGET_PARTITION_SHARD_MAX_BYTES
-from spicy_regs.transforms.campaign_finance_partitions import PARTITION_KEYS, stage_campaign_table
+from spicy_regs.transforms.campaign_finance_partitions import PARTITION_KEYS, remove_staged_output, stage_campaign_table
 from spicy_regs.transforms.fec_identity_context_fields import normalize_record
 from spicy_regs.transforms.fec_identity_receipts import dataset_policy
 from spicy_regs.transforms.fec_native_subjects import refuse_c1_controls
@@ -1001,6 +1001,8 @@ def splice_fec_observations(
     staged_files = [tables_dir / name for name in OUTPUTS]
     refuse_c1_controls(staged_files, check_resources=check_resources, threads=c1_threads)
 
+    # A retry can leave old shards behind even when the new table fits in one file.
+    remove_staged_output(tables_dir / "fec_source_records")
     partitioned = {}
     for i, path in enumerate(staged_files):
         if path.stem == "fec_source_records" and path.stat().st_size > TARGET_PARTITION_SHARD_MAX_BYTES:

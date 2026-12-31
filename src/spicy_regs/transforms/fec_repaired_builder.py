@@ -23,14 +23,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 import json
 from pathlib import Path
-import shutil
 from typing import Any
 
 import pyarrow as pa
 
 from spicy_regs.parquet_layout import write_table
 from spicy_regs.sources.publication import TARGET_PARTITION_SHARD_MAX_BYTES
-from .campaign_finance_partitions import stage_record_evidence
+from .campaign_finance_partitions import remove_staged_output, stage_record_evidence
 from .fec_agency import SCHEMAS as AGENCY_SCHEMAS, map_agency_collection
 from .fec_bulk_financial import OPERATING_EXPENSES, flag_duplicate_expenditures, operating_expense
 from .fec_bulk_selection import (
@@ -393,10 +392,7 @@ def build_repaired_fec_tables(
             if name == "fec_record_evidence":
                 # A smaller rebuild can also switch from sharded evidence back to one file.
                 directory = out / name
-                if directory.is_symlink() or directory.is_file():
-                    directory.unlink()
-                elif directory.is_dir():
-                    shutil.rmtree(directory)
+                remove_staged_output(directory)
                 if path.stat().st_size > TARGET_PARTITION_SHARD_MAX_BYTES:
                     path = stage_record_evidence(path, directory, max_shard_bytes=TARGET_PARTITION_SHARD_MAX_BYTES)
             build.paths[name] = path

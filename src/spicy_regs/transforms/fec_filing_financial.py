@@ -18,7 +18,7 @@ from .fec_query import (
     _text,
     exact_amount,
     observation_fields,
-    protect_receipt_contacts,
+    protect_financial_contacts,
     record_evidence,
 )
 
@@ -377,8 +377,7 @@ def map_filing_financial(row, selection: CollectionSelection, mapping: FilingMap
     )
     result["mapping_status"] = "partial" if any(reasons[k] for k in reasons if k != "width") else "mapped"
     result["mapping_reason_json"] = _json(reasons)
-    if spec.table in {"fec_receipts", "fec_inaugural_donations", "fec_bundled_contributions"}:
-        protect_receipt_contacts(result)
+    protect_financial_contacts(spec.table, result)
     if spec.table == "fec_independent_expenditures":
         screen_expenditure(result)
     evidence = record_evidence(spec.table, result["record_id"], row, selection.source_generation_pin)

@@ -335,15 +335,26 @@ def observation_fields(table, row, selection: CollectionSelection, mapping_versi
     )
 
 
-def protect_receipt_contacts(result):
-    """Only explicit organization codes qualify a contributor street for public release.
+_CONTACT_STREETS = {
+    "fec_receipts": ("contributor_street1", "contributor_street2"),
+    "fec_inaugural_donations": ("contributor_street1", "contributor_street2"),
+    "fec_bundled_contributions": ("bundler_street1", "bundler_street2"),
+    "fec_loans": ("lender_street1", "lender_street2"),
+    "fec_loan_guarantors": ("guarantor_street1", "guarantor_street2"),
+}
+
+
+def protect_financial_contacts(table, result):
+    """Only explicit organization codes qualify receipt and loan streets for public release.
 
     Early and paper schedules can lack an entity code. A separate donor committee
     or conduit on the same line does not identify the contributor as a committee.
     """
+    if table not in _CONTACT_STREETS:
+        return
     kind = (result.get("entity_type") or result.get("contributor_type") or "").strip().upper()
     if kind not in {"COM", "ORG", "PAC", "PTY", "CCM"}:
-        for name in ("contributor_street1", "contributor_street2", "bundler_street1", "bundler_street2"):
+        for name in _CONTACT_STREETS[table]:
             if name in result:
                 result[name] = None
     for name in ("memo_text", "purpose", "receipt_description"):
@@ -407,5 +418,5 @@ def bulk_receipt(row, selection: CollectionSelection):
         other_native_id=clean_fec_id(native["OTHER_ID"]),
         transaction_election=native["TRANSACTION_PGI"],
     )
-    protect_receipt_contacts(result)
+    protect_financial_contacts("fec_receipts", result)
     return result, record_evidence("fec_receipts", result["record_id"], row, selection.source_generation_pin)

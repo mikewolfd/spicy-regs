@@ -25,8 +25,8 @@ Directors, officers and highly paid employees that political organizations (527 
 | `ein` | `VARCHAR` | Political organization Employer Identification Number. |
 | `entity_name` | `VARCHAR` | Director or officer name. |
 | `entity_title` | `VARCHAR` | Director or officer title. |
-| `entity_address_1` | `VARCHAR` | Street address line 1. |
-| `entity_address_2` | `VARCHAR` | Street address line 2. |
+| `entity_address_1` | `VARCHAR` | Personal street line 1 withheld from public rows. |
+| `entity_address_2` | `VARCHAR` | Personal street line 2 withheld from public rows. |
 | `entity_address_city` | `VARCHAR` | Address city. |
 | `entity_address_state` | `VARCHAR` | Address state code. |
 | `entity_address_zip_code` | `VARCHAR` | Address ZIP code. |

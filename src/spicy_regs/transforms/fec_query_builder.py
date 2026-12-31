@@ -62,7 +62,7 @@ from spicy_regs.generations import admit_generation_for_publication, build_gener
 from spicy_regs.sources.publication import TARGET_PARTITION_SHARD_MAX_BYTES
 from spicy_regs.transforms import fec_original_tables as original_tables
 from spicy_regs.transforms.assemble_fec_query import _sha
-from spicy_regs.transforms.campaign_finance_partitions import stage_record_evidence
+from spicy_regs.transforms.campaign_finance_partitions import remove_staged_output, stage_record_evidence
 from spicy_regs.transforms.fec_agency import (
     SCHEMAS as AGENCY_SCHEMAS,
     AgencySelection,
@@ -366,7 +366,7 @@ class TableCheckpoint:
 
 
 # Older checkpoints and pre-mapped schedules may contain unredacted contacts.
-_PUBLIC_OUTPUT_VERSION = 2
+_PUBLIC_OUTPUT_VERSION = 3
 
 
 def _checkpoint_path(checkpoints_dir: Path, table: str) -> Path:
@@ -477,11 +477,7 @@ class StreamingTableWriter:
     def __enter__(self) -> StreamingTableWriter:
         self.tables_dir.mkdir(parents=True, exist_ok=True)
         self.checkpoints_dir.mkdir(parents=True, exist_ok=True)
-        if self._staging.exists():
-            if self._staging.is_dir():
-                shutil.rmtree(self._staging)
-            else:
-                self._staging.unlink()
+        remove_staged_output(self._staging)
         if self.partitioned:
             self._staging.mkdir(parents=True)
         return self
@@ -578,16 +574,15 @@ class StreamingTableWriter:
             self.table == "fec_record_evidence" and self._staging.stat().st_size > TARGET_PARTITION_SHARD_MAX_BYTES
         )
         actual_partitioned |= split_evidence
-        final_path = (self.tables_dir / self.table) if actual_partitioned else (self.tables_dir / f"{self.table}.parquet")
-        if final_path.exists():
-            if final_path.is_dir():
-                shutil.rmtree(final_path)
-            else:
-                final_path.unlink()
+        flat = self.tables_dir / f"{self.table}.parquet"
+        directory = self.tables_dir / self.table
+        final_path, obsolete = (directory, flat) if actual_partitioned else (flat, directory)
+        remove_staged_output(final_path)
         if split_evidence:
             stage_record_evidence(self._staging, final_path, max_shard_bytes=TARGET_PARTITION_SHARD_MAX_BYTES)
         else:
             self._staging.rename(final_path)
+        remove_staged_output(obsolete)
 
         final_members = sorted(final_path.rglob("*.parquet")) if actual_partitioned else [final_path]
         member_records: list[dict[str, Any]] = []

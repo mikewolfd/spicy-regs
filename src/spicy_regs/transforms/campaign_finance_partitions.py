@@ -3,6 +3,7 @@
 from contextlib import ExitStack
 from pathlib import Path
 import re
+import shutil
 
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
@@ -14,6 +15,14 @@ from spicy_regs.sources.publication import TARGET_PARTITION_SHARD_MAX_BYTES
 # Both keys have small, closed vocabularies. A missing IRS date or an orphan
 # schedule still has a parse status, even when its amendment flag is unknown.
 PARTITION_KEYS = {"fec_source_records": "profile", "irs527_contributions": "contribution_date_status"}
+
+
+def remove_staged_output(path: Path) -> None:
+    """Clear one build-owned file or shard tree without following a symlink."""
+    if path.is_symlink() or path.is_file():
+        path.unlink()
+    elif path.is_dir():
+        shutil.rmtree(path)
 
 
 def stage_campaign_table(source: Path, *, max_shard_bytes: int = TARGET_PARTITION_SHARD_MAX_BYTES) -> Path:

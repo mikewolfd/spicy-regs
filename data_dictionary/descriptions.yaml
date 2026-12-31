@@ -10741,7 +10741,7 @@ tables:
       People and organizations that promised to repay a campaign loan if
       the borrower didn't, with the amount guaranteed. A loan can have
       several, so don't add these up as borrowing.
-    technical_notes: One source guarantor record associated with a reported loan state. Keeps each guarantor's name, address
+    technical_notes: One source guarantor record associated with a reported loan state. Keeps each guarantor's name, location
       and guaranteed amount separate from loan principal. Unresolved back-references remain explicit; multiple guarantors
       do not duplicate borrowing activity. Resolve collection_id and source_record_id against fec_source_records in
       the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses.
@@ -10804,8 +10804,8 @@ tables:
       guarantor_middle_name: The loan guarantor's reported middle name.
       guarantor_prefix: The loan guarantor's reported name prefix.
       guarantor_suffix: The loan guarantor's reported name suffix.
-      guarantor_street1: The loan guarantor's first reported street-address line.
-      guarantor_street2: The loan guarantor's second reported street-address line.
+      guarantor_street1: Guarantor street line 1. Public rows include it only when the filing identifies an organization.
+      guarantor_street2: Guarantor street line 2. Public rows include it only when the filing identifies an organization.
       guarantor_city: The loan guarantor's reported city.
       guarantor_state: The loan guarantor's reported state value.
       guarantor_zip: The loan guarantor's reported postal code, preserving leading zeroes.
@@ -11168,8 +11168,8 @@ tables:
       lender_middle_name: The lender's reported middle name.
       lender_prefix: The lender's reported name prefix.
       lender_suffix: The lender's reported name suffix.
-      lender_street1: The lender's first reported street-address line.
-      lender_street2: The lender's second reported street-address line.
+      lender_street1: Lender street line 1. Public rows include it only when the filing identifies an organization.
+      lender_street2: Lender street line 2. Public rows include it only when the filing identifies an organization.
       election_code: Source-stated election designation for this record, preserved without inferring a calendar date.
       election_other_description: Literal explanation for an election designation outside the standard source categories.
       lender_committee_id: The lender's literal committee ID where reported; not an inferred committee relationship.
@@ -14737,8 +14737,8 @@ tables:
       ein: Political organization Employer Identification Number.
       entity_name: Director or officer name.
       entity_title: Director or officer title.
-      entity_address_1: Street address line 1.
-      entity_address_2: Street address line 2.
+      entity_address_1: Personal street line 1 withheld from public rows.
+      entity_address_2: Personal street line 2 withheld from public rows.
       entity_address_city: Address city.
       entity_address_state: Address state code.
       entity_address_zip_code: Address ZIP code.

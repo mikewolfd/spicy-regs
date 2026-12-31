@@ -28,6 +28,7 @@ from spicy_regs.transforms import fec_query_builder as builder
 from spicy_regs.transforms import fec_repaired_builder as repaired
 from spicy_regs.transforms import fec_summaries as summaries
 from spicy_regs.transforms.campaign_finance_partitions import PARTITION_KEYS, stage_campaign_table
+from spicy_regs.transforms.public_contacts import clean_public_narrative, clean_public_tokens
 from tests import test_fec_bulk_financial as bulk_fixture
 from tests import test_fec_committee_history_observations as history_fixture
 from tests import test_fec_committee_observations as committee_fixture
@@ -131,22 +132,120 @@ def test_irs_schedule_organization_names_mask_formatted_ssns():
     assert contribution["org_name"] == expenditure["org_name"] == "Test [redacted]"
 
 
-@pytest.mark.parametrize("kind,visible", [("IND", False), ("", False), ("ORG", True), ("COM", True)])
-def test_schedule_a_keeps_geography_and_only_organization_streets(kind, visible):
-    values = dict(
-        entity_type=kind,
-        contributor_street1="line one",
-        contributor_street2="line two",
-        contributor_city="Example",
-        contributor_state="XX",
-        contributor_zip="00000",
-        reporting_committee_id="C00000001",
-        memo_text=MAILBOX,
+@pytest.mark.parametrize(
+    "record_type,narratives",
+    [
+        ("D", ("entity_name", "entity_title")),
+        ("R", ("entity_name", "entity_relationship")),
+        ("B", ("recipient_name", "recipient_employer", "recipient_occupation", "expenditure_purpose")),
+    ],
+)
+def test_irs_public_rows_scrub_contacts_and_withhold_director_streets(record_type, narratives):
+    fields = dict(
+        record_type=record_type,
+        form_id_number="123456789",
+        ein="000000000",
+        org_name="Fixture 000-00-0000",
     )
-    fields = {origin: values[target] for target, origin in filing.RECEIPTS.fields.text if target in values}
-    row, _ = filing.mapped(filing.RECEIPTS, "SA11AI", fields)
+    fields.update(dict.fromkeys(narratives, f"Test 000.00.0000 (000) 000-0000 {MAILBOX}"))
+    if record_type == "B":
+        fields.update(expenditure_amount="12.50", expenditure_date="20240101")
+    else:
+        fields.update(
+            entity_address_1="1 Fixture Street",
+            entity_address_2="Unit SSN: 000000000",
+            entity_address_city="Example",
+        )
+    table, build = irs._TABLE_DISPATCH[record_type]
+    row = build(fields, {"line_number": 42})
+    assert "record_type" not in row
+    assert row["line_number"] == 42 and row["org_name"] == "Fixture [redacted]"
+    assert (row["form_id_number"], row["ein"]) == ("123456789", "000000000")
+    for name in narratives:
+        assert row[name] == "Test [redacted] [redacted] [redacted]"
+    if table == irs.EXPENDITURES:
+        assert row["expenditure_amount"] == Decimal("12.50")
+    else:
+        assert row["entity_address_city"] == "Example"
+        streets = row["entity_address_1"], row["entity_address_2"]
+        assert streets == ((None, None) if table == irs.DIRECTORS else ("1 Fixture Street", "Unit SSN: [redacted]"))
+
+
+@pytest.mark.parametrize(
+    "label,token",
+    [
+        ("", "000-00-0000"),
+        ("", "000 00 0000"),
+        ("", "000.00.0000"),
+        ("SSN", "000-00-0000"),
+        ("SSN", "000000000"),
+        ("ssn: ", "000000000"),
+        ("SSN, ", "000000000"),
+        ("SS# ", "000000000"),
+        ("Social Security ", "000000000"),
+        ("Social Security Number: ", "000000000"),
+        ("Soc. Sec. #", "000000000"),
+    ],
+)
+def test_explicit_ssns_are_masked_even_outside_narratives(label, token):
+    for clean in (clean_public_tokens, clean_public_narrative):
+        assert clean(f"Fixture {label}{token}.") == f"Fixture {label}[redacted]."
+
+
+def test_only_narratives_mask_unlabeled_nine_digit_ssn_shapes():
+    # Reuse the synthetic filing ID as a structurally plausible number.
+    digits = "123456789"
+    assert clean_public_tokens(digits) == digits
+    assert clean_public_narrative(f"Test {digits}.") == "Test [redacted]."
+    for prefix in (
+        "EIN ",
+        "fein: ",
+        "TIN #",
+        "filing ",
+        "Form ",
+        "Form No. ",
+        "ID=",
+        "no. ",
+        "FEC ",
+        "FEC filing ID: ",
+    ):
+        assert clean_public_narrative(prefix + digits) == prefix + digits
+    for text in (
+        "EIN 00-0000000 filing 123456789 C00000001",
+        "00000-0000 2024-01-01 20240101 C12345678 0123456789",
+        "000111111 666111111 900111111 111001111 111110000",
+        "EPA-000-00-0000-01",
+    ):
+        assert clean_public_narrative(text) == text
+
+
+@pytest.mark.parametrize(
+    "mapping,record_type,role",
+    [
+        (filing.RECEIPTS, "SA11AI", "contributor"),
+        (filing.LOANS, "SC/10", "lender"),
+        (filing.GUARANTORS, "SC2/12", "guarantor"),
+    ],
+)
+@pytest.mark.parametrize(
+    "kind,visible", [("IND", False), ("CAN", False), ("", False), ("UNK", False), ("ORG", True), ("COM", True)]
+)
+def test_receipt_and_loan_streets_require_an_explicit_organization(mapping, record_type, role, kind, visible):
+    values = {
+        "entity_type": kind,
+        "reporting_committee_id": "C00000001",
+        f"{role}_street1": "line one",
+        f"{role}_street2": "line two",
+        f"{role}_city": "Example",
+        f"{role}_state": "XX",
+        f"{role}_zip": "00000",
+    }
+    if mapping is not filing.GUARANTORS:
+        values["memo_text"] = MAILBOX
+    fields = {origin: values[target] for target, origin in mapping.fields.text if target in values}
+    row, _ = filing.mapped(mapping, record_type, fields)
     for name, value in values.items():
-        if name.startswith("contributor_street") and not visible:
+        if "_street" in name and not visible:
             assert row[name] is None
         else:
             assert row[name] == ("[redacted]" if name == "memo_text" else value)
@@ -188,8 +287,8 @@ def test_committee_history_registration_and_agent_contacts():
     assert agent["designated_agent_state"] == "XX"
 
 
-def test_pre_redaction_receipts_checkpoint_cannot_resume(tmp_path: Path):
-    table = "fec_receipts"
+@pytest.mark.parametrize("table,old_version", [("fec_receipts", None), ("fec_loans", 2)])
+def test_pre_redaction_checkpoint_cannot_resume(tmp_path: Path, table, old_version):
     schema: pa.Schema = builder.load_fec_typed_schemas()[table]
     tables_dir: Path = tmp_path / "tables"
     checkpoints_dir: Path = tmp_path / "checkpoints"
@@ -216,9 +315,33 @@ def test_pre_redaction_receipts_checkpoint_cannot_resume(tmp_path: Path):
     assert load_checkpoint() is not None
     path = checkpoints_dir / f"{table}.checkpoint.json"
     checkpoint = json.loads(path.read_text())
-    del checkpoint["public_output_version"]
+    if old_version is None:
+        del checkpoint["public_output_version"]
+    else:
+        checkpoint["public_output_version"] = old_version
     path.write_text(json.dumps(checkpoint))
     assert load_checkpoint() is None
+
+
+def test_streaming_rebuild_switches_layout_without_stale_outputs(tmp_path):
+    tables_dir = tmp_path / "tables"
+    table = "fec_loans"
+    schema = builder.load_fec_typed_schemas()[table]
+    for count in (0, 1, 0):
+        with builder.StreamingTableWriter(
+            table=table,
+            schema=schema,
+            tables_dir=tables_dir,
+            checkpoints_dir=tmp_path / "checkpoints",
+            source_generation_pin=bulk_fixture.SELECTION.source_generation_pin,
+            partitioned=True,
+        ) as writer:
+            if count:
+                writer.append({"source_namespace": "fec-electronic-filing-schedule"})
+            checkpoint = writer.finish()
+        assert checkpoint.partitioned == bool(count)
+        assert list(tables_dir.iterdir()) == [checkpoint.output_path]
+        assert checkpoint.rows == count
 
 
 def test_form_5_preserves_overlap_and_flags_large_single_payments():
@@ -318,6 +441,15 @@ def test_repaired_builder_replaces_stale_evidence_shards(tmp_path, monkeypatch):
     "spender,official,expected",
     [
         ("1234.50", "$1,234.50", Decimal("1234.50")),
+        ("-1234.50", "($1,234.50)", Decimal("-1234.50")),
+        ("-1234.50", "(1,234.50)", Decimal("-1234.50")),
+        ("-1234.50", " - $1,234.50 ", Decimal("-1234.50")),
+        ("-1234.50", " ( $ 1,234.50 ) ", Decimal("-1234.50")),
+        ("1234.50", "($-1,234.50)", None),
+        ("1234.50", "(-1,234.50)", None),
+        ("0.0000001", Decimal("0.0000001"), Decimal("0.0000001")),
+        ("100000", Decimal("1E+5"), Decimal("100000")),
+        ("1234.50", Decimal("Infinity"), None),
         ("$-1,234.50", "-$1,234.50", Decimal("-1234.50")),
         ("-500", "-$500", Decimal("-500")),
         ("$+1,234.50", "+$1,234.50", Decimal("1234.50")),
@@ -384,22 +516,31 @@ def test_finance_partitions_preserve_every_row_and_enforce_closed_bytes(tmp_path
 
 
 @pytest.mark.parametrize("mode", ["subject", "full"])
-def test_splice_reads_sharded_source_records(tmp_path, mode):
-    from spicy_regs.transforms.fec_observations_splice import CP1252_SPLICE_COLLECTION_IDS, splice_fec_observations
+def test_splice_reads_sharded_source_records(tmp_path, mode, monkeypatch):
+    from spicy_regs.transforms import fec_observations_splice as splice
     from tests.test_fec_observations_splice import _build_splice_fixture
 
     fx = _build_splice_fixture(tmp_path, schema_mode=mode)
     stage_campaign_table(fx["prior_dir"] / "fec_source_records.parquet")
-    result = splice_fec_observations(
+    stale = tmp_path / "rebuild" / "build" / "tables" / "fec_source_records" / "profile=old"
+    stale.mkdir(parents=True)
+    (stale / "part-000000.parquet").write_bytes(b"stale")
+    if mode == "subject":
+        monkeypatch.setattr(splice, "TARGET_PARTITION_SHARD_MAX_BYTES", 6000)
+    result = splice.splice_fec_observations(
         prior_dir=fx["prior_dir"],
         output_dir=tmp_path / "rebuild",
         store=fx["store"],
         manifest_sha256=fx["manifest_sha"],
-        target_collection_ids=CP1252_SPLICE_COLLECTION_IDS,
+        target_collection_ids=splice.CP1252_SPLICE_COLLECTION_IDS,
         batch_size=2,
         c1_threads=1,
     )
     assert result.telemetry.untouched_collections_count == 2
+    assert not stale.exists()
+    if mode == "subject":
+        assert (result.generation_dir / "fec_source_records").is_dir()
+        assert not (result.generation_dir / "fec_source_records" / "profile=old").exists()
 
     if mode == "full":
         # Query derivation needs corrected full records. Repartition a copy so

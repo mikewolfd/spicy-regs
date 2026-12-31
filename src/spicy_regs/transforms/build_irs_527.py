@@ -346,6 +346,12 @@ _NARRATIVES = frozenset(
         "contributor_name",
         "contributor_occupation",
         "contributor_employer",
+        "entity_name",
+        "entity_title",
+        "entity_relationship",
+        "recipient_name",
+        "recipient_employer",
+        "recipient_occupation",
         "expenditure_purpose",
     }
 )
@@ -461,13 +467,23 @@ def _row_for_b(fields: dict[str, str], provenance: dict) -> dict:
 
 
 def _row_plain(fields: dict[str, str], provenance: dict) -> dict:
-    return {**{k: v for k, v in fields.items() if k != "record_type"}, **provenance}
+    return {**_public_fields(fields, {"record_type"}), **provenance}
+
+
+def _row_for_d(fields: dict[str, str], provenance: dict) -> dict:
+    # Related organizations use the same field names for their office streets.
+    return {
+        **_public_fields(fields, {"record_type", "entity_address_1", "entity_address_2"}),
+        "entity_address_1": None,
+        "entity_address_2": None,
+        **provenance,
+    }
 
 
 _TABLE_DISPATCH = {
     "1": (FORM8871, _row_for_1),
     "2": (FORM8872, _row_for_2),
-    "D": (DIRECTORS, _row_plain),
+    "D": (DIRECTORS, _row_for_d),
     "R": (RELATED_ENTITIES, _row_plain),
     "E": (EAINS, _row_plain),
     "A": (CONTRIBUTIONS, _row_for_a),
