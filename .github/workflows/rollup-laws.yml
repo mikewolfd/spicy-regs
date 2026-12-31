@@ -12,6 +12,11 @@ on:
         required: false
         default: false
         type: boolean
+      backfill:
+        description: 'Read every Congress since the first bulk law archive (113th) when congresses is blank'
+        required: false
+        default: false
+        type: boolean
       congresses:
         description: 'Comma-separated Congress numbers or ranges (e.g. 113-119 or 118,119); blank uses the current Congress'
         required: false
@@ -28,5 +33,5 @@ jobs:
     with:
       command: run-rollup-laws
       skip_upload: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_upload || false }}
-      bill_family_congresses: ${{ inputs.congresses || '' }}
+      bill_family_congresses: ${{ inputs.congresses || (github.event_name == 'workflow_dispatch' && inputs.backfill && 'plaw-history') || '' }}
       timeout_minutes: 60

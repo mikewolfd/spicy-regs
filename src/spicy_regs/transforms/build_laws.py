@@ -132,10 +132,11 @@ from spicy_docs.sources.uscode.classification import CLASSIFICATION_INDEX_URL
 from spicy_docs.transport.captured import attached_capture
 from spicy_docs.transport.credentials import CredentialRefusedError, scrub_credential
 
+from spicy_regs.env_values import first_env
 from spicy_regs.generations import spicy_docs_code
 from spicy_regs.sources import r2
 from spicy_regs.sources.congress_bills import API_KEY_ENV_VARS, _resolve_api_key, list_identity
-from spicy_regs.transforms.congress_scope import congresses_from_env
+from spicy_regs.transforms.congress_scope import congresses_from_env, current_congress
 from spicy_regs.transforms.congress_walk import ListingSource, PerRunCap, walk_route
 from spicy_regs.transforms.read_checkpoints import checkpoint_metadata, read_checkpoints
 from spicy_regs.transforms.table_merge import (
@@ -1412,6 +1413,13 @@ def _correct_approval_date(path: Path, evidence: CaptureEvidence | None) -> None
         break
 
 
+def _law_congresses() -> tuple[int, ...]:
+    """Keep the manual bulk backfill current across Congress boundaries."""
+    if first_env(("BILL_FAMILY_CONGRESSES", "SPICY_REGS_CONGRESSES")) == "plaw-history":
+        return tuple(range(PLAW_BULK_FLOOR, current_congress() + 1))
+    return congresses_from_env()
+
+
 def build_laws(
     output_dir: Path,
     *,
@@ -1435,7 +1443,7 @@ def build_laws(
     uslm = uslm or UslmAcquirer(budget=USLM_BUDGET)
     olrc = olrc or olrc_acquirer()
 
-    congresses = congresses_from_env()
+    congresses = _law_congresses()
     priors = {name: published_table(output_dir, name, download_prior) for name in (NAME, CODE_SECTIONS, TABLE3, TEXT_SECTIONS)}
 
     # 1. The enumeration, whole, then the PLAW leg under its cap.

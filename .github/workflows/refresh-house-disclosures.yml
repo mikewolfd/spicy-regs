@@ -12,6 +12,11 @@ on:
     - cron: '41 9 * * 6'
   workflow_dispatch:
     inputs:
+      backfill:
+        description: 'Read all index years since 2008 when years is blank (PTR and request caps still apply)'
+        required: false
+        default: false
+        type: boolean
       years:
         description: 'Comma-separated index years to read (e.g. 2025 or 2024,2025); blank reads this year and last year'
         required: false
@@ -108,6 +113,7 @@ jobs:
         id: validate
         env:
           HOUSE_YEARS: ${{ inputs.years }}
+          HOUSE_BACKFILL: ${{ github.event_name == 'workflow_dispatch' && inputs.backfill }}
           HOUSE_DOC_IDS: ${{ inputs.doc_ids }}
           # A scheduled run has no inputs, so these repeat the defaults above.
           HOUSE_MAX_PTRS: ${{ inputs.max_ptrs || '60' }}
@@ -129,7 +135,11 @@ jobs:
           from spicy_regs.pipelines.house_disclosures import refresh_years
 
           raw_years = [item.strip() for item in os.environ.get("HOUSE_YEARS", "").split(",") if item.strip()]
-          raw_years = raw_years or [str(year) for year in refresh_years()]
+          if not raw_years:
+              scope = refresh_years()
+              if os.environ.get("HOUSE_BACKFILL") == "true":
+                  scope = range(MIN_INDEX_YEAR, scope[-1] + 1)
+              raw_years = [str(year) for year in scope]
           years: list[int] = []
           for item in raw_years:
               if not re.fullmatch(r"\d{4}", item):

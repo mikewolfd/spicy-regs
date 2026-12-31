@@ -188,6 +188,16 @@ def _by_law(path: Path) -> dict[str, dict]:
     return {row["law_id"]: row for row in _rows(path)}
 
 
+def test_manual_law_backfill_follows_the_current_congress(monkeypatch):
+    from spicy_regs.transforms import build_laws as module
+
+    monkeypatch.setattr(module, "current_congress", lambda: 120)
+    monkeypatch.setenv("BILL_FAMILY_CONGRESSES", "plaw-history")
+    assert module._law_congresses() == tuple(range(113, 121))
+    monkeypatch.setenv("BILL_FAMILY_CONGRESSES", "117-118")
+    assert module._law_congresses() == (117, 118)
+
+
 @pytest.fixture
 def scoped(monkeypatch):
     monkeypatch.setenv("BILL_FAMILY_CONGRESSES", "119")
