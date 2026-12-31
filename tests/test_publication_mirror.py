@@ -12,7 +12,7 @@ from tests.test_source_evidence import candidate, capture
 
 def build(tmp_path):
     (tmp_path / "build").mkdir()
-    evidence = CaptureEvidence(tmp_path / "build", "test")
+    evidence = CaptureEvidence(tmp_path / "build", "test", policy="full")
     evidence.capture(capture(), stage="used")
     directory, _ = candidate(tmp_path / "build", evidence)
     return directory, evidence.artifact_dir
@@ -287,3 +287,6 @@ def test_relative_mirror_root_is_resolved_to_an_absolute_path(tmp_path, monkeypa
     assert Path(published.mirror["root"]).is_absolute()
     assert Path(published.mirror["root"]) == (tmp_path / "rel-mirror").resolve()
 
+
+
+pytestmark = pytest.mark.usefixtures("cleared_synthetic_bodies")

@@ -482,7 +482,7 @@ def dry_run_headroom(monkeypatch):
 
 @pytest.mark.usefixtures("dry_run_headroom")
 def test_sync_build_dual_tier_hash_only_carry_forward_and_mcp_query(tmp_path, monkeypatch):
-    """End-to-end sync-build: full CSV + hash_only ZIP + dry-run publish + closed-year carry-forward."""
+    """End-to-end sync-build: private CSV and ZIP + dry-run publish + closed-year carry-forward."""
     shared_raw = tmp_path / "shared-raw"
     monkeypatch.delenv("SPICYGOV_RAW_ROOT", raising=False)
     monkeypatch.setattr("spicy_docs.storage.raw_archive.default_raw_archive_root", lambda: shared_raw)
@@ -551,12 +551,18 @@ def test_sync_build_dual_tier_hash_only_carry_forward_and_mcp_query(tmp_path, mo
     assert summary1["rows"] == {"irs990_filings": 1, "irs990_officers": 2, "irs990_grants": 2, "irs990_schedule_r": 0, **dict.fromkeys(transform.ADDITIONAL_TABLES, 0)}
     assert summary1["years"]["2024"]["excluded_by_return_type"] == {"990T": 1}
     assert (out1 / "checkpoints" / "2024.json").is_file()
-    # Temp ZIP spool was cleaned immediately and ZIP blob is NOT stored in CentralRawArchiveStore.
+    # Both originals survive processing-spool cleanup in private custody.
     assert not list(out1.glob(".zip-spool-*"))
     csv24_sha = "sha256:" + hashlib.sha256(csv_2024).hexdigest()
     zip24_sha = "sha256:" + hashlib.sha256(zip_2024).hexdigest()
-    assert local_publication._cited_originals(ev1) == {csv24_sha}
-    assert zip24_sha not in local_publication._cited_originals(ev1)
+    from spicy_docs.storage.raw_archive import CentralRawArchiveStore, iter_acquisition_receipts
+
+    assert not local_publication._cited_originals(ev1)
+    assert {csv24_sha, zip24_sha} <= {
+        "sha256:" + f["sha256"] for _, doc in iter_acquisition_receipts(shared_raw) for f in doc["files"]
+    }
+    with CentralRawArchiveStore(shared_raw).open(zip24_sha) as original:
+        assert original.read() == zip_2024
 
     # Local publish dry-run passes against shared raw archive (NOT --scratch-raw) with mixed full + hash_only evidence!
     live_path = tmp_path / "live.v2.json"
@@ -762,6 +768,10 @@ def test_refresh_irs_form990_workflow_structure_and_safety(tmp_path):
 
     steps = workflow["jobs"]["run"]["steps"]
     names = [step.get("name") for step in steps]
+    custody = next(step for step in steps if step.get("name") == "Verify private custody before publishing")
+    assert names.index(custody["name"]) < names.index("Publish candidate generation")
+    assert custody["if"] == "inputs.skip_upload == false"
+    assert "--require-receipts" in custody["run"] and not custody.get("continue-on-error")
     free_step = next(step for step in steps if step.get("name") == "Free preinstalled toolchains on Linux runners")
     validate_step = next(step for step in steps if step.get("name") == "Validate inputs")
     live_step = next(step for step in steps if step.get("name") == "Read live publication index and mirror prior partitions")
@@ -1279,7 +1289,7 @@ def test_offline_local_reuse_by_sha256_and_by_etag_and_missing_asset_refusal(tmp
     out_sha = tmp_path / "offline-sha"
     _art_s, ev_s, sum_s = pipeline.sync_build(pinned_manifest, out_sha, archive_root=shared_raw, offline=True)
     assert sum_s["years"]["2024"]["source_archives"][0]["evidence_mode"] == "hash_only_local_reuse"
-    assert local_publication._cited_originals(ev_s) == {idx_sha}
+    assert idx_sha not in local_publication._cited_originals(ev_s)
     assert zip_sha not in local_publication._cited_originals(ev_s)
 
     # Verify dry-run against shared raw succeeds and does NOT upload the ZIP blob
@@ -3670,6 +3680,7 @@ def test_cross_year_filing_id_collision_refuses_before_seal(tmp_path, legacy_pay
 @pytest.mark.parametrize(
     ("table", "defect", "message"),
     [
+        (transform.PF_GRANTS, "exposed", "Private IRS grantee fields"),
         (transform.OFFICERS, "duplicate", "Duplicate IRS child key"),
         (transform.GRANTS, "wrong_year", "Missing same-year IRS filing parent"),
         (transform.GRANTS, "wrong_ein", "Missing same-year IRS filing parent"),
@@ -3685,7 +3696,13 @@ def test_generation_gate_validates_carried_child_keys_and_same_year_parents(tmp_
     pipeline.sync_build(manifest, prior, min_interval=0, transport=transport)
     path = _partition_paths(prior, 2021)[table]
     rows = pq.ParquetFile(path).read().to_pylist()
-    if defect == "duplicate":
+    if defect == "exposed":
+        filing = pq.ParquetFile(_partition_paths(prior, 2021)[transform.FILINGS]).read().to_pylist()[0]
+        rows.append({
+            **{key: filing[key] for key in ("filing_id", "ein", "submission_year")},
+            "entry_ordinal": 1, "privacy_segregation": "private", "grantee_city": "PRIVATE",
+        })
+    elif defect == "duplicate":
         rows.append(rows[0])
     elif defect == "wrong_year":
         rows[0]["submission_year"] = 2020
@@ -4721,3 +4738,41 @@ def test_form990_shards_preserve_order_indexes_and_all_year_members(tmp_path, mo
     with pytest.raises(ValueError, match="max_shard_bytes"):
         transform.build_irs_form990_year(2023, [record()], tmp_path / "tiny", max_shard_bytes=1)
     assert not list((tmp_path / "tiny").rglob("*.parquet"))
+
+
+def test_missing_private_zip_receipt_stops_build_and_preserves_download(tmp_path, monkeypatch):
+    from spicy_regs.source_evidence import CaptureEvidence, SourceEvidenceError
+
+    idx_url, idx_bytes, zips = _year_fixture(2024)
+    url, body = next(iter(zips.items()))
+    manifest = {
+        "format": "spicy-irs-form990-discovery", "version": 1,
+        "years": {"2024": {"submission_year": 2024,
+                           "index": {"url": idx_url, "content_length": len(idx_bytes)},
+                           "archives": [{"url": url, "content_length": len(body)}]}},
+    }
+
+    def refuse(self, sha256, size):
+        assert sha256 == "sha256:" + hashlib.sha256(body).hexdigest() and size == len(body)
+        raise SourceEvidenceError("missing custody receipt")
+
+    monkeypatch.setattr(CaptureEvidence, "require_custody", refuse)
+    with pytest.raises(SourceEvidenceError, match="missing custody receipt"):
+        pipeline.sync_build(manifest, tmp_path / "build", archive_root=tmp_path / "raw", min_interval=0,
+                            transport=_teos_transport({idx_url: idx_bytes, url: body}))
+    assert (tmp_path / "raw/pending-custody" / hashlib.sha256(body).hexdigest()).read_bytes() == body
+    assert not (tmp_path / "build/generation").exists()
+
+
+def test_schedule_j_filters_officer_addresses_before_deriving_public_fields():
+    from spicy_regs.transforms import build_irs_form990 as transform
+
+    node = {"tag": transform._IRS_NAMESPACE + "Record", "children": [
+        {"tag": transform._IRS_NAMESPACE + "USAddress", "text": "PRIVATE ADDRESS", "children": []},
+        {"tag": transform._IRS_NAMESPACE + "PersonNm", "text": "Example Officer", "children": []},
+        {"tag": transform._IRS_NAMESPACE + "TitleTxt", "text": "Director fixture+officer@juno.com", "children": []},
+    ]}
+    item = {}
+    transform._detail_fields(transform.SCHEDULE_J, item, node)
+    assert item["title"] == "Director [redacted]" and item["person_name"] == "Example Officer"
+    assert "PRIVATE ADDRESS" not in item["native_entry_json"] and "juno.com" not in item["native_entry_json"]

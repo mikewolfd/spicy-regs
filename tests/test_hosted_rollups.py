@@ -137,18 +137,48 @@ def _declared_keys(rollup) -> tuple[str, ...]:
     return rollup.outputs or (rollup.output,)
 
 
-def test_dictionary_covers_declared_rollup_tables():
-    """Check publication outputs independently of the dictionary and the curated hosted-rollup list."""
-    declared = set()
+def _rollup_classes():
     for info in pkgutil.walk_packages(rollups.__path__, rollups.__name__ + "."):
         module = importlib.import_module(info.name)
         for cls in vars(module).values():
             if not isinstance(cls, type) or not issubclass(cls, RollupPipeline) or cls.__module__ != info.name:
                 continue
-            for key in _declared_keys(cls):
-                # Base classes have an output property. Receipt-only members have no standalone table.
-                if isinstance(key, str) and key.endswith(".parquet") and key not in cls.receipt_only_tables:
-                    declared.add(key.removesuffix(".parquet"))
+            yield cls
+
+
+def test_only_reviewed_institutional_rollups_request_full_evidence():
+    assert RollupPipeline.evidence_policy == "hash_only"
+    policies = {cls.name: cls.evidence_policy for cls in _rollup_classes() if getattr(cls, "name", None)}
+    assert set(policies.values()) == {"full", "hash_only"}
+    assert {name for name, policy in policies.items() if policy == "full"} == {
+        "congress-sessions", "bill-subjects", "treasury-fiscal", "gao-reports",
+    }
+
+
+def test_hosted_transfer_uses_the_declared_custody_policy(tmp_path, monkeypatch):
+    from spicy_regs.pipelines.rollups.agency_stats import AgencyStatsRollup
+    from spicy_regs.pipelines.rollups.fcc_filings import FccFilingsRollup
+    from spicy_regs.pipelines.rollups.source_refreshes import CongressSessionsRollup, FaraRollup
+
+    result = tmp_path / "output"
+    monkeypatch.setenv("SPICY_REGS_ROLLUP_OUTPUT", str(result))
+    monkeypatch.setattr(RollupPipeline, "_try_resume_generation", lambda *args, **kwargs: True)
+    for cls in (MembersRollup, FaraRollup, FccFilingsRollup, CongressSessionsRollup, AgencyStatsRollup):
+        cls(output_dir=tmp_path, resume=True).run()
+    assert result.read_text().splitlines() == [
+        "require_private=true", "require_private=true", "require_private=true",
+        "require_private=false", "require_private=false",
+    ]
+
+
+def test_dictionary_covers_declared_rollup_tables():
+    """Check publication outputs independently of the dictionary and the curated hosted-rollup list."""
+    declared = set()
+    for cls in _rollup_classes():
+        for key in _declared_keys(cls):
+            # Base classes have an output property. Receipt-only members have no standalone table.
+            if isinstance(key, str) and key.endswith(".parquet") and key not in cls.receipt_only_tables:
+                declared.add(key.removesuffix(".parquet"))
 
     assert declared, "Found no declared rollup tables"
     assert not (missing := declared - set(dd.TABLES)), f"Register published rollup tables in the dictionary: {sorted(missing)}"
@@ -684,11 +714,13 @@ def test_shared_rollup_output_artifact_excludes_audit_directories():
     assert audit["if"].startswith("always() &&")
     audit_paths = audit["with"]["path"].splitlines()
     assert "output/source-evidence/" in audit_paths
-    assert "output/raw-source-originals/" in audit_paths
+    assert "output/raw-source-originals/" not in audit_paths
+    assert "inputs.cfr_custody_qualification && 'output/raw-source-originals/'" in audit["with"]["path"]
     assert outputs["with"]["path"].splitlines() == [
         "output/",
         "!output/source-evidence/**",
         "!output/raw-source-originals/**",
+        "!output/fara-downloads/**",
     ]
 
 

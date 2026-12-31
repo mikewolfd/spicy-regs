@@ -133,6 +133,16 @@ def test_numbered_files_with_same_cover_date_stay_distinct(tmp_path, source):
     assert len(asked) == 2
 
 
+def test_recovery_skips_legacy_capture_without_a_revision_instant(tmp_path):
+    journal = tmp_path / "source-evidence" / "older" / "artifact" / "journal.jsonl"
+    journal.parent.mkdir(parents=True)
+    journal.write_text(json.dumps({
+        "event": "capture", "stage": "crs-file", "requested_url": HTML_URL, "response_complete": True,
+        "status_code": 200, "evidence_policy": "hash_only", "sha256": files._sha(HTML),
+    }))
+    assert files._recover_captures(tmp_path, max_bytes=4096, max_rows=10) == {}
+
+
 @pytest.mark.parametrize("phase", ["body", "text"])
 def test_interrupted_capture_or_extraction_recovers_without_download(tmp_path, source, monkeypatch, phase):
     asked, transport = source
@@ -152,7 +162,14 @@ def test_interrupted_capture_or_extraction_recovers_without_download(tmp_path, s
     monkeypatch.setattr(files, "extract_text", extract)
     result = files.build_crs_report_files(directory, [report()], transport=transport)
     assert len(asked) == 1 and result["requests"] == 0 and result["reused_bodies"] == 1
-    assert rows(result)[0]["text_state"] == "ok"
+    [recovered] = rows(result)
+    assert recovered["text_state"] == "ok"
+    receipt = json.loads((tmp_path / "raw" / recovered["capture_receipt_key"]).read_bytes())
+    [pin] = receipt["files"]
+    assert (pin["native_id"], pin["source_version"]) == ("RL12345", "2")
+    assert receipt["receipt"]["metadata_update_date"] == recovered["metadata_update_date"]
+    assert receipt["receipt"]["evidence_policy"] == "hash_only"
+    assert "blob_member" not in receipt["receipt"]
 
 
 @pytest.mark.parametrize("damage", ["missing", "corrupt"])
@@ -515,7 +532,10 @@ def test_lagging_list_version_selects_the_file_of_the_page_version(tmp_path, sou
     assert pdf["publisher_version"] == pdf["qualified_publisher_version"] == "2" and pdf["body_state"] == "ok"
     journal = [json.loads(line) for path in tmp_path.glob("out/source-evidence/*/artifact/journal.jsonl")
                for line in path.read_text().splitlines()]
-    assert {event["source_version"] for event in journal if event.get("stage") == "crs-file-metadata-input"} == {"2"}
+    [metadata] = [event for event in journal if event.get("stage") == "crs-file-metadata-input"]
+    assert metadata["source_version"] == "2"
+    assert metadata["native_id"] == "RL12345" and metadata["metadata_update_date"] == pdf["metadata_update_date"]
+    assert metadata["body_retained"] is False and "blob_member" not in metadata
 
 
 @pytest.mark.parametrize("row", [

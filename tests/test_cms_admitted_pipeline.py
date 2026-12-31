@@ -14,6 +14,7 @@ from spicy_docs.storage.blobs import LocalSourceNativeBlobStore
 from spicy_docs.transport.captured import CapturedBodyResponse
 
 from spicy_regs.pipelines import cms_drug_spending, cms_medicaid, cms_part_b, cms_part_d
+from tests.private_evidence import private_receipt
 from tests.test_cms_part_b import EXCERPTS
 from tests.test_cms_part_d import raw
 from tests.published_paths import local_paths
@@ -205,17 +206,20 @@ def test_catalog_over_source_bound_refuses(tmp_path):
 
 
 def test_large_admitted_catalog_streamed_to_evidence(tmp_path):
-    from spicy_regs.source_evidence import EvidenceMemberSource
+    from spicy_docs.storage.raw_archive import CentralRawArchiveStore
 
     published, blobs, controls = make_release(tmp_path, "d", "1.1", catalog_padding=24 * 1024 * 1024)
     reader = open_reader(published, blobs, "1.1")
     assert controls[0].byte_size > 24 * 1024 * 1024
     artifact, evidence = cms_part_d.build(reader, tmp_path / "output", year=2024)
-    digest_hex = controls[0].sha256.removeprefix("sha256:")
-    with EvidenceMemberSource(evidence).open("blobs/sha256/" + digest_hex) as stream:
-        retained = stream.read()
-    assert artifact.pin.artifact_digest and retained == controls[0].body
-    assert not (evidence / "blobs" / "sha256" / digest_hex).exists()
+    [catalog] = [event for line in (evidence / "journal.jsonl").read_text().splitlines()
+                 if (event := json.loads(line)).get("stage") == "cms-source-catalog"]
+    assert catalog["sha256"] == controls[0].sha256 and catalog["byte_size"] == controls[0].byte_size
+    assert private_receipt(catalog)["sha256"] == controls[0].sha256
+    store = CentralRawArchiveStore(create=False)
+    with store.open(catalog["sha256"]) as stream:
+        assert artifact.pin.artifact_digest and stream.read() == controls[0].body
+    assert not any(p.is_file() for p in (evidence / "blobs").rglob("*"))
 
 
 def test_stream_corruption_refuses_without_generation(tmp_path):

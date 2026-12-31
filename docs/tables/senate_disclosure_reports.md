@@ -27,7 +27,7 @@ Reports of stock and other trades filed with the Senate in 2025 and 2026. Paper 
 | `report_sha256` | `VARCHAR` | SHA-256 of exact electronic report HTML. Null for unsupported paper observations. |
 | `first_name` | `VARCHAR` | Literal first-name cell from the search listing, with outer whitespace removed. |
 | `last_name` | `VARCHAR` | Literal last-name cell from the search listing, with outer whitespace removed. |
-| `filer_label` | `VARCHAR` | Literal filer description from the listing; no bioguide or private identity enrichment. |
+| `filer_label` | `VARCHAR` | Filer description from the listing. A bare Senator label remains only in the original search cells. |
 | `report_kind` | `VARCHAR` | electronic or paper, as stated by the native report URL. |
 | `report_title` | `VARCHAR` | Complete literal listing title, including any amendment label. |
 | `report_date` | `DATE` | Date in the report title, distinct from its submission date. |
@@ -37,9 +37,9 @@ Reports of stock and other trades filed with the Senate in 2025 and 2026. Paper 
 | `original_candidate_ids` | `VARCHAR[]` | Derived original electronic report candidates with the same literal first/last names and report date within this selection. Does not establish replacement or cumulative semantics. |
 | `amendment_link_status` | `VARCHAR` | not_applicable, unique_candidate, ambiguous or unresolved. Candidate matching is derived and never collapses filings. |
 | `parse_status` | `VARCHAR` | parsed for qualified electronic HTML; unsupported_paper for listed paper filings; unrequested_electronic for unacquired bodies in an explicit unpublishable local candidate. Source failures prevent a completed-year build. |
-| `filer_heading` | `VARCHAR` | Complete printed electronic-report filer heading; null for unparsed paper. |
+| `filer_heading` | `VARCHAR` | Printed filer heading when it identifies a filer. A bare Senator heading and unparsed paper yield null. |
 | `filed_at_raw` | `VARCHAR` | Printed Filed date and time, without an inferred timezone. |
-| `transaction_count` | `BIGINT` | Printed electronic report transaction count, reconciled with every table row; null for paper. |
+| `transaction_count` | `BIGINT` | Distinct printed trades within the electronic report, excluding repeated rows. Paper reports have no count. |
 | `search_sha256` | `VARCHAR` | SHA-256 of the original JSON search page that states this filing. |
 | `search_start` | `BIGINT` | Zero-based publisher page offset. |
 | `search_row` | `BIGINT` | One-based row position within the retained search page. |

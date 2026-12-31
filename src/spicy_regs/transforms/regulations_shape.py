@@ -598,6 +598,8 @@ def _shape_record(dataset, row, *, private_comments=False):
         for name in ("agency_id", "title", "regulation_id_number", "supporting_documents_count", "supporting_documents"):
             shaped["regulations_dot_gov_" + name] = info.get(name)
         shaped["regulations_dot_gov_regulatory_plan_title"] = None if plan is None else plan.get("title")
+    if dataset == "documents" and isinstance(shaped.get("title"), str):
+        shaped["title"] = clean_public_text(shaped["title"])
     if dataset == "comments":
         from spicy_regs.transforms.html_text import html_text
 

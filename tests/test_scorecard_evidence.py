@@ -39,7 +39,7 @@ def assert_private(output, *values):
 
 @pytest.mark.parametrize("policy", ["full", "hash_only", "metadata_only"])
 def test_capture_policy_applies_to_request_response_and_identity(tmp_path, policy):
-    evidence = CaptureEvidence(tmp_path / "output", "scorecards")
+    evidence = CaptureEvidence(tmp_path / "output", "scorecards", policy="full")
     source = context(evidence, policy)
     receipt = source.capture(capture(PAYLOAD, request_body=REQUEST), stage="parse")
     assert receipt["body_retained"] is (policy == "full")
@@ -77,7 +77,7 @@ def test_refusal_and_final_failure_never_republish_payload_or_exception(tmp_path
 @pytest.mark.parametrize("policy", ["hash_only", "metadata_only"])
 def test_file_and_stream_payloads_never_enter_upload_roots(tmp_path, monkeypatch, policy):
     output = tmp_path / "output"
-    evidence = CaptureEvidence(output, "scorecards")
+    evidence = CaptureEvidence(output, "scorecards", policy="full")
     source = context(evidence, policy)
     private = tmp_path / "private-source"
     private.write_bytes(PAYLOAD)
@@ -108,7 +108,7 @@ def test_file_and_stream_payloads_never_enter_upload_roots(tmp_path, monkeypatch
 
 
 def test_mixed_contexts_are_immutable_and_one_artifact_retains_only_full(tmp_path):
-    evidence = CaptureEvidence(tmp_path, "scorecards")
+    evidence = CaptureEvidence(tmp_path, "scorecards", policy="full")
     sources = [context(evidence, p, p) for p in ("full", "hash_only", "metadata_only")]
     for source in sources:
         source.capture(capture((source.policy + "-body").encode()), stage="http")
@@ -126,7 +126,7 @@ def test_mixed_contexts_are_immutable_and_one_artifact_retains_only_full(tmp_pat
 
 
 def test_contradictory_context_poison_cannot_be_swallowed(tmp_path):
-    evidence = CaptureEvidence(tmp_path, "scorecards")
+    evidence = CaptureEvidence(tmp_path, "scorecards", policy="full")
     context(evidence, "hash_only")
     with pytest.raises(SourceEvidenceError, match="Contradictory"):
         context(evidence, "full")
@@ -136,7 +136,7 @@ def test_contradictory_context_poison_cannot_be_swallowed(tmp_path):
 
 @pytest.mark.parametrize("policy", ["full", "hash_only", "metadata_only"])
 def test_credential_refusal_aborts_without_retention(tmp_path, policy):
-    evidence = CaptureEvidence(tmp_path, "scorecards")
+    evidence = CaptureEvidence(tmp_path, "scorecards", policy="full")
     evidence.credential = "secret-token"
     source = context(evidence, policy)
     for raw in [capture(b"secret-token"), replace(capture(PAYLOAD), status_code=403)]:
@@ -268,7 +268,7 @@ def test_incomplete_streams_have_no_complete_body_hash_or_payload(tmp_path, poli
     ],
 )
 def test_full_refusal_cannot_skip_body_validation_with_partial_identity(tmp_path, claim):
-    evidence = CaptureEvidence(tmp_path, "scorecards")
+    evidence = CaptureEvidence(tmp_path, "scorecards", policy="full")
     evidence.refusal(ValueError("Current source refusal"), stage="parse")
     rows = journal(evidence)
     rows[-1]["response"] = claim
@@ -278,7 +278,7 @@ def test_full_refusal_cannot_skip_body_validation_with_partial_identity(tmp_path
 
 
 def test_current_unavailable_full_refusal_preserves_metadata_without_body_claim(tmp_path):
-    evidence = CaptureEvidence(tmp_path, "scorecards")
+    evidence = CaptureEvidence(tmp_path, "scorecards", policy="full")
     error = ValueError("Current source response unavailable")
     attach_refused_response(
         error,

@@ -2876,6 +2876,113 @@ def _require_evidence_blob_limit(
         )
 
 
+# Reviewed institutional listings only. A public table, full local retention,
+# or approval of another stage of the same publisher grants no body rights.
+_PUBLIC_BODY_CLEARANCE = frozenset({
+    ("congress-sessions", "congress-sessions", "congress-sessions-html"),
+    ("congress-sessions", None, "congress-sessions-selection"),
+    ("treasury-fiscal", None, "treasury-debt-date-listing"),
+    ("treasury-fiscal", None, "treasury-api-page"),
+    ("treasury-fiscal", None, "treasury-report-listing"),
+    ("treasury-fiscal", None, "treasury-report-pdf"),
+    ("treasury-fiscal", None, "treasury-qualified-report"),
+    ("treasury-fiscal", None, "treasury-source-page"),
+    ("bill-subjects", None, "bill-subject-response"),
+    ("bill-subjects", None, "subject-bulk"),
+    ("gao-reports", None, "gao-listing"),
+    ("gao-reports", None, "gao-major-rule-listing"),
+    ("gao-reports", None, "gao-major-rule-index"),
+})
+
+
+_INSTITUTIONAL_HOSTS = {
+    "gao-reports": {"www.gao.gov", "gao.gov"},
+    "bill-subjects": {"api.congress.gov", "www.govinfo.gov"},
+    "treasury-fiscal": {"api.fiscaldata.treasury.gov", "fiscaldata.treasury.gov"},
+    "congress-sessions": {"history.house.gov", "www.senate.gov"},
+}
+
+
+def _cleared_origin(family, event):
+    hosts = _INSTITUTIONAL_HOSTS.get(family)
+    if not hosts:
+        return True  # No entry can pass without an explicit stage binding below.
+    urls = [event.get(field) for field in ("requested_url", "resolved_url", "source_url")]
+    if event["event"] == "capture":
+        if not all(urls[:2]):
+            return False
+    elif (family, event.get("stage")) == ("congress-sessions", "congress-sessions-html"):
+        # Rebuilding from the pinned selection reuses the three original history pages.
+        from spicy_docs.sources.congress.party_divisions import (
+            HOUSE_PARTY_DIVISIONS_URL, HOUSE_SESSION_DATES_URL, SENATE_PARTY_DIVISION_URL,
+        )
+
+        url = event.get("original_location")
+        if (event.get("blob_store") != "central-raw" or event.get("source_version") != event.get("sha256")
+                or url not in (HOUSE_PARTY_DIVISIONS_URL, HOUSE_SESSION_DATES_URL, SENATE_PARTY_DIVISION_URL)):
+            return False
+        urls.append(url)
+    elif (family, event.get("stage")) not in {
+        ("treasury-fiscal", "treasury-source-page"),
+        ("treasury-fiscal", "treasury-qualified-report"),
+        ("congress-sessions", "congress-sessions-selection"),
+    } or event.get("raw_source") or "blob_store" in event:
+        return False
+    elif event["stage"] == "treasury-qualified-report" and not event.get("source_url"):
+        return False
+    for url in filter(None, urls):
+        parsed = urlsplit(url)
+        if parsed.scheme != "https" or parsed.netloc.lower() not in hosts:
+            return False
+    return True
+
+
+def _require_public_bodies(local, artifact, declared, blobs) -> None:
+    """Decide the entire batch from the pinned journal before starting any storage worker."""
+    from spicy_regs.source_evidence import JOURNAL, PRIOR_ROLE
+
+    family = artifact.root["spec"]["family"]
+    approved = set()
+    digest = hashlib.sha256()
+    with local.open(JOURNAL) as stream:
+        for line in stream:
+            digest.update(line)
+            event = json.loads(line)
+            for body in (event, event.get("request_body"), event.get("response")):
+                if not isinstance(body, dict) or not (key := body.get("blob_member")):
+                    continue
+                binding = (family, event.get("publisher_id"), event.get("stage"))
+                if (binding == ("irs-form990", None, "irs990-population-summary")
+                        and event["event"] == "retained-file" and body is event
+                        and event.get("policy_decision_id") == "irs990-population-summary/1"
+                        and "blob_store" not in event and not event.get("raw_source")):
+                    with local.open(key) as control:
+                        summary = json.load(control)
+                    if (summary.get("format") != "spicy-irs-form990-population-summary"
+                            or summary.get("family") != family or summary.get("version") != 1
+                            or not isinstance(summary.get("years"), dict)
+                            or not isinstance(summary.get("rows"), dict)
+                            or set(summary["years"]) != set(map(str, summary.get("submission_years", [])))):
+                        raise PublicationError("Invalid IRS population summary")
+                    approved.add(key)
+                    continue
+                if (body is not event or event["event"] not in {"capture", "retained-file"}
+                        or binding not in _PUBLIC_BODY_CLEARANCE or event.get("status_code", 200) != 200
+                        or any(event.get(field) not in (None, family) for field in ("dataset_id", "source_family", "source_id"))
+                        or not _cleared_origin(family, event) or event.get("source_validation") == "refused"):
+                    raise PublicationError(f"No public evidence body clearance for {binding}")
+                approved.add(key)
+    if declared[JOURNAL].sha256 != "sha256:" + digest.hexdigest():
+        raise PublicationError("Evidence journal changed after admission")
+    # A lineage member must itself be the canonical generation root named by the pinned input.
+    prior = [item for item in artifact.root["inputs"] if item["role"] == PRIOR_ROLE]
+    for key in set(blobs) - approved:
+        if declared[key].role != "lineage-metadata" or len(prior) != 1:
+            raise PublicationError(f"Uncleared evidence member for {family}")
+        with local.open(key) as stream:
+            family_root(stream.read(), prior[0])
+
+
 def publish_evidence(
     client,
     bucket: str,
@@ -2912,6 +3019,8 @@ def publish_evidence(
     for key in sorted(local.keys()):
         match, member = _BLOB_KEY.fullmatch(key), declared.get(key)
         if match is None or member is None:
+            if key not in {ROOT_OBJECT_KEY, "members.json", "journal.jsonl"}:
+                raise PublicationError("Unexpected evidence member before upload")
             metadata.append(key)
             continue
         if member.sha256 != "sha256:" + match[1]:
@@ -2922,6 +3031,8 @@ def publish_evidence(
         max_blob_bytes=max_blob_bytes,
         allow_large_evidence_blobs=allow_large_evidence_blobs,
     )
+
+    _require_public_bodies(local, artifact, declared, blobs)
 
     def stored_bytes_match(key: str) -> bool:
         """Read the stored blob back in bounded resumable ranges; ``True`` when size and SHA-256 match."""

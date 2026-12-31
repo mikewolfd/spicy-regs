@@ -68,15 +68,15 @@ FACET_COLUMNS: dict[str, str] = {
         "congressional_record_date contribution_date current_through_date cycle cycles date date_closed "
         "date_confirmation date_created date_decision date_issued date_nominated date_nprm "
         "date_start disbursement_date dissemination_date document_date document_date_raw dt_updated "
-        "edition_year effective_at_text effective_date established_date event_date event_date_raw expenditure_date "
-        "filing_date filing_year fiscal_period fiscal_year fiscal_year_raw funding_year incurred_date index_year "
-        "insert_datetime_raw item_date_text last_file_date last_modified latest_action_date lease_effective_date "
-        "letter_date material_change_date meeting_date modify_date nomination_date notification_date "
-        "period_begin_date period_end period_end_date period_start period_text posted_date program_year pub_date "
-        "public_disbursement_date publication_date published_at_text receipt_date received_date referral_date "
-        "registration_date report_date report_year reported_cycle short_form_date signed_date signed_date_raw "
+        "edition_year effective_date established_date event_date event_date_raw expenditure_date "
+        "fiscal_period fiscal_year fiscal_year_raw funding_year incurred_date "
+        "insert_datetime_raw last_file_date last_modified latest_action_date lease_effective_date "
+        "letter_date material_change_date meeting_date modify_date nomination_date "
+        "period_begin_date period_end period_end_date period_start posted_date program_year pub_date "
+        "public_disbursement_date publication_date receipt_date received_date referral_date "
+        "registration_date report_year reported_cycle short_form_date signed_date "
         "snapshot_date source_cycle stamped_date status_date_raw term transaction_date "
-        "update_date vote_date vote_day year_raw year_text"
+        "update_date vote_date vote_day"
     ),
     "states": (
         "beneficiary_candidate_state bundler_state business_address_state candidate_state contributor_address_state "
@@ -278,18 +278,13 @@ def test_years_congresses_and_dates_are_read_out_of_publisher_text(tmp_path: Pat
         "fiscal_period": ["1976tq", "2023", None],
         "period_end": pa.array([date(1976, 9, 30), None, date(2001, 9, 30)]),
     }
-    reports = {
-        "report_id": ["1", "2", "3"],
-        "filer_name_raw": ["Pension", "Royalties", "Loan"],
-        "signed_date_raw": ["3/14/2019", "Spring 2018", "20180401"],
-    }
     bills = _docs(_build(tmp_path / "a", "legislative_regulatory_spine", {"bill_actions": actions}))
     assert [(row["congresses"], row["report_years"]) for row in bills] == [(["119"], ["2025"]), (["98"], ["1984"])]
     rows = _docs(
         _build(
             tmp_path / "b",
             "accountability_disclosures",
-            {"foreign_assistance_observations": aid, "house_disclosure_reports": reports},
+            {"foreign_assistance_observations": aid},
         )
     )
     [committee] = _docs(
@@ -305,14 +300,10 @@ def test_years_congresses_and_dates_are_read_out_of_publisher_text(tmp_path: Pat
         "Alpha": (["1976"], "1976-09-30"),
         "Beta": (["2023"], None),
         "Gamma": (["2001"], "2001-09-30"),
-        # A consumer casts ``date_value``: it is ISO or absent, while the facet still finds the year.
-        "Pension": (["2019"], "2019-03-14"),
-        "Royalties": (["2018"], None),
-        "Loan": ([], "2018-04-01"),
     }
     with duckdb.connect() as con:
         paths = str(tmp_path / "b" / "out" / "shards" / "*" / "*" / "docs.parquet")
-        assert con.execute("SELECT count(date_value::DATE) FROM read_parquet(?)", [paths]).fetchone() == (4,)
+        assert con.execute("SELECT count(date_value::DATE) FROM read_parquet(?)", [paths]).fetchone() == (2,)
 
 
 def test_markup_lists_and_sanctions_json_become_text(tmp_path: Path) -> None:
@@ -870,3 +861,12 @@ def test_long_text_is_written_before_a_row_group_fills(tmp_path: Path, monkeypat
     result = _build(tmp_path, "court_parentheticals", table, shard_count=1)
     assert max(sizes) == 120
     assert result.global_stats.num_docs == 6
+
+
+def test_public_pack_rejects_excluded_sources_even_under_an_unrelated_alias():
+    source = _derived_sources()[0]
+    for table in ("house_disclosure_pages", "senate_disclosure_transactions", "scorecard_methodologies"):
+        with pytest.raises(ValueError, match="Excluded from public search"):
+            replace(source, table_name=table)
+        with pytest.raises(ValueError, match="Excluded from public search"):
+            replace(source, default_source_id=table.replace("_", "-"))

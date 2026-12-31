@@ -5,13 +5,8 @@ SpicyDocs exposes each successful GET body on ``KeyedPayload`` and each fetched
 without downloading again or serializing the parsed JSON or decoded text.
 Failed reads stay unresolved; they cannot authorize a merge or key retirement.
 
-Originals are content-addressed: the central raw archive locally, and R2's
-shared ``source-evidence/blobs/sha256/<hex>`` prefix through the existing
-evidence publisher, which the generation-retention planner never deletes.
-Identical bytes are stored once; a changed upstream object hashes to a new
-blob beside the old one. Each artifact also gets an append-only index at
-``source-evidence/indexes/regulations-mirrulations/`` so a key's original
-can be found without walking every journal.
+Keep original bytes and acquisition receipts in the private central raw archive.
+Only digests and the object index go to serving storage.
 
 :meth:`MirrulationsOriginals.commit` is a durability barrier. It waits for any
 detached batch to finish and refuses if retention failed or if a key about
@@ -95,7 +90,7 @@ class MirrulationsOriginals:
         self, output_dir: Path, bucket: str, *, publish: bool, scratch: bool = False, track_keys: bool = True,
     ) -> None:
         if scratch and not publish:
-            raise ValueError("Local originals are scratch only when R2 keeps them")
+            raise ValueError("Scratch journals are allowed only when R2 keeps them")
         self.output_dir, self.bucket, self.publish, self.scratch = output_dir, bucket, publish, scratch
         self._lock = Lock()
         self._state = Condition(self._lock)
@@ -163,9 +158,9 @@ class MirrulationsOriginals:
             }
             if self._current is None:
                 root = self.output_dir / "mirrulations-originals" / uuid4().hex if self.scratch else None
-                self._current = CaptureEvidence(self.output_dir, FAMILY, archive_root=root)
+                self._current = CaptureEvidence(self.output_dir, FAMILY, archive_root=root, policy="hash_only")
             receipt = self._current.retain_bytes(
-                content, raw_source=True, stage="mirrulations-object",
+                content, raw_source=True, private_control=False, stage="mirrulations-object",
                 source_url=f"s3://{self.bucket}/{key}", source_record_key=key, **source,
             )
             digest = receipt["sha256"]
@@ -224,7 +219,7 @@ class MirrulationsOriginals:
             raise
         evidence.finish()
         if self.scratch:
-            # R2 has admitted the bytes, journal and index; the runner copy was scratch.
+            # The private transfer completed before the public digest index was accepted.
             rmtree(evidence.store.root, ignore_errors=True)
             rmtree(evidence.directory, ignore_errors=True)
 
@@ -238,6 +233,16 @@ class MirrulationsOriginals:
 
             r2.require_credentials("Mirrulations original retention")
             client, bucket = r2.get_r2_client(), os.getenv("R2_BUCKET_NAME", "spicy-regs")
+            if self.scratch:
+                from spicy_regs.source_catalog import hosted_receipts
+
+                for row in rows:
+                    evidence.require_custody(row["sha256"], row["bytes"])
+                count = hosted_receipts.persist_hosted_receipts(
+                    evidence.store.root, client=client, bucket=hosted_receipts.BUCKET, parallel_transfer=True,
+                )
+                if count < len(rows):
+                    raise SourceEvidenceError("Incomplete private Mirrulations transfer")
             publication.publish_evidence(client, bucket, evidence.artifact_dir, artifact, archive_root=evidence.store.root)
             location = publication.publish_evidence_index(client, bucket, FAMILY, index)
             logger.info("Retained {:,} Mirrulations originals in {} (index {})", len(rows), digest, location)

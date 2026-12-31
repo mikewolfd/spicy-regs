@@ -33,3 +33,14 @@ def test_state_comment_batches_share_row_groups(tmp_path):
     pq.write_table(pa.table({"comment": ["fixture"] * count}), path, row_group_size=4096)
     meta = pq.read_metadata(build_state_comments(path, tmp_path / "public.parquet"))
     assert [meta.row_group(i).num_rows for i in range(meta.num_row_groups)] == [ROW_GROUP_ROWS, 17]
+
+
+def test_private_contact_lines_removed_but_agency_address_kept(tmp_path):
+    source = tmp_path / "private.parquet"
+    agency = "Virginia Department of Example\n100 Fixture Street"
+    pq.write_table(pa.table({"comment": [
+        "Tell the agency I live at 203 Example Lane Apt 4\n(202) 555-0100\x01 000-00-0000",
+        agency,
+    ]}), source)
+    public = pq.read_table(build_state_comments(source, tmp_path / "public.parquet"))
+    assert public["comment"].to_pylist() == ["Tell the agency I live at [redacted]\n[redacted] [redacted]", agency]

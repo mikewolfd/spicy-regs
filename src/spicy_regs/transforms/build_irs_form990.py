@@ -767,6 +767,8 @@ def _detail_fields(
                     "privacy_segregation": segregation,
                 })
         return
+    if table == SCHEDULE_J:
+        node = _public_officer_node(node)
     item["native_entry_json"] = _json(node)
     if table == SCHEDULE_C:
         item.update(

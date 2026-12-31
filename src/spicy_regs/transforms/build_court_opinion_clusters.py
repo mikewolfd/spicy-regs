@@ -460,7 +460,7 @@ def build_court_opinion_clusters(
         logger.info("Opinion clusters: reading local dump {}", local_file)
 
     digest = None
-    if evidence is not None and evidence.policy == "full":
+    if evidence is not None and evidence.policy in {"full", "hash_only"}:
         from spicy_regs.pipelines.raw_releases import raw_original
         from spicy_regs.transforms.build_court_bulk_tables import EXPORT_STAGE, export_file
 

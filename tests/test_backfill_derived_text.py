@@ -28,6 +28,7 @@ from spicy_regs.schemas import COMMENT
 from spicy_regs.sources import iceberg
 from spicy_regs.sources.regulatory_catalog import processing_table
 from tests.conftest import COMMENT_SCHEMA
+from tests.private_evidence import private_receipt
 
 # Reuse the fake S3 surface from the derived-text unit tests.
 from tests.test_derived_text import ACF, _FakeS3Resource, _store, derived_key
@@ -633,10 +634,12 @@ def test_backfill_retains_exact_attachment_bytes_before_replacing_parquet(tmp_pa
             [journal] = list(tmp_path.glob("source-evidence/*/artifact/journal.jsonl"))
             [outcome] = list(tmp_path.glob("source-evidence/*/run-outcome.json"))
             assert json.loads(outcome.read_bytes())["outcome"] == "complete"
-            captured = {event["source_record_key"]: event for line in journal.read_text().splitlines()
-                        if (event := json.loads(line))["event"] == "retained-file"}
-            assert set(captured) == set(bodies)
+            events = [event for line in journal.read_text().splitlines()
+                      if (event := json.loads(line))["event"] == "retained-file"]
+            assert len(events) == len(bodies) and all("source_record_key" not in e for e in events)
             store = CentralRawArchiveStore(create=False)
+            captured = {private_receipt(event)["source_record_key"]: event for event in events}
+            assert set(captured) == set(bodies)
             for key, raw in bodies.items():
                 with store.open(captured[key]["sha256"]) as content:
                     assert content.read() == raw and captured[key]["byte_size"] == len(raw)

@@ -283,7 +283,17 @@ _OFAC_SECTIONS: tuple[str, ...] = (
 )
 
 #: Canonical per-(table, field) Lane B hygiene normalizers: markup and JSON to source text.
+def _public_contact_text(value: str | None) -> str | None:
+    return clean_public_text(value) if value else value
+
+
 TABLE_FIELD_CLEANERS: dict[tuple[str, str], Callable[[str | None], str | None]] = {
+    ("documents", "title"): _public_contact_text,
+    ("federal_register", "abstract"): _public_contact_text,
+    ("federal_register_documents", "abstract"): _public_contact_text,
+    ("comments_search", "title"): _public_contact_text,
+    ("comments_search", "comment_text"): _public_contact_text,
+    ("comments_search", "organization"): _public_contact_text,
     ("unified_agenda", "abstract"): clean_unified_agenda_abstract,
     ("bill_publisher_summaries", "summary_html"): clean_bill_summary_html,
     ("court_opinion_clusters", "syllabus"): clean_court_cluster_html,

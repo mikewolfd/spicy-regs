@@ -128,7 +128,7 @@ def test_a_download_with_evidence_goes_once_into_the_raw_archive_and_is_read_the
 
     monkeypatch.delenv(module.RETAINED_DIR_ENV, raising=False)
     monkeypatch.setenv("SPICY_REGS_DISK_FLOOR_GIB", "0")
-    evidence = CaptureEvidence(tmp_path / "work", "court-citations", archive_root=tmp_path / "raw")
+    evidence = CaptureEvidence(tmp_path / "work", "court-citations", archive_root=tmp_path / "raw", policy="full")
     path, digest = module.export_file(listed, tmp_path / "work", evidence, transport=httpx.MockTransport(serve))
     assert served == [listed.url]
     assert path.is_relative_to(tmp_path / "raw") and path.read_bytes() == body
@@ -144,7 +144,7 @@ def test_a_download_with_evidence_goes_once_into_the_raw_archive_and_is_read_the
         module.export_file(stale, tmp_path / "work", evidence, transport=httpx.MockTransport(serve))
 
     # Same URL, size, and ETag reuses the central-raw archive original without an HTTP request.
-    reused_evidence = CaptureEvidence(tmp_path / "work-reused", "court-citations", archive_root=tmp_path / "raw")
+    reused_evidence = CaptureEvidence(tmp_path / "work-reused", "court-citations", archive_root=tmp_path / "raw", policy="full")
     reused_path, reused_digest = module.export_file(
         listed,
         tmp_path / "work-reused",
@@ -200,7 +200,7 @@ def test_resumable_export_download_sends_range_if_match_and_user_agent(tmp_path,
     monkeypatch.delenv(module.RETAINED_DIR_ENV, raising=False)
     monkeypatch.setenv("SPICY_REGS_DISK_FLOOR_GIB", "0")
     monkeypatch.setattr(module, "_RETRY_BACKOFF_SECONDS", 0.0)
-    evidence = CaptureEvidence(tmp_path / "work", "court-citations", archive_root=tmp_path / "raw")
+    evidence = CaptureEvidence(tmp_path / "work", "court-citations", archive_root=tmp_path / "raw", policy="full")
     path, digest = module.export_file(listed, tmp_path / "work", evidence, transport=httpx.MockTransport(serve))
     assert path.read_bytes() == body
     assert digest == "sha256:" + hashlib.sha256(body).hexdigest()
@@ -223,7 +223,7 @@ def test_a_held_export_is_retained_as_the_runs_original_and_its_digest_is_the_po
     listed = BulkObject("bulk-data/citation-map-2026-09-30.csv.bz2", export.stat().st_size, '"etag-1"',
                         "2026-09-30T12:00:00Z")
     monkeypatch.setenv(module.RETAINED_DIR_ENV, str(held))
-    evidence = CaptureEvidence(tmp_path / "work", "court-citations", archive_root=tmp_path / "raw")
+    evidence = CaptureEvidence(tmp_path / "work", "court-citations", archive_root=tmp_path / "raw", policy="full")
     path, digest = module.export_file(listed, tmp_path / "work", evidence)
     assert path == export and digest == _digest(export)
     events = [json.loads(line) for line in (evidence.artifact_dir / JOURNAL).read_text().splitlines()]

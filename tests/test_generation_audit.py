@@ -167,9 +167,12 @@ def test_a_chain_root_whose_own_digest_field_lies_refuses(tmp_path):
 
 
 def evidence_generation(tmp_path, store, captures):
-    evidence = CaptureEvidence(tmp_path, "test")
+    evidence = CaptureEvidence(tmp_path, "test", policy="full")
     for capture in captures:
-        evidence.capture(capture, stage="source")
+        owner = evidence
+        if capture.status_code != 200:
+            owner = evidence.for_source("test-error", "hash_only", parser_version="1", policy_decision_id="1")
+        owner.capture(capture, stage="source")
     cited = "sha256:" + hashlib.sha256(HTML_200.read_bytes()).hexdigest()
     table = pa.table({"id": ["119-private-1"], "capture_sha256": [cited]})
     return publish(tmp_path, store, "current", {"t.parquet": table}, evidence=evidence)
@@ -179,6 +182,7 @@ def capture(url, body, *, content_type="application/xml", status=200, encoding="
     return CapturedBodyResponse(url, url, status, content_type, "2026-09-25T00:00:00Z", body, content_encoding=encoding)
 
 
+@pytest.mark.usefixtures("cleared_synthetic_bodies")
 def test_an_html_body_served_with_200_where_xml_was_requested_is_flagged(tmp_path):
     prolog_xhtml = (b'<?xml version="1.0" encoding="utf-8"?>\n<!-- error -->\n'
                     b'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>404</title></head></html>')
@@ -206,6 +210,7 @@ def test_an_html_body_served_with_200_where_xml_was_requested_is_flagged(tmp_pat
     assert sorted(f["severity"] for f in flagged) == ["fail", "review"]
 
 
+@pytest.mark.usefixtures("cleared_synthetic_bodies")
 def test_a_key_in_an_evidence_blob_is_flagged_without_reporting_it(tmp_path, monkeypatch):
     compressed = gzip.compress(b'{"echo": "' + KEY.encode() + b'", "n": 1}')
     store = Store()
@@ -419,6 +424,7 @@ def test_a_prior_beyond_a_pruned_root_is_refused_by_name(tmp_path):
     assert audit(base, family="test", declarations=DECLARED)["sections"]["prior"]["prefix"] == pruned
 
 
+@pytest.mark.usefixtures("cleared_synthetic_bodies")
 def test_a_stage_expectation_judges_a_capture_whose_own_media_type_says_html(tmp_path):
     store = Store()
     evidence_generation(tmp_path, store, [
@@ -433,6 +439,7 @@ def test_a_stage_expectation_judges_a_capture_whose_own_media_type_says_html(tmp
         "https://api.test/filings/?page=2", "json", "stage", "html")
 
 
+@pytest.mark.usefixtures("cleared_synthetic_bodies")
 def test_an_html_page_beside_a_stages_xml_is_judged_as_html_and_leaves_the_stage_kind(tmp_path):
     store = Store()
     evidence_generation(tmp_path, store, [

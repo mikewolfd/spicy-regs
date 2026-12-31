@@ -13,7 +13,7 @@ from spicy_regs.scorecards.text_normalize import clean_prose
 from spicy_regs.scorecards.action_comparisons import TABLE as COMPARISON_TABLE, COLUMNS as COMPARISON_COLUMNS, KEYS as COMPARISON_KEYS, STATUSES
 
 PROSE_FIELDS = frozenset({
-    "title", "methodology_text", "publisher_position_text", "contribution_rule_text",
+    "member_name", "title", "methodology_text", "publisher_position_text", "contribution_rule_text",
     "combination_rule_text", "action_text", "reason_text", "notes_text", "eligibility_text",
     "adjustment_text", "result_text", "contribution_text", "scale_text", "edition_label_text",
 })
@@ -332,6 +332,29 @@ def native_list(field: str, raw: str | None):
     return result
 
 
+_MISSING_RATING = {"array", "null", "-99", "scoregoeshere"}
+_PERCENTAGE = re.compile(r"([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s*%")
+
+
+def clean_member_name(value: str) -> str | None:
+    cleaned = clean_prose(value)
+    return None if cleaned.strip().casefold() in _MISSING_RATING else cleaned
+
+
+def clean_rating(text: str | None, number: str | None, status: str | None, scorecard_id: str | None) -> tuple:
+    """Keep publisher precision and non-percentage scales. Qualify unusable scores."""
+    values = [v.strip() for v in (text, number) if v is not None]
+    if any(v.removesuffix("%").strip().casefold() in _MISSING_RATING for v in values):
+        return None, None, "publisher_placeholder"
+    for value in values:
+        match = _PERCENTAGE.fullmatch(value)
+        if not match and re.match(r"^(?:alaska_wilderness_action|ipaa)(?:\W|_|$)", scorecard_id or ""):
+            match = _PERCENTAGE.fullmatch(value + "%")
+        if match and not 0 <= Decimal(match[1]) <= 100:
+            return None, None, "percentage_out_of_range"
+    return text, number, status
+
+
 def map_source_row(name: str, row: Mapping) -> dict:
     """Classify every input and retain original conversion values for exact replay."""
     if set(row) != set(SOURCE_COLUMNS[name]):
@@ -352,11 +375,15 @@ def map_source_row(name: str, row: Mapping) -> dict:
     if name == COMPARISON_TABLE and row.get("comparison_status") not in STATUSES:
         raise ValueError("Unknown scorecard comparison status")
     mapped = dict(row)
+    if name == "scorecard_member_ratings":
+        mapped["value_text"], mapped["value_number"], mapped["value_status_text"] = clean_rating(
+            row["value_text"], row["value_number"], row["value_status_text"], row["scorecard_id"]
+        )
     originals = {}
     for column in DOMAIN_COLUMNS[name]:
-        value = row[column]
+        value = mapped[column]
         if column in PROSE_FIELDS and value:
-            mapped[column] = clean_prose(value)
+            mapped[column] = clean_member_name(value) if column == "member_name" else clean_prose(value)
         elif column in NATIVE_LISTS:
             mapped[NATIVE_LISTS[column][0]] = native_list(column, value)
         elif column in BOOLEAN_FIELDS:

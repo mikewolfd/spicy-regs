@@ -196,7 +196,7 @@ def prepare_target_generation(output_dir: Path, *, prior_file: Path, prior_index
     if retained_product_pages is not None and (retained_index is not None or retained_pdf is not None):
         raise ValueError('Select one retained metadata source')
     _verified_member(prior_index, key, prior_file)
-    evidence=CaptureEvidence(output_dir,'gao-reports')
+    evidence=CaptureEvidence(output_dir, "gao-reports", policy="full")
     page_evidence = evidence if retained_product_pages is None else evidence.for_source(
         'gao-product-pages', 'hash_only', parser_version=version('spicy-docs'),
         policy_decision_id='gao-product-pages-contacts-hash-only/1',

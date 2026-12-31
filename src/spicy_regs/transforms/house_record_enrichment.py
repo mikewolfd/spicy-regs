@@ -8,7 +8,6 @@ from collections import defaultdict
 from dataclasses import asdict
 from datetime import date, datetime
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 import pyarrow.parquet as pq
@@ -18,6 +17,7 @@ from spicy_docs.sources.congress.record_communications import (
 )
 from spicy_docs.sources.govinfo.body_acquisition import GovInfoBodyBudget
 from spicy_docs.sources.govinfo.bodies import parse_package_id, parse_granule_identity, granule_body_locator, validate_granule_body
+from spicy_docs.storage.blobs import iter_verified_blob
 from spicy_docs.transport.captured import CapturedBodyResponse
 from spicy_docs.sources.govinfo.discovery import package_granules_url
 from spicy_docs.transport.credentials import CredentialRefusedError
@@ -26,7 +26,7 @@ from spicy_regs.congress_subjects import map_record
 from spicy_regs.sources import publication
 from spicy_regs.sources.congress_bills import _resolve_api_key
 from spicy_regs.sources.retained import RetainedGovInfoBodyAcquirer, RetainedGovInfoDiscoveryReader
-from spicy_regs.source_evidence import SourceEvidenceError
+from spicy_regs.source_evidence import SourceEvidenceError, stat_raw_blob
 from spicy_regs.transforms.table_merge import set_column, write_in_place
 
 FIELDS = ("record_package_id", "record_granule_id", "record_entry_text")
@@ -57,14 +57,11 @@ def _issue_marker(issue):
 
 
 def _retain_body(evidence, body, locator):
-    with TemporaryDirectory(prefix="house-record-witness-") as folder:
-        path = Path(folder) / "record-body.htm"
-        path.write_bytes(body)
-        evidence.retain_file(path, stage="house-record-body-witness", source_locator=locator)
+    evidence.retain_bytes(body, stage="house-record-body-witness", raw_source=True, source_locator=locator)
 
 
-def _retained_bodies(evidence, checkpoint, fetch):
-    """Check the prior journal's cached interpretation against declared raw blobs."""
+def _published_members(evidence, checkpoint, fetch):
+    """Legacy public checkpoints declare their witnesses in a separate member manifest."""
     if evidence._prior_evidence is None:
         raise ValueError("Record checkpoint has no selected retained evidence")
     origin = checkpoint.get("body_evidence")
@@ -78,19 +75,31 @@ def _retained_bodies(evidence, checkpoint, fetch):
         if "sha256:" + hashlib.sha256(raw).hexdigest() != descriptor["sha256"]:
             raise ValueError("Record retained member manifest changed")
         members.update((m["objectKey"], m) for m in json.loads(raw)["members"])
+    return base, members
+
+
+def _retained_bodies(evidence, checkpoint, fetch):
+    """Verify each original against the pinned checkpoint before reusing parsed entries."""
+    private = checkpoint.get("body_policy") == "hash_only"
+    if not private:
+        base, members = _published_members(evidence, checkpoint, fetch)
     size, entries = 0, []
     for witness in checkpoint["bodies"]:
         identity = parse_granule_identity(checkpoint["package_id"], witness["granule_id"])
         if (witness["package_id"] != checkpoint["package_id"]
                 or witness["locator"] != granule_body_locator(identity.package, identity.granule_id, "htm")):
             raise ValueError("Retained Record witness has a different package/granule locator")
-        key = "blobs/sha256/" + witness["sha256"].removeprefix("sha256:")
-        member = members.get(key, {})
-        if (member.get("role") != "source-body" or member.get("sha256") != witness["sha256"]
-                or member.get("byteSize") != witness["byte_size"]):
-            raise ValueError("Record retained body is not declared with its exact SHA and size")
-        # Blobs are content-addressed once under the shared prefix (publish_evidence), not per artifact.
-        body = fetch(base + "/" + publication.EVIDENCE_PREFIX + "/" + key, BODY_LIMIT)
+        if private:
+            if not 0 < witness["byte_size"] <= BODY_LIMIT:
+                raise ValueError("Invalid private Record witness size")
+            body = b"".join(iter_verified_blob(evidence.store, witness["sha256"], witness["byte_size"]))
+        else:
+            key = "blobs/sha256/" + witness["sha256"].removeprefix("sha256:")
+            member = members.get(key, {})
+            if (member.get("role") != "source-body" or member.get("sha256") != witness["sha256"]
+                    or member.get("byteSize") != witness["byte_size"]):
+                raise ValueError("Record retained body is not declared with its exact SHA and size")
+            body = fetch(base + "/" + publication.EVIDENCE_PREFIX + "/" + key, BODY_LIMIT)
         if len(body) != witness["byte_size"] or "sha256:" + hashlib.sha256(body).hexdigest() != witness["sha256"]:
             raise ValueError("Record retained body changed")
         size += len(body)
@@ -210,6 +219,11 @@ def enrich_house_record(output: Path, *, download_prior, selected_input, evidenc
                             _issue_marker(saved_issue) == marker):
                         prior = legacy
             checkpoint = None
+            needs_replay = any(not all(rows[position].get(field) for field in FIELDS) for position in positions)
+            if (prior and prior.get("body_policy") == "hash_only" and needs_replay
+                    and any(stat_raw_blob(evidence.store, w["sha256"]) is None for w in prior.get("bodies", ()))):
+                # A fresh worker has no private originals. Use the normal bounded acquisition path.
+                prior = None
             if prior is not None and prior.get("outcome") in ("read", "empty"):
                 try:
                     checkpoint = {k: v for k, v in prior.items() if k not in ("event", "observed_at")}
@@ -220,11 +234,11 @@ def enrich_house_record(output: Path, *, download_prior, selected_input, evidenc
                             )
                             or _issue_marker(checkpoint["issue"]) != marker):
                         raise ValueError("Record checkpoint differs from exact issue context or current rule")
-                    needs_replay = any(not all(rows[position].get(field) for field in FIELDS) for position in positions)
                     if needs_replay:
                         if replayed_bytes + sum(w["byte_size"] for w in prior["bodies"]) > 64 * 2 ** 20:
                             raise ValueError("Retained Record replay exceeds the separate bounded replay allowance")
                         replayed_bytes += _retained_bodies(evidence, prior, fetch)
+                        checkpoint["body_policy"] = evidence.policy
                     elif not checkpoint.get("body_evidence"):
                         base, source_pin = evidence._prior_evidence
                         checkpoint["body_evidence"] = {"base_url":base, "pin":source_pin}
@@ -278,7 +292,8 @@ def enrich_house_record(output: Path, *, download_prior, selected_input, evidenc
                         entries.extend(asdict(entry) for entry in parse_granule_body(body))
                     checkpoint = {"package_id":package, "marker":marker, "rule":RULE,
                                   "outcome":"read" if entries else "empty", "entries":entries, "bodies":bodies,
-                                  "issue":issue, "input":pin, "acquisition":"new-source-read"}
+                                  "issue":issue, "input":pin, "body_policy":evidence.policy,
+                                  "acquisition":"new-source-read"}
                 except (CredentialRefusedError, SourceEvidenceError):
                     raise
                 except Exception as error:

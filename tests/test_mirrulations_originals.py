@@ -118,10 +118,14 @@ def _raw_root() -> Path:
 
 
 def _retained_events(output: Path) -> list[dict]:
-    events = []
-    for journal in sorted((output / "source-evidence").glob("*/artifact/journal.jsonl")):
-        events += [json.loads(line) for line in journal.read_text().splitlines()]
-    return [event for event in events if event["event"] == "retained-file"]
+    from spicy_docs.storage.raw_archive import iter_acquisition_receipts
+
+    for journal in (output / "source-evidence").glob("*/artifact/journal.jsonl"):
+        for event in map(json.loads, journal.read_text().splitlines()):
+            if event["event"] == "retained-file":
+                assert event["evidence_policy"] == "hash_only" and "blob_member" not in event
+    return [doc["receipt"] for _, doc in iter_acquisition_receipts(_raw_root())
+            if doc["receipt"]["event"] == "retained-file"]
 
 
 def _archived(content: bytes) -> bytes:
@@ -196,7 +200,7 @@ def test_a_rerun_stores_no_duplicate_and_a_changed_object_is_a_new_version(tmp_p
     assert _archived(first) == first and _archived(changed) == changed
 
 
-def test_published_originals_reach_r2_before_the_merge_and_reruns_send_no_bytes(tmp_path, monkeypatch, r2_store):
+def test_private_originals_precede_merge_and_never_reach_public_storage(tmp_path, monkeypatch, r2_store):
     mirror = _Mirror(_dockets("EPA-2024-0001"))
     monkeypatch.setattr(mirrulations, "s3_resource", lambda: mirror)
     monkeypatch.setattr(regulations.r2, "preflight_uploads", lambda *_: None)
@@ -206,7 +210,7 @@ def test_published_originals_reach_r2_before_the_merge_and_reruns_send_no_bytes(
     merged = regulations.merge_staging_files
 
     def merge(*args, **kwargs):
-        assert r2_store.objects[blob] == content, "an original must be durable before its rows merge"
+        assert _archived(content) == content and blob not in r2_store.objects
         return merged(*args, **kwargs)
 
     monkeypatch.setattr(regulations, "merge_staging_files", merge)
@@ -215,7 +219,7 @@ def test_published_originals_reach_r2_before_the_merge_and_reruns_send_no_bytes(
     with MirrulationsOriginals(tmp_path, mirrulations.BUCKET, publish=True) as again:
         again.retain(next(iter(mirror.objects)), content, {})
         again.commit(mirror.objects)
-    assert r2_store.sent[blob] == len(content), "a rerun's identical original is not sent again"
+    assert blob not in r2_store.objects
 
 
 def test_a_retention_failure_refuses_before_any_merge_or_manifest(tmp_path, monkeypatch):
@@ -371,7 +375,8 @@ def test_a_skip_upload_catalog_run_still_sends_each_chunk_to_r2_before_its_merge
     merged: list[int] = []
 
     def merge(*_):
-        merged.append(sum(_blob(r2_store, content) == content for content in objects.values()))
+        assert all(_blob(r2_store, content) is None for content in objects.values())
+        merged.append(len(list((_raw_root() / "objects/sha256").glob("*/*"))))
 
     monkeypatch.setattr(regulations.iceberg, "merge_comments", merge)
 
@@ -405,7 +410,11 @@ def test_scratch_originals_leave_the_runner_once_r2_admits_them(tmp_path, monkey
     assert max(seen) <= 2, "at most one artifact's originals are on disk"
     assert not any((tmp_path / "mirrulations-originals").iterdir())
     assert not any((tmp_path / "source-evidence").iterdir())
-    assert all(_blob(r2_store, content) == content for content in bodies.values())
+    from spicy_regs.source_catalog.hosted_receipts import _blob_key
+
+    for content in bodies.values():
+        assert _blob(r2_store, content) is None
+        assert r2_store.objects[_blob_key(hashlib.sha256(content).hexdigest())] == content
     assert _raw_root().exists() is False or not any(_raw_root().rglob("objects/sha256/*/*"))
     with pytest.raises(ValueError, match="only when R2"):
         MirrulationsOriginals(tmp_path, mirrulations.BUCKET, publish=False, scratch=True)
@@ -511,7 +520,7 @@ def test_large_passes_split_into_bounded_evidence_artifacts(tmp_path, monkeypatc
     artifacts = {key.split("/")[1] for key in r2_store.objects if key.endswith("/artifact.json")}
     assert len(artifacts) == 3
     for content in bodies.values():
-        assert r2_store.objects["source-evidence/blobs/sha256/" + hashlib.sha256(content).hexdigest()] == content
+        assert _blob(r2_store, content) is None and _archived(content) == content
 
 
 def test_the_scheduled_etl_passes_scratch_originals_that_the_cli_accepts():
@@ -537,3 +546,17 @@ def test_attribute_sweep_captures_the_same_read_used_for_projection(tmp_path, mo
     assert mirror.gets == list(mirror.objects)
     [event] = _retained_events(tmp_path)
     assert _archived(mirror.objects[event["source_record_key"]]) == mirror.objects[event["source_record_key"]]
+
+
+def test_private_transfer_failure_keeps_scratch_original_and_blocks_public_write(tmp_path, monkeypatch, r2_store):
+    from spicy_regs.source_catalog import hosted_receipts
+
+    monkeypatch.setattr(hosted_receipts, "persist_hosted_receipts", lambda *args, **kwargs: 0)
+    retention = MirrulationsOriginals(tmp_path, mirrulations.BUCKET, publish=True, scratch=True)
+    key = "raw-data/EPA/x.json"
+    retention.retain(key, b"{}", {})
+    with pytest.raises(SourceEvidenceError):
+        retention.commit([key])
+    assert not r2_store.writes
+    original, = (tmp_path / "mirrulations-originals").glob("*/objects/sha256/*/*")
+    assert original.read_bytes() == b"{}"

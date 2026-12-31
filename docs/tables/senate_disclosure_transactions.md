@@ -8,7 +8,7 @@ Stock and other trades listed in reports filed electronically with the Senate in
 
 **One row.** One trade on one report.
 
-**Technical notes.** One row per native transaction within one electronic filing; amendments remain separate report observations. Under 5 U.S.C. 13107(c), Senate disclosure data may not be used for unlawful purposes, fundraising, credit ratings, or commercial use except news media informing the public.
+**Technical notes.** One row per distinct printed trade within an electronic filing. Amendments remain separate reports. Under 5 U.S.C. 13107(c), Senate disclosure data may not be used for unlawful purposes, fundraising, credit ratings, or commercial use except news media informing the public.
 
 **Coverage.** Sampled. Declared calendar filing years 2025 and 2026 from the public Senate eFD PTR search. Electronic reports are qualified; listed paper reports remain unsupported observations. Annual reports and earlier years are outside this selection. *(measured 2026-12-30)*
 

@@ -24,6 +24,7 @@ from spicy_regs.pipelines import courtlistener_bankruptcy_dockets as pipeline
 from spicy_regs.sources import publication
 from spicy_regs.transforms import build_courtlistener_bankruptcy_dockets as module
 from tests.generation_fakes import Store
+from tests.private_evidence import private_receipt
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 REAL_FIXTURE_CSV = REPO_ROOT / "tests" / "fixtures" / "courtlistener" / "bankruptcy-dockets-2022-09-19-lines.csv"
@@ -349,15 +350,15 @@ def test_pipeline_build_publish_dry_run_mcp_and_failure_sealing(tmp_path, monkey
 
     # Journal records retained-file in central-raw + courtlistener-bankruptcy-build event, with no local paths.
     journal_events = [json.loads(line) for line in (evidence_dir / "journal.jsonl").read_text().splitlines()]
-    retained_events = [e for e in journal_events if e["event"] == "retained-file"]
-    assert len(retained_events) == 1
-    assert retained_events[0]["stage"] == pipeline.STAGE_EXPORT
-    assert retained_events[0]["blob_store"] == "central-raw"
-    assert retained_events[0]["source_url"] == module.PUBLISHER_URL
-    assert retained_events[0]["original_location"] == module.PUBLISHER_URL
-    assert retained_events[0]["etag"] == module.EXPECTED_ETAG
-    assert retained_events[0]["dataset_id"] == module.FAMILY
-    assert retained_events[0]["source_version"] == module.DUMP_DATE
+    [retained] = [e for e in journal_events if e["event"] == "retained-file"]
+    assert retained["stage"] == pipeline.STAGE_EXPORT
+    assert retained["resolved_url"] == module.PUBLISHER_URL and retained["sha256"] == sha
+    private = private_receipt(retained)
+    assert private["blob_store"] == "central-raw" and private["sha256"] == sha
+    assert private["source_url"] == private["original_location"] == module.PUBLISHER_URL
+    assert private["etag"] == module.EXPECTED_ETAG
+    assert private["dataset_id"] == module.FAMILY
+    assert private["source_version"] == module.DUMP_DATE
     build_events = [e for e in journal_events if e["event"] == pipeline.BUILD_EVENT]
     assert len(build_events) == 1
     assert build_events[0]["rows_read"] == 11

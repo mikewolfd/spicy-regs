@@ -118,10 +118,49 @@ and each blob from the local bytes that storage was shown to hold (below).
 Evidence that failed, or that is missing or altered when it is checked, blocks
 publication. A blob removed or replaced after its own check is not seen.
 
+## Public body clearance and private custody
+
+Acquisitions and rollups default to `hash_only`. They retain originals privately
+and publish a digest journal. Only congress-sessions, treasury-fiscal,
+bill-subjects and gao-reports explicitly request `full` evidence. Changed hosted
+rollups that capture private originals require transfer receipts. Rollups built
+solely from existing tables need no acquisition receipts. Successful unchanged
+runs skip the transfer.
+
+Digest-only receipts omit free-form input metadata and refusal messages.
+An HTTP refusal can include its numeric status. For Congressional Research
+Service files, only the file capture and metadata input can also carry a
+validated report ID, edition and update time. Recovery skips older captures
+without an update time because the URL alone cannot identify a revision.
+FEC selections and Wave B-1 manifests stay in the private archive as controls.
+Their public receipts identify the bytes by digest and size.
+
+Sanitizing a Parquet row does not clear the original response, file or request
+for public release. Before any evidence upload, the publisher checks the pinned
+journal and every blob in the batch. Only reviewed family, publisher and stage
+combinations in `_PUBLIC_BODY_CLEARANCE` can send original bodies. An unknown
+source, unreviewed stage, request body, refusal or undeclared blob stops the
+upload before the first write. Local full retention, a small file or a size
+override grants no permission. A pinned prior generation and a validated IRS
+population summary are separate derived controls.
+
+Keep personal data, unredacted consumer submissions, congressional financial
+disclosures subject to 5 U.S.C. § 13107(c), AO-10 records and Daniel Anderl
+restricted material in private custody. House and Senate disclosures, FCC
+filings, Mirrulations originals, FARA and IRS Form 990 use digest-only public
+evidence. The private central raw archive holds the original and a receipt
+binding its SHA-256 and size. Hosted transfers store the bytes and receipts in
+the private raw bucket. A public digest alone never authorizes disposal.
+
+Under disk pressure, attachment recovery warns and preserves a private spool
+through extraction. Run `retain` to verify and archive those copies. A failed
+transfer leaves the spool in place. These checks govern new writes and do
+not remove previously published objects.
+
 ## Stored blobs
 
 The artifact root, member manifest and journal are stored under
-`source-evidence/<artifact-digest>/`. Each blob member `blobs/sha256/<hex>` is
+`source-evidence/<artifact-digest>/`. Each cleared blob member `blobs/sha256/<hex>` is
 stored once, at `source-evidence/blobs/sha256/<hex>`, and shared by every
 artifact that cites the same bytes. A daily run that re-captures an unchanged
 source therefore sends, stores and reads back only its new bytes and small
@@ -177,8 +216,8 @@ read-back at the write is the only check of those stored bytes.
 
 ## Run audit and input proofs
 
-The reusable workflow always uploads `output/source-evidence/` with the run
-audit, on success and failure. The directory is outside hidden `.builds/`
+When the reusable workflow saves a run audit, it includes
+`output/source-evidence/`. The directory is outside hidden `.builds/`
 paths. Failed builds have no new table pointer; `run-outcome.json` records the
 run result outside the immutable artifact. A transport failure during the
 pointer request can have an uncertain publication result, which requires
@@ -299,7 +338,7 @@ establish live population completeness or deploy this feature.
 
 Full-retention transport captures stream directly into Rulespec's private
 pending blob. The credential scan and byte bound run before each chunk is
-staged; only a complete response reaches the public blob namespace. After
+staged. Public upload also requires separate body clearance. After
 retention and journal completion,
 `response.extensions["spicy_docs.completed_capture"]` contains a
 `spicy_docs.transport.captured.CompletedCapture`. The ordinary HTTPX stream
@@ -324,10 +363,11 @@ replace an owner-set receipt field, and such a field is dropped. Full-policy
 refusal records validate any claimed body identity. An unavailable response
 remains a current observation with metadata and no invented body claim.
 
-Journals, retained build inputs and input proofs are public, so none may name
-the build machine's folders (ss-81bv). A local file is journaled by its name,
-the default `original_location`; pass the URL its bytes came from when there is
-one. The journal refuses any other string naming a home, temporary, system or
+Public journals, build inputs and input proofs must omit the build machine's
+folders (ss-81bv). Full receipts default to the file name for `original_location`.
+Pass the publisher URL when available. Digest-only receipts for originals
+can record that URL as `resolved_url` while file names stay private.
+The journal refuses any other string naming a home, temporary, system or
 volume folder or a runner workspace, alone or in a `file:` URL, and says
 which family, event, stage and field; a diagnostic (`message`, `error`,
 `reason`) keeps only the file name. A retained derived JSON input that names one
@@ -339,16 +379,16 @@ for paths.
 Federal Register scheduled builds retain each exact API response before the
 SpicyDocs reader parses it. Successful reads declare the used page hashes; the
 incremental selection stays incomplete and inherits earlier source uncertainty.
-The shared publisher retains original bodies and the acquisition-event journal
-in R2 before advancing the table publication. It supplies no invented HTTP
-status, response headers or acquisition time where the byte-only fetcher exposes
-none. The journal preserves the requested URL, byte hash and size.
+The public journal preserves the API URL, hash and byte count. The private
+archive stores the original page. The typed builder can still read historical
+public blobs. A missing public page requires an authenticated private read and
+an exact digest match.
 
 Hosted rollups set `SPICYGOV_RAW_ROOT` to `output/raw-source-originals`.
-The always-retained audit artifact includes shared originals, acquisition
-receipts and the run evidence. After restoring it elsewhere, set
-`SPICYGOV_RAW_ROOT` to the restored `raw-source-originals` directory. Successful
-publications also retain originals through the existing R2 evidence writer.
+The workflow transfers committed receipts and their originals to
+`spicy-regs-raw` and requires successful transfer before pruning. The audit
+artifact omits that directory except during explicit CFR custody qualification.
+A dry run does not establish off-runner custody.
 `tests/test_federal_register_retention.py` exercises recovery after runner loss,
 malformed input and interrupted publication with local fixtures.
 
@@ -358,11 +398,11 @@ through the same owner (`pipelines/mirrulations_originals.py`, family
 `regulations-mirrulations`). Each GET body is kept before it is parsed, with
 its key, ETag, VersionId, LastModified and fetch time; there is no second GET.
 Any run that writes durably, including a `--skip-upload` run that merges into
-the catalog, sends the originals to `source-evidence/blobs/sha256/` before
+the catalog, commits originals to the private archive before
 rows merge, derived text is upserted or keys are manifested. It refuses that
 write if any retention failed or any object it uses has no retained original.
-Scheduled runs pass `--scratch-originals`, which deletes the runner copy once
-R2 admits it. The first retention failure halts the run before another GET.
+Scheduled runs pass `--scratch-originals`, which deletes the runner copy only
+after private transfer and public digest index admission. The first retention failure halts the run before another GET.
 Retention costs about 4 ms an object, so a full refresh or fresh start over
 every agency (about 30 hours) is refused unless scoped with `--agency` or
 `--since-year`, or allowed with `--allow-unbounded-originals`; the older
@@ -373,8 +413,8 @@ them since.
 No table artifact cites these originals. To find a key's original, read the
 append-only indexes at `source-evidence/indexes/regulations-mirrulations/*.parquet`
 (key, sha256, bytes, ETag, VersionId, LastModified, fetch time, artifact
-digest). The blob is `source-evidence/blobs/sha256/<sha256>`; its acquisition
-journal is `source-evidence/<artifact digest without sha256:>/journal.jsonl`.
+digest). Authorized readers use the digest to retrieve the private original.
+The public digest journal is `source-evidence/<artifact digest without sha256:>/journal.jsonl`.
 
 A Mirrulations object that returns zero bytes is rejected by the reader as
 `requested-empty` (`the mirror answered with zero bytes`), excluded from

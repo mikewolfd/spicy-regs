@@ -19,7 +19,7 @@ def source_context(evidence):
     digest = hashlib.sha256(Path(sec_edgar.__file__).read_bytes()).hexdigest()
     return evidence.for_source(
         "sec-edgar",
-        "full",
+        "hash_only",
         parser_version="sec-edgar-v1:sha256:" + digest,
         policy_decision_id="ss-h9qm-official-public-json",
     )
@@ -274,7 +274,7 @@ def build_bulk(
     test_logins = None
     if public_companies:
         ciks, test_logins = select_periodic_filers(submissions_zip, filing_start=filing_start, filing_end=filing_end)
-    evidence = CaptureEvidence(output_dir, FAMILY, archive_root=archive_root)
+    evidence = CaptureEvidence(output_dir, FAMILY, archive_root=archive_root, policy=evidence_policy)
     try:
         snapshot = inherit_read_index(evidence, read_index)
         max_zip_bytes = max(submissions_zip.stat().st_size, companyfacts_zip.stat().st_size)

@@ -519,7 +519,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "parsed, blank or unparsed; original cell remains available."
+          "description": "parsed, blank, unparsed or out_of_range. The original cell remains available."
         },
         {
           "name": "report_url",
@@ -790,7 +790,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Exact backend-native page text, including source glyph limitations; empty text on an image page is not source emptiness."
+          "description": "Extracted page text with brokerage identifiers masked. Pages with dependent-child trades withhold the text. A scanned page can have no readable text."
         },
         {
           "name": "page_locator",
@@ -891,7 +891,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "One visited original PDF page, preserving native text and explicit image/layout failures."
+          "value": "One visited PDF page with privacy masking and explicit image or layout failures."
         },
         {
           "vendor": "ddk",
@@ -1327,7 +1327,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Printed ownership cell. Native blank remains an empty string and is never defaulted to Self."
+          "description": "Printed ownership cell. Dependent children appear as DC and a blank stays blank."
         },
         {
           "name": "asset_raw",
@@ -1340,7 +1340,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Complete multiline printed asset cell. Existing ticker-like text stays literal; no security identity is invented."
+          "description": "Printed asset with brokerage identifiers masked. Dependent-child assets are withheld."
         },
         {
           "name": "action_raw",
@@ -1392,7 +1392,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "parsed, blank or unparsed for the transaction-date cell."
+          "description": "parsed, blank, unparsed, out_of_range, after_filing or after_notification. Only parsed dates populate transaction_date. The printed value remains available."
         },
         {
           "name": "notification_date_raw",
@@ -1418,7 +1418,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "parsed, blank or unparsed for the notification-date cell."
+          "description": "parsed, blank, unparsed or out_of_range for the notification date."
         },
         {
           "name": "amount_raw",
@@ -1470,7 +1470,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Printed New or Amended transaction status; reports and rows are never automatically replaced or deduplicated."
+          "description": "Printed New or Amended transaction status. Separate reports keep their own trades."
         },
         {
           "name": "details_raw",
@@ -1483,7 +1483,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Complete printed row details, including continuations across pages; native font glyphs remain visible."
+          "description": "Printed details with brokerage identifiers masked and dependent-child details withheld."
         },
         {
           "name": "capital_gains_read_status",
@@ -1548,7 +1548,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Every row page fragment with its source page, PDF-point bounds, original native word indices, text and word bounds."
+          "description": "Source page fragments with word positions and text. Masked rows use an empty list."
         },
         {
           "name": "row_number",
@@ -1644,7 +1644,7 @@
               "value": "DATE"
             }
           ],
-          "description": "Parsed printed transaction date; does not rewrite a prior report when amended."
+          "description": "Parsed date when the year is in range and the trade does not follow filing or notification."
         },
         {
           "name": "notification_date",
@@ -1775,7 +1775,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "One qualified native PTR row with reported brackets, native blanks and every source-page fragment."
+          "value": "Each report retains the first occurrence of a repeated trade. The reader masks brokerage identifiers and withholds dependent-child details."
         },
         {
           "vendor": "ddk",
@@ -1818,7 +1818,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "fe7f81b78ea18be8e8b971c0e2b79a173998eb59af07d617b3e9a013825304ad"
+      "value": "2b40f4f96e18f31768a66cc9d9e7815b97bb852518a9c16a16574d9ebdee1bab"
     },
     {
       "vendor": "spicy-regs",

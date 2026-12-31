@@ -93,7 +93,8 @@ def build(readers, output_dir: Path, *, archives, read_index: Path | None = None
                 if path.stat().st_size != capture["byte_size"]:
                     raise ValueError("Grants archive differs from the selected byte size")
                 # The request URL, not the local path: this journal is published.
-                saved = evidence.retain_file(path, stage=STAGE, original_location=capture["request_url"])
+                saved = evidence.retain_file(path, stage=STAGE, raw_source=True,
+                                             original_location=capture["request_url"])
                 if saved.get("sha256") != ref:
                     raise ValueError("Grants archive differs from the admitted source digest")
                 retained.add(ref)

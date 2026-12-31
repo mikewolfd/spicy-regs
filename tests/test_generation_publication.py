@@ -1037,7 +1037,7 @@ def _evidence_fixture(tmp_path, body: bytes, name: str = "ev"):
 
     evidence_dir = tmp_path / name
     evidence_dir.mkdir()
-    evidence = CaptureEvidence(evidence_dir, "test")
+    evidence = CaptureEvidence(evidence_dir, "test", policy="full")
     evidence.capture(
         CapturedBodyResponse(
             "https://source.test/export.bin",
@@ -1391,3 +1391,6 @@ def test_evidence_readback_handles_empty_blob_and_disk_store_multipart(tmp_path,
         ("bytes=256-299", etag),
     ]
     assert disk.objects[large_key].read_bytes() == large_body
+
+
+pytestmark = pytest.mark.usefixtures("cleared_synthetic_bodies")

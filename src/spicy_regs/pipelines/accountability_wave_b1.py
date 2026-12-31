@@ -50,7 +50,7 @@ def _record_manifest_evidence(
     evidence.retain_bytes(
         manifest_bytes,
         stage="wave-b1-manifest",
-        raw_source=False,
+        private_control=True,
     )
     retained_files = [
         {

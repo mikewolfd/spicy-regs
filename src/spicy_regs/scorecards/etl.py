@@ -35,6 +35,8 @@ from spicy_regs.scorecards.subject_shapes import (
     PROSE_FIELDS,
     RATING_POLICY_VERSION,
     SOURCE_COLUMNS,
+    clean_member_name,
+    clean_rating,
     map_source_row,
     native_to_source_row,
     restore_source_row,
@@ -374,12 +376,19 @@ def _clean_kept_prose(batch: pa.RecordBatch) -> pa.RecordBatch:
         matches = pc.call_function(
             "match_substring_regex", [column], options=pc.MatchSubstringOptions("[<&{\u00a0]|wpCongressApiSettings\\.")
         )
-        if not pc.call_function("any", [matches]).as_py():
+        if name != "member_name" and not pc.call_function("any", [matches]).as_py():
             continue
         encoded = column.dictionary_encode()
-        cleaned = pa.array([clean_prose(text) for text in encoded.dictionary.to_pylist()], type=column.type)
+        clean = clean_member_name if name == "member_name" else clean_prose
+        cleaned = pa.array([clean(text) for text in encoded.dictionary.to_pylist()], type=column.type)
         batch = batch.set_column(batch.schema.get_field_index(name), batch.schema.field(name),
                                  pc.take(cleaned, encoded.indices))
+    ratings = ("value_text", "value_number", "value_status_text")
+    if batch.num_rows and "value_number" in batch.schema.names:
+        rows = zip(*(batch.column(field).to_pylist() for field in (*ratings, "scorecard_id")), strict=True)
+        cleaned_columns = zip(*(clean_rating(*row) for row in rows), strict=True)
+        for field, values in zip(ratings, cleaned_columns, strict=True):
+            batch = batch.set_column(batch.schema.get_field_index(field), batch.schema.field(field), pa.array(values, pa.string()))
     return batch
 
 

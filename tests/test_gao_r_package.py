@@ -168,7 +168,7 @@ def test_evidence_retains_a_local_input_file(tmp_path):
 
     source = tmp_path / "gao_links.parquet"
     source.write_bytes(b"exact bytes")
-    evidence = CaptureEvidence(tmp_path, "gao-reports")
+    evidence = CaptureEvidence(tmp_path, "gao-reports", policy="full")
     blob = evidence.retain_file(source, stage="gao-r-package", license="GPL-3.0-or-later")
     assert {k: blob[k] for k in ("sha256", "byte_size")} == {
         "sha256": "sha256:" + __import__("hashlib").sha256(b"exact bytes").hexdigest(),

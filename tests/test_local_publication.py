@@ -29,7 +29,7 @@ from spicy_regs.sources import publication, r2
 from spicy_regs.sources.disk_store import DiskStore
 from tests.generation_fakes import Store
 
-pytestmark = pytest.mark.usefixtures("ample_disk_space")
+pytestmark = pytest.mark.usefixtures("ample_disk_space", "cleared_synthetic_bodies")
 
 FAMILY = "irs-form990"
 
@@ -76,7 +76,7 @@ def generation(tmp_path, name, tables, *, read=None, family=FAMILY, publication_
             arrow_table = pa.table({"id": ids})
         pq.write_table(arrow_table, path)
         files.append(path)
-    evidence = CaptureEvidence(tmp_path / f"{name}-build", family)
+    evidence = CaptureEvidence(tmp_path / f"{name}-build", family, policy="full")
     evidence.retain_bytes(f"the original {name} was built from".encode(), stage="fixture-original", raw_source=True)
     directory = tmp_path / name
     index = None
@@ -325,7 +325,7 @@ def test_only_publisher_originals_must_be_in_the_shared_archive(tmp_path, monkey
     selection, normalized = tmp_path / "selection.json", tmp_path / "normalized.csv"
     selection.write_text(json.dumps({"files": [{"url": "https://example.gov/q2.csv"}]}))
     normalized.write_text("amount\n1.00\n")
-    evidence = CaptureEvidence(tmp_path / "build", FAMILY)
+    evidence = CaptureEvidence(tmp_path / "build", FAMILY, policy="full")
     evidence.retain_bytes(b"the publisher's quarter", stage="fixture-original", raw_source=True)
     evidence.retain_control(selection, stage="fixture-selection")
     evidence.retain_file(normalized, stage="fixture-normalized-input")
@@ -364,7 +364,7 @@ def test_schema_parity_guard_refuses_missing_and_mismatched_columns_on_dry_run(t
     src.mkdir()
     pq.write_table(_table_for_schema(broken_rows, ["1"]), src / "house_disbursement_pdf_rows.parquet")
     pq.write_table(_table_for_schema(pages_schema, ["1"]), src / "house_disbursement_pdf_pages.parquet")
-    ev = CaptureEvidence(tmp_path / "broken-single-ev", "house-disbursement-pages")
+    ev = CaptureEvidence(tmp_path / "broken-single-ev", "house-disbursement-pages", policy="full")
     ev.retain_bytes(b"pdf original", stage="fixture-original", raw_source=True)
     gen_dir = tmp_path / "broken-single-gen"
     build_generation(
@@ -409,7 +409,7 @@ def test_schema_parity_guard_refuses_missing_and_mismatched_columns_on_dry_run(t
     )
     pq.write_table(valid_pages, pages_dir / "part-000000.parquet")
 
-    ev_part = CaptureEvidence(tmp_path / "part-ev", "house-disbursement-pages")
+    ev_part = CaptureEvidence(tmp_path / "part-ev", "house-disbursement-pages", policy="full")
     ev_part.retain_bytes(b"pdf original", stage="fixture-original", raw_source=True)
     part_gen = tmp_path / "part-gen"
     build_generation(
@@ -439,7 +439,7 @@ def test_schema_parity_guard_refuses_missing_and_mismatched_columns_on_dry_run(t
         pa.array([1], type=pa.int32()),
     )
     pq.write_table(valid_rows, rows_dir / "part-000000.parquet")
-    ev_ok = CaptureEvidence(tmp_path / "ok-ev", "house-disbursement-pages")
+    ev_ok = CaptureEvidence(tmp_path / "ok-ev", "house-disbursement-pages", policy="full")
     ev_ok.retain_bytes(b"pdf original", stage="fixture-original", raw_source=True)
     ok_gen = tmp_path / "ok-gen"
     build_generation(
@@ -500,7 +500,7 @@ def _historical_disbursements_generation(tmp_path, family, tables, schemas, *, p
                 index = schemas[name].get_field_index(column)
                 rows = rows.set_column(index, schemas[name].field(index), pa.array(values, type=pa.int32()))
             pq.write_table(rows, source / f"{name}.parquet")
-    evidence = CaptureEvidence(tmp_path / f"build-{tag}", family)
+    evidence = CaptureEvidence(tmp_path / f"build-{tag}", family, policy="full")
     evidence.retain_bytes(b"original PDF fixture", stage="fixture-original", raw_source=True)
     candidate = tmp_path / f"candidate-{tag}"
     table_keys = [f"{name}.parquet" for name in tables]
@@ -828,7 +828,7 @@ def test_dry_run_multipart_verifies_without_duplicating_payload_bytes(tmp_path, 
     shutil.copyfile(first / "irs990_officers.parquet", unchanged_path)
 
     ev_blob = os.urandom(1024 * 1024)  # 1 MiB uncompressible evidence original
-    ev = CaptureEvidence(tmp_path / "second-build", FAMILY)
+    ev = CaptureEvidence(tmp_path / "second-build", FAMILY, policy="full")
     ev.retain_bytes(ev_blob, stage="bulk-export", raw_source=True)
     second = tmp_path / "second"
     build_generation(
@@ -922,7 +922,7 @@ def test_dry_run_multipart_preserves_corruption_refusals(tmp_path, monkeypatch, 
     src.mkdir()
     pq_path = src / "irs990_filings.parquet"
     pq.write_table(_table_for_schema(declared["irs990_filings"], ["a"]), pq_path)
-    ev = CaptureEvidence(tmp_path / "build", FAMILY)
+    ev = CaptureEvidence(tmp_path / "build", FAMILY, policy="full")
     ev.retain_bytes(ev_blob, stage="bulk-export", raw_source=True)
     gen_dir = tmp_path / "gen"
     build_generation(gen_dir, family=FAMILY, files=[pq_path], expected_keys=[pq_path.name], inputs=ev.inputs())
@@ -982,7 +982,7 @@ def test_hash_only_and_full_mixed_evidence_passes_shared_raw_while_missing_full_
             return httpx.Response(200, content=zip_body, headers={"content-type": "application/zip"})
         return httpx.Response(404)
 
-    evidence = CaptureEvidence(tmp_path / "mixed-build", FAMILY, archive_root=shared_raw)
+    evidence = CaptureEvidence(tmp_path / "mixed-build", FAMILY, archive_root=shared_raw, policy="full")
     full_owner = evidence.for_source(
         "irs-form990-index",
         "full",
@@ -1222,12 +1222,11 @@ def test_allow_empty_table_publish_stale_rejection_and_descriptions_oserror(tmp_
     def boom():
         raise OSError(f"cannot read {data_dict.DEFAULT_DESCRIPTIONS}")
 
-    monkeypatch.setattr(data_dict, "load_curated_descriptions", boom)
-    with pytest.raises(publication.PublicationError) as os_exc:
+    with monkeypatch.context() as patch, pytest.raises(publication.PublicationError) as os_exc:
+        patch.setattr(data_dict, "load_curated_descriptions", boom)
         run(tmp_path, "desc-oserror", second, second_ev, *dry, family=family)
     assert "data_dictionary/descriptions.yaml" in str(os_exc.value)
     assert str(odcs_contracts.REPO_ROOT.resolve()) not in str(os_exc.value)
-    monkeypatch.undo()
 
     # Real publish() path with mocked R2 store: --added-table + --allow-empty-table succeeds; stale flag refuses.
     store = Store()
@@ -1310,7 +1309,7 @@ def test_partitioned_irs_form990_copies_unchanged_years_server_side(tmp_path, mo
                 for idx, item in enumerate(ids, start=1)
             ]
             pq.write_table(pa.Table.from_pylist(rows, schema=declared), part_dir / "part-000000.parquet")
-        ev = CaptureEvidence(tmp_path / f"{name}-ev", FAMILY)
+        ev = CaptureEvidence(tmp_path / f"{name}-ev", FAMILY, policy="full")
         ev.retain_bytes(f"source-{name}".encode(), stage="fixture-original", raw_source=True)
         gen_dir = tmp_path / name
         index = None
@@ -1342,7 +1341,7 @@ def test_partitioned_irs_form990_copies_unchanged_years_server_side(tmp_path, mo
             src_gen / f"irs990_filings/submission_year={year}/part-000000.parquet",
             dest_dir / "part-000000.parquet",
         )
-    ev2 = CaptureEvidence(tmp_path / "irs-v2-clean-ev", FAMILY)
+    ev2 = CaptureEvidence(tmp_path / "irs-v2-clean-ev", FAMILY, policy="full")
     ev2.retain_bytes(b"source-irs-v2-clean", stage="fixture-original", raw_source=True)
     second_clean = tmp_path / "irs-v2-clean-gen"
 

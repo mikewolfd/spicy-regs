@@ -1,6 +1,7 @@
 """Unit tests for LDA-witness matching, normalization guards, archive alias binding, and decisions rollup."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -672,7 +673,10 @@ def test_person_identity_decisions_rollup_is_frozen_and_preserves_historical_rep
     retained = [e for e in journal_events if e.get("event") == "retained-file"]
     assert len(retained) == 1
     assert retained[0]["stage"] == "person-identity-decisions-log"
-    assert retained[0]["event_count"] == 3
+    # The verified three-event log stays local. Only its exact digest and size identify it publicly.
+    assert retained[0]["sha256"] == "sha256:" + hashlib.sha256(log_path.read_bytes()).hexdigest()
+    assert retained[0]["byte_size"] == log_path.stat().st_size
+    assert retained[0]["body_retained"] is False and "blob_member" not in retained[0]
 
     # Direct builder round-trip also verifies cleanly when explicitly replaying locally.
     direct = build_person_identity_decisions(

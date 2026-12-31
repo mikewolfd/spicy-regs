@@ -71,7 +71,7 @@ class Chunks(httpx.SyncByteStream):
 
 
 def test_streamed_capture_retains_wire_bytes_request_and_retry_status(tmp_path):
-    evidence = CaptureEvidence(tmp_path, 'test')
+    evidence = CaptureEvidence(tmp_path, 'test', policy="full")
     attempts = []
     compressed = gzip.compress(b'{"native": "body"}')
 
@@ -140,7 +140,7 @@ def test_stream_overflow_or_split_credential_never_retains_blob(tmp_path, parts,
 
 
 def test_retained_file_that_differs_from_its_digest_never_seals(tmp_path):
-    evidence = CaptureEvidence(tmp_path, 'test')
+    evidence = CaptureEvidence(tmp_path, 'test', policy="full")
     body = b'exact native bytes'
 
     def retain(sha256):
@@ -212,7 +212,7 @@ def test_a_rollup_that_swallows_a_retention_failure_publishes_no_generation(tmp_
 
 @pytest.mark.parametrize('kind', ['crs', 'gao', 'court'])
 def test_native_shape_refusal_retains_evidence_before_parse(tmp_path, kind):
-    evidence = CaptureEvidence(tmp_path, kind)
+    evidence = CaptureEvidence(tmp_path, kind, policy="full")
     raw = b'<!DOCTYPE html><html>not a native API response</html>'
     transport = httpx.MockTransport(lambda r: httpx.Response(200, content=raw, headers={'content-type': 'text/html'}))
     if kind == 'crs':
@@ -237,7 +237,7 @@ def test_native_shape_refusal_retains_evidence_before_parse(tmp_path, kind):
 
 
 def test_usaspending_observation_and_old_schema_merge(tmp_path, monkeypatch):
-    evidence = CaptureEvidence(tmp_path, 'usaspending-recipients')
+    evidence = CaptureEvidence(tmp_path, 'usaspending-recipients', policy="full")
     old = [{'recipient_id': 'old-R', 'uei': 'OLD', 'duns': None, 'name': 'Old', 'recipient_level': 'R', 'total_award_amount': '4'},
            {'recipient_id': 'fresh-R', 'uei': 'FRESH', 'duns': None, 'name': 'Before', 'recipient_level': 'R', 'total_award_amount': '5'}]
     prior = tmp_path / '_usaspending_prior.parquet'
@@ -316,7 +316,7 @@ def test_retention_failure_prevents_candidate_replacement(tmp_path, monkeypatch)
 
 def test_sam_extract_keeps_complete_raw_file_before_registration_mapping(tmp_path, monkeypatch):
     from tests.test_sam_entities import _RAW_ENTITY
-    evidence = CaptureEvidence(tmp_path, 'sam-entities')
+    evidence = CaptureEvidence(tmp_path, 'sam-entities', policy="full")
     monkeypatch.setenv('SAM_API_KEY', 'fixture-key')
     native = dict(_RAW_ENTITY)
     body = json.dumps({'totalRecords': 1, 'entityData': [native]}).encode()
@@ -360,7 +360,7 @@ def test_sam_extract_journals_each_renewal_it_credits_toward_the_count(tmp_path,
     assert credit['kept_last_update'] < credit['trigger_day']
 
 def test_invalid_content_encoding_keeps_complete_native_response(tmp_path):
-    evidence = CaptureEvidence(tmp_path, 'test')
+    evidence = CaptureEvidence(tmp_path, 'test', policy="full")
     raw = b'not actually gzip'
     transport = evidence.transport(httpx.MockTransport(lambda r: httpx.Response(
         200, headers={'content-encoding': 'gzip'}, stream=Chunks([raw]))), stage='native', max_bytes=100)
@@ -388,7 +388,7 @@ def test_fcc_filings_retain_each_response_without_the_key(tmp_path, monkeypatch,
     fcc = importlib.import_module('spicy_regs.transforms.build_fcc_ecfs')
     monkeypatch.setenv('API_GOV', KEY)
     monkeypatch.setattr(fcc.r2, 'download', lambda *a: False)
-    evidence = CaptureEvidence(tmp_path / 'audit', 'fcc-filings')
+    evidence = CaptureEvidence(tmp_path / 'audit', 'fcc-filings', policy="full")
     filing = {'id_submission': 'f-1', 'date_submission': '2026-09-25T12:00:00.000Z',
               'date_received': '2026-09-25T00:00:00Z', 'express_comment': 1, 'proceedings': [{'name': '17-108'}]}
 
@@ -414,7 +414,7 @@ def test_lobbying_retains_each_page_without_the_key(tmp_path, monkeypatch, tee):
     lda = importlib.import_module('spicy_regs.transforms.build_lobbying_filings')
     monkeypatch.setenv('LDA_API_KEY', KEY)
     monkeypatch.setattr(lda, 'KEYED_INTERVAL_SECONDS', 0.0)
-    evidence = CaptureEvidence(tmp_path / 'audit', 'lobbying-filings')
+    evidence = CaptureEvidence(tmp_path / 'audit', 'lobbying-filings', policy="full")
     raw = json.dumps({'count': 1, 'next': None, 'previous': None, 'results': [{'filing_uuid': 'f-1'}]}).encode()
     tee(evidence, lambda request: json_response(raw))
     output, *_ = lda.build_lobbying_filings(tmp_path, evidence=evidence, since=date(2026, 9, 1), until=date(2026, 9, 2))
@@ -428,7 +428,7 @@ def test_lobbying_retains_each_page_without_the_key(tmp_path, monkeypatch, tee):
 def test_sam_partition_retains_each_window_page_without_the_key(tmp_path, monkeypatch, tee):
     from tests.test_sam_entities import _RAW_ENTITY
 
-    evidence = CaptureEvidence(tmp_path, 'sam-entities')
+    evidence = CaptureEvidence(tmp_path, 'sam-entities', policy="full")
     monkeypatch.setenv('SAM_API_KEY', KEY)
     body = json.dumps({'totalRecords': 1, 'entityData': [dict(_RAW_ENTITY)]}).encode()
     tee(evidence, lambda request: httpx.Response(200, stream=Chunks([body[:20], body[20:]]),
@@ -450,7 +450,7 @@ def test_amendments_retain_listing_pages_without_the_key(tmp_path, monkeypatch, 
     monkeypatch.setenv('API_GOV', KEY)
     monkeypatch.setenv('BILL_FAMILY_CONGRESSES', '119')
     monkeypatch.setattr(amendments, 'BUDGET', replace(amendments.BUDGET, min_request_interval_seconds=0.0))
-    evidence = CaptureEvidence(tmp_path / 'audit', 'amendments')
+    evidence = CaptureEvidence(tmp_path / 'audit', 'amendments', policy="full")
     raw = json.dumps({'amendments': [], 'pagination': {'count': 0}}).encode()
     tee(evidence, lambda request: json_response(raw))
     amendments.build_amendments(tmp_path, since=date(2026, 9, 1), until=date(2026, 9, 2),
@@ -468,7 +468,7 @@ def test_print_citations_retain_discovery_pages_without_the_key(tmp_path, monkey
     monkeypatch.setenv('API_GOV', KEY)
     monkeypatch.setattr(prints, 'DISCOVERY_BUDGET', replace(prints.DISCOVERY_BUDGET, min_request_interval_seconds=0.0))
     monkeypatch.setattr(prints, 'ROSTER_BUDGET', replace(prints.ROSTER_BUDGET, min_request_interval_seconds=0.0))
-    evidence = CaptureEvidence(tmp_path / 'audit', 'print-citations')
+    evidence = CaptureEvidence(tmp_path / 'audit', 'print-citations', policy="full")
     raw = json.dumps({'count': 0, 'packages': [], 'nextPage': None}).encode()
     tee(evidence, lambda request: json_response(raw))
     prints.build_print_citations(tmp_path, download_prior=lambda *a: False, evidence=evidence)
@@ -492,7 +492,7 @@ def test_bill_subjects_api_and_bulk_readers_retain_their_responses_without_the_k
     with zipfile.ZipFile(buffer, 'w') as archive:
         archive.writestr('BILLSTATUS-119hr6028.xml', status.read_bytes())
     zipped = buffer.getvalue()
-    evidence = CaptureEvidence(tmp_path, 'bill-subjects')
+    evidence = CaptureEvidence(tmp_path, 'bill-subjects', policy="full")
     tee(evidence, lambda request: json_response(subjects) if request.url.path.endswith('/subjects') else httpx.Response(
         200, stream=httpx.ByteStream(zipped), headers={'content-type': 'application/zip'}))
     with BillSubjectsFetcher(api_key=KEY, evidence=evidence) as fetcher:
@@ -513,7 +513,7 @@ def test_press_releases_retains_each_feed_without_local_paths(tmp_path, monkeypa
 
     pr = importlib.import_module("spicy_regs.transforms.build_press_releases")
     monkeypatch.setattr(pr, "BUDGET", replace(pr.BUDGET, min_request_interval_seconds=0.0))
-    evidence = CaptureEvidence(tmp_path / "audit", "press-releases")
+    evidence = CaptureEvidence(tmp_path / "audit", "press-releases", policy="full")
     bodies = {feed.url: feed_body(chamber) for chamber, feed in pr.PRESS_RELEASE_FEEDS.items()}
     tee(
         evidence,
@@ -537,7 +537,7 @@ def test_senate_expenditures_retains_discovery_and_granule_without_the_key(tmp_p
     monkeypatch.setenv("API_GOV", KEY)
     monkeypatch.setattr(senate, "DISCOVERY_BUDGET", replace(senate.DISCOVERY_BUDGET, min_request_interval_seconds=0.0))
     monkeypatch.setattr(senate, "BODY_BUDGET", replace(senate.BODY_BUDGET, min_request_interval_seconds=0.0))
-    evidence = CaptureEvidence(tmp_path / "audit", "senate-expenditures")
+    evidence = CaptureEvidence(tmp_path / "audit", "senate-expenditures", policy="full")
     package_id = "GPO-CDOC-119sdoc3"
     granule_id = f"{package_id}-1"
     pdf_bytes = b"%PDF-1.4\n%stub\n"

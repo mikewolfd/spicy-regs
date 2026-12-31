@@ -138,9 +138,10 @@ def test_compact_all_four_house_summary_families_end_to_end_and_reclaims_index_b
         admitted = verify_evidence(ev_dir)
         assert admitted.pin.artifact_digest == fam_report["evidence_digest"]
         ev_source = EvidenceMemberSource(ev_dir)
-        # Only lineage-metadata (the tiny prior artifact.json) may appear as a blob; zero source Parquets!
+        # The journal pins the prior generation without exposing any source Parquet.
         blob_keys = [k for k in ev_source.keys() if k.startswith("blobs/sha256/")]
-        assert len(blob_keys) == 1
+        assert not blob_keys
+        assert any(item["role"] == "prior-generation" for item in admitted.root["inputs"])
         events = [json.loads(line) for line in (ev_dir / "journal.jsonl").read_text().splitlines()]
         member_events = [e for e in events if e.get("stage") == "house-summary-prior-member"]
         assert len(member_events) == 3 * len(quarters)

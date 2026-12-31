@@ -4,7 +4,8 @@ import re
 
 _CONSUMER_DOMAIN = (
     r"@(?:(?:gmail|googlemail|yahoo|hotmail|outlook|live|msn|icloud|me|mac|"
-    r"aol|protonmail|fastmail|ymail|mail)\.com|proton\.me|comcast\.net|att\.net|verizon\.net|cox\.net)\b(?![.-]\w)"
+    r"aol|protonmail|fastmail|ymail|mail|rr|juno|gmx|zoho|rocketmail)\.com|proton\.me|"
+    r"(?:comcast|att|verizon|cox|sbcglobal|earthlink|bellsouth|charter|optonline|gmx)\.net)\b(?![.-]\w)"
 )
 _CONSUMER_EMAIL = re.compile(r"(?<![\w.+%-])[\w.+%-]{1,64}" + _CONSUMER_DOMAIN, re.I)
 # Skip full token matching on long bodies without a candidate domain or four-digit phone suffix.
@@ -20,11 +21,43 @@ def redact_consumer_emails(value: str, replacement: str = "[redacted]") -> str:
     return _CONSUMER_EMAIL.sub(replacement, value) if "@" in value and _MAIL_DOMAIN.search(value) else value
 
 
+_CONTROLS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+_SSN = re.compile(r"(?<![\w-])\d{3}[- ]\d{2}[- ]\d{4}(?![\w-])")
+# Bound every token and separator. Never scan arbitrary prose looking for a suffix.
+_STREET = re.compile(
+    r"(?<![\w.-])\d{1,6}(?:-\d{1,5})?[a-z]?"
+    # A street name begins with a capital or a numbered ordinal. Years, distances
+    # and court names in public comments often end in the same words as addresses.
+    r"(?:[ \t]{1,4}(?!(?:in|at|and|or|to|of|the|a|an|that|this|from|down|on|feet|miles?|years?|"
+    r"people|percent|supreme|federal|district|circuit|telecommunications|act|hearing|took|was|were)\b)"
+    r"(?:(?-i:[A-Z])[a-z.'’-]{0,31}+|\d{1,4}(?:st|nd|rd|th))){1,5}?[ \t]{1,4}"
+    r"(?:st(?:reet)?|rd|road|ave(?:nue)?|blvd|boulevard|ln|lane|dr(?:ive)?|ct|court|pl(?:ace)?|"
+    r"ter(?:race)?|way|cir(?:cle)?|pkwy|parkway|hwy|highway|trail|trl|pike)\b\.?"
+    r"(?:[ \t]{1,4}(?:[ns][ew]?)\b)?(?:,?[ \t]{1,4}(?:apt\.?|unit|#)[ \t]{0,3}[\w-]{1,10})?",
+    re.I,
+)
+_AGENCY = re.compile(
+    r"\b(?:agency|department|dept|commission|bureau|office|EPA|DEQ|VDOT|FCC|SEC|FTC|FDA|FERC|NRC|STB|"
+    r"CFTC|CFPB|USDA|HUD|DOT|DOE|DOJ|HHS|IRS|PUC|PSC|CPUC|CARB|NYPSC|NYSDEC|TCEQ)"
+    r"(?: of [a-z &-]{1,64})?(?: address)?[ \t\r\n,:.-]*+(?=\d)", re.I,
+)
+
+
 def clean_public_text(value: str) -> str:
-    """Remove NUL first so a split mailbox cannot evade masking."""
-    return redact_consumer_emails(value.replace("\x00", ""))
+    """Strip embedded controls before matching mailboxes. Preserve text layout."""
+    return redact_consumer_emails(_CONTROLS.sub("", value))
 
 
 def redact_phones(value: str) -> str:
     """Mask formatted phone numbers while retaining unformatted filing IDs."""
     return _PHONE.sub("[redacted]", value) if _PHONE_SUFFIX.search(value) else value
+
+
+def clean_state_comment(value: str) -> str:
+    """Mask residential lines and personal contact tokens, preserving labeled agency addresses."""
+    value = _SSN.sub("[redacted]", redact_phones(clean_public_text(value)))
+    if not _STREET.search(value):
+        return value
+    # Collect labeled address offsets once, even in a long list of addresses.
+    official = {label.end() for label in _AGENCY.finditer(value)}
+    return _STREET.sub(lambda m: m.group() if m.start() in official else "[redacted]", value)

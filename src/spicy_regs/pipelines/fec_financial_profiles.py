@@ -61,19 +61,23 @@ def capture(evidence, cycles, *, transport=None) -> list[dict]:
 
 
 def _publish_capture(evidence, captures: list[dict]) -> dict:
-    """Seal ``evidence`` and send it, its originals and an index of ``captures`` to R2's ``source-evidence/``.
+    """Seal ``evidence`` and send originals privately before publishing the digest index.
 
-    For a hosted runner, whose raw archive is scratch: retention never deletes ``source-evidence/``, and
-    ``raw_releases.restore_originals`` reads a blob back into a raw archive by its digest.
+    The publisher overwrites both summaries daily, so even a failed build needs private custody.
     """
     import pyarrow as pa
 
     from spicy_regs.sources import r2
     from spicy_regs.parquet_layout import write_table
+    from spicy_regs.source_catalog import hosted_receipts
 
     r2.require_credentials("FEC summary capture")
     client, bucket = r2.verified_target_client()
+
     artifact = evidence.seal(outcome="build-complete")
+    for item in captures:
+        evidence.require_custody(item["response_sha256"], item["byte_size"])
+    hosted_receipts.persist_hosted_receipts(evidence.store.root, client=client, bucket=hosted_receipts.BUCKET)
     publication.publish_evidence(client, bucket, evidence.artifact_dir, artifact, archive_root=evidence.store.root)
     index = evidence.directory / "captures-index.parquet"
     rows = [{**{key: str(item[key]) for key in ("collection_id", "request_url", "response_sha256", "observed_at")},
@@ -85,7 +89,7 @@ def _publish_capture(evidence, captures: list[dict]) -> dict:
 
 def acquire(cycles, output_dir: Path, *, transport=None, publish: bool = False) -> dict:
     """Capture the summary CSVs of ``cycles`` into the raw archive; returns the captures and, published, where."""
-    with acquisition_evidence(FAMILY, output_dir=Path(output_dir)) as evidence:
+    with acquisition_evidence(FAMILY, output_dir=Path(output_dir), policy="hash_only") as evidence:
         captures = capture(evidence, cycles, transport=transport)
         published = _publish_capture(evidence, captures) if publish else None
     return {"captures": captures, **({"published": published} if published else {})}
@@ -124,7 +128,7 @@ def build(captures: list[dict], output_dir: Path, *, read_index: Path | None = N
     output_dir = Path(output_dir)
     if (output_dir / "generation").exists():
         raise ValueError("Use a fresh directory for each financial-profile generation")
-    evidence = CaptureEvidence(output_dir, FAMILY)
+    evidence = CaptureEvidence(output_dir, FAMILY, policy="hash_only")
     try:
         read_snapshot = inherit_read_index(evidence, read_index)
         published = published_table(read_index, FAMILY, OUTPUT)

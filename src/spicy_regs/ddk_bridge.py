@@ -1161,6 +1161,8 @@ def _table_contract_for_ddk(table: CollectedTable) -> dict[str, Any]:
             desc["limitations"] = updated_limits
     alias = _normalize_dataset_alias(table.table_name)
     for notice in _statutory_usage_notices().get(alias, ()):
+        if alias in _CONGRESSIONAL_DISCLOSURES:
+            desc["limitations"] = _append_section(desc.get("limitations"), notice)
         updated_usage = _append_section(desc.get("usage"), notice)
         if updated_usage:
             desc["usage"] = updated_usage
@@ -1528,6 +1530,18 @@ def _normalize_dataset_alias(table_name: str) -> str:
 # Keep docket parties, AO-10 disclosures (including addenda) and comment
 # text out of public search, including keys and optional shard receipts.
 PUBLIC_SEARCH_EXCLUSIONS = frozenset({
+    *(alias.replace("-", "_") for alias in _CONGRESSIONAL_DISCLOSURES),
+    "scorecard_members",
+    "scorecard_member_ratings",
+    "scorecard_member_item_results",
+    "scorecard_metric_components",
+    "scorecard_metric_items",
+    "scorecard_action_comparisons",
+    "scorecard_items",
+    "scorecard_methodologies",
+    "scorecard_metrics",
+    "scorecard_publishers",
+    "scorecards",
     "court_dockets",
     "court_financial_disclosure_agreements",
     "court_financial_disclosure_debts",

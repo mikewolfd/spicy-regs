@@ -36,11 +36,11 @@ def test_hosted_persistence_is_additive_and_idempotent(tmp_path, outcome):
     original = hosted._blob_key(hashlib.sha256(body).hexdigest())
     receipt = hosted.HOSTED_PREFIX + _commit(tmp_path, outcome, body if outcome != "failed" else None)
     if outcome == "complete":
-        store.objects[original] = body  # already uploaded by the generation publisher
-    assert hosted.persist_hosted_receipts(tmp_path, client=store, bucket="test") == 1
+        store.objects[original] = body  # already in the private archive
+    assert hosted.persist_hosted_receipts(tmp_path, client=store, bucket=hosted.BUCKET) == 1
     assert store.writes == ([original, receipt] if outcome == "unchanged" else [receipt])
     assert json.loads(store.objects[receipt])["receipt"]["outcome"] == outcome
-    assert hosted.persist_hosted_receipts(tmp_path, client=store, bucket="test") == 1
+    assert hosted.persist_hosted_receipts(tmp_path, client=store, bucket=hosted.BUCKET) == 1
     assert store.writes.count(receipt) == 1 and not store.deletes
 
 
@@ -52,7 +52,7 @@ def test_corrupt_hosted_original_refuses_receipt_commit(tmp_path, parallel):
     key = hosted._blob_key(hashlib.sha256(body).hexdigest())
     store.objects[key] = b"corrupted"
     with pytest.raises(publication.PublicationError, match="differs from its pin"):
-        hosted.persist_hosted_receipts(tmp_path, client=store, bucket="test", parallel_transfer=parallel)
+        hosted.persist_hosted_receipts(tmp_path, client=store, bucket=hosted.BUCKET, parallel_transfer=parallel)
     assert hosted.HOSTED_PREFIX + relative not in store.objects
 
 
@@ -66,7 +66,7 @@ def test_matching_local_and_remote_corruption_refuses_receipt_commit(tmp_path, p
     store.objects[hosted._blob_key(digest)] = corrupt
 
     with pytest.raises(publication.PublicationError, match="Retained acquisition member differs from its pin"):
-        hosted.persist_hosted_receipts(tmp_path, client=store, bucket="test", parallel_transfer=parallel)
+        hosted.persist_hosted_receipts(tmp_path, client=store, bucket=hosted.BUCKET, parallel_transfer=parallel)
     assert hosted.HOSTED_PREFIX + relative not in store.objects
     assert not store.writes and not store.deletes
 
@@ -101,13 +101,13 @@ def test_interrupted_persistence_reuses_existing_originals_before_receipt_commit
     with monkeypatch.context() as patch:
         patch.setattr(bucket, "put_object", lose_acknowledgment)
         with pytest.raises(ConnectionError, match="lost upload acknowledgment"):
-            hosted.persist_hosted_receipts(tmp_path, client=bucket, bucket="test", parallel_transfer=parallel)
+            hosted.persist_hosted_receipts(tmp_path, client=bucket, bucket=hosted.BUCKET, parallel_transfer=parallel)
     expected = {present: present_body, interrupted: interrupted_body}
     if parallel:
         expected[missing] = missing_body  # Other originals in flight can finish.
     assert bucket.objects == expected
 
-    assert hosted.persist_hosted_receipts(tmp_path, client=bucket, bucket="test", parallel_transfer=parallel) == 1
+    assert hosted.persist_hosted_receipts(tmp_path, client=bucket, bucket=hosted.BUCKET, parallel_transfer=parallel) == 1
     assert bucket.objects[missing] == missing_body
     assert sorted(bucket.writes[:-1]) == sorted([interrupted, missing])
     assert bucket.writes[-1] == remote_receipt
@@ -126,7 +126,7 @@ def test_parallel_cli_preserves_archive_and_reuses_shared_originals(tmp_path, mo
 
     before = snapshot()
     store = Store()
-    monkeypatch.setattr(hosted, "hosted_connection", lambda: (store, "test"))
+    monkeypatch.setattr(hosted, "hosted_connection", lambda: (store, hosted.BUCKET))
     monkeypatch.setattr(sys, "argv", ["hosted_receipts", str(tmp_path), "--require-receipts", "--parallel-transfer"])
     for _ in range(2):
         hosted.main()
@@ -152,7 +152,7 @@ def test_parallel_refuses_conflicting_original_created_during_upload(tmp_path):
 
     store.before_put = competing_write
     with pytest.raises(publication.PublicationError, match="Hosted acquisition member differs from its pin"):
-        hosted.persist_hosted_receipts(tmp_path, client=store, bucket="test", parallel_transfer=True)
+        hosted.persist_hosted_receipts(tmp_path, client=store, bucket=hosted.BUCKET, parallel_transfer=True)
     assert store.objects == {key: b"conflict"}
     assert receipt not in store.objects
     assert not store.writes and not store.deletes
@@ -167,7 +167,7 @@ def test_parallel_refuses_late_conflicting_original_size(tmp_path, monkeypatch):
     last["objects"][0]["bytes"] += 1
     monkeypatch.setattr(hosted, "iter_acquisition_receipts", lambda _: iter(verified))
     with pytest.raises(ValueError, match="Conflicting retained original sizes"):
-        hosted.persist_hosted_receipts(tmp_path, client=store, bucket="test", parallel_transfer=True)
+        hosted.persist_hosted_receipts(tmp_path, client=store, bucket=hosted.BUCKET, parallel_transfer=True)
     assert len(store.writes) == 5  # Shared original and four receipts from the completed batch.
     assert hosted.HOSTED_PREFIX + str(path.relative_to(tmp_path)) not in store.objects
 
@@ -177,7 +177,7 @@ def test_require_receipts_refuses_empty_archive(tmp_path, monkeypatch, create_di
     store = Store()
     if create_directory:
         (tmp_path / hosted.ACQUISITION_PREFIX).mkdir(parents=True)
-    monkeypatch.setattr(hosted, "hosted_connection", lambda: (store, "test"))
+    monkeypatch.setattr(hosted, "hosted_connection", lambda: (store, hosted.BUCKET))
     monkeypatch.setattr(sys, "argv", ["hosted_receipts", str(tmp_path), "--require-receipts"])
     with pytest.raises(SystemExit) as refused:
         hosted.main()
@@ -192,7 +192,7 @@ def test_hosted_catalog_ingestion_has_local_parity(tmp_path, monkeypatch, legacy
     remote = Store()
     success = _commit(raw, "complete", body)
     refusal = _commit(raw, "failed")
-    hosted.persist_hosted_receipts(raw, client=remote, bucket="test")
+    hosted.persist_hosted_receipts(raw, client=remote, bucket=hosted.BUCKET)
     local = tmp_path / "local"
     digest = hashlib.sha256(body).hexdigest()
     remote.reads.clear()
@@ -202,7 +202,7 @@ def test_hosted_catalog_ingestion_has_local_parity(tmp_path, monkeypatch, legacy
         path.write_bytes(gzip.compress(body))
         _commit(local, "complete", body)
     _commit(local, "local-only")
-    monkeypatch.setattr(hosted, "hosted_connection", lambda: (remote, "test"))
+    monkeypatch.setattr(hosted, "hosted_connection", lambda: (remote, hosted.BUCKET))
     first = build(local, tmp_path / "with-hosted.sqlite", include_hosted_acquisitions=True)
     local_rebuild = build(local, tmp_path / "only-local.sqlite")
 
@@ -217,7 +217,7 @@ def test_hosted_catalog_ingestion_has_local_parity(tmp_path, monkeypatch, legacy
     with connect(tmp_path / "with-hosted.sqlite", readonly=True) as db:
         assert db.execute("SELECT count(*) FROM objects").fetchone()[0] == 1
         assert db.execute("SELECT count(*) FROM evidence WHERE kind='acquisition-receipt'").fetchone()[0] == 3
-    assert hosted.import_hosted_receipts(local, client=remote, bucket="test") == 2
+    assert hosted.import_hosted_receipts(local, client=remote, bucket=hosted.BUCKET) == 2
     assert len(list(iter_acquisition_receipts(local))) == 3
 
 
@@ -227,13 +227,13 @@ def test_refused_hosted_receipt_read_cannot_become_an_empty_rebuild(tmp_path, mo
     remote = Store()
     runner = tmp_path / "runner"
     _commit(runner, "failed")
-    hosted.persist_hosted_receipts(runner, client=remote, bucket="test")
+    hosted.persist_hosted_receipts(runner, client=remote, bucket=hosted.BUCKET)
 
     def refused(**_):
         raise error("AccessDenied")
 
     monkeypatch.setattr(remote, "get_object", refused)
-    monkeypatch.setattr(hosted, "hosted_connection", lambda: (remote, "test"))
+    monkeypatch.setattr(hosted, "hosted_connection", lambda: (remote, hosted.BUCKET))
     output = tmp_path / "refused.sqlite"
     with pytest.raises(Exception, match="AccessDenied"):
         build(local, output, include_hosted_acquisitions=True)
@@ -248,7 +248,7 @@ def test_skip_unchanged_omits_unchanged_receipts_and_probe_only_originals(tmp_pa
     complete_receipt = hosted.HOSTED_PREFIX + _commit(tmp_path, "complete", changed_body)
     failed_receipt = hosted.HOSTED_PREFIX + _commit(tmp_path, "failed", None)
 
-    assert hosted.persist_hosted_receipts(tmp_path, client=store, bucket="test", skip_unchanged=True) == 2
+    assert hosted.persist_hosted_receipts(tmp_path, client=store, bucket=hosted.BUCKET, skip_unchanged=True) == 2
     assert unchanged_receipt not in store.objects
     assert hosted._blob_key(hashlib.sha256(probe_body).hexdigest()) not in store.objects
     assert complete_receipt in store.objects
@@ -257,7 +257,7 @@ def test_skip_unchanged_omits_unchanged_receipts_and_probe_only_originals(tmp_pa
 
     # CLI --skip-unchanged flag passes through cleanly.
     cli_store = Store()
-    monkeypatch.setattr(hosted, "hosted_connection", lambda: (cli_store, "test"))
+    monkeypatch.setattr(hosted, "hosted_connection", lambda: (cli_store, hosted.BUCKET))
     monkeypatch.setattr(sys, "argv", ["hosted_receipts", str(tmp_path), "--skip-unchanged"])
     hosted.main()
     assert "Durable hosted acquisition receipts: 2" in capsys.readouterr().out
@@ -299,7 +299,16 @@ def test_reusable_workflow_persists_receipts_except_before_cfr_qualification_is_
         "|| (!inputs.cfr_custody_qualification && (!success() || (!inputs.skip_upload && steps.rollup_outcome.outputs.changed == 'true'))))"
     )
     assert "-m spicy_regs.source_catalog.hosted_receipts output/raw-source-originals" in durable["run"]
-    qualification, normal = durable["run"].split("elif")
+    qualification, private, normal = durable["run"].split("elif")
+    assert "REQUIRE_PRIVATE" in private and "transferred=true" in normal
+    _, build = by_name["Run rollup"]
+    assert build["id"] == "build_rollup"
+    assert 'export SPICY_REGS_ROLLUP_OUTPUT="$GITHUB_OUTPUT"' in build["run"]
+    # Missing classification must fail closed on changed runs.
+    assert durable["env"]["REQUIRE_PRIVATE"] == (
+        "${{ steps.rollup_outcome.outputs.changed == 'true' && steps.build_rollup.outputs.require_private != 'false' }}"
+    )
+    assert "--require-receipts" in private
     assert "--require-receipts --parallel-transfer" in qualification
     assert "set -o pipefail" in qualification and "tee output/cfr-transfer.txt" in qualification
     assert "COMMAND" not in durable["env"]
@@ -324,12 +333,13 @@ def test_reusable_workflow_persists_receipts_except_before_cfr_qualification_is_
         "always() && ((!inputs.cfr_custody_qualification && (!success() || inputs.skip_upload || steps.rollup_outcome.outputs.changed == 'true')) "
         "|| (inputs.cfr_custody_qualification && inputs.resume_run_id == ''))"
     )
-    assert prune["if"] == "success() && !inputs.skip_upload"
+    assert prune["if"] == "success() && !inputs.skip_upload && steps.custody.outcome == 'success' && steps.custody.outputs.transferred == 'true'"
     assert by_name["Run rollup"][1]["if"] == "inputs.cfr_custody_qualification == false || inputs.resume_run_id == ''"
     assert "inputs.cfr_custody_qualification && success() && inputs.resume_run_id == ''" in (
         by_name["Retain build-only outputs and failures"][1]["if"]
     )
-    assert {"output/source-evidence/", "output/raw-source-originals/"} <= set(audit["with"]["path"].splitlines())
+    assert "output/source-evidence/" in audit["with"]["path"].splitlines()
+    assert "inputs.cfr_custody_qualification && 'output/raw-source-originals/'" in audit["with"]["path"]
 
 
 def test_cfr_custody_dispatch_forces_skip_upload():

@@ -40,7 +40,7 @@ def test_missing_explicit_archive_cannot_fall_back_to_shared_writer(tmp_path):
 def test_offline_capture_lifecycle_stays_isolated(tmp_path, outcome):
     archive = tmp_path / 'central-raw'
     evidence = CaptureEvidence(tmp_path, 'scorecards', archive_root=archive)
-    scope = evidence.for_source('hrc', 'full', parser_version='fixture/1', policy_decision_id='explicit-fixture-only')
+    scope = evidence.for_source('hrc', 'hash_only', parser_version='fixture/1', policy_decision_id='explicit-fixture-only')
     scope.capture(CapturedBodyResponse('https://example.org/hrc.pdf', 'https://example.org/hrc.pdf',
                   200, 'application/pdf', '2026-10-03T22:43:07Z', b'%PDF-fixture'), stage='pdf')
     if outcome == 'refused':

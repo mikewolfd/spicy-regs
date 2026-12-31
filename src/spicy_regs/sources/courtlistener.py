@@ -224,7 +224,7 @@ class CourtListenerReader(Reader):
                     source_sha256 = (
                         page.sha256
                         if ((self.include_source_sha256 or self.kind == "o")
-                            and self.evidence is not None and self.evidence.policy == "full")
+                            and self.evidence is not None and self.evidence.policy in {"full", "hash_only"})
                         else None
                     )
                     for record in page.records:
@@ -234,16 +234,7 @@ class CourtListenerReader(Reader):
                             return
         except Exception as error:
             if self.evidence:
-                allocation = getattr(error, "traversal_allocation", None)
-                if allocation is not None:
-                    # The evidence JSON forbids binary floats; keep exact diagnostic text.
-                    allocation = {name: str(value) if isinstance(value, float) else value
-                                  for name, value in allocation.items()}
-                self.evidence.event(
-                    "refusal", stage="courtlistener-traversal", error=str(error),
-                    traversal=getattr(error, "courtlistener_traversal", None),
-                    allocation=allocation,
-                )
+                self.evidence.refusal(error, stage="courtlistener-traversal")
             raise
 
 

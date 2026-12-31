@@ -8,7 +8,7 @@ The text of each page read from House trade reports, with pages that couldn't be
 
 **One row.** One page of one report.
 
-**Technical notes.** One visited original PDF page, preserving native text and explicit image/layout failures.
+**Technical notes.** One visited PDF page with privacy masking and explicit image or layout failures.
 
 **Coverage.** Sampled. Pages of the reports in house_disclosure_reports. A report that is encrypted or over the page limit has no pages here. *(measured 2026-12-28)*
 
@@ -27,6 +27,6 @@ The text of each page read from House trade reports, with pages that couldn't be
 | `source_uri` | `VARCHAR` | Official URL of the selected original PDF. |
 | `source_sha256` | `VARCHAR` | SHA-256 of the exact original PDF, separate from index and derived output hashes. |
 | `page_status` | `VARCHAR` | Native grid, native supplement or an explicit unread/unsupported page status. |
-| `native_text` | `VARCHAR` | Exact backend-native page text, including source glyph limitations; empty text on an image page is not source emptiness. |
+| `native_text` | `VARCHAR` | Extracted page text with brokerage identifiers masked. Pages with dependent-child trades withhold the text. A scanned page can have no readable text. |
 | `page_locator` | `VARCHAR` | Official PDF URL with the one-based source page fragment. |
 | `page_number` | `BIGINT` | One-based page number in the original PDF. |

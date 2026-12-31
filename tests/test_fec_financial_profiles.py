@@ -275,10 +275,10 @@ def test_acquire_build_and_publish_one_generation_from_the_captured_pair(tmp_pat
     assert not (output / module.OUTPUT).exists()  # owned output moved, not copied
     events = [json.loads(line) for line in (evidence / "journal.jsonl").read_text().splitlines()]
     cited = {event["sha256"] for event in events
-             if event["event"] == "retained-file" and event.get("blob_store") == "central-raw"}
+             if event["event"] == "retained-file" and event.get("raw_source") and not event["body_retained"]}
     assert cited == {item["response_sha256"] for item in record["captures"]}
     for digest in cited:
-        assert store.objects["source-evidence/blobs/sha256/" + digest.removeprefix("sha256:")] in bodies.values()
+        assert "source-evidence/blobs/sha256/" + digest.removeprefix("sha256:") not in store.objects
     (selection,) = [event for event in events if event.get("stage") == "profile-selection"]
     monkeypatch.setattr(mcp_server, "DATA_DIR", output / "generation")
     with mcp_server._build_connection() as connection:
@@ -346,7 +346,11 @@ def test_acquire_saves_both_summary_csvs_into_the_raw_archive_and_can_publish_th
     monkeypatch.setattr(r2, "require_credentials", lambda _: None)
     published = pipeline.acquire([2026], tmp_path / "hosted", transport=transport, publish=True)["published"]
     for body in bodies.values():
-        assert store.objects["source-evidence/blobs/sha256/" + hashlib.sha256(body).hexdigest()] == body
+        from spicy_regs.source_catalog.hosted_receipts import _blob_key
+
+        digest = hashlib.sha256(body).hexdigest()
+        assert store.objects[_blob_key(digest)] == body
+        assert "source-evidence/blobs/sha256/" + digest not in store.objects
     assert published["index"].startswith("source-evidence/indexes/fec-summaries/")
     index = pq.read_table(pa.BufferReader(store.objects[published["index"]])).to_pylist()
     assert {row["collection_id"] for row in index} == set(captures)

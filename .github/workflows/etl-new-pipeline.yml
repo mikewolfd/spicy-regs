@@ -282,9 +282,7 @@ jobs:
           if [ "$FULL_REFRESH" = "true" ]; then ARGS+=(--full-refresh); fi
           if [ "$ALLOW_FRESH_START" = "true" ]; then ARGS+=(--allow-fresh-start); else ARGS+=(--no-allow-fresh-start); fi
           if [ "$SKIP_UPLOAD" = "true" ]; then ARGS+=(--skip-upload); else ARGS+=(--no-skip-upload); fi
-          # Every Mirrulations object read is kept before it is parsed and sent to R2
-          # source-evidence/ before anything it fed is merged or manifested. The runner copy
-          # is scratch, deleted once R2 admits it; the failure artifact keeps any not yet sent.
+          # Scratch originals require verified private transfer before a public digest index or cleanup.
           ARGS+=(--scratch-originals)
           echo "Running: uv run run-pipeline ${ARGS[*]}"
           # A failed dockets and documents pass exits non-zero after the comment batches, which may
@@ -324,7 +322,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: etl-new-pipeline-output-batch-${{ needs.setup.outputs.batch }}
-          path: output/
+          path: |
+            output/
+            !output/mirrulations-originals/**
           retention-days: 7
 
   refresh-consumers:

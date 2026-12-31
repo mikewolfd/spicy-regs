@@ -993,7 +993,7 @@ def build_lobbying_filings(
         transport = evidence.transport(stage="lobbying-response", max_bytes=budget.max_page_bytes)
     with LdaFilingsReader(budget=budget, api_key=api_key, transport=transport) as reader:
         filings = _iter_filings(reader, url, max_records=max_records, max_passes=max_passes,
-                                retain_pointers=getattr(evidence, "policy", None) == "full")
+                                retain_pointers=getattr(evidence, "policy", None) in {"full", "hash_only"})
         fresh = _write_fresh(filings, output_dir)
 
     # 4. Deduplicate the window and merge against normalized copies of the pinned priors.

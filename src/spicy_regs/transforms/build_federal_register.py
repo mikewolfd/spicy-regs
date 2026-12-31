@@ -30,7 +30,7 @@ while carried rows keep whatever the prior table had.
 
 ``source_sha256`` is the row's pointer to its evidence: the SHA-256 of the
 retained API page it was last read from, spelled as the run's journal spells
-it (``sha256:<hex>``; the bytes are ``source-evidence/blobs/sha256/<hex>``).
+it (``sha256:<hex>``). New pages stay in the private raw archive.
 A row no run has read since the column was added holds NULL.
 """
 

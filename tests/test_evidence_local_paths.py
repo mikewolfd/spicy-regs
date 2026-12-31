@@ -33,7 +33,7 @@ def journal(evidence):
 
 
 def evidence_in(tmp_path, family="house-disbursements"):
-    return CaptureEvidence(tmp_path / "output", family, archive_root=tmp_path / "central-raw")
+    return CaptureEvidence(tmp_path / "output", family, archive_root=tmp_path / "central-raw", policy="full")
 
 
 def test_a_retained_file_is_journaled_by_its_name_not_its_folder(tmp_path):

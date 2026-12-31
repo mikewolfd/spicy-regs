@@ -405,7 +405,7 @@ def test_evidence_captures_every_read_and_skips_unchanged_volumes(monkeypatch, t
     walk = Transport(*pages, headers={"X-Api-Key": KEY})
     expected_xml = [VOLUME, other_xml] if replace_all else [other_xml]
     acquirer, calls = volumes(*[(200, "application/xml", xml) for xml in expected_xml])
-    evidence = CaptureEvidence(tmp_path, "cfr-sections")
+    evidence = CaptureEvidence(tmp_path, "cfr-sections", policy="full")
     prior = placed_prior()
     rows = build_with(monkeypatch, tmp_path, walk, acquirer, [prior], marked=True,
                       replace_all=replace_all, evidence=evidence)
@@ -555,7 +555,7 @@ def test_failed_volume_keeps_the_package_prior_rows(monkeypatch, tmp_path, capsy
     node = {"granuleId": f"{other_id}-part1", "title": "PART 1", "granuleClass": "NODE"}
     walk = Transport(page("packages", [PACKAGE, other]), page("granules", [GRANULE]), page("granules", [node]))
     acquirer, calls = volumes(*responses)
-    evidence = CaptureEvidence(tmp_path, "cfr-sections")
+    evidence = CaptureEvidence(tmp_path, "cfr-sections", policy="full")
     rows = build_with(monkeypatch, tmp_path, walk, acquirer, prior_rows=[prior_row], marked=True, evidence=evidence)
     assert calls == [VOLUME_URL] * len(responses)
     assert rows[GRANULE["granuleId"]] == prior_row
@@ -581,7 +581,7 @@ def test_evidence_keeps_downloaded_xml_when_the_placement_scan_fails(monkeypatch
     prior = placed_prior(stamp="2025-01-02T00:00:00Z")
     walk = Transport(page("packages", [PACKAGE]), page("granules", [GRANULE]))
     acquirer, calls = volumes((200, "application/xml", VOLUME))
-    evidence = CaptureEvidence(tmp_path, "cfr-sections")
+    evidence = CaptureEvidence(tmp_path, "cfr-sections", policy="full")
     rows = build_with(monkeypatch, tmp_path, walk, acquirer, [prior], marked=True, evidence=evidence)
     assert calls == [VOLUME_URL]
     assert rows == {prior["granule_id"]: prior}

@@ -108,6 +108,11 @@ class SourcePackSpec(SourceExtractionBinding):
     key_fields: tuple[str, ...]
     key_encoding: str | None
 
+    def __post_init__(self) -> None:
+        names = {*self.source_tables, self.source_id, self.default_source_id}
+        if any(name.replace("-", "_") in ddk_bridge.PUBLIC_SEARCH_EXCLUSIONS for name in names):
+            raise ValueError(f"Excluded from public search: {self.source_id}")
+
     @property
     def facet_fields(self) -> tuple[str, ...]:
         return tuple(self.facet_column_map.keys())

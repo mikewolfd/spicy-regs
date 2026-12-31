@@ -8,7 +8,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from spicy_regs.parquet_layout import BufferedParquetWriter
-from spicy_regs.transforms.public_contacts import clean_public_text
+from spicy_regs.transforms.public_contacts import clean_state_comment
 
 
 def build_state_comments(source: Path, destination: Path) -> Path:
@@ -30,7 +30,7 @@ def build_state_comments(source: Path, destination: Path) -> Path:
             for batch in data.iter_batches(batch_size=4096):
                 for field in text_fields:
                     index = schema.get_field_index(field.name)
-                    values = [clean_public_text(v) if v else v for v in batch.column(index).to_pylist()]
+                    values = [clean_state_comment(v) if v else v for v in batch.column(index).to_pylist()]
                     batch = batch.set_column(index, field, pa.array(values, type=field.type))
                 writer.write_batch(batch)
         staged.replace(destination)

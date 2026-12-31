@@ -1379,3 +1379,6 @@ def test_manifest_and_directory_and_prior_repair_invocation_scopes_track_content
     rr1 = prior_repairs.restore_rollup(idx_a, "demo", ["t"])(output_dir=tmp_path)
     rr2 = prior_repairs.restore_rollup(idx_b, "demo", ["t"])(output_dir=tmp_path)
     assert rr1.invocation_scope() != rr2.invocation_scope()
+
+
+pytestmark = pytest.mark.usefixtures("cleared_synthetic_bodies")

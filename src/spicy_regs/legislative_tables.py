@@ -24,6 +24,7 @@ import hashlib
 import json
 import shutil
 import zlib
+from collections import deque
 from collections.abc import Mapping, Sequence
 from contextlib import nullcontext
 from decimal import Decimal
@@ -221,7 +222,7 @@ def _write_mapped_member(
 ) -> int:
     import pyarrow as pa
     from spicy_regs.processing_checkpoints import column_schema, sidecar_path
-    from spicy_regs.parquet_layout import BufferedParquetWriter, ParquetWriter, row_group_slices
+    from spicy_regs.parquet_layout import BufferedParquetWriter
 
     metadata = _custom_metadata(source)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -236,31 +237,25 @@ def _write_mapped_member(
     if cp_target is not None:
         cp_target.parent.mkdir(parents=True, exist_ok=True)
     fields = _print_context_fields(dataset)
-    batch_limit = _CITATION_BATCH if dataset == "document_citations" else _BATCH
-    # Print subjects attach per-row-group source context keyed by physical RG index,
-    # so keep explicit ParquetWriter group boundaries only when ``fields`` is non-empty.
-    writer_cls = ParquetWriter if fields else BufferedParquetWriter
-    context: list[Mapping[str, Any]] = []
+    context: deque[dict] = deque()
     court_keys: dict[str, str] = {}
     group = 0
 
-    def flush(writer, checkpoint):
+    def write_context(writer, count):
+        # Buffer only omitted columns until the writer decides the physical group boundary.
         nonlocal group
-        offset = 0
-        for part in row_group_slices(pa.Table.from_pylist(batch_rows, schema=schema)):
-            if fields:
-                _write_print_context(writer, fields, context[offset:offset + part.num_rows], group)
-                group += 1
-                offset += part.num_rows
-            writer.write_table(part)
-        context.clear()
+        _write_print_context(writer, fields, [context.popleft() for _ in range(count)], group)
+        group += 1
+
+    def flush(writer, checkpoint):
+        writer.write_table(pa.Table.from_pylist(batch_rows, schema=schema), row_group_size=_CITATION_BATCH if fields else None)
         batch_rows.clear()
         if checkpoint is not None:
             checkpoint.write_table(pa.Table.from_pylist(checkpoint_rows, schema=checkpoint_schema))
             checkpoint_rows.clear()
     try:
         with (
-            writer_cls(staged, schema, compression="zstd") as writer,
+            BufferedParquetWriter(staged, schema, compression="zstd", before_row_group=write_context if fields else None) as writer,
             (
                 BufferedParquetWriter(cp_staged, checkpoint_schema, compression="zstd")
                 if cp_staged is not None
@@ -301,9 +296,9 @@ def _write_mapped_member(
                     )
                 batch_rows.append(mapped)
                 if fields:
-                    context.append(raw)
+                    context.append({name: raw.get(name) for name in fields})
                 ordinal += 1
-                if len(batch_rows) >= batch_limit:
+                if len(batch_rows) >= _BATCH:
                     flush(writer, checkpoint)
             if batch_rows:
                 flush(writer, checkpoint)
@@ -501,6 +496,8 @@ def write_file_outcomes(
                         "value_base64": base64.b64encode(v).decode(),
                     }
                     for k, v in (source.metadata.metadata or {}).items()
+                    # source_schema already records the fields. Replay reads only custom keys.
+                    if k != b"ARROW:schema"
                 ]
             native_path = stage / expected
             if mapped_members:

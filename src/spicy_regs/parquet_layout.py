@@ -320,7 +320,9 @@ def row_group_slices(table, row_group_size=ROW_GROUP_ROWS, max_bytes=ROW_GROUP_B
 class ParquetWriter(pq.ParquetWriter):
     """Preserve explicit write boundaries while splitting oversized inputs."""
 
-    def __init__(self, where, schema, *, max_bytes=ROW_GROUP_BYTES, layout: TableLayoutPolicy | None = None, **options):
+    def __init__(self, where, schema, *, max_bytes=ROW_GROUP_BYTES, layout: TableLayoutPolicy | None = None,
+                 before_row_group=None, **options):
+        self._before_row_group = before_row_group
         if max_bytes < 1:
             raise ValueError("max_bytes must be positive")
         self._max_bytes = min(max_bytes, MAX_ROW_GROUP_BYTES)
@@ -363,6 +365,8 @@ class ParquetWriter(pq.ParquetWriter):
         if not table.num_rows:
             super().write_table(table, row_group_size=row_group_size)
         for part in row_group_slices(table, min(row_group_size or self._layout_rows, ROW_GROUP_ROWS), self._max_bytes):
+            if self._before_row_group is not None:
+                self._before_row_group(self, part.num_rows)
             super().write_table(part, row_group_size=part.num_rows)
 
 

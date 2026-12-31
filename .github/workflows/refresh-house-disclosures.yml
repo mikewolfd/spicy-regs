@@ -17,6 +17,11 @@ on:
         required: false
         default: false
         type: boolean
+      uncapped:
+        description: 'With backfill, read all unsaved and stale PTRs in the selected indexes. Ignore the routine PTR cap.'
+        required: false
+        default: false
+        type: boolean
       years:
         description: 'Comma-separated index years to read (e.g. 2025 or 2024,2025); blank reads this year and last year'
         required: false
@@ -58,7 +63,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && inputs.backfill && inputs.uncapped && 360 || 60 }}
     env:
       # A scheduled run publishes. A manual one publishes only from main, with skip_upload turned off.
       SKIP_UPLOAD: ${{ github.ref != 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.skip_upload) }}
@@ -114,6 +119,7 @@ jobs:
         env:
           HOUSE_YEARS: ${{ inputs.years }}
           HOUSE_BACKFILL: ${{ github.event_name == 'workflow_dispatch' && inputs.backfill }}
+          HOUSE_UNCAPPED: ${{ github.event_name == 'workflow_dispatch' && inputs.uncapped }}
           HOUSE_DOC_IDS: ${{ inputs.doc_ids }}
           # A scheduled run has no inputs, so these repeat the defaults above.
           HOUSE_MAX_PTRS: ${{ inputs.max_ptrs || '60' }}
@@ -169,6 +175,10 @@ jobs:
           for doc in raw_docs:
               if not re.fullmatch(r"(\d{4}:)?[A-Za-z0-9_-]+", doc):
                   raise SystemExit(f"Invalid doc_id entry: {doc!r}")
+          if os.environ.get("HOUSE_UNCAPPED") == "true":
+              if os.environ.get("HOUSE_BACKFILL") != "true" or raw_docs:
+                  raise SystemExit("uncapped requires backfill and no explicit doc_ids")
+              max_ptrs = -1
           if raw_docs:
               max_ptrs = 0
           if len(years) > 1 and len(years) > max_requests:
@@ -277,8 +287,12 @@ jobs:
             for doc_id in "${DOC_IDS[@]}"; do
               PTR_ARGS+=(--doc-id "$doc_id")
             done
-          elif [ "$MAX_PTRS" -gt 0 ]; then
-            PTR_ARGS+=(--newest "$MAX_PTRS")
+          elif [ "$MAX_PTRS" -ne 0 ]; then
+            if [ "$MAX_PTRS" = "-1" ]; then
+              PTR_ARGS+=(--all-unsaved)
+            else
+              PTR_ARGS+=(--newest "$MAX_PTRS")
+            fi
             if [ -n "$READ_INDEX" ]; then
               PTR_ARGS+=(--read-index "$READ_INDEX")
             fi
@@ -352,6 +366,17 @@ jobs:
               out.write(f"evidence_dir={evidence_dir}\n")
               out.write(f"artifact_digest={admitted.pin.artifact_digest}\n")
           PY
+
+      - name: Verify private custody before publishing
+        if: env.SKIP_UPLOAD != 'true'
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          raw_root=$(uv run --frozen python -c 'from spicy_docs.storage.raw_archive import default_raw_archive_root; print(default_raw_archive_root())')
+          uv run --frozen python -m spicy_regs.source_catalog.hosted_receipts "$raw_root" --require-receipts --parallel-transfer
 
       - name: Publish candidate generation
         if: env.SKIP_UPLOAD != 'true'

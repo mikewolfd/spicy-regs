@@ -145,7 +145,12 @@ def test_frozen_key_plan_can_capture_the_version_from_a_single_get(tmp_path):
     [journal] = list(tmp_path.glob("source-evidence/*/artifact/journal.jsonl"))
     [capture] = [event for line in journal.read_text().splitlines()
                  if (event := json.loads(line))["event"] == "retained-file"]
-    assert (capture["source_record_key"], capture["version_id"], capture["sha256"]) == (key, "v1", digest)
+    from spicy_docs.storage.raw_archive import iter_acquisition_receipts
+
+    assert capture["sha256"] == digest and "blob_member" not in capture
+    [private] = [r["receipt"] for _, r in iter_acquisition_receipts(tmp_path / "central-raw")
+                 if r["receipt"].get("capture_id") == capture["capture_id"]]
+    assert (private["source_record_key"], private["version_id"], private["sha256"]) == (key, "v1", digest)
     assert (observed["expected_etag"], observed["etag"], observed["version_id"], observed["sha256"]) == (
         None, '"observed"', "v1", sha256(body).digest(),
     )

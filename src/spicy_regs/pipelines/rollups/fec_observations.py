@@ -54,12 +54,12 @@ class FecObservationsRollup(RollupPipeline):
         return scope
 
     def build(self, output_dir: Path) -> tuple[Path, ...]:
-        # A selection names where its builder's code lived (a git+file: implementation id), so its published copy
-        # is cut of local folders; ``local_sha256`` is the exact manifest's (ss-81bv).
+        # Archive the portable selection privately. The journal pins both it and the exact local manifest.
         retained = (
             self.source_evidence.retain_control(
                 self.manifest,
                 stage="retained-fec-selection",
+                private_control=True,
                 coverage="Explicit retained selection; input captures retain their original observation dates.",
             )
             if self.source_evidence

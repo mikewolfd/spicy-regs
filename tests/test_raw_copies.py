@@ -175,7 +175,7 @@ def test_a_file_keeps_one_name_from_version_to_version(name, url, expected):
 def test_a_build_sets_aside_only_what_its_evidence_leaves_out(tmp_path, monkeypatch, policy):
     monkeypatch.setenv(raw_copies.SPOOL_ENV, str(tmp_path / "spool"))
     monkeypatch.setattr(raw_copies, "MIN_FREE_BYTES", 0)
-    evidence = CaptureEvidence(tmp_path / "run", "fara", archive_root=tmp_path / "archive")
+    evidence = CaptureEvidence(tmp_path / "run", "fara", archive_root=tmp_path / "archive", policy="full")
     source = evidence.for_source("fara", policy, parser_version="1", policy_decision_id="test")
     (tmp_path / "small.csv").write_bytes(b"small")
     source.retain_file(tmp_path / "small.csv", stage="acquire", raw_source=True)
@@ -191,7 +191,7 @@ def test_a_build_sets_aside_a_file_over_the_limit(tmp_path, monkeypatch):
     monkeypatch.setenv(raw_copies.SPOOL_ENV, str(tmp_path / "spool"))
     monkeypatch.setattr(raw_copies, "MIN_FREE_BYTES", 0)
     monkeypatch.setattr(source_evidence, "BULK_ARCHIVE_HASH_ONLY_BYTES", 10)
-    evidence = CaptureEvidence(tmp_path / "run", "fara", archive_root=tmp_path / "archive")
+    evidence = CaptureEvidence(tmp_path / "run", "fara", archive_root=tmp_path / "archive", policy="full")
     evidence.retain_bytes(b"x" * 11, stage="acquire", raw_source=True, resolved_url="https://a.gov/bytes.csv")
     (tmp_path / "file.csv").write_bytes(b"y" * 11)
     evidence.retain_file(tmp_path / "file.csv", stage="acquire", raw_source=True)

@@ -32,7 +32,7 @@ from spicy_regs.source_evidence import (
 from spicy_regs.sources import publication
 from spicy_regs.sources.disk_store import DiskStore
 
-pytestmark = pytest.mark.usefixtures("ample_disk_space")
+pytestmark = pytest.mark.usefixtures("ample_disk_space", "cleared_synthetic_bodies")
 
 
 def test_default_evidence_policy_boundary_at_50_mib():
@@ -58,7 +58,7 @@ def test_retain_file_defaults_to_hash_only_above_threshold_while_keeping_local_r
     bulk_file.write_bytes(bulk_body)
 
     raw_root = tmp_path / "raw"
-    ev = CaptureEvidence(tmp_path / "build", "nppes-providers", archive_root=raw_root)
+    ev = CaptureEvidence(tmp_path / "build", "nppes-providers", archive_root=raw_root, policy="full")
     small_receipt = ev.retain_file(
         small_file,
         stage="small-index",
@@ -122,7 +122,7 @@ def test_all_root_capture_paths_keep_local_raw_archive_and_emit_hash_only_above_
     raw_root = tmp_path / "raw"
 
     # 1. retain_bytes(..., raw_source=True) above threshold
-    ev_bytes = CaptureEvidence(tmp_path / "bytes-run", "test-family", archive_root=raw_root)
+    ev_bytes = CaptureEvidence(tmp_path / "bytes-run", "test-family", archive_root=raw_root, policy="full")
     payload_bytes = b"R" * 1024
     r_bytes = ev_bytes.retain_bytes(
         payload_bytes,
@@ -140,7 +140,7 @@ def test_all_root_capture_paths_keep_local_raw_archive_and_emit_hash_only_above_
 
     # 2. _existing_cas_file fast-path above threshold (both root CaptureEvidence and bound hash_only context)
     cas_path = raw_original(ev_bytes.store, r_bytes["sha256"], len(payload_bytes))
-    ev_cas = CaptureEvidence(tmp_path / "cas-run", "test-family", archive_root=raw_root)
+    ev_cas = CaptureEvidence(tmp_path / "cas-run", "test-family", archive_root=raw_root, policy="full")
     r_cas = ev_cas.retain_file(
         cas_path,
         stage="cas-fast-path",
@@ -153,7 +153,7 @@ def test_all_root_capture_paths_keep_local_raw_archive_and_emit_hash_only_above_
     assert verify_evidence(ev_cas.artifact_dir, archive_root=raw_root).pin.artifact_digest
     assert not any(k.startswith("blobs/sha256/") for k in EvidenceMemberSource(ev_cas.artifact_dir, archive_root=raw_root).keys())
 
-    ev_cas_bound = CaptureEvidence(tmp_path / "cas-bound-run", "test-family", archive_root=raw_root)
+    ev_cas_bound = CaptureEvidence(tmp_path / "cas-bound-run", "test-family", archive_root=raw_root, policy="full")
     hash_owner = ev_cas_bound.for_bulk_archive(
         "test-bulk",
         byte_size=len(payload_bytes),
@@ -174,7 +174,7 @@ def test_all_root_capture_paths_keep_local_raw_archive_and_emit_hash_only_above_
     assert not any(k.startswith("blobs/sha256/") for k in EvidenceMemberSource(ev_cas_bound.artifact_dir, archive_root=raw_root).keys())
 
     # 3. CaptureEvidence.capture() above threshold (including request_body!)
-    ev_cap = CaptureEvidence(tmp_path / "cap-run", "test-family", archive_root=raw_root)
+    ev_cap = CaptureEvidence(tmp_path / "cap-run", "test-family", archive_root=raw_root, policy="full")
     cap_body = b"C" * 1024
     captured = CapturedBodyResponse(
         requested_url="https://example.gov/edition.zip",
@@ -198,7 +198,7 @@ def test_all_root_capture_paths_keep_local_raw_archive_and_emit_hash_only_above_
     assert not any(k.startswith("blobs/sha256/") for k in EvidenceMemberSource(ev_cap.artifact_dir, archive_root=raw_root).keys())
 
     # 4. CaptureEvidence._retain_file() above threshold (build_court_bulk_tables.py:439 path)
-    ev_rf = CaptureEvidence(tmp_path / "rf-run", "court-dockets", archive_root=raw_root)
+    ev_rf = CaptureEvidence(tmp_path / "rf-run", "court-dockets", archive_root=raw_root, policy="full")
     rf_body = b"D" * 1024
     rf_sha = "sha256:" + hashlib.sha256(rf_body).hexdigest()
     r_rf = ev_rf._retain_file(
@@ -233,7 +233,7 @@ def test_all_root_capture_paths_keep_local_raw_archive_and_emit_hash_only_above_
     assert not any(k.startswith("blobs/sha256/") for k in EvidenceMemberSource(ev_rf.artifact_dir, archive_root=raw_root).keys())
 
     # 5. Root CaptureEvidence.transport() above threshold: streams into local CAS + replays + journals hash_only!
-    ev_http = CaptureEvidence(tmp_path / "http-root", "house-disbursements", archive_root=raw_root)
+    ev_http = CaptureEvidence(tmp_path / "http-root", "house-disbursements", archive_root=raw_root, policy="full")
     http_body = b"H" * 1024
     http_sha = "sha256:" + hashlib.sha256(http_body).hexdigest()
     mock = httpx.MockTransport(
@@ -263,7 +263,7 @@ def test_for_bulk_archive_refusal_override_and_publication_r2_barrier(tmp_path, 
     bulk_file.write_bytes(bulk_body)
 
     # 1. for_bulk_archive refuses explicit policy='full' above threshold with dynamic byte-limit formatting.
-    ev_refuse = CaptureEvidence(tmp_path / "refuse-bind", "sec-edgar", archive_root=raw_root)
+    ev_refuse = CaptureEvidence(tmp_path / "refuse-bind", "sec-edgar", archive_root=raw_root, policy="full")
     with pytest.raises(SourceEvidenceError, match=r"exceeds 512-byte limit under policy='full'"):
         ev_refuse.for_bulk_archive(
             "sec-edgar-bulk",
@@ -275,7 +275,7 @@ def test_for_bulk_archive_refusal_override_and_publication_r2_barrier(tmp_path, 
 
     # 2. for_bulk_archive with allow_large_blob=True retains locally in full policy,
     #    AND bound for_source(..., "full") local acquisition still succeeds above threshold (B1!).
-    ev_full = CaptureEvidence(tmp_path / "full-override", "irs-form990", archive_root=raw_root)
+    ev_full = CaptureEvidence(tmp_path / "full-override", "irs-form990", archive_root=raw_root, policy="full")
     override_owner = ev_full.for_bulk_archive(
         "bulk-override",
         byte_size=len(bulk_body),
@@ -323,26 +323,17 @@ def test_for_bulk_archive_refusal_override_and_publication_r2_barrier(tmp_path, 
         )
     assert not any("source-evidence/blobs/" in k for k in store.objects)
 
-    # 5. Explicit allow_large_evidence_blobs=True passes BOTH publish_evidence and publish_generation!
-    publication.publish_evidence(
-        store,
-        "test",
-        ev_full.artifact_dir,
-        ev_artifact,
-        archive_root=raw_root,
-        allow_large_evidence_blobs=True,
-    )
-    assert any(k.startswith("source-evidence/blobs/sha256/") for k in store.objects)
-    store2 = DiskStore(tmp_path / "r2-allowed", bucket="test")
-    publication.publish_generation(
-        gen_dir,
-        client=store2,
-        bucket="test",
-        prior_index=publication.empty_index(),
-        evidence_directories=(ev_full.artifact_dir,),
-        allow_large_evidence_blobs=True,
-    )
-    assert any(k.startswith("source-evidence/blobs/sha256/") for k in store2.objects)
+    # A size exception grants no privacy clearance for an IRS archive.
+    with pytest.raises(publication.PublicationError, match="clearance"):
+        publication.publish_evidence(
+            store, "test", ev_full.artifact_dir, ev_artifact, archive_root=raw_root, allow_large_evidence_blobs=True,
+        )
+    with pytest.raises(publication.PublicationError, match="clearance"):
+        publication.publish_generation(
+            gen_dir, client=store, bucket="test", prior_index=publication.empty_index(),
+            evidence_directories=(ev_full.artifact_dir,), allow_large_evidence_blobs=True,
+        )
+    assert not store.objects
 
 
 def test_local_publication_cli_enforces_bulk_blob_limit_override_and_corrupt_evidence_guards(tmp_path, monkeypatch):
@@ -358,7 +349,7 @@ def test_local_publication_cli_enforces_bulk_blob_limit_override_and_corrupt_evi
     }
     pq.write_table(pa.Table.from_pylist([sample_row], schema=schema), src_pq)
 
-    ev = CaptureEvidence(tmp_path / "ev-build", family)
+    ev = CaptureEvidence(tmp_path / "ev-build", family, policy="full")
     ev.retain_bytes(b"B" * 2048, stage="oversized-blob", raw_source=True)
     gen_dir = tmp_path / "gen"
     build_generation(gen_dir, family=family, files=[src_pq], expected_keys=[src_pq.name], inputs=ev.inputs())
@@ -437,11 +428,11 @@ def test_sec_edgar_build_bulk_defaults_to_hash_only_and_passes_verification_and_
     from spicy_regs.pipelines.sec_edgar import build_bulk, bulk_source_context
 
     # Nit 3: policy_decision_id only stamps ss-crgo-sec-edgar-bulk-hash-only under policy='hash_only'.
-    ev_nit = CaptureEvidence(tmp_path / "nit-ev", "sec-edgar", archive_root=tmp_path / "raw-nit")
+    ev_nit = CaptureEvidence(tmp_path / "nit-ev", "sec-edgar", archive_root=tmp_path / "raw-nit", policy="full")
     ctx_full = bulk_source_context(ev_nit, policy="full", byte_size=100)
     assert ctx_full.policy == "full"
     assert ctx_full.policy_decision_id != "ss-crgo-sec-edgar-bulk-hash-only"
-    ev_nit2 = CaptureEvidence(tmp_path / "nit-ev2", "sec-edgar", archive_root=tmp_path / "raw-nit")
+    ev_nit2 = CaptureEvidence(tmp_path / "nit-ev2", "sec-edgar", archive_root=tmp_path / "raw-nit", policy="full")
     ctx_hash = bulk_source_context(ev_nit2, policy="hash_only", byte_size=100)
     assert ctx_hash.policy == "hash_only"
     assert ctx_hash.policy_decision_id == "ss-crgo-sec-edgar-bulk-hash-only"

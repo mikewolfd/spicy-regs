@@ -63,21 +63,21 @@ def test_real_rollup_publishes_observations_with_safe_retry(tmp_path, monkeypatc
     assert {"role": "source-evidence", **evidence.artifact.pin.as_dict()} in native.root["inputs"]
     digest = hashlib.sha256(raw).hexdigest()
     blob = "blobs/sha256/" + digest
-    assert remote.writes.count("source-evidence/" + blob) == 1
-    assert remote.objects["source-evidence/" + blob] == raw
+    assert "source-evidence/" + blob not in remote.objects
+    assert evidence.require_custody("sha256:" + digest, len(raw))
     prefix = "source-evidence/" + evidence.artifact.pin.artifact_digest.removeprefix("sha256:")
     blobs = {m.object_key for m in iter_member_descriptors(evidence.artifact, LocalMemberSource(evidence.artifact_dir))
              if m.object_key is not None and m.object_key.startswith("blobs/sha256/")}
     pin = evidence.artifact.pin
-    # The only remaining original and receipt copies are in the publication store.
+    # The public journal remains independently verifiable without the private original.
     shutil.rmtree(pipeline.output_dir)
     remote_source = pub._EvidenceMembers(remote, "spicy-regs", prefix, None, blobs, set())
     assert verify_evidence(remote_source, expected_pin=pin).pin == pin
     events = [json.loads(line) for line in remote.objects[prefix + "/" + JOURNAL].splitlines()]
     [retained] = [event for event in events if event.get("event") == "retained-file"]
     assert retained["sha256"] == "sha256:" + digest and retained["byte_size"] == len(raw)
-    assert retained["requested_url"].startswith("https://www.federalregister.gov/")
-    assert "resolved_url" not in retained and "observed_at" not in retained
+    assert retained["resolved_url"].startswith("https://www.federalregister.gov/")
+    assert not retained["body_retained"] and "observed_at" not in retained
     assert all(not event["manifest"]["complete"] for event in events if event.get("event") == "selected-inputs")
     # The current main publisher moves only its maintained v2 pointer.
     assert remote.writes[-1] == pub.INDEX_V2_KEY
@@ -100,7 +100,8 @@ def test_failed_rollup_body_and_journal_survive_workflow_audit_restore(tmp_path,
     source = EvidenceMemberSource(restored / relative / "artifact", archive_root=restored / "raw-source-originals")
     assert admit_artifact(source, expected_pin=evidence.artifact.pin).pin == evidence.artifact.pin
     digest = hashlib.sha256(raw).hexdigest()
-    with source.open("blobs/sha256/" + digest) as stream:
+    assert source.store is not None
+    with source.store.open("sha256:" + digest) as stream:
         assert stream.read() == raw
     events = [json.loads(line) for line in (restored / relative / "artifact" / JOURNAL).read_bytes().splitlines()]
     assert any(event.get("event") == "retained-file" and event["sha256"] == "sha256:" + digest for event in events)
@@ -170,16 +171,15 @@ def test_workflow_always_retains_main_evidence_bodies_and_journal():
         "|| (inputs.cfr_custody_qualification && inputs.resume_run_id == ''))"
     )
     assert "output/source-evidence/" in audit["with"]["path"].splitlines()
-    assert "output/raw-source-originals/" in audit["with"]["path"].splitlines()
+    assert "output/raw-source-originals/" not in audit["with"]["path"].splitlines()
 
-    # On successful live R2 publishes, raw-source-originals are already verified in R2 blobs/sha256/ and
-    # pruned right before rollup-audit upload; failures, cancellations, and dry runs retain them intact.
+    # Pruning requires successful private transfer, independently of public admission.
     drop_idx = next(i for i, step in enumerate(steps)
                     if step.get("name") == "Drop already-uploaded raw source originals before audit upload")
     run_idx = next(i for i, step in enumerate(steps) if step.get("name") == "Run rollup")
     disk_idx = next(i for i, step in enumerate(steps) if step.get("name") == "Report the lowest free disk seen")
     assert run_idx < disk_idx < drop_idx < audit_idx
-    assert steps[drop_idx]["if"] == "success() && !inputs.skip_upload"
+    assert steps[drop_idx]["if"] == "success() && !inputs.skip_upload && steps.custody.outcome == 'success' && steps.custody.outputs.transferred == 'true'"
     assert "output/generations" in steps[drop_idx]["run"]
     assert "rm -rf output/raw-source-originals" in steps[drop_idx]["run"]
 

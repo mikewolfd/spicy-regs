@@ -426,16 +426,39 @@ def acquire_missing_pages(selection, *, acquirer, evidence, checkpoint_path):
         # CaptureEvidence fsyncs each event before returning. Replay that exact
         # owned journal to recover a capture retained just before interruption
         # prevented the checkpoint update. Missing or damaged bytes refuse.
+        pending = {}
         for location in journals:
             journal = (checkpoint_path.parent / location).resolve()
             if not journal.is_relative_to(checkpoint_path.parent):
                 raise ValueError("CBO resume journal must stay in the owned run directory")
             for line in journal.read_text().splitlines():
                 event = json.loads(line)
-                if event.get("event") == "capture" and event.get("dataset_id") == "cbo-publication-page":
+                if event.get("event") != "capture":
+                    continue
+                if event.get("stage") == "cbo-archive-page" and event.get("evidence_policy") == "hash_only":
+                    pending[event["capture_id"]] = event["sha256"]
+                elif event.get("dataset_id") == "cbo-publication-page":
                     key = reference(event)
                     if key not in keys:
                         keys.append(key)
+
+        # The public journal omits WARC coordinates. Look up private receipts only
+        # when a capture was interrupted before its receipt key reached the checkpoint.
+        if pending:
+            for _, record in iter_acquisition_receipts(selection.archive_root, receipt_keys=keys):
+                pending.pop(record["receipt"].get("capture_id"), None)
+        if pending:
+            for _, record in iter_acquisition_receipts(selection.archive_root):
+                receipt = record["receipt"]
+                capture_id = receipt.get("capture_id")
+                if (capture_id in pending and receipt.get("dataset_id") == "cbo-publication-page"
+                        and receipt.get("sha256") == pending[capture_id]):
+                    keys.append(record["receipt_object"])
+                    del pending[capture_id]
+                    if not pending:
+                        break
+            if pending:
+                raise ValueError("Missing private CBO capture receipt")
 
     if evidence is not None:
         owner = getattr(evidence, "root", evidence)
@@ -491,7 +514,7 @@ def acquire_missing_pages(selection, *, acquirer, evidence, checkpoint_path):
             checkpoint(reused)
             evidence.refusal(error, stage="cbo-archive-page")
             raise
-        keys.append(reference(event))
+        keys.append(event["archive_receipt_key"])
         checkpoint(reused)
     checkpoint(reused)
     return keys

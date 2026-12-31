@@ -10,7 +10,7 @@ from spicy_docs.sources.federal_register.body_acquisition import FederalRegister
 from spicy_docs.sources.federal_register.body_captures import capture_body, load_body_capture
 from spicy_docs.transport.credentials import CredentialRefusedError
 
-from spicy_regs.source_evidence import CaptureEvidence, EvidenceMemberSource
+from spicy_regs.source_evidence import CaptureEvidence
 from spicy_regs.transforms.build_executive_orders import build_executive_orders
 from tests.test_executive_orders import Reader, record
 
@@ -72,7 +72,7 @@ def test_saved_access_refusal_aborts_and_preserves_previous_output(tmp_path, sta
     assert path.read_bytes() == saved
     events = [json.loads(line) for line in (retry_evidence.artifact_dir / "journal.jsonl").read_text().splitlines()]
     retained = next(event for event in events if event.get("stage") == "executive-order-body-result"
-                    and event.get("source_record_id") == selected["sourceRecordId"])
+                    and event.get("sha256") == "sha256:" + hashlib.sha256(saved).hexdigest())
     assert retained["sha256"] == "sha256:" + hashlib.sha256(saved).hexdigest()
     denial = next(event for event in events if event.get("reason_code") == "access_refused")
     assert denial["status_code"] == status
@@ -113,10 +113,10 @@ def test_overlapping_retry_retains_the_manifest_that_caused_the_refusal(tmp_path
     journal, = output.glob("source-evidence/*/artifact/journal.jsonl")
     events = [json.loads(line) for line in journal.read_text().splitlines()]
     denial, = [event for event in events if event.get("reason_code") == "access_refused"]
-    assert denial["source_record_id"] == identity and denial["status_code"] == 401
+    assert denial["status_code"] == 401
     receipt, = [event for event in events if event.get("stage") == "executive-order-body-result"]
-    assert receipt["source_record_id"] == identity
-    with EvidenceMemberSource(journal.parent).open(receipt["blob_member"]) as retained:
+    assert "blob_member" not in receipt
+    with evidence.store.open(receipt["sha256"]) as retained:
         assert retained.read() == original
 
 

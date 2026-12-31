@@ -149,9 +149,10 @@ def test_budget_consumer_holds_mixed_observations_and_repeated_offers():
     assert next(date for date in facts["native_dates"] if date["field"] == "SUMMARY/lastModified")["state"] == "invalid"
 
 
-def test_pinned_capture_refuses_journal_and_original_corruption(tmp_path):
+@pytest.mark.parametrize("policy", ["hash_only", "full"])
+def test_pinned_capture_refuses_journal_and_original_corruption(tmp_path, policy):
     raw = tmp_path / "raw"
-    evidence = CaptureEvidence(tmp_path, "govinfo-test", archive_root=raw)
+    evidence = CaptureEvidence(tmp_path, "govinfo-test", archive_root=raw, policy=policy)
     capture = _page(URL, count=0, granules=[])
     evidence.capture(capture, stage="granules")
     path = evidence.artifact_dir / "journal.jsonl"
@@ -162,7 +163,7 @@ def test_pinned_capture_refuses_journal_and_original_corruption(tmp_path):
     assert pin.read(store, max_bytes=1024) == capture
     # Early CaptureEvidence journals have the same digest and body flags but predate the store marker.
     legacy = json.loads(journal.splitlines()[1])
-    del legacy["blob_store"]
+    legacy.pop("blob_store", None)
     legacy_bytes = json.dumps(legacy).encode() + b"\n"
     legacy_path = tmp_path / "legacy.jsonl"
     legacy_path.write_bytes(legacy_bytes)

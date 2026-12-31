@@ -205,16 +205,16 @@ CBO_ARCHIVE_PATTERNS = ("www.cbo.gov/publication/*", "www.cbo.gov/system/files/*
 #: Bounds of the first bounded acquisition (owner approval for ss-7ovu D12): 20 pages, 20 PDFs.
 CBO_ARCHIVE_MAX_PAGES = 20
 CBO_ARCHIVE_MAX_PDFS = 20
-#: The publisher binding of every archived capture: retained in full, as the owner accepted the archive route (Q21).
+#: The publisher binding of every archived capture: keep original bytes privately and publish the digest.
 CBO_ARCHIVE_PUBLISHER = "cbo-web-archive"
 CBO_ARCHIVE_POLICY = "cbo-archive-route-q21/1"
 
 
 def cbo_archive_evidence(evidence: Any) -> Any:
-    """The run's evidence bound to the archive route: full retention under the owner's Q21 decision."""
+    """The run's evidence bound to the archive route: private custody under the archive policy."""
     from importlib.metadata import version
 
-    return evidence.for_source(CBO_ARCHIVE_PUBLISHER, "full", parser_version=version("spicy-docs"),
+    return evidence.for_source(CBO_ARCHIVE_PUBLISHER, "hash_only", parser_version=version("spicy-docs"),
                                policy_decision_id=CBO_ARCHIVE_POLICY)
 
 

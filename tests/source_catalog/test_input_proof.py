@@ -54,7 +54,7 @@ def test_selection_refuses_ambiguous_identity_or_completeness(fault):
 
 
 def test_capture_is_not_automatically_used_and_unbacked_selection_refuses(tmp_path):
-    evidence = CaptureEvidence(tmp_path, "test", archive_root=tmp_path / "central-raw")
+    evidence = CaptureEvidence(tmp_path, "test", archive_root=tmp_path / "central-raw", policy="full")
     evidence.capture(capture(b"original"), stage="fetched")
     evidence.selected_inputs(selected([source_row(b"not captured")]))
     directory, _ = build(tmp_path)
@@ -81,7 +81,7 @@ def test_observed_original_stays_separate_from_used_set(tmp_path):
     import pyarrow as pa
     import pyarrow.parquet as pq
 
-    evidence = CaptureEvidence(tmp_path, "test", archive_root=tmp_path / "central-raw")
+    evidence = CaptureEvidence(tmp_path, "test", archive_root=tmp_path / "central-raw", policy="full")
     evidence.capture(capture(b"original"), stage="fetched")
     path = tmp_path / "output.parquet"
     pq.write_table(pa.table({"id": [1]}), path)
@@ -103,7 +103,7 @@ def test_selected_native_identity_location_and_version_must_match_capture(tmp_pa
     import pyarrow as pa
     import pyarrow.parquet as pq
 
-    evidence = CaptureEvidence(tmp_path, "test", archive_root=tmp_path / "central-raw")
+    evidence = CaptureEvidence(tmp_path, "test", archive_root=tmp_path / "central-raw", policy="full")
     original = capture(b"original")
     evidence.capture(original, stage="used", native_id="native-record-1", source_version="v1", version_kind="etag")
     row = {**source_row(), "source_id": "native-record-1", "source_version": "v1", "version_kind": "etag",
@@ -125,7 +125,7 @@ def test_selected_native_identity_location_and_version_must_match_capture(tmp_pa
         assert receipt["generations"][0]["sources"][0]["source_version"] == "v1"
 
 
-def test_selected_inventory_pin_is_checked_without_retaining_derived_parquet(tmp_path):
+def test_selected_inventory_pin_is_checked_without_retaining_derived_parquet(tmp_path, cleared_synthetic_bodies):
     from spicy_regs.source_evidence import SourceEvidenceError
     import pyarrow as pa
     import pyarrow.parquet as pq
@@ -143,7 +143,7 @@ def test_selected_inventory_pin_is_checked_without_retaining_derived_parquet(tmp
     invalid["coverage_inventories"][0]["scope"] = {"id": "unbounded", "finite": False}
     with pytest.raises(ValueError, match="own named finite scope"):
         validate_selected_inputs(invalid)
-    evidence = CaptureEvidence(tmp_path, "test", archive_root=tmp_path / "central-raw")
+    evidence = CaptureEvidence(tmp_path, "test", archive_root=tmp_path / "central-raw", policy="full")
     evidence.selected_inputs(value, base=tmp_path)
     retained = journal(evidence)[-1]["manifest"]["coverage_inventories"][0]
     assert retained["path"] == "blobs/sha256/" + inventory["sha256"].removeprefix("sha256:")
@@ -175,7 +175,7 @@ def test_selected_inventory_pin_is_checked_without_retaining_derived_parquet(tmp
     assert expected_blob_key in store.objects
     assert not any("/inventories/" in k for k in store.objects)
     path.write_bytes(b"changed")
-    changed = CaptureEvidence(tmp_path, "test", archive_root=tmp_path / "central-raw")
+    changed = CaptureEvidence(tmp_path, "test", archive_root=tmp_path / "central-raw", policy="full")
     with pytest.raises(SourceEvidenceError, match="differs from its declared pin"):
         changed.selected_inputs(value, base=tmp_path)
 

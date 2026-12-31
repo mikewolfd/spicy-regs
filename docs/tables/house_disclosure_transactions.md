@@ -8,7 +8,7 @@ Stock and other trades listed in reports filed with the House. Amounts are given
 
 **One row.** One trade on one report.
 
-**Technical notes.** One qualified native PTR row with reported brackets, native blanks and every source-page fragment.
+**Technical notes.** Each report retains the first occurrence of a repeated trade. The reader masks brokerage identifiers and withholds dependent-child details.
 
 **Coverage.** Sampled. Trades from the reports in house_disclosure_reports that could be read. Scanned reports have no trades here, and neither does any report filed before April 2022, when the House used a form this reader does not know. *(measured 2026-12-28)*
 
@@ -25,28 +25,28 @@ Stock and other trades listed in reports filed with the House. Amounts are given
 | `report_id` | `VARCHAR` | Identity binding a selected index observation to one exact original PDF version. |
 | `filing_id` | `VARCHAR` | Identity of one original index line in one retained index snapshot; repeated DocIDs remain separate observations. |
 | `doc_id` | `VARCHAR` | Literal House filing DocID; distinct from a native transaction ID. |
-| `owner_raw` | `VARCHAR` | Printed ownership cell. Native blank remains an empty string and is never defaulted to Self. |
-| `asset_raw` | `VARCHAR` | Complete multiline printed asset cell. Existing ticker-like text stays literal; no security identity is invented. |
+| `owner_raw` | `VARCHAR` | Printed ownership cell. Dependent children appear as DC and a blank stays blank. |
+| `asset_raw` | `VARCHAR` | Printed asset with brokerage identifiers masked. Dependent-child assets are withheld. |
 | `action_raw` | `VARCHAR` | Printed purchase, sale, partial/full sale or exchange code; original spelling and line breaks remain. |
 | `native_transaction_id` | `VARCHAR` | Printed transaction ID, including a native blank on a new row. It is not the filing DocID. |
 | `transaction_date_raw` | `VARCHAR` | Printed transaction date, retained even when an amended report later states a different date. |
-| `transaction_date_status` | `VARCHAR` | parsed, blank or unparsed for the transaction-date cell. |
+| `transaction_date_status` | `VARCHAR` | parsed, blank, unparsed, out_of_range, after_filing or after_notification. Only parsed dates populate transaction_date. The printed value remains available. |
 | `notification_date_raw` | `VARCHAR` | Printed notification date, separate from transaction, filing and source capture dates. |
-| `notification_date_status` | `VARCHAR` | parsed, blank or unparsed for the notification-date cell. |
+| `notification_date_status` | `VARCHAR` | parsed, blank, unparsed or out_of_range for the notification date. |
 | `amount_raw` | `VARCHAR` | Complete multiline reported amount bracket or exact dollar amount; retained verbatim. |
 | `amount_status` | `VARCHAR` | reported_range, reported_exclusive_lower_bound, reported_exact, reported_exact_subdollar_bounds, blank or unparsed. An exclusive lower bound remains exclusive, and sub-dollar exact amounts keep their cents in amount_raw. |
 | `currency` | `VARCHAR` | USD only when an explicit dollar bracket or exact dollar amount was interpreted; null otherwise. |
-| `filing_status_raw` | `VARCHAR` | Printed New or Amended transaction status; reports and rows are never automatically replaced or deduplicated. |
-| `details_raw` | `VARCHAR` | Complete printed row details, including continuations across pages; native font glyphs remain visible. |
+| `filing_status_raw` | `VARCHAR` | Printed New or Amended transaction status. Separate reports keep their own trades. |
+| `details_raw` | `VARCHAR` | Printed details with brokerage identifiers masked and dependent-child details withheld. |
 | `capital_gains_read_status` | `VARCHAR` | checkbox_not_qualified: the original page region retains the mark, but this reader does not interpret checkboxes. |
 | `source_uri` | `VARCHAR` | Official URL of the selected original PDF. |
 | `source_sha256` | `VARCHAR` | SHA-256 of the exact original PDF, separate from index and derived output hashes. |
 | `page_locator` | `VARCHAR` | Official PDF URL with the one-based source page fragment. |
-| `fragments_json` | `VARCHAR` | Every row page fragment with its source page, PDF-point bounds, original native word indices, text and word bounds. |
+| `fragments_json` | `VARCHAR` | Source page fragments with word positions and text. Masked rows use an empty list. |
 | `row_number` | `BIGINT` | One-based transaction occurrence in reading order within this exact PDF. |
 | `page_number` | `BIGINT` | One-based page number in the original PDF. |
 | `page_end` | `BIGINT` | Last original page containing this transaction row or its continued details. |
 | `amount_lower_usd` | `BIGINT` | Reported bracket lower bound or exact whole-dollar amount in US dollars (floor bound for sub-dollar exact amounts); consult amount_status for exclusive or sub-dollar bounds. |
 | `amount_upper_usd` | `BIGINT` | Reported bracket upper bound or exact whole-dollar amount in US dollars (ceiling bound for sub-dollar exact amounts); null for open-ended, blank or unreadable amounts. |
-| `transaction_date` | `DATE` | Parsed printed transaction date; does not rewrite a prior report when amended. |
+| `transaction_date` | `DATE` | Parsed date when the year is in range and the trade does not follow filing or notification. |
 | `notification_date` | `DATE` | Parsed printed notification date. |

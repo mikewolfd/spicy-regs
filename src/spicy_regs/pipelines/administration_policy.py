@@ -107,8 +107,8 @@ def merge_selections(selections) -> dict:
 def candidate(selection: dict, output_dir: Path, evidence, *, store, retain: bool = True) -> dict:
     """Run the retained-collections builder over the raw originals and name each one in ``evidence``.
 
-    ``retain`` also keeps each file's bytes in the evidence, bound to its URL; a caller whose evidence
-    captured those bytes itself passes ``False``. Returns the builder's result for ``output_dir/candidate``.
+    ``retain`` binds each private original to its URL and digest. A caller that captured
+    those bytes itself passes ``False``. Returns the builder's result for ``output_dir/candidate``.
     """
     sources = [{**source, "path": str(raw_original(store, source["sha256"], source["bytes"]))}
                for source in selection["sources"]]
@@ -116,8 +116,10 @@ def candidate(selection: dict, output_dir: Path, evidence, *, store, retain: boo
         described = {key: value for key, value in source.items() if key != "path"}
         if retain:
             # The URL, not the local path: this journal is published.
-            kept = evidence.retain_file(Path(source["path"]), stage=STAGE, original_location=source["url"], **{
-                key: described[key] for key in ("administration", "commit", "observed_at")})
+            kept = evidence.retain_file(
+                Path(source["path"]), stage=STAGE, raw_source=True, original_location=source["url"],
+                **{key: described[key] for key in ("administration", "commit", "observed_at")},
+            )
             if kept["sha256"] != source["sha256"]:
                 raise ValueError("Archive metadata differs from its selected digest")
         evidence.event("administration-policy-source", **described)
@@ -138,7 +140,7 @@ def build_from_captures(selection: dict, output_dir: Path, *, archive_root: Path
     if (output_dir / "generation").exists() or (output_dir / "candidate").exists():
         raise ValueError("Use a fresh output directory for each administration-policy generation")
     store = open_raw(archive_root)
-    evidence = CaptureEvidence(output_dir, FAMILY)
+    evidence = CaptureEvidence(output_dir, FAMILY, archive_root=archive_root)
     try:
         if read_index is not None:
             from spicy_regs.sources import publication

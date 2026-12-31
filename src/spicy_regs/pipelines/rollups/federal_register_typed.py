@@ -1,6 +1,6 @@
 """Rollup pipeline: federal-register-typed (typed Federal Register Layer 1 family).
 
-Streams immutable 31-field API JSON pages from R2 ``source-evidence/blobs/sha256/<hex>``
+Reads pinned API pages from historical evidence or the private raw archive
 selected by the pinned ``federal_register.parquet`` generation — zero external
 ``federalregister.gov`` requests and no per-row ETL receipts. Incremental nightly runs
 fetch only changed/new blobs and anti-join merge all four tables in DuckDB by
