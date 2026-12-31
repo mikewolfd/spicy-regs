@@ -586,6 +586,8 @@ def test_ddk_federation_authorizes_prior_open_payments_when_recipient_type_link_
         ("98", "PR", "PRI", "PR-98"),
         ("WA-07", "WA", "USA", "WA-07"),
         ("de-00", "DE", "USA", "DE-00"),
+        ("va-2", "VA", "USA", "VA-02"),
+        ("VA-2", "VA", "USA", "VA-02"),
         ("VA-03", "", "", "VA-03"),
         ("", "VA", "USA", None),
         ("   ", "VA", "USA", None),
@@ -596,6 +598,8 @@ def test_ddk_federation_authorizes_prior_open_payments_when_recipient_type_link_
         ("02", "AE", "USA", "02"),
         ("02", "CA", "CAN", "02"),
         ("02", "ON", "CAN", "02"),
+        ("zz-99", "ZZ", "CAN", "zz-99"),
+        ("ae-02", "AE", "USA", "ae-02"),
         ("ZZ", "VA", "USA", "ZZ"),
     ],
 )

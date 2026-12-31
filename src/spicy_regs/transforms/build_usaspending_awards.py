@@ -151,7 +151,7 @@ def _normalize_postal_code(
 
 
 _US_CD_STATES = _US_ZIP_STATES - {"AE", "AA", "AP"}
-_CD_PREFIXED_RE = re.compile(r"([A-Za-z]{2})-([0-9]{2})")
+_CD_PREFIXED_RE = re.compile(r"([A-Za-z]{2})-([0-9]{1,2})")
 _CD_DIGITS_RE = re.compile(r"[0-9]{1,2}")
 
 
@@ -166,10 +166,14 @@ def _normalize_place_of_performance_cd(
     if value is None:
         return None
     stripped = value.strip()
+    country_code = (country or "").strip().upper()
     if match := _CD_PREFIXED_RE.fullmatch(stripped):
-        return f"{match.group(1).upper()}-{match.group(2)}"
+        prefix_state = match.group(1).upper()
+        is_us = country_code in _US_ZIP_COUNTRIES if country_code else prefix_state in _US_CD_STATES
+        if is_us and prefix_state in _US_CD_STATES:
+            return f"{prefix_state}-{match.group(2).zfill(2)}"
+        return stripped
     if _CD_DIGITS_RE.fullmatch(stripped):
-        country_code = (country or "").strip().upper()
         state_code = (state or "").strip().upper()
         is_us = country_code in _US_ZIP_COUNTRIES if country_code else state_code in _US_CD_STATES
         if is_us and state_code in _US_CD_STATES:

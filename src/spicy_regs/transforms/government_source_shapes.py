@@ -525,6 +525,8 @@ CRS_SOURCE_SCHEMA = SUBJECT_SCHEMAS["crs_reports"].append(pa.field(DETAIL_VERSIO
 #: Published schemas whose producer owns one trailing column its receipt policy never held.
 PRODUCER_SCHEMAS = {**LOBBYING_SOURCE_SCHEMAS, "crs_reports": CRS_SOURCE_SCHEMA}
 
+#: The whitespace stripped: ASCII only, the set DuckDB's ``trim`` is given, so both writers agree on every value.
+EDGE_WHITESPACE = " \t\n\v\f\r"
 #: Text columns published with edge whitespace stripped and a blank (empty or whitespace-only) value as NULL. The
 #: run's retained source pages keep the value as written. fcc_proceedings ``rule_section`` (owner, 2026-10-31): FCC staff
 #: type it freely, so ECFS writes a single space for "none" (643 of 21,705 dockets, walk 2026-10-08) and pads some
@@ -563,8 +565,6 @@ def _normalize_covered_position(value: str | None) -> str | None:
     if value is None:
         return None
     return None if value.strip(EDGE_WHITESPACE).lower() in COVERED_POSITION_SENTINELS else value
-#: The whitespace stripped: ASCII only, the set DuckDB's ``trim`` is given, so both writers agree on every value.
-EDGE_WHITESPACE = " \t\n\v\f\r"
 
 
 def _text(value: Any, *, identifier: bool = False) -> str | None:

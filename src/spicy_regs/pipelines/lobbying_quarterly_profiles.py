@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+from typing import Literal
 
 from rulespec_artifacts import LocalMemberSource, admit_artifact, iter_member_descriptors
 
@@ -74,7 +75,17 @@ def build(selection, source, output_dir):
     return _build_with_root(selection, source, output_dir, artifact.root)
 
 
-def _parse_filing_years(spec: int | str | Sequence[int]) -> tuple[int, ...] | str:
+def _unchanged_result(years: tuple[int, ...], source_gen: str, source_sha: str) -> dict:
+    year_field = {"filing_year": years[0]} if len(years) == 1 else {"filing_years": list(years)}
+    return {
+        "status": "unchanged",
+        **year_field,
+        "source_table_generation": source_gen,
+        "source_table_sha256": source_sha,
+    }
+
+
+def _parse_filing_years(spec: int | str | Sequence[int]) -> tuple[int, ...] | Literal["all"]:
     """Parse ``2025``, ``2025,2026``, ``2025-2026``, or ``all`` into validated filing years."""
     if isinstance(spec, str):
         raw = spec.strip().lower()
@@ -92,29 +103,49 @@ def _parse_filing_years(spec: int | str | Sequence[int]) -> tuple[int, ...] | st
                 years.append(int(token))
             else:
                 raise ValueError(f"Unsupported filing year selector: {spec!r}")
-        spec = years
+        items: list[object] = list(years)
     elif isinstance(spec, int) and not isinstance(spec, bool):
-        spec = (spec,)
+        items = [spec]
     elif isinstance(spec, bool):
         raise ValueError(f"Unsupported filing year selector: {spec!r}")
-    unique = tuple(sorted(set(spec)))
-    if not unique or any(type(y) is not int or not 2008 <= y <= 2100 for y in unique):
+    else:
+        items = list(spec)
+    validated: list[int] = []
+    for y in items:
+        if type(y) is not int or not 2008 <= y <= 2100:
+            raise ValueError("Quarterly LD-2 selection requires filing years from 2008 through 2100")
+        validated.append(y)
+    if not validated:
         raise ValueError("Quarterly LD-2 selection requires filing years from 2008 through 2100")
-    return unique
+    return tuple(sorted(set(validated)))
 
 
-def _held_filing_years(source: Path) -> tuple[int, ...]:
+def _held_filing_years(
+    source: Path,
+    *,
+    periods: Sequence[str] = tuple(PERIODS),
+    allowed_years: Sequence[int] | None = None,
+) -> tuple[int, ...]:
+    """Return sorted years holding at least one eligible non-registration quarterly filing."""
     import duckdb
 
+    sql = (
+        "SELECT DISTINCT CAST(filing_year AS INTEGER) AS y "
+        "FROM read_parquet(?) "
+        "WHERE filing_year >= 2008 AND filing_year <= 2100 "
+        "AND filing_period IN (SELECT unnest(?)) "
+        "AND (filing_type IS NULL OR filing_type NOT IN ('RR', 'RA'))"
+    )
+    params: list[object] = [str(source), list(periods)]
+    if allowed_years is not None:
+        sql += " AND filing_year IN (SELECT unnest(?))"
+        params.append(list(allowed_years))
+    sql += " ORDER BY y"
     with duckdb.connect() as con:
-        rows = con.execute(
-            "SELECT DISTINCT CAST(filing_year AS INTEGER) AS y "
-            "FROM read_parquet(?) WHERE filing_year >= 2008 AND filing_year <= 2100 ORDER BY y",
-            [str(source)],
-        ).fetchall()
+        rows = con.execute(sql, params).fetchall()
     years = tuple(int(r[0]) for r in rows if r[0] is not None)
     if not years:
-        raise ValueError("Source lobbying_filings.parquet holds no filing years from 2008 through 2100")
+        raise ValueError("Source lobbying_filings.parquet holds no eligible quarterly filings for the selected years")
     return years
 
 
@@ -190,20 +221,11 @@ def refresh_published(
     source_gen = filings_entry["artifactDigest"]
     source_sha = table_meta["sha256"]
 
+    selected_periods = list(periods) if periods is not None else list(PERIODS)
     is_default_selection = cutoff is None and (periods is None or set(periods) == set(PERIODS))
-    if is_default_selection and requested_years != "all":
-        current = _normalize_binding(current_binding_fn(base_url, index))
-        if current == (source_gen, source_sha, requested_years):
-            return {
-                "status": "unchanged",
-                **(
-                    {"filing_year": requested_years[0]}
-                    if len(requested_years) == 1
-                    else {"filing_years": list(requested_years)}
-                ),
-                "source_table_generation": source_gen,
-                "source_table_sha256": source_sha,
-            }
+    current = _normalize_binding(current_binding_fn(base_url, index)) if is_default_selection else None
+    if is_default_selection and requested_years != "all" and current == (source_gen, source_sha, requested_years):
+        return _unchanged_result(requested_years, source_gen, source_sha)
 
     source_dir = output_dir / "source-generation"
     source_dir.mkdir(parents=True, exist_ok=True)
@@ -237,20 +259,18 @@ def refresh_published(
         or artifact_root.get("artifactDigest") != source_gen
     ):
         raise ValueError("Downloaded lobbying-filings artifact.json differs from live index pin")
-    years = _held_filing_years(source_file) if requested_years == "all" else requested_years
-    if is_default_selection and requested_years == "all":
-        current = _normalize_binding(current_binding_fn(base_url, index))
-        if current == (source_gen, source_sha, years):
-            return {
-                "status": "unchanged",
-                "filing_years": list(years),
-                "source_table_generation": source_gen,
-                "source_table_sha256": source_sha,
-            }
+    eligible_years = _held_filing_years(
+        source_file,
+        periods=selected_periods,
+        allowed_years=None if requested_years == "all" else requested_years,
+    )
+    if is_default_selection and current == (source_gen, source_sha, eligible_years):
+        return _unchanged_result(eligible_years, source_gen, source_sha)
+    years = eligible_years if requested_years == "all" else requested_years
     year_field = {"filing_year": years[0]} if len(years) == 1 else {"filing_years": list(years)}
     selection = {
         **year_field,
-        "periods": list(periods) if periods is not None else list(PERIODS),
+        "periods": selected_periods,
         "cutoff": cutoff or datetime.now(UTC).isoformat(),
         "registrant_ids": [],
         "source_table_generation": source_gen,

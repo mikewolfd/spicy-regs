@@ -417,7 +417,7 @@ def test_multi_year_quarterly_profiles_and_year_selector_parsing(tmp_path):
     assert pipeline._parse_filing_years("2025-2026") == (2025, 2026)
     assert pipeline._parse_filing_years("2025-2025") == (2025,)
     assert pipeline._parse_filing_years("all") == "all"
-    for bad in ("2026-2025", "2007", "not-a-year", "", []):
+    for bad in ("2026-2025", "2007", "not-a-year", "", [], [2025, "2026"], [True, 2025]):
         with pytest.raises(ValueError):
             pipeline._parse_filing_years(bad)
 
@@ -506,3 +506,91 @@ def test_multi_year_quarterly_profiles_and_year_selector_parsing(tmp_path):
         fetch_member_fn=fake_fetch,
     )
     assert all_built["status"] == "built" and all_built["population"]["profiles"] == 3
+
+
+@pytest.mark.parametrize("selector", ["2025-2027", "all"])
+def test_refresh_published_unchanged_when_newest_year_has_only_registrations(tmp_path, selector):
+    """2027-01-01 regression: a range or 'all' run must short-circuit when 2027 holds only RR/RA filings."""
+    from pathlib import Path
+
+    from spicy_regs.contract_types import described_schema
+    from spicy_regs.generations import build_generation
+    from spicy_regs.pipelines import lobbying_quarterly_profiles as pipeline
+    from spicy_regs.transforms.build_lobbying_filings import SUBJECT_SCHEMAS, map_subject
+
+    source_file = tmp_path / "lobbying_filings.parquet"
+    schema = SUBJECT_SCHEMAS["lobbying_filings"]
+    rows = [
+        filing("f-2025", filing_year=2025, dt_posted=datetime(2025, 4, 20, tzinfo=UTC), income="10000.00"),
+        filing("f-2026", filing_year=2026, dt_posted=datetime(2026, 4, 20, tzinfo=UTC), income="20000.00"),
+        filing("f-2027-rr", filing_year=2027, filing_type="RR", dt_posted=datetime(2027, 1, 1, tzinfo=UTC), income=None),
+        filing("f-2027-ra", filing_year=2027, filing_type="RA", dt_posted=datetime(2027, 1, 2, tzinfo=UTC), income=None),
+    ]
+    native = [
+        map_subject("lobbying_filings", r | {"lobbying_activities_json": "null", "government_entities_json": "null"})
+        for r in rows
+    ]
+    pq.write_table(pa.Table.from_pylist(native, schema=schema), source_file)
+    root = build_generation(
+        tmp_path / "src-gen",
+        family="lobbying-filings",
+        files=(source_file,),
+        expected_keys=(source_file.name,),
+        schemas={"lobbying_filings": described_schema(schema)},
+    )
+    src_sha = m.digest_file(tmp_path / "src-gen" / source_file.name)
+    src_digest = root.pin.artifact_digest
+    index = {
+        "version": 2,
+        "families": {
+            "lobbying-filings": {
+                "artifactDigest": src_digest,
+                "prefix": "generations/lobbying-filings/abc",
+                "tables": {"lobbying_filings.parquet": {"sha256": src_sha, "byteSize": source_file.stat().st_size, "rows": 4}},
+            }
+        },
+    }
+
+    def fake_fetch(_base, member, dest, label=None):
+        dest.write_bytes((tmp_path / "src-gen" / Path(member.path).name).read_bytes())
+        return True
+
+    # Run 1: no prior quarterly profiles yet -> builds (2025, 2026) only (2027 RR/RA excluded).
+    first = pipeline.refresh_published(
+        tmp_path / "run1",
+        public_url="https://data.example.dev",
+        filing_year=selector,
+        cutoff="2027-01-03T00:00:00+00:00",
+        publish=True,
+        client=object(),
+        bucket="fixture",
+        load_index_fn=lambda _url: index,
+        current_binding_fn=lambda _url, _idx: None,
+        fetch_member_fn=fake_fetch,
+        publish_generation_fn=lambda *a, **kw: None,
+    )
+    assert first["status"] == "published" and first["population"]["profiles"] == 2
+    built_years = sorted(
+        pq.read_table(tmp_path / "run1/build/generation" / m.OUTPUT)["filing_year"].to_pylist()
+    )
+    assert built_years == [2025, 2026]
+
+    # Run 2: live quarterly profiles hold (2025, 2026) for the exact same source -> must return unchanged with zero publish!
+    second = pipeline.refresh_published(
+        tmp_path / "run2",
+        public_url="https://data.example.dev",
+        filing_year=selector,
+        publish=True,
+        client=object(),
+        bucket="fixture",
+        load_index_fn=lambda _url: index,
+        current_binding_fn=lambda _url, _idx: (src_digest, src_sha, (2025, 2026)),
+        fetch_member_fn=fake_fetch,
+        publish_generation_fn=lambda *a, **kw: (_ for _ in ()).throw(AssertionError("must not republish")),
+    )
+    assert second == {
+        "status": "unchanged",
+        "filing_years": [2025, 2026],
+        "source_table_generation": src_digest,
+        "source_table_sha256": src_sha,
+    }
