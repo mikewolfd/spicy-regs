@@ -148,6 +148,14 @@ def test_build_and_bounded_replay_preserve_amendments_blanks_ranges_and_refusals
     transactions = rows(tmp_path / "first", house.TRANSACTIONS)
     assert [row["owner_raw"] for row in transactions] == ["", ""]
     assert [row["filing_status_raw"] for row in transactions] == ["New", "Amended"]
+    # The Clerk's small caps decode in readable text. The indexed PDF words stay literal.
+    pages = {page["page_locator"]: page["native_text"] for page in rows(tmp_path / "first", house.PAGES)}
+    for row in transactions:
+        label = f"Filing Status: {row['filing_status_raw']}"
+        assert label in pages[row["page_locator"]]
+        assert row["details_raw"].splitlines()[0] == label
+        fragments = json.loads(row["fragments_json"])
+        assert any(word["text"] == "Fʋʎʋʐʉ" for fragment in fragments for word in fragment["words"])
     assert [row["transaction_date"].year for row in transactions] == [2024, 2025]
     assert all((row["amount_lower_usd"], row["amount_upper_usd"]) == (1001, 15000) for row in transactions)
     report = next(row for row in rows(tmp_path / "first", house.REPORTS) if row["doc_id"] == "8220747")

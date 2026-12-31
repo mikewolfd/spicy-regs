@@ -45,6 +45,14 @@ def test_pinned_reader_wheel_matches_its_receipt():
         assert metadata["Name"] == "spicy-docs" and metadata["Version"] == version
 
 
+def test_pinned_persons_wheel_matches_its_receipt():
+    root = Path(__file__).parents[1]
+    project = tomllib.loads((root / "pyproject.toml").read_text())
+    wheel = root / project["tool"]["uv"]["sources"]["spicy-docs-persons"]["path"]
+    version = wheel.name.removeprefix("spicy_docs_persons-").removesuffix("-py3-none-any.whl")
+    _assert_receipt_is_for(wheel, "spicy-docs-persons", version)
+
+
 def test_pinned_rulespec_wheel_matches_its_receipt_and_reader_dependency():
     root = Path(__file__).parents[1]
     project = tomllib.loads((root / "pyproject.toml").read_text())

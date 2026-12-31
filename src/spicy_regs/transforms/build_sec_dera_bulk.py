@@ -151,6 +151,22 @@ def _dera_date(raw: str | None) -> str | None:
         return None
 
 
+def _formd_year_placeholder(
+    rows: Iterator[tuple[int, dict[str, str]]], row_number: int, accession: str
+) -> str | None:
+    """Recover a discarded four-digit placeholder for the locator, never for the year column."""
+    for number, row in rows:
+        if number < row_number:
+            continue
+        if number != row_number or row["ACCESSIONNUMBER"] != accession:
+            break
+        for key in ("YEAROFINC_VALUE_ENTERED", "YEAROFINC_STATUS", "YEAROFINC_TIMESPAN_CHOICE"):
+            if re.fullmatch(r"[0-9]{4}", value := row.get(key, "")):
+                return value
+        return None
+    raise ValueError(f"Form D issuer evidence does not match ISSUERS.tsv row {row_number}")
+
+
 def iter_extract_quarter_rows(
     dataset: str,
     quarter: str,
@@ -163,6 +179,7 @@ def iter_extract_quarter_rows(
     """Stream one validated SEC DERA quarter ZIP into typed row dicts without buffering all rows."""
     from spicy_docs.sources.sec_dera_bulk import (
         canonical_quarter,
+        iter_dera_tsv_rows,
         iter_form13f_managers,
         iter_form345_owners,
         iter_formd_issuers,
@@ -174,8 +191,8 @@ def iter_extract_quarter_rows(
     def source_fields(record: Any, **details: str | None) -> dict[str, Any]:
         # Newer readers expose the original date separately. Keep changed values
         # in the locator, including any that cannot be parsed as calendar dates.
-        raw = getattr(record, "filing_date_raw", None) or record.filing_date
-        filing_date = _dera_date(raw)
+        raw = record.filing_date_raw
+        filing_date = record.filing_date or _dera_date(raw)
         locator = {
             "accession_number": record.accession_number,
             "archive_sha256": source_sha256,
@@ -215,8 +232,8 @@ def iter_extract_quarter_rows(
             }
     elif dataset == "form13f":
         for rec in iter_form13f_managers(zip_path):
-            raw_period = getattr(rec, "report_period_raw", None) or rec.report_period
-            period = _dera_date(raw_period)
+            raw_period = rec.report_period_raw
+            period = rec.report_period or _dera_date(raw_period)
             yield {
                 **source_fields(rec, raw_report_period=raw_period if raw_period != period else None),
                 "report_period": period,
@@ -250,11 +267,13 @@ def iter_extract_quarter_rows(
                 "provider_cik": rec.provider_cik,
             }
     elif dataset == "formd":
+        # Advance one lazy evidence stream only when the reader returns neither year nor status.
+        # Match source row numbers because the typed reader skips invalid issuers.
+        issuer_rows = iter_dera_tsv_rows(zip_path, dataset, "ISSUERS.tsv")
         for rec in iter_formd_issuers(zip_path):
-            year = rec.year_of_inc
-            status = getattr(rec, "year_of_inc_status", None)
-            if year and not re.fullmatch(r"(?!0000)[0-9]{4}", year):
-                status, year = year, None
+            status = rec.year_of_inc_status
+            if not rec.year_of_inc and not status:
+                status = _formd_year_placeholder(issuer_rows, rec.row_number, rec.accession_number)
             yield {
                 **source_fields(rec, year_of_inc_status=status),
                 "issuer_cik": rec.issuer_cik,
@@ -262,7 +281,7 @@ def iter_extract_quarter_rows(
                 "previous_names_json": json.dumps(list(rec.previous_names), ensure_ascii=False),
                 "jurisdiction_of_inc": rec.jurisdiction_of_inc,
                 "entity_type": rec.entity_type,
-                "year_of_inc": year,
+                "year_of_inc": rec.year_of_inc,
                 "state_or_country": rec.state_or_country,
                 "industry_group_type": rec.industry_group_type,
                 "is_primary_issuer": rec.is_primary_issuer,

@@ -89,7 +89,11 @@ SCHEMAS: dict[str, pa.Schema] = {
 }
 
 
-_TIME_SUFFIX = r"(?:[T\s]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:\s*(?:AM|PM|Z|[+-]\d{2}:?\d{2}))?)?"
+# Do not turn a clock rejected by the SEC reader into a valid calendar day.
+_MINUTES = r":[0-5]\d(?::[0-5]\d(?:\.\d+)?)?"
+_CLOCK_12H = rf"(?:0?[1-9]|1[0-2]){_MINUTES}\s*(?:AM|PM)"
+_CLOCK_24H = rf"(?:[01]?\d|2[0-3]){_MINUTES}(?:\s*(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d))?"
+_TIME_SUFFIX = rf"(?:[T\s](?:{_CLOCK_12H}|{_CLOCK_24H}))?"
 _ISO_DATE_PREFIX_RE = re.compile(rf"^(\d{{4}}-\d{{2}}-\d{{2}}){_TIME_SUFFIX}$", re.IGNORECASE)
 _US_DATE_PREFIX_RE = re.compile(rf"^(\d{{1,2}})/(\d{{1,2}})/(\d{{4}}){_TIME_SUFFIX}$", re.IGNORECASE)
 
@@ -154,12 +158,10 @@ def build_foia_adv_tables(
 
     for zip_path, sha, url, observed_at in base_zips:
         for rec in iter_foia_adv_base(zip_path):
-            normalized_filing_date = _normalize_filing_date(rec.filing_date)
-            raw_filing_date = (
-                rec.filing_date
-                if rec.filing_date and rec.filing_date.strip() and normalized_filing_date != rec.filing_date
-                else None
-            )
+            # The reader supplies the SEC calendar day separately from the submitted text.
+            # Keep our additional timestamp formats and preserve unparseable text verbatim.
+            raw = rec.filing_date_raw
+            filing_date = rec.filing_date or _normalize_filing_date(raw)
             firms_rows.append(
                 {
                     "crd_number": rec.crd_number,
@@ -172,12 +174,12 @@ def build_foia_adv_tables(
                     "city": rec.city,
                     "state": rec.state,
                     "country": rec.country,
-                    "filing_date": normalized_filing_date,
+                    "filing_date": filing_date,
                     "source_sha256": sha,
                     "source_url": url,
                     "observed_at": observed_at,
                     "source_locator_json": _locator_json(
-                        sha, rec.member_name, rec.row_number, raw_filing_date=raw_filing_date
+                        sha, rec.member_name, rec.row_number, raw_filing_date=raw if raw != filing_date else None
                     ),
                 }
             )
