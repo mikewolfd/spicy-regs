@@ -94,16 +94,18 @@ def _clean_npi(value: object) -> str | None:
 
 
 def _format_recipient_name(raw) -> str:
-    parts = [
-        str(raw[k]).strip()
-        for k in (
-            "covered_recipient_profile_first_name",
-            "covered_recipient_profile_last_name",
-            "covered_recipient_profile_suffix",
-        )
-        if raw.get(k) is not None and str(raw[k]).strip()
-    ]
-    return " ".join(parts)
+    first = "" if raw.get("covered_recipient_profile_first_name") is None else str(
+        raw["covered_recipient_profile_first_name"]
+    ).strip()
+    last = "" if raw.get("covered_recipient_profile_last_name") is None else str(
+        raw["covered_recipient_profile_last_name"]
+    ).strip()
+    suffix = "" if raw.get("covered_recipient_profile_suffix") is None else str(
+        raw["covered_recipient_profile_suffix"]
+    ).strip()
+    if suffix and last and last.split()[-1].rstrip(".").casefold() == suffix.rstrip(".").casefold():
+        suffix = ""
+    return " ".join(part for part in (first, last, suffix) if part)
 
 
 def observation(item):

@@ -95,7 +95,16 @@ def test_recipient_suffix_whitespace_npi_and_address_scrubbing():
         "covered_recipient_profile_primary_specialty"
     ]
 
-    for suffix, expected in [("JR.", "JOHN DOE JR."), ("SR", "JOHN DOE SR"), ("", "JOHN DOE"), (None, "JOHN DOE")]:
+    for last, suffix, expected in [
+        (" DOE ", "JR.", "JOHN DOE JR."),
+        (" DOE ", "SR", "JOHN DOE SR"),
+        (" DOE ", "", "JOHN DOE"),
+        (" DOE ", None, "JOHN DOE"),
+        ("DOE JR.", "JR.", "JOHN DOE JR."),
+        ("DOE JR", "JR.", "JOHN DOE JR"),
+        ("DOE jr.", "JR", "JOHN DOE jr."),
+    ]:
+        rec["raw"]["covered_recipient_profile_last_name"] = last
         rec["raw"]["covered_recipient_profile_suffix"] = suffix
         assert observation(rec)["name"] == expected
 

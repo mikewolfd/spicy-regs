@@ -467,8 +467,18 @@ def test_rollup_build_honours_explicit_range(monkeypatch, tmp_path):
         ("http://acme.gov/about", "http://acme.gov/about"),
         ("www.lawimperial.com", "www.lawimperial.com"),
         ("https://www.youtube.com/@acme", "https://www.youtube.com/@acme"),
+        ("  https://www.youtube.com/@acme  ", "https://www.youtube.com/@acme"),
+        ("\thttps://www.acme.com\t", "https://www.acme.com"),
+        ("http://[none]", "http://[none]"),
+        ("https://[www.acme.com]", "https://[www.acme.com]"),
+        ("http://[N/A]", "http://[N/A]"),
+        ("http://www.acme.com]", "http://www.acme.com]"),
+        ("https://acme[.com]", "https://acme[.com]"),
         ("mailto:contact@example.com", None),
         ("MAILTO:USER@EXAMPLE.ORG", None),
+        ("\tmailto:localuser", None),
+        ("://foo@bar", None),
+        ("foo@bar://baz", None),
         ("alice@example.com", None),
         ("  bob.smith@agency.gov  ", None),
         ("https://user@example.com", None),
@@ -477,11 +487,15 @@ def test_rollup_build_honours_explicit_range(monkeypatch, tmp_path):
         ("www.info@example.com", None),
         ("", None),
         ("   ", None),
+        ("\t", None),
+        ("\n", None),
         (None, None),
     ],
 )
-def test_clean_entity_url_scrubs_emails_and_keeps_valid_urls(raw_url, expected):
-    from spicy_regs.transforms.build_sam_entities import clean_entity_url
+def test_clean_entity_url_scrubs_emails_and_matches_duckdb_sql(raw_url, expected):
+    import duckdb
+
+    from spicy_regs.transforms.build_sam_entities import clean_entity_url, clean_entity_url_sql
 
     assert clean_entity_url(raw_url) == expected
     shaped = _shape(
@@ -491,6 +505,15 @@ def test_clean_entity_url_scrubs_emails_and_keeps_valid_urls(raw_url, expected):
         }
     )
     assert shaped["entity_url"] == expected
+    con = duckdb.connect()
+    try:
+        sql_row = con.execute(
+            f"SELECT {clean_entity_url_sql('v')} FROM (SELECT CAST(? AS VARCHAR) AS v)", [raw_url]
+        ).fetchone()
+    finally:
+        con.close()
+    assert sql_row is not None
+    assert sql_row[0] == expected
 
 
 def test_build_sam_entities_merge_scrubs_prior_entity_url_emails(tmp_path, monkeypatch):

@@ -13766,10 +13766,13 @@ tables:
       generations, not in this table. Snapshot membership does not establish active/open status, withdrawal,
       deletion or historical completeness.
     data_quality: >-
-      Double-encoded HTML entities in text columns (`&amp;`, `&#39;`, `&quot;`, `&nbsp;`) are decoded in a single
-      pass (mapping `&nbsp;` to ASCII space) without double-unescaping; exact XML-decoded literals remain in
-      `raw_fields_json`. Same `opportunity_number` / `opportunity_id` values can appear across snapshots and
-      versions, and `amount_unit` is NULL because the XML schema does not establish currency for every amount.
+      Double-encoded semicolon-terminated HTML entities in the six prose text columns (`title`, `agency_name`,
+      `eligibility_text`, `description`, `close_date_explanation`, `estimated_synopsis_close_date_explanation`) are
+      decoded in a single pass (mapping `&nbsp;` to ASCII space and stripping disallowed C0 control characters)
+      without double-unescaping; code/identifier columns (`opportunity_number`, `agency_code`,
+      `opportunity_category`, `cost_sharing_or_matching_requirement`) and `raw_fields_json` remain literal. Same
+      `opportunity_number` / `opportunity_id` values can appear across snapshots and versions, and `amount_unit` is
+      NULL because the XML schema does not establish currency for every amount.
     measured_on: '2026-10-20'
     grain: >-
       One grant notice or forecast.
@@ -13780,15 +13783,14 @@ tables:
       opportunity_id: Literal Grants.gov OpportunityID, including leading zeros.
       version: Literal publisher Version such as Synopsis 2 or Forecast 1; absent and empty stay distinct.
       opportunity_number: Publisher opportunity number; separate from OpportunityID.
-      title: Publisher title with HTML entities decoded once (`&nbsp;` mapped to space); XML-decoded literal remains in `raw_fields_json`.
+      title: Publisher title with semicolon-terminated HTML entities decoded once (`&nbsp;` mapped to space, C0 controls stripped); XML-decoded literal remains in `raw_fields_json`.
       agency_code: Literal publisher agency code; no inferred cross-agency join.
-      agency_name: Literal publisher agency name.
+      agency_name: Publisher agency name with semicolon-terminated HTML entities decoded once (`&nbsp;` mapped to space, C0 controls stripped); XML-decoded literal remains in `raw_fields_json`.
       opportunity_category: Literal publisher opportunity category code.
-      eligibility_text: Full AdditionalInformationOnEligibility text; retained even when an eligibility code says
-        unrestricted.
-      description: Complete Description text with HTML entities decoded once (`&nbsp;` mapped to space), preserving embedded markup; XML-decoded literal remains in `raw_fields_json`.
-      close_date_explanation: Literal synopsis deadline explanation, including non-date conditions.
-      estimated_synopsis_close_date_explanation: Literal forecast deadline explanation; not an actual synopsis deadline.
+      eligibility_text: Full AdditionalInformationOnEligibility text with semicolon-terminated HTML entities decoded once (`&nbsp;` mapped to space, C0 controls stripped); retained even when an eligibility code says unrestricted. XML-decoded literal remains in `raw_fields_json`.
+      description: Complete Description text with semicolon-terminated HTML entities decoded once (`&nbsp;` mapped to space, C0 controls stripped), preserving embedded markup; XML-decoded literal remains in `raw_fields_json`.
+      close_date_explanation: Synopsis deadline explanation (including non-date conditions) with semicolon-terminated HTML entities decoded once (`&nbsp;` mapped to space, C0 controls stripped); XML-decoded literal remains in `raw_fields_json`.
+      estimated_synopsis_close_date_explanation: Forecast deadline explanation (not an actual synopsis deadline) with semicolon-terminated HTML entities decoded once (`&nbsp;` mapped to space, C0 controls stripped); XML-decoded literal remains in `raw_fields_json`.
       cost_sharing_or_matching_requirement: Literal publisher cost-sharing or matching field.
       eligibility_codes_json: Ordered JSON array of every EligibleApplicants occurrence; unknown codes remain.
       funding_category_codes_json: Ordered JSON array of every CategoryOfFundingActivity occurrence.
@@ -17867,18 +17869,18 @@ tables:
     identity_columns: [snapshot_id, source_record_id, dollar_basis]
     columns:
       snapshot_id: Exact capture selection including summary and dictionary identities and observation times.
-      recipient_code: Literal source recipient code; includes publisher codes such as CS-KM and regional codes. Not a verified ISO roster.
-      recipient_name: Literal source recipient name, including historical names and territories.
-      recipient_scope: country_or_area, regional for names ending in Region, or global for World. The geographic grouping column is separate.
-      region_id: Literal publisher grouping identifier; not the recipient identity.
-      region_name: Literal geographic grouping name. World here does not make the recipient a global program.
+      recipient_code: Source recipient code; includes publisher codes such as CS-KM and regional codes. Not a verified ISO roster. Literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`).
+      recipient_name: Source recipient name, including historical names and territories. Literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`).
+      recipient_scope: country_or_area, regional for names ending in Region, global for World, or NULL when `recipient_name` is NULL. The geographic grouping column is separate.
+      region_id: Publisher grouping identifier; not the recipient identity. Literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`).
+      region_name: Geographic grouping name. World here does not make the recipient a global program. Literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`).
       income_group_acronym: Literal source income-group acronym; literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`).
       income_group_name: Literal source income-group name; literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`).
       fiscal_period: Literal fiscal-year label; 1976tq remains a separate transition quarter.
       period_start: Inclusive period start under the dictionary fiscal calendar, including the pre-1977 calendar.
       period_end: Inclusive period end under the dictionary fiscal calendar.
-      measure_id: Literal transaction-type code; obligations, disbursements, planned assistance and budget requests remain separate.
-      measure: Literal publisher measure label; do not sum distinct measure types.
+      measure_id: Transaction-type code; obligations, disbursements, planned assistance and budget requests remain separate. Literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`).
+      measure: Publisher measure label; do not sum distinct measure types. Literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`).
       dollar_basis: current or constant from the corresponding original amount column; do not combine the bases.
       amount: Exact signed USD amount; null for blank, publisher NULL, unparsed or unrepresentable cells. Never rounded.
       amount_raw: Exact original amount cell before interpretation or correction.

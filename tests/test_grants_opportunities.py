@@ -344,18 +344,40 @@ def test_html_entities_decoded_once_and_raw_preserved(tmp_path):
         "synopsis",
         [
             ("OpportunityID", "00999"),
+            ("OpportunityNumber", "HHS-2026-R&REG-01"),
+            ("AgencyCode", "HHS&amp;CO"),
+            ("OpportunityCategory", "G&amp;C"),
+            ("CostSharingOrMatchingRequirement", "Y&amp;N"),
+            ("AgencyName", "Health &amp; Human Services"),
             ("Version", "Synopsis 1"),
-            ("OpportunityTitle", "Science &amp; Tech &#39;26 &quot;Pilot&quot;&nbsp;Program"),
-            ("Description", "<p>Literal &amp;lt;tag&amp;gt; and&nbsp;space</p>"),
+            ("OpportunityTitle", "Science &amp; Tech &#39;26 &quot;Pilot&quot;&nbsp;NOAA&GT-1"),
+            ("Description", "<p>Literal &amp;lt;tag&amp;gt;&#x0b; and&nbsp;space</p>"),
             ("AdditionalInformationOnEligibility", None),
+            ("CloseDateExplanation", "Closes at 5&nbsp;p.m. &amp; rolling"),
         ],
     )
-    path = module.build_grants_opportunities([Reader([record])], tmp_path)
-    row = pq.read_table(path).to_pylist()[0]
-    assert row["title"] == 'Science & Tech \'26 "Pilot" Program'
-    # Guard against double-unescaping: &amp;lt; becomes &lt;, never <.
+    forecast_record = (
+        "forecast",
+        [
+            ("OpportunityID", "01000"),
+            ("Version", "Forecast 1"),
+            ("EstimatedSynopsisCloseDateExplanation", "Q4 &amp; subject to funds"),
+        ],
+    )
+    path = module.build_grants_opportunities([Reader([record, forecast_record])], tmp_path)
+    row, frow = pq.read_table(path).to_pylist()
+    # Code/identifier columns stay literal.
+    assert row["opportunity_number"] == "HHS-2026-R&REG-01"
+    assert row["agency_code"] == "HHS&amp;CO"
+    assert row["opportunity_category"] == "G&amp;C"
+    assert row["cost_sharing_or_matching_requirement"] == "Y&amp;N"
+    # Prose fields unescape semicolon-terminated entities once, map NBSP to space, and drop C0 controls.
+    assert row["agency_name"] == "Health & Human Services"
+    assert row["title"] == "Science & Tech '26 \"Pilot\" NOAA&GT-1"
     assert row["description"] == "<p>Literal &lt;tag&gt; and space</p>"
     assert row["eligibility_text"] is None
+    assert row["close_date_explanation"] == "Closes at 5 p.m. & rolling"
+    assert frow["estimated_synopsis_close_date_explanation"] == "Q4 & subject to funds"
     raw_by_tag = {f["tag"].removeprefix(module.NAMESPACE): f["text"] for f in json.loads(row["raw_fields_json"])}
-    assert raw_by_tag["OpportunityTitle"] == "Science &amp; Tech &#39;26 &quot;Pilot&quot;&nbsp;Program"
-    assert raw_by_tag["Description"] == "<p>Literal &amp;lt;tag&amp;gt; and&nbsp;space</p>"
+    assert raw_by_tag["OpportunityTitle"] == "Science &amp; Tech &#39;26 &quot;Pilot&quot;&nbsp;NOAA&GT-1"
+    assert raw_by_tag["Description"] == "<p>Literal &amp;lt;tag&amp;gt;&#x0b; and&nbsp;space</p>"

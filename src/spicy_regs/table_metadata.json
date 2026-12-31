@@ -3125,7 +3125,7 @@
       {
         "column_name": "entity_url",
         "column_type": "VARCHAR",
-        "description": "Entity's self-reported website URL (`coreData.entityInformation.entityURL`). Often null."
+        "description": "Entity's self-reported website URL (`coreData.entityInformation.entityURL`). Often null. `mailto:` links, email addresses, and URLs with `@` userinfo are normalized to NULL."
       }
     ],
     "subject": "spending",
@@ -33931,7 +33931,7 @@
     "coverage": "Not a range. Every admitted record of each explicitly selected daily export is retained. Each refresh replaces the published snapshot with the export it selects; earlier snapshots are in earlier generations, not in this table. Snapshot membership does not establish active/open status, withdrawal, deletion or historical completeness.",
     "kind": "not_a_range",
     "measured_on": "2026-10-20",
-    "data_quality": "Double-encoded HTML entities in text columns (`&amp;`, `&#39;`, `&quot;`, `&nbsp;`) are decoded in a single pass (mapping `&nbsp;` to ASCII space) without double-unescaping; exact XML-decoded literals remain in `raw_fields_json`. Same `opportunity_number` / `opportunity_id` values can appear across snapshots and versions, and `amount_unit` is NULL because the XML schema does not establish currency for every amount.",
+    "data_quality": "Double-encoded semicolon-terminated HTML entities in the six prose text columns (`title`, `agency_name`, `eligibility_text`, `description`, `close_date_explanation`, `estimated_synopsis_close_date_explanation`) are decoded in a single pass (mapping `&nbsp;` to ASCII space and stripping disallowed C0 control characters) without double-unescaping; code/identifier columns (`opportunity_number`, `agency_code`, `opportunity_category`, `cost_sharing_or_matching_requirement`) and `raw_fields_json` remain literal. Same `opportunity_number` / `opportunity_id` values can appear across snapshots and versions, and `amount_unit` is NULL because the XML schema does not establish currency for every amount.",
     "columns": [
       {
         "column_name": "snapshot_date",
@@ -33961,7 +33961,7 @@
       {
         "column_name": "title",
         "column_type": "VARCHAR",
-        "description": "Publisher title with HTML entities decoded once (`&nbsp;` mapped to space); XML-decoded literal remains in `raw_fields_json`."
+        "description": "Publisher title with semicolon-terminated HTML entities decoded once (`&nbsp;` mapped to space, C0 controls stripped); XML-decoded literal remains in `raw_fields_json`."
       },
       {
         "column_name": "agency_code",
@@ -33971,7 +33971,7 @@
       {
         "column_name": "agency_name",
         "column_type": "VARCHAR",
-        "description": "Literal publisher agency name."
+        "description": "Publisher agency name with semicolon-terminated HTML entities decoded once (`&nbsp;` mapped to space, C0 controls stripped); XML-decoded literal remains in `raw_fields_json`."
       },
       {
         "column_name": "opportunity_category",
@@ -33981,22 +33981,22 @@
       {
         "column_name": "eligibility_text",
         "column_type": "VARCHAR",
-        "description": "Full AdditionalInformationOnEligibility text; retained even when an eligibility code says unrestricted."
+        "description": "Full AdditionalInformationOnEligibility text with semicolon-terminated HTML entities decoded once (`&nbsp;` mapped to space, C0 controls stripped); retained even when an eligibility code says unrestricted. XML-decoded literal remains in `raw_fields_json`."
       },
       {
         "column_name": "description",
         "column_type": "VARCHAR",
-        "description": "Complete Description text with HTML entities decoded once (`&nbsp;` mapped to space), preserving embedded markup; XML-decoded literal remains in `raw_fields_json`."
+        "description": "Complete Description text with semicolon-terminated HTML entities decoded once (`&nbsp;` mapped to space, C0 controls stripped), preserving embedded markup; XML-decoded literal remains in `raw_fields_json`."
       },
       {
         "column_name": "close_date_explanation",
         "column_type": "VARCHAR",
-        "description": "Literal synopsis deadline explanation, including non-date conditions."
+        "description": "Synopsis deadline explanation (including non-date conditions) with semicolon-terminated HTML entities decoded once (`&nbsp;` mapped to space, C0 controls stripped); XML-decoded literal remains in `raw_fields_json`."
       },
       {
         "column_name": "estimated_synopsis_close_date_explanation",
         "column_type": "VARCHAR",
-        "description": "Literal forecast deadline explanation; not an actual synopsis deadline."
+        "description": "Forecast deadline explanation (not an actual synopsis deadline) with semicolon-terminated HTML entities decoded once (`&nbsp;` mapped to space, C0 controls stripped); XML-decoded literal remains in `raw_fields_json`."
       },
       {
         "column_name": "cost_sharing_or_matching_requirement",
@@ -49851,27 +49851,27 @@
       {
         "column_name": "recipient_code",
         "column_type": "VARCHAR",
-        "description": "Literal source recipient code; includes publisher codes such as CS-KM and regional codes. Not a verified ISO roster."
+        "description": "Source recipient code; includes publisher codes such as CS-KM and regional codes. Not a verified ISO roster. Literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`)."
       },
       {
         "column_name": "recipient_name",
         "column_type": "VARCHAR",
-        "description": "Literal source recipient name, including historical names and territories."
+        "description": "Source recipient name, including historical names and territories. Literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`)."
       },
       {
         "column_name": "recipient_scope",
         "column_type": "VARCHAR",
-        "description": "country_or_area, regional for names ending in Region, or global for World. The geographic grouping column is separate."
+        "description": "country_or_area, regional for names ending in Region, global for World, or NULL when `recipient_name` is NULL. The geographic grouping column is separate."
       },
       {
         "column_name": "region_id",
         "column_type": "VARCHAR",
-        "description": "Literal publisher grouping identifier; not the recipient identity."
+        "description": "Publisher grouping identifier; not the recipient identity. Literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`)."
       },
       {
         "column_name": "region_name",
         "column_type": "VARCHAR",
-        "description": "Literal geographic grouping name. World here does not make the recipient a global program."
+        "description": "Geographic grouping name. World here does not make the recipient a global program. Literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`)."
       },
       {
         "column_name": "income_group_acronym",
@@ -49901,12 +49901,12 @@
       {
         "column_name": "measure_id",
         "column_type": "VARCHAR",
-        "description": "Literal transaction-type code; obligations, disbursements, planned assistance and budget requests remain separate."
+        "description": "Transaction-type code; obligations, disbursements, planned assistance and budget requests remain separate. Literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`)."
       },
       {
         "column_name": "measure",
         "column_type": "VARCHAR",
-        "description": "Literal publisher measure label; do not sum distinct measure types."
+        "description": "Publisher measure label; do not sum distinct measure types. Literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`)."
       },
       {
         "column_name": "dollar_basis",

@@ -138,24 +138,33 @@ def test_exact_amounts_and_missing_states(raw, expected, status):
 def test_literal_null_sentinels_scrubbed_from_string_columns_and_kept_in_raw(tmp_path, monkeypatch):
     readers, _, _ = captures(
         tmp_path / "nulls",
-        [["UKR", "Ukraine", "NULL", " null ", " NULL ", "null", "2", "Obligations", "2024", " NULL ", "NULL"]],
+        [["NULL", "NULL", "NULL", " null ", " NULL ", "null", "2", "Obligations", "2024", " NULL ", "NULL"]],
         monkeypatch,
     )
     obs_path, _ = module.build_foreign_assistance(readers, tmp_path / "out")
     rows = pq.read_table(obs_path).to_pylist()
     assert len(rows) == 2
     for item in rows:
+        assert item["recipient_code"] is None
+        assert item["recipient_name"] is None
+        assert item["recipient_scope"] is None
         assert item["region_id"] is None
         assert item["region_name"] is None
         assert item["income_group_acronym"] is None
         assert item["income_group_name"] is None
+        assert item["measure_id"] == "2"
+        assert item["measure"] == "Obligations"
         assert item["amount"] is None
         assert item["amount_status"] == "publisher_null"
         raw = json.loads(item["raw_cells_json"])
+        assert raw["Country Name"] == "NULL"
         assert raw["Region ID"] == "NULL"
         assert raw["Income Group Acronym"] == " NULL "
     assert rows[0]["amount_raw"] == " NULL "
     assert rows[1]["amount_raw"] == "NULL"
+    assert module._scrub_null_sentinel("NULL") is None
+    assert module._scrub_null_sentinel(" null ") is None
+    assert module._scrub_null_sentinel("Ukraine") == "Ukraine"
 
 
 def test_incomplete_unknown_dictionary_duplicate_and_equal_clock_refuse(tmp_path, monkeypatch):

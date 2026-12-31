@@ -52,7 +52,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Literal source recipient code; includes publisher codes such as CS-KM and regional codes. Not a verified ISO roster."
+          "description": "Source recipient code; includes publisher codes such as CS-KM and regional codes. Not a verified ISO roster. Literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`)."
         },
         {
           "name": "recipient_name",
@@ -65,7 +65,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Literal source recipient name, including historical names and territories."
+          "description": "Source recipient name, including historical names and territories. Literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`)."
         },
         {
           "name": "recipient_scope",
@@ -78,7 +78,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "country_or_area, regional for names ending in Region, or global for World. The geographic grouping column is separate."
+          "description": "country_or_area, regional for names ending in Region, global for World, or NULL when `recipient_name` is NULL. The geographic grouping column is separate."
         },
         {
           "name": "region_id",
@@ -91,7 +91,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Literal publisher grouping identifier; not the recipient identity."
+          "description": "Publisher grouping identifier; not the recipient identity. Literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`)."
         },
         {
           "name": "region_name",
@@ -104,7 +104,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Literal geographic grouping name. World here does not make the recipient a global program."
+          "description": "Geographic grouping name. World here does not make the recipient a global program. Literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`)."
         },
         {
           "name": "income_group_acronym",
@@ -188,7 +188,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Literal transaction-type code; obligations, disbursements, planned assistance and budget requests remain separate."
+          "description": "Transaction-type code; obligations, disbursements, planned assistance and budget requests remain separate. Literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`)."
         },
         {
           "name": "measure",
@@ -201,7 +201,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Literal publisher measure label; do not sum distinct measure types."
+          "description": "Publisher measure label; do not sum distinct measure types. Literal `NULL` sentinels are normalized to SQL NULL (original cells remain in `raw_cells_json`)."
         },
         {
           "name": "dollar_basis",
@@ -692,7 +692,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6702670dc847c1486b3b1f62c207c570f6fb1e4fc0544f718cb4fbc39acad331"
+      "value": "f10405f08455e72ede09b6df3f32ecd52ad3a4e2325f15a091244ddb84e3cb48"
     },
     {
       "vendor": "spicy-regs",

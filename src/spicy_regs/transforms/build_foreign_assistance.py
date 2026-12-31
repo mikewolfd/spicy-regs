@@ -135,15 +135,15 @@ def _rows(readers, snapshots):
             start, end = period_dates(raw["Fiscal Year"])
             # Historical areas and territories remain source-designated recipients;
             # this is not an ISO or present-day sovereign-state crosswalk.
-            name = raw["Country Name"]
-            recipient_scope = "global" if name == "World" else (
-                "regional" if name.endswith(" Region") else "country_or_area"
+            name = _scrub_null_sentinel(raw["Country Name"])
+            recipient_scope = None if name is None else (
+                "global" if name == "World" else ("regional" if name.endswith(" Region") else "country_or_area")
             )
             for basis in ("current", "constant"):
                 amount, status = amount_cell(raw[basis + "_amount"])
                 yield {
                     "snapshot_id": sid, "recipient_code": _scrub_null_sentinel(raw["Country Code"]),
-                    "recipient_name": _scrub_null_sentinel(name),
+                    "recipient_name": name,
                     "recipient_scope": recipient_scope, "region_id": _scrub_null_sentinel(raw["Region ID"]),
                     "region_name": _scrub_null_sentinel(raw["Region Name"]),
                     "income_group_acronym": _scrub_null_sentinel(raw["Income Group Acronym"]),

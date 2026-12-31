@@ -43,7 +43,6 @@ from datetime import date, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urlsplit
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -139,7 +138,9 @@ _MAX_SAME_DAY_CREDIT_MIN = 100
 
 
 _EMAIL_PATTERN = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_SCHEME_PREFIX_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
 _URL_USERINFO_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*@")
+_URL_WS_CHARS = " \t\r\n"
 
 
 def _normalize_eft(value: object) -> str | None:
@@ -151,23 +152,32 @@ def _normalize_eft(value: object) -> str | None:
 
 
 def clean_entity_url(value: object) -> str | None:
-    """Scrub blank values, ``mailto:`` links, emails, and userinfo URLs from ``entity_url``."""
+    """Scrub blank values, ``mailto:`` links, emails, and userinfo URLs from ``entity_url`` without crashing on brackets."""
     if value is None:
         return None
-    text = str(value).strip()
+    text = str(value).strip(_URL_WS_CHARS)
     if not text:
         return None
     if text.lower().startswith("mailto:"):
         return None
     if _EMAIL_PATTERN.search(text) or _URL_USERINFO_PATTERN.match(text):
         return None
-    if "://" in text:
-        parsed = urlsplit(text)
-        if parsed.scheme.lower() == "mailto" or "@" in parsed.netloc:
-            return None
-    elif "@" in text:
+    if not _SCHEME_PREFIX_PATTERN.match(text) and "@" in text:
         return None
     return text
+
+
+def clean_entity_url_sql(expr: str) -> str:
+    """Return a DuckDB SQL expression matching :func:`clean_entity_url` on ASCII whitespace."""
+    trimmed = f"TRIM({expr}, E' \\t\\r\\n')"
+    return (
+        f"CASE WHEN {expr} IS NULL OR {trimmed} = '' "
+        f"OR LOWER({trimmed}) LIKE 'mailto:%' "
+        f"OR regexp_matches({trimmed}, '{_EMAIL_PATTERN.pattern}') "
+        f"OR regexp_matches({trimmed}, '{_URL_USERINFO_PATTERN.pattern}') "
+        f"OR (NOT regexp_matches({trimmed}, '{_SCHEME_PREFIX_PATTERN.pattern}') AND strpos({trimmed}, '@') > 0) "
+        f"THEN NULL ELSE {trimmed} END"
+    )
 
 
 def _normalized_registration_key(record: Mapping[str, Any]) -> tuple[str, str | None]:
@@ -765,16 +775,6 @@ def build_sam_entities(
                             scope={"registration_date_years": years},
                         )
 
-            def _clean_url_sql(expr: str) -> str:
-                return (
-                    f"CASE WHEN {expr} IS NULL OR TRIM({expr}) = '' "
-                    f"OR LOWER(TRIM({expr})) LIKE 'mailto:%' "
-                    f"OR regexp_matches({expr}, '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{{2,}}') "
-                    f"OR regexp_matches({expr}, '^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*@') "
-                    f"OR (NOT regexp_matches({expr}, '^[A-Za-z][A-Za-z0-9+.-]*://') AND strpos({expr}, '@') > 0) "
-                    f"THEN NULL ELSE TRIM({expr}) END"
-                )
-
             def _select_cols(alias: str | None = None) -> str:
                 prefix = f"{alias}." if alias else ""
                 parts = []
@@ -782,7 +782,7 @@ def build_sam_entities(
                     if col == "entity_eft_indicator":
                         parts.append(f"NULLIF(TRIM({prefix}\"entity_eft_indicator\"), '') AS \"entity_eft_indicator\"")
                     elif col == "entity_url":
-                        parts.append(f"{_clean_url_sql(f'{prefix}\"entity_url\"')} AS \"entity_url\"")
+                        parts.append(f"{clean_entity_url_sql(f'{prefix}\"entity_url\"')} AS \"entity_url\"")
                     else:
                         parts.append(f'{prefix}"{col}"')
                 return ", ".join(parts)
@@ -799,7 +799,7 @@ def build_sam_entities(
                         if col == "entity_eft_indicator":
                             merged_new_parts.append("NULLIF(TRIM(n.\"entity_eft_indicator\"), '') AS \"entity_eft_indicator\"")
                         elif col == "entity_url":
-                            merged_new_parts.append(f"{_clean_url_sql('n.\"entity_url\"')} AS \"entity_url\"")
+                            merged_new_parts.append(f"{clean_entity_url_sql('n.\"entity_url\"')} AS \"entity_url\"")
                         elif col in _PUBLIC_V2_PRESERVE_PRIOR_COLS:
                             merged_new_parts.append(f'COALESCE(n."{col}", p."{col}") AS "{col}"')
                         else:

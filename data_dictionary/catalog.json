@@ -8334,7 +8334,7 @@
       "coverage": "Not a range. Every admitted record of each explicitly selected daily export is retained. Each refresh replaces the published snapshot with the export it selects; earlier snapshots are in earlier generations, not in this table. Snapshot membership does not establish active/open status, withdrawal, deletion or historical completeness.",
       "kind": "not_a_range",
       "measured_on": "2026-10-20",
-      "data_quality": "Double-encoded HTML entities in text columns (`&amp;`, `&#39;`, `&quot;`, `&nbsp;`) are decoded in a single pass (mapping `&nbsp;` to ASCII space) without double-unescaping; exact XML-decoded literals remain in `raw_fields_json`. Same `opportunity_number` / `opportunity_id` values can appear across snapshots and versions, and `amount_unit` is NULL because the XML schema does not establish currency for every amount.",
+      "data_quality": "Double-encoded semicolon-terminated HTML entities in the six prose text columns (`title`, `agency_name`, `eligibility_text`, `description`, `close_date_explanation`, `estimated_synopsis_close_date_explanation`) are decoded in a single pass (mapping `&nbsp;` to ASCII space and stripping disallowed C0 control characters) without double-unescaping; code/identifier columns (`opportunity_number`, `agency_code`, `opportunity_category`, `cost_sharing_or_matching_requirement`) and `raw_fields_json` remain literal. Same `opportunity_number` / `opportunity_id` values can appear across snapshots and versions, and `amount_unit` is NULL because the XML schema does not establish currency for every amount.",
       "columns": [
         "snapshot_date",
         "notice_type",

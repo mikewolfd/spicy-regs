@@ -4,7 +4,7 @@
 Covers both the base tables the daily ETL publishes (``dockets``, ``documents``)
 and the external-source rollups. Date-backed sources are checked against
 source-appropriate age budgets. Sources without a meaningful update date are
-tracked by row-count change (``usaspending_recipients``) or checked against their
+tracked by row-count change (``usaspending_recipients``, ``sam_entities``) or checked against their
 publication metadata without a date-age rule. The state file lets the daily
 workflow remember when a row count last changed.
 

@@ -81,20 +81,54 @@ _REDACTED_RAW_KEY_EXACT = frozenset(
         "teaching_hospital_address2",
     }
 )
-_REDACTED_RAW_KEY_PATTERN = re.compile(
-    r"(?:^|_)(?:st[12]|street(?:_?address)?|address(?:_?line)?(?:_?[0-9]+)?|addr(?:_?[0-9]+)?|"
-    r"res(?:idential)?_?addr(?:ess)?|e_?mail|phone|telephone|fax|mobile|cell)(?:_?[0-9]+)?(?:$|_)"
+_SAFE_ADDRESS_GEO_SUFFIX = re.compile(
+    r"(?:^|_)(?:address|addr|adr)_(?:city|state|postal|zip|country|province)(?:_[a-z0-9]+)*$"
 )
+_STRICT_CONTACT_TOKEN = re.compile(
+    r"(?:^|_)(?:st[0-9]+|street|adr_?ln|line|po_?box|e_?mail|phone|telephone|fax|mobile|cell_?(?:phone|num))(?:$|_)"
+)
+_REDACTED_RAW_KEY_PATTERN = re.compile(
+    r"(?:^|_)(?:"
+    r"st[0-9]+"
+    r"|street(?:_?address|_?line)?(?:_?[0-9]+)*"
+    r"|mailing_?address(?:_?line)?(?:_?[0-9]+)*"
+    r"|business_?address(?:_?line)?(?:_?[0-9]+)*"
+    r"|address(?:_?line)?(?:_?[0-9]+)*"
+    r"|addr(?:_?line)?(?:_?[0-9]+)*"
+    r"|adr_?ln(?:_?[0-9]+)*"
+    r"|res(?:idential)?_?addr(?:ess)?(?:_?line)?(?:_?[0-9]+)*"
+    r"|po_?box(?:_?[0-9]+)*"
+    r"|e_?mail(?:_?addr(?:ess)?)?"
+    r"|phone(?:_?num(?:ber)?)?"
+    r"|telephone(?:_?num(?:ber)?)?"
+    r"|fax(?:_?num(?:ber)?)?"
+    r"|mobile(?:_?phone|_?num(?:ber)?)?"
+    r"|cell_?(?:phone|num(?:ber)?)"
+    r")(?:$|_)"
+)
+
+
+def _normalize_raw_key(key: str) -> str:
+    split = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", key.strip())
+    return re.sub(r"[^a-z0-9]+", "_", split.lower()).strip("_")
 
 
 def scrub_cms_raw_row(raw: Mapping[str, Any]) -> dict[str, Any]:
     """Return a copy of a raw CMS row omitting street-address and direct contact fields."""
-    return {
-        key: value
-        for key, value in raw.items()
-        if (norm := re.sub(r"[^a-z0-9]+", "_", key.strip().lower()).strip("_")) not in _REDACTED_RAW_KEY_EXACT
-        and _REDACTED_RAW_KEY_PATTERN.search(norm) is None
-    }
+    kept: dict[str, Any] = {}
+    for key, value in raw.items():
+        norm = _normalize_raw_key(key)
+        if norm in _REDACTED_RAW_KEY_EXACT:
+            continue
+        if _REDACTED_RAW_KEY_PATTERN.search(norm) is not None:
+            if (
+                _SAFE_ADDRESS_GEO_SUFFIX.search(norm) is not None
+                and _STRICT_CONTACT_TOKEN.search(norm) is None
+            ):
+                kept[key] = value
+            continue
+        kept[key] = value
+    return kept
 
 
 def required_fields():

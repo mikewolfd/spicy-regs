@@ -105,7 +105,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Publisher title with HTML entities decoded once (`&nbsp;` mapped to space); XML-decoded literal remains in `raw_fields_json`."
+          "description": "Publisher title with semicolon-terminated HTML entities decoded once (`&nbsp;` mapped to space, C0 controls stripped); XML-decoded literal remains in `raw_fields_json`."
         },
         {
           "name": "agency_code",
@@ -161,7 +161,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Literal publisher agency name."
+          "description": "Publisher agency name with semicolon-terminated HTML entities decoded once (`&nbsp;` mapped to space, C0 controls stripped); XML-decoded literal remains in `raw_fields_json`."
         },
         {
           "name": "opportunity_category",
@@ -187,7 +187,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Full AdditionalInformationOnEligibility text; retained even when an eligibility code says unrestricted."
+          "description": "Full AdditionalInformationOnEligibility text with semicolon-terminated HTML entities decoded once (`&nbsp;` mapped to space, C0 controls stripped); retained even when an eligibility code says unrestricted. XML-decoded literal remains in `raw_fields_json`."
         },
         {
           "name": "description",
@@ -200,7 +200,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Complete Description text with HTML entities decoded once (`&nbsp;` mapped to space), preserving embedded markup; XML-decoded literal remains in `raw_fields_json`."
+          "description": "Complete Description text with semicolon-terminated HTML entities decoded once (`&nbsp;` mapped to space, C0 controls stripped), preserving embedded markup; XML-decoded literal remains in `raw_fields_json`."
         },
         {
           "name": "close_date_explanation",
@@ -213,7 +213,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Literal synopsis deadline explanation, including non-date conditions."
+          "description": "Synopsis deadline explanation (including non-date conditions) with semicolon-terminated HTML entities decoded once (`&nbsp;` mapped to space, C0 controls stripped); XML-decoded literal remains in `raw_fields_json`."
         },
         {
           "name": "estimated_synopsis_close_date_explanation",
@@ -226,7 +226,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Literal forecast deadline explanation; not an actual synopsis deadline."
+          "description": "Forecast deadline explanation (not an actual synopsis deadline) with semicolon-terminated HTML entities decoded once (`&nbsp;` mapped to space, C0 controls stripped); XML-decoded literal remains in `raw_fields_json`."
         },
         {
           "name": "cost_sharing_or_matching_requirement",
@@ -665,7 +665,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6702670dc847c1486b3b1f62c207c570f6fb1e4fc0544f718cb4fbc39acad331"
+      "value": "f10405f08455e72ede09b6df3f32ecd52ad3a4e2325f15a091244ddb84e3cb48"
     },
     {
       "vendor": "spicy-regs",

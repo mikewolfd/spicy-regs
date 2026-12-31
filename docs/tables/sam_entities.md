@@ -39,4 +39,4 @@ Organizations with an active, public registration in SAM.gov, the federal regist
 | `registration_expiration_date` | `DATE` | Date the current registration expires (ISO 8601 string). |
 | `exclusion_status_flag` | `VARCHAR` | Whether the entity has an active exclusion/debarment record (`Y`/`N`). |
 | `purpose_of_registration_desc` | `VARCHAR` | Purpose-of-registration description (e.g. `Federal Assistance Awards`, `All Awards`). |
-| `entity_url` | `VARCHAR` | Entity's self-reported website URL (`coreData.entityInformation.entityURL`). Often null. |
+| `entity_url` | `VARCHAR` | Entity's self-reported website URL (`coreData.entityInformation.entityURL`). Often null. `mailto:` links, email addresses, and URLs with `@` userinfo are normalized to NULL. |
