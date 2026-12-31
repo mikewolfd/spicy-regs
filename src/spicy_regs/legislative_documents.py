@@ -285,6 +285,20 @@ def _key(kind: str, values: list[Any]) -> str:
     return kind + ":" + hashlib.sha256(encoded).hexdigest()
 
 
+# One space per damaged character keeps section offsets and body_chars valid.
+_SECTION_NOISE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffd]")
+
+
+def printing_date(bill_id: str | None, value: str | None) -> str | None:
+    """Correct only printing dates, never legislative effective dates."""
+    if value and value.startswith("2066-06-07") and bill_id == "109-s-3466":
+        # https://www.govinfo.gov/app/details/BILLS-109s3466is lists June 7, 2006.
+        return "2006" + value[4:]
+    if value and value[:4].isascii() and value[:4].isdigit() and value[:4] > "2098" and value[4:5] == "-":
+        return None
+    return value
+
+
 def printing_id(bill_id: Any, version_code: Any, source: Any) -> str:
     """The native key of one printing: a digest of its bill, version code and ``source``, which it does not spell.
 
@@ -416,6 +430,12 @@ def map_subject(dataset: str, row: Mapping[str, Any]) -> dict[str, Any] | None:
                     raise LegislativeShapeError(f"{name}: expected list of objects")
                 value = [None if v is None else {k: x for k, x in v.items() if k != "url"} for v in value]
         subject[target] = _typed(value, _arrow_types()[field["target_type"]], name)
+    if dataset == "report_sections":
+        for column in ("body", "heading"):
+            if isinstance(value := subject[column], str):
+                subject[column] = _SECTION_NOISE.sub(" ", value)
+    if dataset == "bill_versions":
+        subject["version_date"] = printing_date(subject["bill_id"], subject["version_date"])
     if dataset == "document_citations":
         subject["document_key"] = native_document_key(row.get("document_kind"), row.get("document_key"))
     for name, derived in spec.get("derived_fields", {}).items():

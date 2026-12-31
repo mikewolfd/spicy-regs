@@ -32,6 +32,7 @@ from spicy_regs.scorecards.subject_shapes import (
     ITEMS_POLICY_VERSION,
     MEMBER_LINK_POLICY_VERSION,
     POLICY_VERSION,
+    PROSE_FIELDS,
     RATING_POLICY_VERSION,
     SOURCE_COLUMNS,
     map_source_row,
@@ -39,6 +40,8 @@ from spicy_regs.scorecards.subject_shapes import (
     restore_source_row,
     subject_schema,
 )
+
+from spicy_regs.scorecards.text_normalize import clean_prose
 
 LINK_NAMES = ("scorecard_member_links", "scorecard_item_links")
 ANALYSIS_NAMES = (*LINK_NAMES, "scorecard_action_comparisons")
@@ -364,6 +367,22 @@ def _q(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
+def _clean_kept_prose(batch: pa.RecordBatch) -> pa.RecordBatch:
+    """Clean earlier releases too. Only inspect distinct strings in columns with markup."""
+    for name in PROSE_FIELDS.intersection(batch.schema.names):
+        column = batch.column(name)
+        matches = pc.call_function(
+            "match_substring_regex", [column], options=pc.MatchSubstringOptions("[<&{\u00a0]|wpCongressApiSettings\\.")
+        )
+        if not pc.call_function("any", [matches]).as_py():
+            continue
+        encoded = column.dictionary_encode()
+        cleaned = pa.array([clean_prose(text) for text in encoded.dictionary.to_pylist()], type=column.type)
+        batch = batch.set_column(batch.schema.get_field_index(name), batch.schema.field(name),
+                                 pc.take(cleaned, encoded.indices))
+    return batch
+
+
 def _copy_filtered_subject_slice(
     prior_path: Path,
     fresh_path: Path,
@@ -404,7 +423,7 @@ def _copy_filtered_subject_slice(
                 else:
                     filtered = batch
                 if filtered.num_rows:
-                    writer.write_table(pa.Table.from_batches([filtered], schema=schema))
+                    writer.write_table(pa.Table.from_batches([_clean_kept_prose(filtered)], schema=schema))
                     kept_written += filtered.num_rows
         with pq.ParquetFile(fresh_path) as fresh_pf:
             if not fresh_pf.schema_arrow.equals(schema):

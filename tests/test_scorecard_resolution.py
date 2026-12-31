@@ -1038,7 +1038,7 @@ def test_explicit_edition_congress_qualifies_only_the_unstated_measure_context(f
     assert row[target] == identifier and row["congress"] == "118"
     assert row["vote_id"] is row["session"] is row["roll_number"] is None
     assert row["resolution_rule"].endswith("_edition_congress")
-    assert row["rule_version"] == "scorecard-resolution-v1.12"
+    assert row["rule_version"] == "scorecard-resolution-v1.13"
     assert "explicit_edition_congress_for_measure" in row["reason"]
 
 
@@ -1158,7 +1158,7 @@ def test_partial_exact_bill_retains_candidates_without_operational_targets(tmp_p
     assert isinstance(candidates_json, str)
     assert json.loads(candidates_json) == [{"bill_id": "118-hr-1"}]
     assert row["candidate_count"] == "1"
-    assert RULE_VERSION == row["rule_version"] == "scorecard-resolution-v1.12"
+    assert RULE_VERSION == row["rule_version"] == "scorecard-resolution-v1.13"
     write_family(tmp_path, results)
     assert read_family(tmp_path, LINK_NAMES) == results
 
@@ -1833,3 +1833,58 @@ def test_r2_extra_middle_particle_given_name_particles_prose_congress_and_title_
     assert parse_citation_text("H.J.Res. 25 (Balanced Budget Amendment)") == (None, "hjres", "25")
     assert parse_citation_text("H.R. 1 and S.Amdt. 45") is None
     assert parse_citation_text("Amendment No. 45") is None
+
+
+@pytest.mark.parametrize(("name", "surname", "expected"), [
+    ("Lee Jones", "Lee", False), ("Maria Lee Jones Jr.", "Lee", False),
+    ("Jane Jones III", "Lee III", False), ("Lee, Jane Jr.", "Lee", True),
+    ("Jane Lee, Sr.", "Lee", True), ("Jane Lee III", "Lee", True),
+    ("Jane Lee-Jones", "Lee", True), ("Jane Lee", "Lee-Jones", True),
+    ("Jane Hernandez", "Hernández Rivera", True), ("Jane De La Cruz", "Cruz", True),
+    ("Jane Jones", "Lee", False), ("Jane de la Rosa", "de la Cruz", False),
+])
+def test_publisher_key_checks_surname_components_only(name, surname, expected):
+    data = official([person("A000001", "Jane", surname)], [term()])
+    source = fact(publisher_member_key="A000001", member_name=name,
+                  identifiers_json='[{"scheme":"cpac","value":"A000001"}]')
+    row = resolve_scorecard_links(sources([source], publisher_id="cpac"), data, pins())["scorecard_member_links"][0]
+    assert row["resolution_status"] == ("resolved" if expected else "conflict")
+    assert row["bioguide_id"] == ("A000001" if expected else None)
+
+
+@pytest.mark.parametrize(("title", "parent"), [
+    ("Self Amendment #47 to H.R. 7567", "119-hr-7567"),
+    ("Boebert Amendment #18 to H.R. 8800", "119-hr-8800"),
+    ("On Tuberville Amendment #4421 to S. 1383", "119-s-1383"),
+    ("AMDT # 47 to H.R. 7567", "119-hr-7567"),
+])
+def test_numbered_amendment_title_cannot_resolve_to_known_parent_bill(title, parent):
+    data = official()
+    data["congress_bills"].append({"bill_id": parent})
+    items = [
+        fact(item_id="amendment", congress_text="119", title=title),
+        fact(item_id="parent", congress_text="119", title=title.split(" to ")[1]),
+    ]
+    rows = resolve_scorecard_links(sources(items=items), data, pins())["scorecard_item_links"]
+    assert {row["item_id"]: row["bill_id"] for row in rows} == {"amendment": None, "parent": parent}
+
+
+def test_item_title_uses_exact_targets_without_borrowing_sibling_context():
+    direct, url = item_link(title="<p>Vote on <b>H.R.&nbsp;1</b></p>", congress_text="118",
+        references_json='[{"kind":"url","occurrence_id":"site","citation_text":"https://example.org"}]')
+    assert direct["bill_id"] == "118-hr-1" and direct["vote_id"] is None
+    assert "explicit_item_title" in direct["reason"] and url["bill_id"] is None
+    assert item_link(title="Final passage (H.R. 1)")[0]["bill_id"] == "118-hr-1"
+    assert item_link(title="hr1-118")[0]["bill_id"] == "118-hr-1"
+    assert item_link(title="House Roll Call #4", congress_text="118", session_text="1")[0]["vote_id"] == "118-house-1-4"
+    assert item_link(title="118-house-1-4")[0]["vote_id"] == "118-house-1-4"
+    assert item_link(title="S. 2", bill_citation_text="H.R. 1")[0]["bill_id"] == "118-hr-1"
+    for title in (
+        "H.R. 1 or S. 2", "H.R. 1 or 2", "H.R. 1-2", "H.R. 1, 2", "Vote #4: S. 2 and H.R. 1",
+        "House Roll Call #4 and #5", "Final passage",
+    ):
+        row = item_link(title=title, congress_text="118", chamber_text="house", session_text="1")[0]
+        assert row["bill_id"] is row["vote_id"] is None, title
+    assert item_link(title="House Roll Call #4")[0]["vote_id"] is None
+    assert item_link(title="H.R. 1", congress_text="bad")[0]["bill_id"] is None
+    assert item_link(title="H.R. 1", bill_citation_text="bad")[0]["bill_id"] is None

@@ -242,6 +242,24 @@ def test_house_workflow_follows_the_calendar_unless_a_year_is_named(tmp_path: Pa
     assert (outputs["years_csv"], outputs["doc_ids_csv"], outputs["max_ptrs"]) == expected
 
 
+def test_backfill_is_manual_bounded_and_respects_explicit_scope(tmp_path):
+    laws = _load_workflow(WORKFLOWS / "rollup-laws.yml")
+    for doc in (laws, _load_workflow(HOUSE_WORKFLOW)):
+        option = _triggers(doc)["workflow_dispatch"]["inputs"]["backfill"]
+        assert option["type"] == "boolean" and option["default"] is False
+    scope = laws["jobs"]["run"]["with"]["bill_family_congresses"]
+    assert "inputs.congresses || (github.event_name == 'workflow_dispatch' && inputs.backfill && 'plaw-history')" in scope
+    result, outputs = _validate_house_inputs(
+        tmp_path, now="2026-12-31T23:59:59+00:00", HOUSE_BACKFILL="true", HOUSE_YEARS="", HOUSE_MAX_REQUESTS="64"
+    )
+    assert result.returncode == 0, result.stderr
+    assert outputs["years_csv"] == ",".join(map(str, range(2008, 2027)))
+    result, outputs = _validate_house_inputs(tmp_path, HOUSE_BACKFILL="true", HOUSE_YEARS="2021")
+    assert result.returncode == 0 and outputs["years_csv"] == "2021"
+    result, _ = _validate_house_inputs(tmp_path, HOUSE_BACKFILL="true", HOUSE_YEARS="", HOUSE_MAX_REQUESTS="1")
+    assert result.returncode and "exceeding max_requests" in result.stderr
+
+
 def test_a_scheduled_house_run_uses_the_manual_defaults():
     """A scheduled run has no inputs, so the workflow repeats two defaults; a manual run must rehearse the same work."""
     doc = _load_workflow(HOUSE_WORKFLOW)

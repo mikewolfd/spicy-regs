@@ -136,7 +136,7 @@ def test_to_public_preserves_print_subject_row_group_context_alignment(tmp_path:
             body_derivation="native",
             text_sha256=body_sha,
         )
-        for i in range(2_500)
+        for i in range(legislative_tables._CITATION_BATCH + 1)
     ]
     src = _write_source(tmp_path / "cites_src.parquet", "document_citations", rows)
     dst = tmp_path / "document_citations.parquet"
@@ -144,14 +144,15 @@ def test_to_public_preserves_print_subject_row_group_context_alignment(tmp_path:
     legislative_tables.to_public("document_citations", src, dst)
 
     with pq.ParquetFile(dst) as pf:
-        # > _BATCH (2,000) keeps explicit row groups so print context aligns 1:1 per group.
+        # Compact citation groups span multiple input batches, with one context per physical group.
+        assert pf.metadata.row_group(0).num_rows == legislative_tables._CITATION_BATCH > legislative_tables._BATCH
         assert pf.metadata.num_row_groups == 2
         assert len((pf.metadata.metadata or {})[b"ARROW:schema"]) < 4_096
 
     restored = [row for batch in legislative_tables.iter_source_batches("document_citations", [dst]) for row in batch]
-    assert len(restored) == 2_500
+    assert len(restored) == len(rows)
     assert restored[0]["evidence_page"] == "1"
-    assert restored[2_499]["evidence_page"] == str((2_499 % 9) + 1)
+    assert restored[-1]["evidence_page"] == rows[-1]["evidence_page"]
 
 
 def test_as_builder_input_coalesces_batches_and_avoids_arrow_schema_duplication(tmp_path: Path):

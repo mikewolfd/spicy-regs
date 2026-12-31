@@ -53,6 +53,29 @@ def test_native_generation_keeps_domain_subjects_without_receipts(tmp_path):
     assert "etlReceipts" not in admitted.root["spec"]
 
 
+def test_carried_prose_matches_fresh_conversion_and_preserves_scoring_evidence():
+    from spicy_regs.scorecards.etl import _clean_kept_prose
+
+    batch = pa.record_batch({
+        "title": ["A &amp; B", None, "A &amp; B"],
+        "notes_text": ['{"history":[]}', None, '{"native_fields":{"wpc_score":"1"}}'],
+        "source_path": ["a&amp;b", None, None],
+    })
+    cleaned = _clean_kept_prose(batch)
+    assert cleaned.schema == batch.schema
+    assert cleaned.column("title").to_pylist() == ["A & B", None, "A & B"]
+    assert cleaned.column("notes_text").to_pylist() == ['{"history":[]}', None, ""]
+    assert cleaned.column("source_path").equals(batch.column("source_path"))
+
+
+def test_carried_standalone_wordpress_script_is_removed_without_other_markup():
+    from spicy_regs.scorecards.etl import _clean_kept_prose
+
+    script = "d.when.apply(this, wpCongressApiSettings.foo)"
+    batch = pa.record_batch({"notes_text": pa.array([script]), "source_path": pa.array([script])})
+    assert _clean_kept_prose(batch).to_pydict() == {"notes_text": [""], "source_path": [script]}
+
+
 def test_conversion_refusal_does_not_replace_prior_family(tmp_path):
     directory = tmp_path / "candidate"
     write_family(directory, tables(edition("2025")))

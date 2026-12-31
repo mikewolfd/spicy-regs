@@ -24,7 +24,7 @@ _STRUCTURED_EXTRA_SUFFIX_RE = re.compile(
     re.I,
 )
 _ANY_AMENDMENT_RE = re.compile(
-    r"\b(?:[hs]\s*\.?\s*(?:amdt|amendment)|(?:amdt|amendment)\s+(?:no\.?\s*)?\d+|hamdt|samdt|suamdt|amendment\s+to)\b",
+    r"\b(?:[hs]\s*\.?\s*(?:amdt|amendment)|(?:amdt|amendment)\s+(?:(?:no\.?|#)\s*)?\d+|hamdt|samdt|suamdt|amendment\s+to)\b",
     re.I,
 )
 _THOUSANDS_COMMA_RE = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
@@ -217,6 +217,14 @@ def fold_text(value: str | None) -> str:
     text = _collapse_dotted_suffixes(unicodedata.normalize("NFKD", (value or "").strip())).casefold()
     stripped = "".join(ch for ch in text if unicodedata.category(ch) != "Mn")
     return " ".join("".join(" " if unicodedata.category(ch).startswith("P") else ch for ch in stripped).split())
+
+
+def surname_components(value: str | None) -> set[str]:
+    """Ignore shared particles and suffixes when comparing surname fragments."""
+    tokens = [token for token in fold_text(value).split() if token not in _ALL_SUFFIXES]
+    if not tokens:
+        return set()
+    return {t for t in tokens if len(t) > 1 and (t == tokens[-1] or t not in _SURNAME_PARTICLES)}
 
 
 def given_name_equivalents(token: str) -> frozenset[str]:
@@ -655,3 +663,112 @@ def _parse_amendment_citation(stripped: str) -> tuple[str | None, str, str] | No
             return None
         targets.add((cong, kind, str(number)))
     return next(iter(targets)) if len(targets) == 1 else None
+
+
+# Keep matches local. An unterminated opener must not scan over every later opener.
+_WP_BLOCK = re.compile(r"<!--\s*/?wp:[^<>]*-->")
+_MARKUP = re.compile(r"\{%[^{}]*%\}|\{\{[^{}]*\}\}|</?[a-zA-Z][^<>]*>")
+_ENTITY = re.compile(r"&(?:#[0-9]{1,8}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});")
+
+
+def _plain_prose(value: str, *, fragment: bool = False) -> str:
+    from html import unescape
+
+    for _ in range(2):
+        if "&" not in value:
+            break
+        value = _ENTITY.sub(lambda m: unescape(m[0]), value)
+    cleaned = _MARKUP.sub(" ", value).replace("\xa0", " ")
+    if cleaned == value and not fragment:
+        return value
+    cleaned = re.sub(r"[ \t]+", " ", cleaned)
+    cleaned = re.sub(r" ([.,;:!?])", r"\1", cleaned)
+    # A space next to embedded JSON may be the only separator between words.
+    return cleaned if fragment else cleaned.strip()
+
+
+def _wordpress_text(obj: dict) -> str | None:
+    fields = obj.get("native_fields")
+    if isinstance(fields, dict) and any(k.startswith("wpc_") for k in fields):
+        title = obj.get("native_title")
+        return title["rendered"] if isinstance(title, dict) and isinstance(title.get("rendered"), str) else ""
+    if "display_recent_wp_post" in obj or "wp:attachment" in obj:
+        return ""
+    if isinstance(obj.get("rendered"), str) and obj.keys() <= {"rendered", "protected", "raw"}:
+        return obj["rendered"]
+    if "_links" in obj and ("slug" in obj or "guid" in obj):
+        for key in ("content", "title"):
+            part = obj.get(key)
+            if isinstance(part, dict) and isinstance(part.get("rendered"), str):
+                return part["rendered"]
+        return ""
+    return None
+
+
+def clean_prose(value: str) -> str:
+    """Keep ordinary JSON evidence intact and extract visible WordPress text in one pass."""
+    import json
+
+    if value.startswith("d.when.apply(") and "wpCongressApiSettings." in value:
+        return ""
+    if not any(marker in value for marker in (
+        "<", "&", "{{", "{%", "\xa0", '"rendered"', '"native_fields"', '"wp:', '"display_recent_wp_post"',
+    )):
+        return value
+    if "<!--" in value:
+        value = _WP_BLOCK.sub(" ", value)
+    if "{" not in value:
+        return _plain_prose(value)
+    # Parse each balanced outer object once, including braces inside quoted strings.
+    parts = []
+    prose = []
+    depth = start = cursor = 0
+    quoted = escaped = False
+    for i, char in enumerate(value):
+        if quoted:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                quoted = False
+        elif char == '"' and depth:
+            quoted = True
+        elif char == "{":
+            if not depth:
+                start = i
+            depth += 1
+        elif char == "}" and depth:
+            depth -= 1
+            if depth or value[start + 1] in "{%":
+                continue
+            literal = value[start:i + 1]
+            try:
+                obj = json.loads(literal)
+            except (ValueError, RecursionError):
+                continue
+            if not isinstance(obj, dict):
+                continue
+            prose.append(value[cursor:start])
+            visible = _wordpress_text(obj)
+            if visible is not None:
+                # Normalize rendered markup together with its surrounding prose.
+                prose.append(visible or " ")
+            else:
+                parts.append(_plain_prose("".join(prose), fragment=True))
+                prose.clear()
+                # Some publishers put HTML in specific prose properties of a
+                # structured scoring rule. Preserve every other key and value.
+                changed = False
+                for key in ("action_text", "correct_text", "incorrect_text", "description"):
+                    text = obj.get(key)
+                    if isinstance(text, str) and (clean := _plain_prose(text)) != text:
+                        obj[key] = clean
+                        changed = True
+                parts.append(json.dumps(obj, ensure_ascii=False, separators=(",", ":")) if changed else literal)
+            cursor = i + 1
+    if not cursor:
+        return _plain_prose(value)
+    prose.append(value[cursor:])
+    parts.append(_plain_prose("".join(prose), fragment=True))
+    return "".join(parts).strip()

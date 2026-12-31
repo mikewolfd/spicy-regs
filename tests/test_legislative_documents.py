@@ -260,3 +260,23 @@ def test_court_keys_refuse_incomplete_or_unqualified_identity(key):
 
     with pytest.raises(LegislativeShapeError):
         court_opinion_document_key(key)
+
+
+def test_printing_dates_only_correct_the_verified_typo_and_sentinels():
+    def published(bill, value):
+        raw = printing("bill_versions", version_date=value) | {"bill_id": bill}
+        return required_subject("bill_versions", raw)["version_date"]
+
+    assert published("109-s-3466", "2066-06-07T05:00:00Z") == "2006-06-07T05:00:00Z"
+    assert published("119-s-1", "2066-06-07") == "2066-06-07"
+    assert published("119-s-1", "2099-01-01") is None
+    assert published("119-s-1", "2027-01-02") == "2027-01-02"
+
+
+def test_report_sections_replace_noise_without_moving_character_offsets():
+    text = "A\x00B\x1fC\ufffdD\tE\nF\rG"
+    raw = row("report_sections", package_id="pkg", part_id="part", seq="1",
+              body=text, body_chars=str(len(text)), heading="A\x0bB")
+    section = required_subject("report_sections", raw)
+    assert section["body"] == "A B C D\tE\nF\rG" and section["heading"] == "A B"
+    assert section["body_chars"] == len(section["body"]) and raw["body"] == text

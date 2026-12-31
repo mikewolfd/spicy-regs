@@ -84,6 +84,12 @@ def test_capture_replay_refresh_and_source_linked_consumer(tmp_path):
     assert len(requests) == 3
     artifact = build(captures, tmp_path / "built", archive_root=archive)
     assert verify_generation(tmp_path / "built" / "generation", expected_pin=artifact.pin).pin == artifact.pin
+    for name in ("senate_disclosure_reports", "senate_disclosure_transactions"):
+        metadata = pq.read_metadata(tmp_path / "built" / "generation" / f"{name}.parquet")
+        assert {
+            metadata.row_group(group).column(col).compression
+            for group in range(metadata.num_row_groups) for col in range(metadata.num_columns)
+        } == {"ZSTD"}
     con = duckdb.connect()
     con.read_parquet(str(tmp_path / "built/generation/senate_disclosure_reports.parquet")).create_view("reports")
     con.read_parquet(str(tmp_path / "built/generation/senate_disclosure_transactions.parquet")).create_view(

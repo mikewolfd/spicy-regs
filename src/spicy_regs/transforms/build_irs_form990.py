@@ -672,11 +672,17 @@ def interpret_schedule_r(
     return ("present" if schedule["children"] else "empty"), items
 
 
-# The main Form 990 qualification cannot qualify other forms. These revisions
-# were observed in 2023_TEOS_XML_01A. See docs/irs-form990.md for review limits.
+# Keep the 2023 archive revisions and the exact additional revisions exercised
+# by spicy-docs #116. Form 990 family approval does not qualify EZ or PF.
 _EZ_PF_VERSIONS = frozenset({
     "2020v4.0", "2020v4.1", "2020v4.2", "2021v4.0", "2021v4.1", "2021v4.2", "2022v4.1",
+    "2023v5.0", "2024v5.5", "2025v4.0",
 })
+_OFFICER_GROUP = {
+    "990": "Form990PartVIISectionAGrp",
+    "990EZ": "OfficerDirectorTrusteeEmplGrp",
+    "990PF": "OfficerDirTrstKeyEmplGrp",
+}
 _ADDITIONAL_VERSIONS = {
     "990EZ": _EZ_PF_VERSIONS,
     "990PF": _EZ_PF_VERSIONS,
@@ -832,6 +838,28 @@ def _additional_details(
     return statuses, items
 
 
+_OFFICER_ADDRESS_FIELDS = frozenset({
+    "USAddress", "ForeignAddress", "AddressLine1Txt", "AddressLine2Txt", "AddressLine1", "AddressLine2",
+})
+_OFFICER_SSN = re.compile(r"(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)")
+
+
+def _public_officer_node(node: Mapping[str, Any]) -> dict[str, Any]:
+    """Keep source positions, but omit residential addresses from the public officer record."""
+    public = dict(node)
+    if node["children"]:
+        public["children"] = [
+            _public_officer_node(child) for child in node["children"]
+            if child["tag"].rsplit("}", 1)[-1] not in _OFFICER_ADDRESS_FIELDS
+        ]
+    for field in ("text", "tail"):
+        if (value := node.get(field)) and "-" in value:
+            public[field] = _OFFICER_SSN.sub("[redacted]", value)
+    if attributes := node.get("attributes"):
+        public["attributes"] = {key: _OFFICER_SSN.sub("[redacted]", value) for key, value in attributes.items()}
+    return public
+
+
 def _additional_filing(row: dict[str, Any], form: Mapping[str, Any], *, streaming: bool) -> dict[str, Any]:
     # Do not equate PF disbursements or 990-T taxable income with Part I totals.
     for field in ("revenue", "expenses", "grants_paid"):
@@ -907,15 +935,15 @@ def interpret(record: Mapping[str, Any]) -> tuple[dict[str, Any], list[dict[str,
 
     if "form_fields" in record:
         header_fields = record["header"]
-        form_fields = record["form_fields"]
+        form = record["form_fields"]
         tax_year = header_fields.get("TaxYr")
         tax_period_begin = header_fields.get("TaxPeriodBeginDt")
         tax_period_end = header_fields.get("TaxPeriodEndDt")
-        if "AmendedReturnInd" not in form_fields:
+        if "AmendedReturnInd" not in form:
             amended = None
             amended_status = "absent"
         else:
-            amended = form_fields["AmendedReturnInd"]
+            amended = form["AmendedReturnInd"]
             if amended not in _VALID_AMENDED_VALUES:
                 raise ValueError("IRS amended-return indicator changed")
             amended_status = "empty" if amended in {None, ""} else "reported"
@@ -937,22 +965,9 @@ def interpret(record: Mapping[str, Any]) -> tuple[dict[str, Any], list[dict[str,
             "document_cnt_status": document_cnt_status,
             "source_locator_json": locator,
         }
-        if return_type != "990":
-            if record.get("schedule_i_present"):
-                raise ValueError("Unexpected Schedule I outside Form 990")
-            return _additional_filing(row, form_fields, streaming=True), [], []
-        revenue = _money_from_map(row, "revenue", form_fields, "CYTotalRevenueAmt")
-        expenses = _money_from_map(row, "expenses", form_fields, "CYTotalExpensesAmt")
-        _money_from_map(row, "grants_paid", form_fields, "CYGrantsAndSimilarPaidAmt")
-        row["revenue_reconciliation"] = _reconcile(
-            revenue, _amount_from_map(form_fields, "TotalRevenueGrp/TotalRevenueColumnAmt")[1]
-        )
-        row["expenses_reconciliation"] = _reconcile(
-            expenses, _amount_from_map(form_fields, "TotalFunctionalExpensesGrp/TotalAmt")[1]
-        )
-        row["schedule_i_status"] = "present" if record.get("schedule_i_present") else "absent"
-        part_vii_nodes: Sequence[Mapping[str, Any]] = record.get("part_vii_entries", ())
-        schedule_i_nodes: Sequence[Mapping[str, Any]] = record.get("schedule_i_grants", ())
+        officer_nodes = record["part_vii_entries"]
+        schedule_present = record["schedule_i_present"]
+        schedule_i_nodes = record["schedule_i_grants"]
     else:
         root = record["native_xml"]
         header, data = _child(root, "ReturnHeader"), _child(root, "ReturnData")
@@ -980,31 +995,46 @@ def interpret(record: Mapping[str, Any]) -> tuple[dict[str, Any], list[dict[str,
             "document_cnt_status": document_cnt_status,
             "source_locator_json": locator,
         }
-        if return_type != "990":
-            if _child(data, "IRS990ScheduleI") is not None:
-                raise ValueError("Unexpected Schedule I outside Form 990")
-            return _additional_filing(row, form, streaming=False), [], []
-        revenue = _money_from_node(row, "revenue", form, "CYTotalRevenueAmt")
-        expenses = _money_from_node(row, "expenses", form, "CYTotalExpensesAmt")
-        _money_from_node(row, "grants_paid", form, "CYGrantsAndSimilarPaidAmt")
-        row["revenue_reconciliation"] = _reconcile(
-            revenue, _amount_from_node(form, "TotalRevenueGrp", "TotalRevenueColumnAmt")[1]
-        )
-        row["expenses_reconciliation"] = _reconcile(
-            expenses, _amount_from_node(form, "TotalFunctionalExpensesGrp", "TotalAmt")[1]
-        )
-        ns = "{http://www.irs.gov/efile}"
-        part_vii_nodes = [node for node in form["children"] if node["tag"] == ns + "Form990PartVIISectionAGrp"]
+        parent = _child(form, "OfficerDirTrstKeyEmplInfoGrp") if return_type == "990PF" else form
+        officer_nodes = [
+            node for node in (parent or {}).get("children", ())
+            if node["tag"] == _IRS_NAMESPACE + _OFFICER_GROUP.get(return_type, "")
+        ]
         schedule = _child(data, "IRS990ScheduleI")
-        row["schedule_i_status"] = "absent" if schedule is None else "present"
-        schedule_i_nodes = (
-            [node for node in schedule["children"] if node["tag"] == ns + "RecipientTable"]
-            if schedule is not None
-            else []
-        )
+        schedule_present = schedule is not None
+        schedule_i_nodes = [
+            node for node in (schedule or {}).get("children", ()) if node["tag"] == _IRS_NAMESPACE + "RecipientTable"
+        ]
+
+    # PF paid grants always go through _additional_details and its recipient
+    # segregation. Never copy the PF supplement into public native_entry_json.
+    if (schedule_present or schedule_i_nodes) and return_type not in {"990", "990EZ"}:
+        raise ValueError(f"Unexpected Schedule I for {return_type}")
+    if return_type == "990":
+        streaming = "form_fields" in record
+
+        def amount(*path: str):
+            return _amount_from_map(form, "/".join(path)) if streaming else _amount_from_node(form, *path)
+
+        revenue = _set_money(row, "revenue", *amount("CYTotalRevenueAmt"))
+        expenses = _set_money(row, "expenses", *amount("CYTotalExpensesAmt"))
+        _set_money(row, "grants_paid", *amount("CYGrantsAndSimilarPaidAmt"))
+        row["revenue_reconciliation"] = _reconcile(revenue, amount("TotalRevenueGrp", "TotalRevenueColumnAmt")[1])
+        row["expenses_reconciliation"] = _reconcile(expenses, amount("TotalFunctionalExpensesGrp", "TotalAmt")[1])
+        row["schedule_i_status"] = "present" if schedule_present else "absent"
+    else:
+        _additional_filing(row, form, streaming="form_fields" in record)
+        # Only explicit RecipientTable entries are structured grants. Do not
+        # infer an EZ recipient or amount from free-form Schedule O prose.
+        if schedule_present:
+            row["schedule_i_status"] = "present"
 
     officers: list[dict[str, Any]] = []
-    for node in part_vii_nodes:
+    for node in officer_nodes:
+        if return_type not in _OFFICER_GROUP or node["tag"] != _IRS_NAMESPACE + _OFFICER_GROUP[return_type]:
+            raise ValueError(f"Unexpected officer group for {return_type}")
+        # Derive both the public columns and the JSON from the same sanitized copy.
+        node = _public_officer_node(node)
         officer: dict[str, Any] = {
             "filing_id": row["filing_id"],
             "ein": row["ein"],
@@ -1018,7 +1048,7 @@ def interpret(record: Mapping[str, Any]) -> tuple[dict[str, Any], list[dict[str,
             "source_locator_json": locator,
         }
         for prefix, field_name in (
-            ("compensation", "ReportableCompFromOrgAmt"),
+            ("compensation", "ReportableCompFromOrgAmt" if return_type == "990" else "CompensationAmt"),
             ("related_compensation", "ReportableCompFromRltdOrgAmt"),
             ("other_compensation", "OtherCompensationAmt"),
         ):
@@ -1027,6 +1057,8 @@ def interpret(record: Mapping[str, Any]) -> tuple[dict[str, Any], list[dict[str,
 
     grants: list[dict[str, Any]] = []
     for node in schedule_i_nodes:
+        if not schedule_present or node["tag"] != _IRS_NAMESPACE + "RecipientTable":
+            raise ValueError("Unexpected Schedule I grant group")
         grant: dict[str, Any] = {
             "filing_id": row["filing_id"],
             "ein": row["ein"],

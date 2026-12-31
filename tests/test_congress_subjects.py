@@ -191,3 +191,31 @@ def test_native_party_intervals_keep_literal_dates_gaps_and_overlaps(intervals, 
         assert row['affiliation_candidates'][0]['caucus'] == 'Democrat'
         assert [c['affiliation_index'] for c in row['affiliation_candidates']] == list(range(len(intervals)))
     con.close()
+
+
+def test_version_activity_uses_public_printing_key_and_date_with_legacy_checkpoint_replay(tmp_path):
+    import pyarrow.parquet as pq
+    from spicy_regs import congress_tables
+    from spicy_regs.legislative_documents import printing_id
+    from spicy_regs.processing_checkpoints import sidecar_path
+
+    name = "public_activity_events"
+    raw = dict(bill_id="109-s-3466", event_type="version_added",
+               subject_id="109-s-3466\x1fintroduced-in-senate\x1fcongress",
+               occurred_at="2066-06-07T05:00:00Z", detected_at="2026-01-02T00:00:00Z",
+               event_data_json='{"version_code":"introduced-in-senate"}')
+    source, public = tmp_path / "raw.parquet", tmp_path / f"{name}.parquet"
+    pq.write_table(pa.Table.from_pylist([raw]), source)
+    congress_tables.to_public(name, source, public)
+    [row] = pq.read_table(public).to_pylist()
+    assert row["subject_id"] == printing_id("109-s-3466", "introduced-in-senate", "congress")
+    assert row["occurred_at"] == "2006-06-07T05:00:00Z"
+    for old in (False, True):
+        if old:
+            row.update(subject_id=raw["subject_id"], occurred_at=raw["occurred_at"])
+            pq.write_table(pa.Table.from_pylist([row], schema=subject_schema(name)), public)
+        restored = congress_tables.as_builder_input(name, [public], tmp_path / "restored.parquet",
+                                                     checkpoints=[sidecar_path(public)])
+        assert pq.read_table(restored).to_pylist() == [raw]
+    fallback = map_record(name, raw | {"occurred_at": "9999-12-31"}).subject
+    assert fallback is not None and fallback["occurred_at"] == raw["detected_at"]

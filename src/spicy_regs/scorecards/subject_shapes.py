@@ -9,8 +9,14 @@ import pyarrow as pa
 from spicy_docs.schemas.scorecard_tables import SCORECARD_TABLES
 
 from spicy_regs.scorecards.resolution import LINK_COLUMNS, LINK_KEYS
+from spicy_regs.scorecards.text_normalize import clean_prose
 from spicy_regs.scorecards.action_comparisons import TABLE as COMPARISON_TABLE, COLUMNS as COMPARISON_COLUMNS, KEYS as COMPARISON_KEYS, STATUSES
 
+PROSE_FIELDS = frozenset({
+    "title", "methodology_text", "publisher_position_text", "contribution_rule_text",
+    "combination_rule_text", "action_text", "reason_text", "notes_text", "eligibility_text",
+    "adjustment_text", "result_text", "contribution_text", "scale_text", "edition_label_text",
+})
 POLICY_VERSION = "scorecards-etl-v2"
 ITEMS_POLICY_VERSION = "scorecards-etl-items-v3"
 RATING_POLICY_VERSION = "scorecards-etl-ratings-v4"
@@ -349,7 +355,9 @@ def map_source_row(name: str, row: Mapping) -> dict:
     originals = {}
     for column in DOMAIN_COLUMNS[name]:
         value = row[column]
-        if column in NATIVE_LISTS:
+        if column in PROSE_FIELDS and value:
+            mapped[column] = clean_prose(value)
+        elif column in NATIVE_LISTS:
             mapped[NATIVE_LISTS[column][0]] = native_list(column, value)
         elif column in BOOLEAN_FIELDS:
             if value not in {None, "true", "false"}:

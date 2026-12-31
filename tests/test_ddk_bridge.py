@@ -1089,6 +1089,25 @@ def test_table_contract_surfaces_data_quality_and_statutory_notices() -> None:
             published_at=None,
         )
 
+    disclosure_tables = {
+        "house_disclosure_amendment_links", "house_disclosure_filings", "house_disclosure_pages",
+        "house_disclosure_reports", "house_disclosure_transactions",
+        "senate_disclosure_reports", "senate_disclosure_transactions",
+    }
+    notice = (
+        "5 U.S.C. § 13107(c). Do not obtain or use covered reports for unlawful or commercial purposes, "
+        "individual credit ratings or direct or indirect solicitation of money. Commercial exception for "
+        "news and communications media informing the general public."
+    )
+    received = set()
+    for name in ddk_bridge.odcs_contracts.load_table_metadata()[0]:
+        description = ddk_bridge._table_contract_for_ddk(_fake_table(name))["description"]
+        usage = description.get("usage", "")
+        if "§ 13107(c)" in usage:
+            assert usage.count(notice) == usage.count("§ 13107(c)") == 1
+            received.add(name)
+    assert received == disclosure_tables
+
     ie = ddk_bridge._table_contract_for_ddk(_fake_table("fec_independent_expenditures"))
     ie_desc = ie["description"]
     assert "THE COMMITTEE OF 300 (C00874586)" in ie_desc["limitations"]

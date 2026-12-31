@@ -15,10 +15,12 @@ from typing import Any, Mapping, Sequence
 import unicodedata
 
 from spicy_docs.sources.congress.votes import vote_day
+from spicy_docs_citations.legislation import bill_citations
 
 from spicy_regs.congress_revisions import needs_current_selection, select_current_rows
 from spicy_regs.scorecards.text_normalize import (
     GENERATIONAL_SUFFIXES,
+    clean_prose,
     fold_text,
     given_name_equivalents,
     is_suffix_only,
@@ -27,9 +29,10 @@ from spicy_regs.scorecards.text_normalize import (
     parse_name_tokens,
     parse_period_window,
     suffixes_compatible,
+    surname_components,
 )
 
-RULE_VERSION = "scorecard-resolution-v1.12"
+RULE_VERSION = "scorecard-resolution-v1.13"
 SOURCE_TABLES = ("scorecards", "scorecard_members", "scorecard_items")
 OFFICIAL_TABLES = ("members", "member_terms", "congress_bills", "amendments", "roll_call_votes")
 INPUT_TABLES = SOURCE_TABLES + OFFICIAL_TABLES
@@ -307,11 +310,6 @@ def _name(value: str | None) -> str:
     return " ".join("".join(" " if unicodedata.category(ch).startswith("P") else ch for ch in text).split())
 
 
-def _folded_tokens(value: str | None) -> set[str]:
-    """Accent-folded lowercase word tokens for name-conflict guards."""
-    return {tok for tok in fold_text(value).split() if len(tok) > 1}
-
-
 def _party(value: str | None) -> str | None:
     text = _text(value)
     if not text:
@@ -438,7 +436,7 @@ class _Members:
             middle, suffix = _text(row.get("name_middle")), _text(row.get("name_suffix"))
             nickname = _text(row.get("name_nickname"))
             official_full = _text(row.get("name_official_full"))
-            last_set = _folded_tokens(last)
+            last_set = surname_components(last)
             if first and last:
                 for name in (first + " " + last, last + ", " + first, last + " " + first):
                     self.exact[name].add(bioguide)
@@ -456,7 +454,7 @@ class _Members:
                         raise ValueError(f"other_names_json {field} must be a string or null")
                 alias_first = _text(patch.get("first", first))
                 alias_last = _text(patch.get("last", last))
-                last_set |= _folded_tokens(alias_last)
+                last_set |= surname_components(alias_last)
                 if alias_first and alias_last:
                     for name in (
                         alias_first + " " + alias_last,
@@ -564,10 +562,22 @@ class _Members:
         ]
 
     def name_compatible(self, source_name: str | None, bioguide: str) -> bool:
-        """Require at least one accent-folded surname token overlap with the authoritative member."""
-        source_tokens = _folded_tokens(source_name)
+        """Check only the surname after name-order, suffix and punctuation normalization."""
+        parsed = parse_name_tokens(source_name)
         allowed = self.last_tokens.get(bioguide, set())
-        return bool(source_tokens and allowed and (source_tokens & allowed))
+        if parsed is None:
+            return bool(surname_components(source_name) & allowed)
+        tokens, joins, suffix = parsed
+        stated = fold_text(self.members[bioguide].get("name_suffix"))
+        if suffix and stated and suffix != stated:
+            return False
+        end = len(tokens) - 1
+        start = end
+        while start in joins:
+            start -= 1
+        # The source may give one component of a compound surname (e.g.
+        # Hernández for Hernández Rivera), or join two with a hyphen.
+        return any(token in allowed for token in tokens[start:])
 
     def prior_service_terms(self, bioguide: str, context: dict) -> list[Row]:
         """Authoritative terms in the observed chamber starting on or before the edition window."""
@@ -1065,6 +1075,49 @@ def _citation(text: str | None, amendment: bool = False) -> tuple[str | None, st
     return parse_citation_text(text, amendment=amendment)
 
 
+_TITLE_ROLL = re.compile(
+    r"\b(?:(house|senate)\s+)?(?:roll[ -]?call(?:\s+vote)?|vote\s*(?=#|no\.?))"
+    r"\s*(?:(?:no\.?|#|number)\s*)?(\d{1,6})\b", re.I,
+)
+
+
+def _direct_item(item: Row, references: Sequence[Mapping]) -> Row:
+    """Use a single explicit title citation only when the source has no structured target."""
+    if any(item.get(k) for k in ("bill_citation_text", "amendment_citation_text", "roll_number_text")):
+        return item
+    if any(ref.get("kind") != "url" for ref in references):
+        return item
+    title = clean_prose(item.get("title") or "").strip()
+    if not title or len(title) > 4096 or "|" in title:
+        return item
+    if re.fullmatch(r"(?:\d{1,3}-(?:house|senate)-\d-\d{1,6}|[hs]\d{1,6}-\d{1,3}\.\d{4})", title):
+        return {**item, "kind": "roll_call", "citation_text": title}
+    # Refuse abbreviated lists and ranges, but keep thousands separators,
+    # explicit Congress qualifiers and upstream identifiers such as hr1-118.
+    if re.search(r"\d,(?!\d{3}\b)\s*#?\d+\b", title):
+        return item
+    if re.search(r"\d\s*(?:[-–—/&]|\band\b|\bor\b)\s*(?:#\s*)?\d", title, re.I):
+        if not re.fullmatch(r"[a-z]+\d+-\d{1,3}", title, re.I):
+            return item
+    rolls = list(_TITLE_ROLL.finditer(title))
+    if rolls:
+        if len(rolls) != 1 or re.match(r"\s*,\s*(?:#\s*)?\d", title[rolls[0].end():]):
+            return item
+        chamber, roll = rolls[0].groups()
+        if chamber and item.get("chamber_text") and _chamber(item["chamber_text"]) != _chamber(chamber):
+            return item
+        direct = {**item, "roll_number_text": roll, "chamber_text": item.get("chamber_text") or chamber}
+        if _citation(title):
+            direct["bill_citation_text"] = title
+        elif any(bill_citations(title)):
+            # A roll cannot rescue a contradictory or ambiguous measure.
+            return item
+        return direct
+    if _citation(title):
+        return {**item, "bill_citation_text": title}
+    return item
+
+
 def _measure_window(text: str) -> tuple[date, date] | None:
     """Read an explicit source period only to constrain edition-context use."""
     try:
@@ -1475,8 +1528,9 @@ def resolve_scorecard_links(
             "bill_citation_text",
             "amendment_citation_text",
         )
-        if any(source.get(field) for field in direct_fields) or not references:
-            occurrences.append(("item:direct", None, source))
+        direct = _direct_item(source, references)
+        if direct is not source or any(source.get(field) for field in direct_fields) or not references:
+            occurrences.append(("item:direct", None, direct))
         seen = set()
         for reference in references:
             identity = reference.get("occurrence_id")
@@ -1492,6 +1546,8 @@ def resolve_scorecard_links(
                 source_reference_id=raw_identity,
                 **items.resolve(reference, source, edition),
             )
+            if raw_identity is None and direct is not source:
+                row["reason"] += ";explicit_item_title"
             if raw_identity and reference.get("source_path"):
                 row["source_path"] = reference["source_path"]
             output["scorecard_item_links"].append(row)

@@ -717,11 +717,11 @@ def test_retained_bundle_merges_withdrawn_hearings_onto_prior_crpt_generation_of
     assert len(by_pkg[WITHDRAWN_64598]) == 3
     assert len(by_pkg[WITHDRAWN_64599]) == 3
 
-    # Verify literal U+00A0 early title history on 64599 and empty associatedMeeting / native congress 118.
+    # Verify blank early title history on 64599 and empty associatedMeeting / native congress 118.
     revs_64599 = sorted(by_pkg[WITHDRAWN_64599], key=lambda r: r["last_modified"])
     assert [row["title"] for row in revs_64599] == [
-        "\u00a0",
-        "\u00a0",
+        None,
+        None,
         "[ERRATA] THE ROLE OF SELF-REGULATORY ORGANIZATIONS",
     ]
     for pkg in (WITHDRAWN_64154, WITHDRAWN_64598, WITHDRAWN_64599):
@@ -932,7 +932,7 @@ def test_ss_xzy2_real_withdrawn_bundle_merges_onto_ss_uep5_prior_and_passes_wave
             ORDER BY last_modified
             """
         ).fetchall()
-        assert [row[1] for row in titles_64599[:2]] == ["\u00a0", "\u00a0"]
+        assert [row[1] for row in titles_64599[:2]] == [None, None]
         assert titles_64599[2][1].startswith("[ERRATA] THE ROLE OF SELF-REGULATORY")
         assert all(row[2] is None and row[3] == "missing" and row[4] == "not-stated" for row in titles_64599)
 

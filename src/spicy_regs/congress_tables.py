@@ -329,10 +329,13 @@ def _restore_activity(reader, writer, schema, *, source_path=None, checkpoint_pa
                 for raw in batch.to_pylist():
                     mapped = map_record(_ACTIVITY, raw).subject
                     if mapped is not None:
-                        yield tuple(mapped[key] for key in keys)
+                        # Earlier releases exposed the checkpoint's joined subject_id
+                        # and uncorrected publisher date. Compare the whole identity
+                        # against either representation, never a mixture.
+                        yield tuple(mapped[key] for key in keys), tuple(raw[key] for key in keys)
                 writer.write_batch(pa.RecordBatch.from_arrays(list(batch.columns), schema=schema))
 
-        if any(left != right for left, right in zip_longest(public, published_identities())):
+        if any(right is None or left not in right for left, right in zip_longest(public, published_identities())):
             raise ValueError("Selected activity checkpoint row identity differs from its public row")
 
 
