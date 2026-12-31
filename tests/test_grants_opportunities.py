@@ -177,6 +177,33 @@ def test_public_grants_mask_consumer_contacts_in_prose_and_raw_fields(tmp_path, 
 
 
 @pytest.mark.parametrize(
+    "original, expected",
+    [
+        ("Contact alice%40gmail.com", "Contact [redacted]"),
+        ("mailto:alice%40gmail.com", "mailto:[redacted]"),
+        ("https://example.gov/apply?email=alice%40gmail.com", "https://example.gov/apply?email=[redacted]"),
+        (
+            "https://grants.gov/search-results-detail/338482?x=a%40b",
+            "https://grants.gov/search-results-detail/338482?x=a%40b",
+        ),
+        ("desk%40agency.gov", "desk%40agency.gov"),
+        ("Fee %40 EPA", "Fee %40 EPA"),
+    ],
+)
+def test_grants_only_mask_percent_encoded_consumer_mailboxes(tmp_path, original, expected):
+    kind, fields = synopsis()
+    fields = [(key, original if key == "Description" else value) for key, value in fields]
+    reader = Reader([(kind, fields)])
+    attributes = reader.records[0]["record"]["fields"][0]["attributes"]
+    attributes["contact"] = original
+    [row] = pq.read_table(module.build_grants_opportunities([reader], tmp_path)).to_pylist()
+    assert row["description"] == expected
+    assert json.loads(row["raw_fields_json"])[0]["attributes"]["contact"] == expected
+    assert "gmail.com" not in str(row)
+    assert attributes["contact"] == original
+
+
+@pytest.mark.parametrize(
     "funding, close, flagged",
     [("178000000000", "01012099", True), ("10000000000", "01012036", True), ("9999999999.99", "12312035", False)],
 )

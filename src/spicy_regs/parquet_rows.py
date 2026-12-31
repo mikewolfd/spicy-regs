@@ -86,6 +86,8 @@ def write_annual_table(
     layout: TableLayoutPolicy | None = None,
 ) -> Path:
     """Stage one validated year. Keep the single-file layout when it fits."""
+    if type(year) is not int or year_column not in schema.names:
+        raise ValueError("Expected an integer year and a year_column in the table schema")
     output_dir.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output_dir) as scratch:
         root = Path(scratch)

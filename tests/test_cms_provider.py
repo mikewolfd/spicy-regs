@@ -12,6 +12,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from spicy_regs import mcp_server
+from spicy_regs.parquet_rows import write_annual_table
 from spicy_regs.pipelines import cms_provider as pipeline
 from spicy_regs.transforms import build_cms_provider as module
 
@@ -95,6 +96,16 @@ def test_pipeline_and_ordinary_query_preserve_source(tmp_path, monkeypatch):
         ).fetchall()
     assert result == ("1003000126", "Internal Medicine", "MD", Decimal("35325.46"))
     assert len(unmatched) == len(rows)
+
+
+@pytest.mark.parametrize("year, year_column", [(True, "benefit_year"), ("2024", "benefit_year"), (2024, "missing")])
+def test_annual_table_rejects_invalid_partition_before_staging(tmp_path, year, year_column):
+    output = tmp_path / "result"
+    with pytest.raises(ValueError, match="year"):
+        write_annual_table(
+            [], output, module.TABLE, module.SCHEMA, year_column=year_column, year=year, max_shard_bytes=1_000_000
+        )
+    assert not output.exists()
 
 
 def test_provider_shards_round_trip_through_generation(tmp_path, monkeypatch):

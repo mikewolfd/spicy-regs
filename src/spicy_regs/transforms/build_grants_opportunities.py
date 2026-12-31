@@ -104,7 +104,7 @@ def _unescape_text(value: str) -> str:
 
 def _public_field(value):
     """Keep literal XML values unless decoding reveals a consumer mailbox."""
-    if isinstance(value, str) and ("@" in value or "&" in value):
+    if isinstance(value, str) and ("@" in value or "&" in value or "%40" in value):
         literal = redact_consumer_emails(value)
         decoded = _unescape_text(literal)
         cleaned = clean_public_text(decoded)

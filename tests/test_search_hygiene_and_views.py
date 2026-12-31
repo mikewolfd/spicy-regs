@@ -224,7 +224,7 @@ def test_lane_b_iterators_hygiene_digests_roles_and_raw_retention(tmp_path: Path
                 "notice_type": "posted",
                 "description": _GRANTS_ENTITY_TEXT + " Contact fixture&amp;#64;gmail.com",
                 "eligibility_text": "States&#160;&amp;&#160;tribes under 42 U.S.C. § 247b.",
-                "close_date_explanation": None,
+                "close_date_explanation": "mailto:alice%40gmail.com or desk%40agency.gov",
                 "post_date": date(2025, 3, 1),
                 "last_updated_date": date(2025, 3, 2),
                 "source_record_id": "rec-1",
@@ -324,6 +324,7 @@ def test_lane_b_iterators_hygiene_digests_roles_and_raw_retention(tmp_path: Path
 
     assert "CDC's collaboration initiative" in by_source["grants_opportunities"]["summary"]
     assert by_source["grants_opportunities"]["summary"].endswith("Contact [redacted]")
+    assert by_source["grants_opportunities"]["body"].endswith("mailto:[redacted] or desk%40agency.gov")
     assert "DOD's oversight" in by_source["gao_reports"]["summary"]
     assert "usc_section:42-7411" in by_source["unified_agenda"]["cited_reference"]
     assert "usc_section:5-552" in by_source["bill_publisher_summaries"]["cited_reference"]
@@ -933,18 +934,37 @@ def test_all_lane_a_manifests_validate_against_sibling_spicyengine_live_schemas(
         assert "FROM read_parquet(" in sql, f"Unexpected SQL for {name}: {sql}"
 
 
-def test_native_grants_citations_mask_contacts_in_older_releases(tmp_path):
+@pytest.mark.parametrize(
+    "original, expected",
+    [
+        (
+            "fixture" + "@gmail.com or alice&amp;#64;gmail.com via desk@example.gov",
+            "[redacted] or [redacted] via desk@example.gov",
+        ),
+        (
+            "Contact alice%40gmail.com or desk%40agency.gov. Fee %40 EPA",
+            "Contact [redacted] or desk%40agency.gov. Fee %40 EPA",
+        ),
+        (
+            "mailto:alice%40gmail.com https://example.gov/apply?email=alice%40gmail.com "
+            "https://grants.gov/search-results-detail/338482?x=a%40b",
+            "mailto:[redacted] https://example.gov/apply?email=[redacted] "
+            "https://grants.gov/search-results-detail/338482?x=a%40b",
+        ),
+    ],
+)
+def test_native_grants_citations_mask_contacts_in_older_releases(tmp_path, original, expected):
     table = "grants_opportunity_observations"
     fields = (
         "close_date_explanation", "description", "eligibility_text",
         "estimated_synopsis_close_date_explanation", "title",
     )
-    original = "<p>fixture" + "@gmail.com or alice&amp;#64;gmail.com via desk@example.gov</p>"
+    original = f"<p>{original}</p>"
     key = {"source_release_digest": "sha256:" + "a" * 64, "source_ordinal": 1, "opportunity_id": "001"}
     path = _write_table(tmp_path / "grants.parquet", [{**key, **dict.fromkeys(fields, original)}])
     cells = list(iter_cells(table, path))
     assert {cell.field_path for cell in cells} == set(fields)
-    assert all(cell.text == "[redacted] or [redacted] via desk@example.gov" for cell in cells)
+    assert all(cell.text == expected for cell in cells)
     assert not any(cell.exact_native_text for cell in cells)
     assert pq.read_table(path)["title"][0].as_py() == original
 

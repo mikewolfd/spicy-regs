@@ -3,7 +3,7 @@
 import re
 
 _CONSUMER_DOMAIN = (
-    r"@(?:(?:gmail|googlemail|yahoo|hotmail|outlook|live|msn|icloud|me|mac|"
+    r"(?:@|%40)(?:(?:gmail|googlemail|yahoo|hotmail|outlook|live|msn|icloud|me|mac|"
     r"aol|protonmail|fastmail|ymail|mail|rr|juno|gmx|zoho|rocketmail)\.com|proton\.me|"
     r"(?:comcast|att|verizon|cox|sbcglobal|earthlink|bellsouth|charter|optonline|gmx)\.net)\b(?![.-]\w)"
 )
@@ -18,7 +18,9 @@ _PHONE = re.compile(
 
 
 def redact_consumer_emails(value: str, replacement: str = "[redacted]") -> str:
-    return _CONSUMER_EMAIL.sub(replacement, value) if "@" in value and _MAIL_DOMAIN.search(value) else value
+    if ("@" in value or "%40" in value) and _MAIL_DOMAIN.search(value):
+        return _CONSUMER_EMAIL.sub(replacement, value)
+    return value
 
 
 _CONTROLS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
