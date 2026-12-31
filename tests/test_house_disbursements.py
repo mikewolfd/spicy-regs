@@ -29,7 +29,7 @@ def normalized(tmp_path, *, personnel=False):
         "Office,Program,Travel,DETAIL,2-Jan-20,AP,00031,Payee,32-Jan-20,3-Jan-20,Travel,-999999999999.91\r\n"
     ).encode()
     if personnel:
-        detail = detail.replace(b"Travel,DETAIL", b"PERSONNEL COMPENSATION,DETAIL", 1)
+        detail = detail.replace(b"Travel,DETAIL", b" Personnel Compensation ,DETAIL", 1)
         detail = detail.replace(b"Travel,DETAIL", b"PERSONNEL BENEFITS,DETAIL").replace(b"32-Jan", b"04-Jan")
         detail += b"Office,Program,PERSONNEL BENEFITS,SUBTOTAL,,,,,,,Benefits,-999999999999.91\r\n"
     summary = b"ORGANIZATION,PROGRAM,DESCRIPTION,YTD AMOUNT,QTD AMOUNT\r\nOffice,Program,Travel,-1999999999999.82,-1999999999999.82\r\n"

@@ -106,6 +106,7 @@ from spicy_regs.transforms.search_hygiene import (
     clean_court_cluster_html,
     clean_court_opinion_markdown,
     clean_entity_prose,
+    clean_grants_text,
     clean_unified_agenda_abstract,
     partition_citation_roles,
 )
@@ -1893,10 +1894,10 @@ def iter_grants_opportunities(
         opp_id = _clean_short(row.get("opportunity_id")) or _clean_short(row.get("opportunity_number"))
         if not opp_id:
             continue
-        title = clean_entity_prose(_clean_text(row.get("title"))) or None
-        description = clean_entity_prose(_clean_text(row.get("description"))) or None
-        eligibility = clean_entity_prose(_clean_text(row.get("eligibility_text"))) or None
-        close_expl = clean_entity_prose(_clean_text(row.get("close_date_explanation"))) or None
+        title = clean_grants_text(_clean_text(row.get("title"))) or None
+        description = clean_grants_text(_clean_text(row.get("description"))) or None
+        eligibility = clean_grants_text(_clean_text(row.get("eligibility_text"))) or None
+        close_expl = clean_grants_text(_clean_text(row.get("close_date_explanation"))) or None
         body_parts = [part for part in (eligibility, close_expl) if part]
         body = "\n\n".join(body_parts) if body_parts else None
         summary = description or title

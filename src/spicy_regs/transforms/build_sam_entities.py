@@ -638,8 +638,10 @@ def _shape(doc: dict) -> dict:
     entity_info = core.get("entityInformation") or {}
     address = core.get("physicalAddress") or {}
     zipcode = str_or_none(address.get("zipCode"))
-    if address.get("countryCode") == "USA" and zipcode and re.fullmatch(r"[0-9]{4}", zipcode):
-        zipcode = zipcode.zfill(5)
+    if zipcode and (address.get("countryCode") or "").strip().upper() == "USA":
+        zipcode = zipcode.strip()
+        if re.fullmatch(r"[0-9]{4}", zipcode):
+            zipcode = zipcode.zfill(5)
     general = core.get("generalInformation") or {}
     goods = (doc.get("assertions") or {}).get("goodsAndServices") or {}
     return {

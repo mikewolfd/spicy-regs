@@ -159,15 +159,14 @@ def test_literals_multiplicity_typed_values_and_no_status_invention(tmp_path):
     assert pq.read_schema(path).equals(module.SCHEMA)
 
 
-def test_public_grants_mask_consumer_contacts_in_prose_and_raw_fields(tmp_path):
+@pytest.mark.parametrize("encoded", ["synthetic&#64;gmail.com", "alice&amp;#64;gmail.com", "test&amp;#x40;gmail.com"])
+def test_public_grants_mask_consumer_contacts_in_prose_and_raw_fields(tmp_path, encoded):
     kind, fields = synopsis()
     personal = "synthetic" + "@gmail.com"
     official = "desk@example.gov"
     institution = "office@example.edu"
     fields.extend([("Contact", personal), ("Other", institution)])
-    fields = [
-        (k, f"&amp;amp; {official} {personal.replace('@', '&#64;')}" if k == "Description" else v) for k, v in fields
-    ]
+    fields = [(k, f"&amp;amp; {official} {encoded}" if k == "Description" else v) for k, v in fields]
     reader = Reader([(kind, fields)])
     reader.records[0]["record"]["fields"][0]["attributes"]["contact"] = personal
     [row] = pq.read_table(module.build_grants_opportunities([reader], tmp_path)).to_pylist()

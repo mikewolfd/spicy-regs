@@ -82,10 +82,10 @@ def _rows(source: dict, entry: dict, receipt: dict, csv_path: Path, audit_path: 
             if source["kind"] == "detail":
                 start, end = values["service_start_date"], values["service_end_date"]
                 values["has_inverted_service_period"] = start is not None and end is not None and end < start
-                values["is_personnel_expense"] = row["row_kind"] == "transaction" and row["cost_category"].upper() in {
-                    "PERSONNEL COMPENSATION",
-                    "PERSONNEL BENEFITS",
-                }
+                values["is_personnel_expense"] = (
+                    row["row_kind"] == "transaction"
+                    and row["cost_category"].strip().upper() in {"PERSONNEL COMPENSATION", "PERSONNEL BENEFITS"}
+                )
             yield {
                 "source_file_id": source["id"],
                 "source_url": source["url"],

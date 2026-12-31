@@ -43,17 +43,6 @@ BASELINE_RECEIPTS = (
     "docs/evidence/explorer-joins-2026-10-03.json",
     "docs/evidence/scorecard-navigation-2026-10-03.json",
     "docs/evidence/scorecard-source-joins-2026-10-04.json",
-    "~/Work/corpora/fork-execution-2026-09-21/join-map-2026-09-26/results.json",
-    "~/Work/corpora/fork-execution-2026-09-21/join-map-2026-09-26/rule-targets-baseline.json",
-    "~/Work/corpora/fork-execution-2026-09-21/join-map-2026-09-26/unified-agenda-rin-after-backfill.json",
-    "~/Work/corpora/fork-execution-2026-09-21/join-map-2026-09-26/dockets-after-gap-fill.json",
-    "~/Work/corpora/fork-execution-2026-09-21/join-map-2026-09-26/sam-entities-after-backfill.json",
-    "~/Work/corpora/fork-execution-2026-09-21/join-map-2026-09-26/live-check-after-fixes.json",
-    "~/Work/corpora/fork-execution-2026-09-21/committee-fixes-2026-09-26/3-rosters-118/runs.json",
-    "~/Work/corpora/fork-execution-2026-09-21/rulemaking-exposure-2026-09-27/proposed-joins.json",
-    "~/Work/corpora/fork-execution-2026-09-21/join-map-2026-09-26/rulemaking-exposure-independent.json",
-    "~/Work/corpora/fork-execution-2026-09-21/join-map-2026-09-26/rulemaking-exposure-independent-2.json",
-    "~/.codex/artifacts/spicy-regs-mcp-repair-20260927/01-fr-composite-baseline.json",
 )
 
 #: Links removed on purpose, by ``Join.name``, each with its reason. The public DDK federation keeps every link it

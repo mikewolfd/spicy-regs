@@ -222,7 +222,7 @@ def test_lane_b_iterators_hygiene_digests_roles_and_raw_retention(tmp_path: Path
                 "agency_name": "CDC",
                 "opportunity_category": "Discretionary",
                 "notice_type": "posted",
-                "description": _GRANTS_ENTITY_TEXT,
+                "description": _GRANTS_ENTITY_TEXT + " Contact fixture&amp;#64;gmail.com",
                 "eligibility_text": "States&#160;&amp;&#160;tribes under 42 U.S.C. § 247b.",
                 "close_date_explanation": None,
                 "post_date": date(2025, 3, 1),
@@ -323,6 +323,7 @@ def test_lane_b_iterators_hygiene_digests_roles_and_raw_retention(tmp_path: Path
     assert all(o["source_field_path"] == "eligibility_text" for o in grants_body_occs)
 
     assert "CDC's collaboration initiative" in by_source["grants_opportunities"]["summary"]
+    assert by_source["grants_opportunities"]["summary"].endswith("Contact [redacted]")
     assert "DOD's oversight" in by_source["gao_reports"]["summary"]
     assert "usc_section:42-7411" in by_source["unified_agenda"]["cited_reference"]
     assert "usc_section:5-552" in by_source["bill_publisher_summaries"]["cited_reference"]
@@ -765,7 +766,14 @@ def test_all_lane_a_manifests_validate_against_sibling_spicyengine_live_schemas(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Validate EVERY Lane A manifest against sibling spicyengine dataset.manifest() & prepared_fields.from_schema()."""
-    spicyengine_src = Path("/Users/mikewolfd/Work/spicy-stack/spicyengine/src")
+    import subprocess
+
+    repo = Path(__file__).resolve().parents[1]
+    spicyengine_src = repo.parent / "spicyengine" / "src"
+    if not spicyengine_src.is_dir() and (repo / ".git").is_file():
+        # A linked worktree may have its sibling alongside the main checkout.
+        common = subprocess.check_output(["git", "rev-parse", "--git-common-dir"], cwd=repo, text=True)
+        spicyengine_src = (repo / common.strip()).resolve().parents[1] / "spicyengine" / "src"
     if not spicyengine_src.is_dir():
         pytest.skip("Sibling spicyengine checkout not present")
 
@@ -791,7 +799,7 @@ def test_all_lane_a_manifests_validate_against_sibling_spicyengine_live_schemas(
     se_dataset = importlib.import_module("spicyengine.indexing.dataset")
     se_prepared_fields = importlib.import_module("spicyengine.prepared_fields")
 
-    table_meta_path = Path(__file__).resolve().parents[1] / "src" / "spicy_regs" / "table_metadata.json"
+    table_meta_path = repo / "src" / "spicy_regs" / "table_metadata.json"
     table_meta = json.loads(table_meta_path.read_text(encoding="utf-8"))
 
     def live_cols(table_name: str) -> dict[str, str]:
@@ -923,6 +931,22 @@ def test_all_lane_a_manifests_validate_against_sibling_spicyengine_live_schemas(
             input_options=manifest_obj.get("input_options"),
         )
         assert "FROM read_parquet(" in sql, f"Unexpected SQL for {name}: {sql}"
+
+
+def test_native_grants_citations_mask_contacts_in_older_releases(tmp_path):
+    table = "grants_opportunity_observations"
+    fields = (
+        "close_date_explanation", "description", "eligibility_text",
+        "estimated_synopsis_close_date_explanation", "title",
+    )
+    original = "<p>fixture" + "@gmail.com or alice&amp;#64;gmail.com via desk@example.gov</p>"
+    key = {"source_release_digest": "sha256:" + "a" * 64, "source_ordinal": 1, "opportunity_id": "001"}
+    path = _write_table(tmp_path / "grants.parquet", [{**key, **dict.fromkeys(fields, original)}])
+    cells = list(iter_cells(table, path))
+    assert {cell.field_path for cell in cells} == set(fields)
+    assert all(cell.text == "[redacted] or [redacted] via desk@example.gov" for cell in cells)
+    assert not any(cell.exact_native_text for cell in cells)
+    assert pq.read_table(path)["title"][0].as_py() == original
 
 
 @pytest.mark.parametrize("table, key, field, original, expected", [

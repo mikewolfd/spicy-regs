@@ -15,7 +15,8 @@ import json
 import re
 from typing import Any
 
-from spicy_regs.transforms.html_text import html_text, strip_html_xml
+from spicy_regs.transforms.engine_citation_fields import TEXT_FIELDS
+from spicy_regs.transforms.html_text import decode_nested_at_signs, html_text, strip_html_xml
 from spicy_regs.transforms.public_contacts import clean_public_text, redact_phones
 from spicy_regs.transforms.native_publication_fields import (
     FIELD_DATES,
@@ -240,10 +241,10 @@ PRIVATE_SOURCE_FIELDS = {
 }
 
 
-def _clean_grants_text(value: str | None) -> str | None:
+def clean_grants_text(value: str | None) -> str | None:
     # Older releases can still contain consumer addresses, including HTML-encoded ones.
     text = clean_entity_prose(value)
-    return clean_public_text(text) if text else text
+    return clean_public_text(decode_nested_at_signs(text)) if text else text
 
 
 def clean_comment_body(comment_text: str | None, comment_html: str | None = None) -> str | None:
@@ -270,6 +271,10 @@ def _opportunity_text(value: str | None) -> str | None:
 REFERENCE_TEXT_CLEANERS = {
     ("executive_order_observations", "body_text"): _public_contact_text,
     ("sam_opportunity_observations", "description_raw"): _opportunity_text,
+    **{
+        ("grants_opportunity_observations", column): clean_grants_text
+        for column in TEXT_FIELDS["grants_opportunity_observations"].split()
+    },
 }
 
 TABLE_FIELD_CLEANERS: dict[tuple[str, str], Callable[[str | None], str | None]] = {
@@ -288,17 +293,7 @@ TABLE_FIELD_CLEANERS: dict[tuple[str, str], Callable[[str | None], str | None]] 
     ("court_opinion_clusters", "headmatter"): clean_court_cluster_html,
     ("court_opinion_texts", "markdown"): clean_court_opinion_markdown,
     ("congress_bills", "constitutional_authority_statement_text"): clean_congress_constitutional_authority,
-    **{
-        ("grants_opportunity_observations", column): _clean_grants_text
-        for column in (
-            "title",
-            "agency_name",
-            "description",
-            "eligibility_text",
-            "close_date_explanation",
-            "estimated_synopsis_close_date_explanation",
-        )
-    },
+    ("grants_opportunity_observations", "agency_name"): clean_grants_text,
     ("gao_reports", "abstract"): clean_entity_prose,
 }
 

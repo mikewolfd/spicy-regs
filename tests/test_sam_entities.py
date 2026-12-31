@@ -188,6 +188,7 @@ def test_shape_maps_nested_fields():
     "country, zipcode, expected",
     [
         ("USA", "2110", "02110"),
+        (" usa ", " 2110 ", "02110"),
         ("USA", "02110", "02110"),
         ("USA", "A123", "A123"),
         ("AUS", "2110", "2110"),
