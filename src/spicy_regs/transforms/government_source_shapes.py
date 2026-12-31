@@ -529,7 +529,40 @@ PRODUCER_SCHEMAS = {**LOBBYING_SOURCE_SCHEMAS, "crs_reports": CRS_SOURCE_SCHEMA}
 #: run's retained source pages keep the value as written. fcc_proceedings ``rule_section`` (owner, 2026-10-31): FCC staff
 #: type it freely, so ECFS writes a single space for "none" (643 of 21,705 dockets, walk 2026-10-08) and pads some
 #: values (`` Part 76``).
-STRIPPED_TEXT = {"fcc_proceedings": frozenset({"rule_section"})}
+STRIPPED_TEXT = {
+    "fcc_proceedings": frozenset({"rule_section"}),
+    "lobbying_activities": frozenset({"foreign_entity_issues"}),
+}
+#: Literal placeholder tokens Senate LDA filers type in ``covered_position`` instead of leaving the field blank.
+#: Normalized to NULL in typed subject rows while retained raw API captures keep the text verbatim.
+COVERED_POSITION_SENTINELS = frozenset(
+    {
+        "",
+        "n/a",
+        "n/a.",
+        "na",
+        "n.a.",
+        "n.a",
+        "none",
+        "none.",
+        "not applicable",
+        "not applicable.",
+        "-",
+        "--",
+        "---",
+        ".",
+        "null",
+        "nil",
+    }
+)
+#: Epoch/default sentinel dates observed in ``lobbying_clients.effective_date`` (100% of pre-1995 live rows).
+LOBBYING_CLIENT_EFFECTIVE_DATE_SENTINELS = frozenset({date(1899, 12, 30), date(1950, 12, 30)})
+
+
+def _normalize_covered_position(value: str | None) -> str | None:
+    if value is None:
+        return None
+    return None if value.strip(EDGE_WHITESPACE).lower() in COVERED_POSITION_SENTINELS else value
 #: The whitespace stripped: ASCII only, the set DuckDB's ``trim`` is given, so both writers agree on every value.
 EDGE_WHITESPACE = " \t\n\v\f\r"
 
@@ -746,6 +779,12 @@ def map_subject(dataset: str, row: Mapping[str, Any], *, generation_id: str | No
                     raise ValueError("Expected an ISO day")
             except ValueError as error:
                 raise GovernmentShapeError(f"{name}: invalid calendar date") from error
+            if (
+                dataset == "lobbying_clients"
+                and name == "effective_date"
+                and value in LOBBYING_CLIENT_EFFECTIVE_DATE_SENTINELS
+            ):
+                value = None
         elif pa.types.is_timestamp(field.type) and value is not None:
             try:
                 value = datetime.fromisoformat(value) if isinstance(value, str) else value
@@ -760,6 +799,8 @@ def map_subject(dataset: str, row: Mapping[str, Any], *, generation_id: str | No
                 value = value.strip(EDGE_WHITESPACE) or None
             if dataset == "fcc_proceedings" and name == "date_closed":
                 value = _normalize_fcc_date_closed(value)
+            if dataset == "lobbying_activity_lobbyists" and name == "covered_position":
+                value = _normalize_covered_position(value)
         subject[name] = value
     if subject.get(IDENTITY_FIELDS[dataset][0]) in (None, ""):
         raise GovernmentShapeError(f"{dataset}: missing stable identity")

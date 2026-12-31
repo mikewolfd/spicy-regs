@@ -1000,3 +1000,124 @@ def test_same_year_profile_recency_orders_dt_posted_period_and_deterministic_tie
         assert (clis["9"]["name"], clis["9"]["captured_filing_uuid"]) == ("NEW CLIENT", "f-2025")
         assert (regs["20"]["name"], regs["20"]["captured_filing_uuid"]) == ("TIE B", "f-tie-b")
         assert (clis["21"]["name"], clis["21"]["captured_filing_uuid"]) == ("CLIENT TIE B", "f-tie-b")
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (None, None),
+        ("", None),
+        ("   \t ", None),
+        ("N/A", None),
+        ("n/a", None),
+        (" N/A. ", None),
+        ("NA", None),
+        ("n.a.", None),
+        ("n.a", None),
+        ("NONE", None),
+        ("None.", None),
+        ("Not Applicable", None),
+        ("not applicable.", None),
+        ("-", None),
+        ("--", None),
+        ("---", None),
+        (".", None),
+        ("NULL", None),
+        ("nil", None),
+        # Real positions and free-text references remain verbatim.
+        ("Legislative Assistant, Sen. X", "Legislative Assistant, Sen. X"),
+        ("None - retired Senator", "None - retired Senator"),
+        ("See prior filing", "See prior filing"),
+    ],
+)
+def test_covered_position_sentinel_normalization(raw: str | None, expected: str | None) -> None:
+    from spicy_regs.transforms.government_source_shapes import map_subject
+
+    row = {
+        "filing_uuid": "f-1",
+        "activity_index": "0",
+        "lobbyist_index": "0",
+        "covered_position": raw,
+    }
+    assert map_subject("lobbying_activity_lobbyists", row)["covered_position"] == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (None, None),
+        ("", None),
+        ("   ", None),
+        ("\t\n ", None),
+        ("Bluefors OY has interest.", "Bluefors OY has interest."),
+        ("  Trimmed foreign note  ", "Trimmed foreign note"),
+    ],
+)
+def test_foreign_entity_issues_blank_normalization(raw: str | None, expected: str | None) -> None:
+    from spicy_regs.transforms.government_source_shapes import map_subject
+
+    row = {
+        "filing_uuid": "f-1",
+        "activity_index": "0",
+        "foreign_entity_issues": raw,
+        "government_entities_json": "[]",
+    }
+    assert map_subject("lobbying_activities", row)["foreign_entity_issues"] == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (None, None),
+        ("1899-12-30", None),
+        ("1950-12-30", None),
+        ("1994-06-15", date(1994, 6, 15)),
+        ("1996-02-14", date(1996, 2, 14)),
+        ("2009-02-01", date(2009, 2, 1)),
+    ],
+)
+def test_client_effective_date_sentinel_normalization(raw: str | None, expected: date | None) -> None:
+    from spicy_regs.transforms.government_source_shapes import map_subject
+
+    row = {
+        "client_id": "100",
+        "effective_date": raw,
+    }
+    assert map_subject("lobbying_clients", row)["effective_date"] == expected
+
+
+def test_build_lobbying_filings_scrubs_all_three_sentinels_end_to_end(tmp_path, monkeypatch) -> None:
+    _no_prior(monkeypatch)
+    filing = {
+        "filing_uuid": "f-sent",
+        "filing_year": 2026,
+        "filing_period": "first_quarter",
+        "dt_posted": "2026-04-20T12:00:00Z",
+        "registrant": {"id": 7, "name": "REG", "url": "https://lda.gov/api/v1/registrants/7/"},
+        "client": {"id": 9, "name": "CLI", "effective_date": "1950-12-30", "url": "https://lda.gov/api/v1/clients/9/"},
+        "lobbying_activities": [
+            {
+                "general_issue_code": "TAX",
+                "foreign_entity_issues": "   ",
+                "lobbyists": [
+                    {"lobbyist": {"id": 1, "last_name": "ONE"}, "covered_position": "N/A", "new": False},
+                    {"lobbyist": {"id": 2, "last_name": "TWO"}, "covered_position": "NONE.", "new": False},
+                    {"lobbyist": {"id": 3, "last_name": "THREE"}, "covered_position": "None - retired Senator", "new": True},
+                ],
+                "government_entities": [],
+            }
+        ],
+    }
+    _mock_http(
+        monkeypatch,
+        lambda request, number: _json_response({"count": 1, "next": None, "previous": None, "results": [filing]}),
+    )
+    _, activities, lobbyists, *_, clients = bld.build_lobbying_filings(
+        tmp_path, since=date(2026, 4, 1), until=date(2026, 4, 30)
+    )
+    (act,) = pq.read_table(activities).to_pylist()
+    assert act["foreign_entity_issues"] is None
+    people = {r["lobbyist_id"]: r["covered_position"] for r in pq.read_table(lobbyists).to_pylist()}
+    assert people == {"1": None, "2": None, "3": "None - retired Senator"}
+    (cli,) = pq.read_table(clients).to_pylist()
+    assert cli["effective_date"] is None

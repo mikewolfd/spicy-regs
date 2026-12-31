@@ -111,8 +111,17 @@ def test_the_first_night_equals_the_receipt_route_and_promotes_url_as_received(t
         promoted = [PROMOTED[table]] if table in PROMOTED else []
         assert actual.schema.names == [*expected.schema.names, *promoted, "source_sha256"]
         assert actual["source_sha256"].null_count == actual.num_rows
-        # Every existing column, every row, in order, as the receipt route published them.
-        assert actual.select(expected.schema.names).equals(expected), table
+        if table == "lobbying_activities":
+            # Carried prior rows stay verbatim; freshly mapped window rows collapse blank foreign_entity_issues to NULL.
+            fresh_uuids = set(pq.read_table(FIXTURE / "window/_lobbying_activities_new.parquet")["filing_uuid"].to_pylist())
+            expected_rows = expected.to_pylist()
+            for row in expected_rows:
+                if row["filing_uuid"] in fresh_uuids and isinstance(row["foreign_entity_issues"], str) and not row["foreign_entity_issues"].strip():
+                    row["foreign_entity_issues"] = None
+            assert actual.select(expected.schema.names).to_pylist() == expected_rows
+        else:
+            # Every existing column, every row, in order, as the receipt route published them.
+            assert actual.select(expected.schema.names).equals(expected), table
     # url: a carried row's as the prior held it; a fetched row's as this night's window states it.
     for table, column in PROMOTED.items():
         carried = dict(zip(pq.read_table(FIXTURE / f"prior/{table}.parquet").column(0).to_pylist(),

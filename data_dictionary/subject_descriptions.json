@@ -1365,7 +1365,7 @@
       "general_issue_code": "LDA general issue area code (e.g. `SCI`, `HCR`).",
       "general_issue_code_display": "The issue area's name (e.g. `Science/Technology`).",
       "description": "The registrant's description of the specific lobbying, often naming bills (e.g. `S. 3597`).",
-      "foreign_entity_issues": "The registrant's statement of any foreign entity's interest in the issue; often null.",
+      "foreign_entity_issues": "The registrant's statement of any foreign entity's interest in the issue; often null. Blank or whitespace-only values are normalized to NULL in newly mapped rows.",
       "government_entities": "Native list of the government entities contacted for this activity, `{id, name}` objects (e.g. `SENATE`). Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
     }
   },
@@ -1382,7 +1382,7 @@
       "middle_name": "Middle name as filed; often null.",
       "last_name": "Last name as filed.",
       "suffix": "Name suffix as filed; often null.",
-      "covered_position": "The covered executive- or legislative-branch position the lobbyist held, as the registrant typed it for this activity: free text, not parsed, with no link to `committees` or any agency table. It is stated per activity, so one lobbyist's rows can carry it on some activities and not others; NULL means this entry states none, not that the lobbyist held none. Many values are placeholders rather than positions (`N/A`, `None`, `Not applicable`) or point elsewhere (`See prior filing`), and LDA's own filings sometimes put a colleague's text against the wrong name.",
+      "covered_position": "The covered executive- or legislative-branch position the lobbyist held, as the registrant typed it for this activity: free text, not parsed, with no link to `committees` or any agency table. It is stated per activity, so one lobbyist's rows can carry it on some activities and not others; NULL means this entry states none, not that the lobbyist held none. Unambiguous placeholder tokens (`N/A`, `NA`, `None`, `Not applicable`, `-`, `.`, `null`, `nil`, and blanks) are normalized to NULL in newly mapped rows while retained raw captures keep the literal text; references (`See prior filing`) remain verbatim, and LDA's own filings sometimes put a colleague's text against the wrong name.",
       "new": "`True` when the filing lists the lobbyist as new for this activity, `False` otherwise."
     }
   },

@@ -1360,7 +1360,7 @@
       "coverage": "Sampled from retained Senate Lobbying Disclosure Act API captures. The snapshot has known gaps in filing years 1999–2006. Later filings may be absent. Some posting dates supplied by the publisher are anomalous (pre-1999 values kept verbatim; see `data_quality`).",
       "kind": "sampled",
       "measured_on": "2026-10-30",
-      "data_quality": "Filing years 1999-2006 are short of the LDA's declared totals: offset paging over tied posting times skipped 12,853 filings in the one walk held (measured 2026-10-30, filings missing of declared): 1999 2,099 of 31,498; 2000 584 of 31,555; 2001 676 of 35,897; 2002 1,429 of 38,352; 2003 2,669 of 43,292; 2004 1,969 of 44,704; 2005 2,180 of 49,353; 2006 1,247 of 49,068. Filing years 2007 to 2025 matched their declared totals. On 2026-11-29, `filing_year=2000` with 4 pooled passes (run `46212681737`) pooled 31,527 of 31,555 declared filings (28 short; failed closed without publishing), motivating the `pool_passes` dispatch override (`LDA_POOL_PASSES`). Publisher-native pre-1999 `dt_posted` literals remain preserved verbatim as served by Senate LDA pending authoritative publisher corrections (2026-12-01): `1905-06-24` (1999 filing `455edc06-...`), `1940-02-21` (2000 filings), `1980-08-05` (2005 filing `94841f81-...`), `1995-05-19` (2004 filings), and `1998-12-18` (1999 registration `09f44684-...`).",
+      "data_quality": "Filing years 1999-2006 are short of the LDA's declared totals: offset paging over tied posting times skipped 12,853 filings in the one walk held (measured 2026-10-30, filings missing of declared): 1999 2,099 of 31,498; 2000 584 of 31,555; 2001 676 of 35,897; 2002 1,429 of 38,352; 2003 2,669 of 43,292; 2004 1,969 of 44,704; 2005 2,180 of 49,353; 2006 1,247 of 49,068. Filing years 2007 to 2025 matched their declared totals. On 2026-11-29, `filing_year=2000` with 4 pooled passes (run `46212681737`) pooled 31,527 of 31,555 declared filings (28 short; failed closed without publishing), motivating the `pool_passes` dispatch override (`LDA_POOL_PASSES`). Publisher-native pre-1999 `dt_posted` literals remain preserved verbatim as served by Senate LDA pending authoritative publisher corrections (2026-12-01): `1905-06-24` (1999 filing `455edc06-...`), `1940-02-21` (2000 filings), `1980-08-05` (2005 filing `94841f81-...`), `1995-05-19` (2004 filings), and `1998-12-18` (1999 registration `09f44684-...`). Do not sum income or expenses across rows: amended filings appear alongside originals and restate the quarter, so naive totals double-count; use lobbying_quarterly_profiles instead.",
       "columns": [
         "filing_uuid",
         "filing_type",
@@ -1403,7 +1403,7 @@
       "coverage": "Sampled from the filings held in `lobbying_filings`. One row per lobbying activity a filing reports. A filing that lists no activity has no rows here.",
       "kind": "sampled",
       "measured_on": "2026-09-28",
-      "data_quality": null,
+      "data_quality": "Do not sum filing income or expenses after joining this table to lobbying_filings: amended filings duplicate activity rows, and one-to-many joins multiply filing amounts across activities.",
       "columns": [
         "filing_uuid",
         "activity_index",

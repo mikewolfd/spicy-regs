@@ -268,3 +268,46 @@ def test_compare_rejects_invalid_or_inverted_windows(start, end):
     data["scope"]["period_end"] = end
     with pytest.raises(ValueError, match="window"):
         run(data)
+
+
+def test_write_comparison_tables_filters_multi_year_lobbying_profiles_to_scope(tmp_path):
+    from datetime import date
+
+    import pyarrow.parquet as pq
+
+    from spicy_regs.pipelines import sector_comparisons as pipeline
+    from spicy_regs.transforms import sector_comparisons as sector
+
+    data = deepcopy(FIXTURE)
+    fec_rows = [
+        {**r, "period_start": date.fromisoformat(r["period_start"]), "period_end": date.fromisoformat(r["period_end"])}
+        for r in data["fec"]
+    ]
+    lda_2025 = [
+        {**r, "period_start": date.fromisoformat(r["period_start"]), "period_end": date.fromisoformat(r["period_end"])}
+        for r in data["lda"]
+    ]
+    lda_2026 = [
+        {
+            **lda_2025[0],
+            "profile_id": "future-2026-profile",
+            "period_start": date(2026, 1, 1),
+            "period_end": date(2026, 3, 31),
+        }
+    ]
+    # Direct compare() remains strict on out-of-window rows.
+    with pytest.raises(ValueError, match="lobbying reporting-period"):
+        sector.compare(fec_rows, [*lda_2025, *lda_2026], mapping=data["mapping"], scope=data["scope"])
+
+    # Rollup table writer filters multi-year profiles cleanly to [period_start, period_end].
+    out = pipeline._write_comparison_tables(
+        tmp_path,
+        fec=fec_rows,
+        lobbying=[*lda_2025, *lda_2026],
+        activities=data["activities"],
+        mapping=data["mapping"],
+        scope=data["scope"],
+    )
+    assert len(out) == 3
+    issues = pq.read_table(tmp_path / f"{sector.ISSUES}.parquet").to_pylist()
+    assert all(r["profile_id"] != "future-2026-profile" for r in issues)

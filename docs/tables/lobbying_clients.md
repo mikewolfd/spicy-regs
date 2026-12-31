@@ -34,7 +34,7 @@ Clients named by lobbying firms, with their latest details on record. An organiz
 | `ppb_state_display` | `VARCHAR` | LDA's display name for `ppb_state`. |
 | `ppb_country` | `VARCHAR` | Country code of the client's principal place of business. |
 | `ppb_country_display` | `VARCHAR` | LDA's display name for `ppb_country`. |
-| `effective_date` | `DATE` | The client relationship's effective date in LDA's record. |
+| `effective_date` | `DATE` | The client relationship's effective date in LDA's record. Sentinel dates (`1899-12-30`, `1950-12-30`) are normalized to NULL in newly mapped rows while retained raw captures keep the literal value. |
 | `captured_at` | `TIMESTAMP WITH TIME ZONE` | When spicy-regs captured the filing page this row was read from (UTC): the profile is LDA's record at that moment. |
 | `captured_filing_uuid` | `VARCHAR` | The filing whose captured page supplied this row; joins to `lobbying_filings.filing_uuid`. |
 | `url` | `VARCHAR` | LDA's API address of this client record (`client.url`, `https://lda.gov/api/v1/clients/<client_id>/`), as served. |
