@@ -233,7 +233,7 @@ def test_a_relative_or_symlinked_candidate_path_finds_the_audits_resolved_pins(t
 def test_ordered_union_crosses_batch_boundaries_and_checks_multiplicity(tmp_path):
     schema = pa.schema([('value', pa.string()), ('nested', pa.list_(pa.string()))])
     first, second, target = [tmp_path / n for n in ['first.parquet', 'second.parquet', 'target.parquet']]
-    rows = [{'value': None if i % 3 == 0 else '', 'nested': [None, str(i)]} for i in range(65)]
+    rows = [{'value': None if i % 3 == 0 else '', 'nested': [None, str(i)]} for i in range(addition.BATCH_ROWS + 1)]
     pq.write_table(pa.Table.from_pylist(rows, schema=schema), first)
     pq.write_table(pa.Table.from_pylist(rows[:3], schema=schema), second)
     addition._union([first, second], schema, target)
@@ -279,3 +279,34 @@ def test_union_coalesces_read_batches_into_bounded_row_groups(tmp_path):
         assert parquet.metadata.num_row_groups == 2
         assert [parquet.metadata.row_group(i).num_rows for i in range(2)] == [addition.ROW_GROUP_ROWS, 17]
     assert pq.read_table(target).to_pylist() == rows
+
+
+def test_section_groups_bound_wide_rows_and_skip_payload_dictionaries(tmp_path, monkeypatch):
+    dataset = "uscode_edition_sections"
+    schema = POLICIES[dataset].subject_schema
+    source = tmp_path / "source.parquet"
+    target = tmp_path / "target.parquet"
+    rows = [
+        {
+            "observation_id": str(i),
+            "edition_id": "edition",
+            "source_kind": "annual",
+            "source_position": f"bytes:{i}",
+            "native_identifier": f"section-{i}",
+            "source_context": "annual-section-itempath",
+            "body_text": "x" * (70_000 if i == 4 else 6_000),
+            "source_observation_json": json.dumps({"text": "y" * 4_000}),
+        }
+        for i in range(10)
+    ]
+    pq.write_table(pa.Table.from_pylist(rows, schema=schema), source)
+    monkeypatch.setattr(addition, "SECTION_GROUP_BYTES", 32 * 1024)
+    addition._union([source], schema, target, dataset=dataset)
+    addition._check_ordered_union([source], target, schema)
+    metadata = pq.read_metadata(target)
+    assert metadata.num_row_groups > 1
+    for i in range(metadata.num_row_groups):
+        group = metadata.row_group(i)
+        assert group.total_byte_size <= addition.SECTION_GROUP_BYTES or group.num_rows == 1
+        dictionary_columns = {schema.names[j] for j in range(group.num_columns) if group.column(j).has_dictionary_page}
+        assert dictionary_columns == {"edition_id", "source_kind", "source_context"}

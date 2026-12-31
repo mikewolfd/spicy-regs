@@ -24,6 +24,7 @@ import pyarrow as pa
 from spicy_docs.sources.uscode import ReleasePoint, TitleSelection
 from spicy_docs.sources.uscode import annual, archive, structure, section_bodies
 from spicy_regs.etl_receipts import DatasetPolicy
+from spicy_regs.parquet_layout import ROW_GROUP_BYTES, TableLayoutPolicy
 from spicy_regs.parquet_rows import write_rows
 
 FAMILY = "uscode-editions"
@@ -37,6 +38,16 @@ MAX_EXPANDED_BYTES = 2 * 1024**3
 # This caps held records, not bytes or process memory.
 CONTENT_WRITE_BATCH_SIZE = 64
 WRITE_BATCH_SIZE = 2_000
+# Section bodies and their source JSON can each be several MiB. Only the
+# edition, source kind and context repeat enough for dictionary encoding.
+SECTION_GROUP_BYTES = 16 * 1024**2
+SECTION_LAYOUT = TableLayoutPolicy(
+    row_group_rows=8192,
+    disable_dictionary=(
+        "observation_id", "source_position", "native_identifier", "body_text", "source_observation_json",
+    ),
+    bound_dictionary=True,
+)
 
 EDITION_COLUMNS = (
     "edition_id",
@@ -193,9 +204,18 @@ def build(manifest_path: Path, output_dir: Path) -> dict:
                     nonlocal member_count
                     member_count += 1
                     metadata = entry.metadata
+                    # Count stylesheets in the archive ordinal so later title IDs stay stable.
+                    if metadata is None and entry.name.lower().endswith(".css"):
+                        return
                     edition_id = _identity(selected, archive_hash, member_count, entry.name, entry.sha256)
                     annual_metadata = metadata if kind == "annual" else None
-                    title = None if metadata is None else (metadata.title_enum if annual_metadata else metadata.title)
+                    # The validated annual filename includes the padding and appendix
+                    # suffix used by XML, even when the native enum omits the suffix.
+                    title = None
+                    if annual_metadata:
+                        title = Path(entry.name).stem.lower().split("usc", 1)[1]
+                    elif metadata is not None:
+                        title = metadata.title
                     emit(
                         "uscode_editions",
                         {
@@ -328,10 +348,21 @@ def build(manifest_path: Path, output_dir: Path) -> dict:
             records = staged / (table + ".jsonl.gz")
             (staged / table).mkdir()
             subject = staged / table / (table + ".parquet")
-            batch = CONTENT_WRITE_BATCH_SIZE if table == "uscode_edition_sections" else WRITE_BATCH_SIZE
+            sections = table == "uscode_edition_sections"
             with gzip.open(records, "rt", encoding="utf-8") as stream:
-                write_rows(map(json.loads, stream), subject, policy.subject_schema, batch_size=batch)
-            outputs[table] = {"rows": counts[table], "sha256": _file_digest(subject), "path": str(subject.relative_to(staged))}
+                write_rows(
+                    map(json.loads, stream),
+                    subject,
+                    policy.subject_schema,
+                    batch_size=CONTENT_WRITE_BATCH_SIZE if sections else WRITE_BATCH_SIZE,
+                    layout=SECTION_LAYOUT if sections else None,
+                    max_bytes=SECTION_GROUP_BYTES if sections else ROW_GROUP_BYTES,
+                )
+            outputs[table] = {
+                "rows": counts[table],
+                "sha256": _file_digest(subject),
+                "path": str(subject.relative_to(staged)),
+            }
             records.unlink()
         if manifest_path.read_bytes() != raw_manifest or _code_pins() != code_pins:
             raise ValueError("U.S. Code manifest or reader changed during build")

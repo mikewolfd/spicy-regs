@@ -67,7 +67,7 @@ def rows(output, table):
     return pq.read_table(output / table / (table + ".parquet")).to_pylist()
 
 
-def test_annual_editions_keep_carried_year_sidecars_and_unexpanded_native_labels(tmp_path):
+def test_annual_editions_keep_carried_year_and_native_labels_without_stylesheets(tmp_path):
     source = zipped(("2016usc01.htm", annual(2016)), ("2016usc50a.htm", annual(2015, "50")), ("usc.css", b"body{}"))
     pin = manifest(tmp_path, ({"kind": "annual", "year": 2016}, source))
     output = tmp_path / "output"
@@ -77,7 +77,10 @@ def test_annual_editions_keep_carried_year_sidecars_and_unexpanded_native_labels
         ("2016", "2016", "false"),
         ("2016", "2015", "true"),
     ]
-    assert editions[2]["member_role"] == "supporting-file"
+    assert result["inputs"][0]["members"] == 3
+    assert [r["title"] for r in editions] == ["01", "50a"]
+    assert json.loads(editions[0]["metadata_json"])["title_enum"] == "1"
+    assert json.loads(editions[1]["metadata_json"])["title_enum"] == "50"
     records = rows(output, "uscode_edition_structure")
     assert len(records) == 2
     observation = json.loads(records[0]["source_observation_json"])
@@ -104,6 +107,7 @@ def test_release_point_xml_keeps_own_edition_and_native_positions(tmp_path):
     output = tmp_path / "output"
     reader.build(pin, output)
     edition = rows(output, "uscode_editions")[0]
+    assert edition["title"] == "01"
     assert edition["release_point"] == "119-103" and edition["native_publication_year"] is None
     records = rows(output, "uscode_edition_structure")
     assert {r["observation_kind"] for r in records} == {"xml-section", "xml-chapter"}
