@@ -1,10 +1,8 @@
 """Transform pinned CMS PECOS ownership, enrollments, CHOW, and MA plan rows into Parquet tables.
 
-Enforces fail-closed 10-digit PAC ID zero-padding (retaining raw values in
-``source_locator_json``), leading-zero preservation on CCN/NPI/ZIP5, verbatim nullable
-publisher ownership flags and ``Decimal(6, 2)`` percentages (never coercing blank to
-``0.0``), and strict PII segregation withholding ``TYPE - OWNER = 'I'`` individual names
-and addresses from public columns.
+Validate and pad PAC IDs to ten digits and preserve leading zeros on CCN, NPI and ZIP5.
+Publish owner identifiers and locations only for named organizations. Keep blank
+ownership flags and percentages null, with reported percentages stored as Decimal(6, 2).
 """
 
 from __future__ import annotations
@@ -247,6 +245,10 @@ def normalize_enrollment_record(
         "raw_npi": raw_npi,
         "multiple_npi_flag": _clean_opt(raw.get("MULTIPLE NPI FLAG")),
     }
+    # The cutoff includes 1800-01-01 and other dates that may be genuine.
+    if inc_date is not None and inc_date.year < 1900:
+        locator["raw_incorporation_date"] = inc_date_raw
+        inc_date = None
     return {
         "enrollment_id": enrollment_id,
         "pac_id": pac_id,
@@ -344,29 +346,19 @@ def normalize_owner_record(
     role_code = _clean_opt(raw.get("ROLE CODE - OWNER"))
     role_text = _clean_opt(raw.get("ROLE TEXT - OWNER"))
 
-    # Strict PII segregation: TYPE - OWNER = 'I' individual names and residential locations
-    # NEVER populate public org columns or source_locator_json!
-    if type_owner == "I":
-        owner_org_name = None
-        owner_city = None
-        owner_state = None
-        owner_zip5 = None
-        privacy_segregation = "individual_owner_withheld"
-    else:
-        owner_org_name = _clean_opt(raw.get("ORGANIZATION NAME - OWNER"))
-        owner_city = _clean_opt(raw.get("CITY - OWNER"))
-        owner_state = _clean_state(raw.get("STATE - OWNER"))
-        owner_zip5 = normalize_zip5(raw.get("ZIP CODE - OWNER"))
-        privacy_segregation = "public_org"
-
+    # Some SNF parties (including ADPs) are coded O without a named organization.
+    # The role alone cannot establish that the owner is an organization.
+    owner_org_name = _clean_opt(raw.get("ORGANIZATION NAME - OWNER")) if type_owner == "O" else None
+    public_org = owner_org_name is not None
     locator = {
         **record["source_locator"],
         "dataset_kind": dataset_kind,
         "raw_enrollee_pac_id": raw_enrollee_pac,
-        "raw_owner_pac_id": raw_owner_pac,
+        "raw_owner_pac_id": raw_owner_pac if public_org else None,
         "raw_percentage_ownership": pct_raw,
         "raw_flags": raw_flags,
     }
+    # Keep the validated ID in the digest input so withholding does not rekey existing rows.
     rec_id = _digest_id(
         [
             selection["dataset_id"],
@@ -386,7 +378,7 @@ def normalize_owner_record(
         "enrollee_org_name": enrollee_org_name,
         "enrollee_ccn": enrollee_ccn,
         "enrollee_npi": enrollee_npi,
-        "owner_pac_id": owner_pac_id,
+        "owner_pac_id": owner_pac_id if public_org else None,
         "type_owner": type_owner,
         "owner_org_name": owner_org_name,
         "owner_role_code": role_code,
@@ -394,10 +386,10 @@ def normalize_owner_record(
         "association_date": association_date,
         "percentage_ownership": percentage_ownership,
         **flags,
-        "owner_city": owner_city,
-        "owner_state": owner_state,
-        "owner_zip5": owner_zip5,
-        "privacy_segregation": privacy_segregation,
+        "owner_city": _clean_opt(raw.get("CITY - OWNER")) if public_org else None,
+        "owner_state": _clean_state(raw.get("STATE - OWNER")) if public_org else None,
+        "owner_zip5": normalize_zip5(raw.get("ZIP CODE - OWNER")) if public_org else None,
+        "privacy_segregation": "public_org" if public_org else "individual_owner_withheld",
         "release_date": date.fromisoformat(selection["release_date"]),
         "dataset_kind": dataset_kind,
         "source_locator_json": _json_value(locator),
@@ -414,6 +406,8 @@ def normalize_chow_record(
     selection = record["selection"]
     provider_type = record["provider_type"]
 
+    # CMS files include transitions with identical buyer and seller PAC IDs, sometimes
+    # with different NPIs. Preserve both source fields and the event's own ordinal.
     raw_seller_pac = raw.get("ASSOCIATE ID - SELLER", "")
     raw_buyer_pac = raw.get("ASSOCIATE ID - BUYER", "")
     try:

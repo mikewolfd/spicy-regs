@@ -213,7 +213,7 @@ def test_full_cms_ownership_pipeline_privacy_zero_padding_and_quarantine(
                 "ENROLLMENT ID": "O20040331000451",
                 "ASSOCIATE ID": "42198374",
                 "ORGANIZATION NAME": "COVENANT CARE VEGAS, INC.",
-                "ASSOCIATE ID - OWNER": "244499226",
+                "ASSOCIATE ID - OWNER": "42",
                 "TYPE - OWNER": "I",
                 "ROLE CODE - OWNER": "40",
                 "ROLE TEXT - OWNER": "CORPORATE OFFICER",
@@ -379,8 +379,11 @@ def test_full_cms_ownership_pipeline_privacy_zero_padding_and_quarantine(
     assert mgmt_row["is_management_services_co"] is True
     assert mgmt_row["is_chain_home_office"] is True
 
-    ind_row = by_owner["0244499226"]
-    assert ind_row["type_owner"] == "I"
+    assert transform.OWNERS_SCHEMA.field("owner_pac_id").nullable
+    assert json.loads(pe_row["source_locator_json"])["raw_owner_pac_id"] == pe_row["owner_pac_id"].lstrip("0")
+    ind_row = next(row for row in owner_rows if row["type_owner"] == "I")
+    assert ind_row["owner_pac_id"] is None
+    assert json.loads(ind_row["source_locator_json"])["raw_owner_pac_id"] is None
     assert ind_row["owner_org_name"] is None
     assert ind_row["owner_city"] is None
     assert ind_row["owner_state"] is None
@@ -406,6 +409,129 @@ def test_full_cms_ownership_pipeline_privacy_zero_padding_and_quarantine(
     assert ma_rows[0]["plan_year"] == 2026
     assert ma_rows[0]["legal_entity_name"] == "CHA HMO, INC."
     assert ma_rows[0]["parent_organization_name"] == "Humana Inc."
+
+
+@pytest.mark.parametrize(
+    ("kind", "owner_type", "org", "role", "first"),
+    [
+        ("owner", "I", "PRIVATE", "OFFICER", "PRIVATE"),
+        ("owner", "O", "   ", "ADP OF THE SNF", "PRIVATE"),
+        ("chow_owner", "O", None, "MANAGER", ""),
+        ("owner", "O", "", "ADP OF THE SNF", ""),
+    ],
+)
+def test_withheld_owner_has_no_identifiers_or_location(tmp_path, kind, owner_type, org, role, first):
+    raw = {
+        "ENROLLMENT ID": "test-enrollment",
+        "ASSOCIATE ID": "1",
+        "ASSOCIATE ID - OWNER": "87654321",
+        "TYPE - OWNER": owner_type,
+        "ORGANIZATION NAME - OWNER": org,
+        "FIRST NAME - OWNER": first,
+        "ROLE TEXT - OWNER": role,
+        "CITY - OWNER": "PRIVATE CITY",
+        "STATE - OWNER": "XX",
+        "ZIP CODE - OWNER": "99999",
+    }
+    record = {
+        "raw": raw,
+        "selection": {"dataset_id": "fixture", "release_date": "2026-11-01"},
+        "dataset_kind": kind,
+        "provider_type": "snf",
+        "source_locator": {"ordinal": 1},
+    }
+    records = [record, {**record, "source_locator": {"ordinal": 2}}]
+    rows = pq.read_table(transform.build_cms_owners(records, tmp_path)).to_pylist()
+    assert len(rows) == 2
+    assert rows[0] == transform.normalize_owner_record(record)
+    assert rows[0]["ownership_record_id"] != rows[1]["ownership_record_id"]
+    for row in rows:
+        assert row["privacy_segregation"] == "individual_owner_withheld"
+        assert row["type_owner"] == owner_type and row["owner_role_text"] == role
+        assert all(
+            row[k] is None for k in ("owner_pac_id", "owner_org_name", "owner_city", "owner_state", "owner_zip5")
+        )
+        locator = json.loads(row["source_locator_json"])
+        assert locator["raw_owner_pac_id"] is None and locator["raw_enrollee_pac_id"] == "1"
+        assert "87654321" not in str(row) and "PRIVATE" not in str(row)
+
+    # Disclosure decisions must not change an existing ownership record's key.
+    expected_id = transform._digest_id(["fixture", 1, "test-enrollment", "0000000001", "0087654321", owner_type, None])
+    assert rows[0]["ownership_record_id"] == expected_id
+
+
+def test_named_snf_disclosable_party_is_public():
+    record = {
+        "raw": {
+            "ENROLLMENT ID": "example",
+            "ASSOCIATE ID": "1",
+            "ASSOCIATE ID - OWNER": "2",
+            "TYPE - OWNER": "O",
+            "ROLE TEXT - OWNER": "ADP OF THE SNF",
+            "ORGANIZATION NAME - OWNER": "Example LLC",
+            "CITY - OWNER": "Example",
+        },
+        "selection": {"dataset_id": "fixture", "release_date": "2026-11-01"},
+        "dataset_kind": "owner",
+        "provider_type": "snf",
+        "source_locator": {"ordinal": 1},
+    }
+    named = transform.normalize_owner_record(record)
+    assert named is not None and named["privacy_segregation"] == "public_org"
+    assert named["owner_pac_id"] == "0000000002" and named["owner_city"] == "Example"
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("1800-01-01", None),
+        ("12/31/1899", None),
+        ("01/01/1900", date(1900, 1, 1)),
+        ("", None),
+    ],
+)
+def test_enrollment_incorporation_date(value, expected):
+    row = transform.normalize_enrollment_record(
+        {
+            "raw": {
+                "ENROLLMENT ID": "example",
+                "ASSOCIATE ID": "1",
+                "ORGANIZATION NAME": "Example",
+                "INCORPORATION DATE": value,
+            },
+            "selection": {"release_date": "2026-11-01"},
+            "provider_type": "snf",
+            "source_locator": {"ordinal": 0},
+        }
+    )
+    assert row is not None and row["incorporation_date"] == expected
+    locator = json.loads(row["source_locator_json"])
+    assert locator.get("raw_incorporation_date") == (value if value and expected is None else None)
+
+
+def test_source_filed_chow_with_equal_pac_ids_preserves_both_parties():
+    row = transform.normalize_chow_record(
+        {
+            "raw": {
+                "ASSOCIATE ID - SELLER": "42",
+                "ASSOCIATE ID - BUYER": "42",
+                "ORGANIZATION NAME - SELLER": "Example",
+                "ORGANIZATION NAME - BUYER": "Example",
+                "NPI - SELLER": "1111111111",
+                "NPI - BUYER": "2222222222",
+                "CHOW TYPE CODE": "AM",
+                "EFFECTIVE DATE": "2025-03-01",
+            },
+            "selection": {"dataset_id": "fixture", "release_date": "2026-11-01"},
+            "provider_type": "hospital",
+            "source_locator": {"ordinal": 1},
+        }
+    )
+    assert row is not None and row["chow_type"] == "AM"
+    assert row["seller_pac_id"] == row["buyer_pac_id"] == "0000000042"
+    assert (row["seller_npi"], row["buyer_npi"]) == ("1111111111", "2222222222")
+    locator = json.loads(row["source_locator_json"])
+    assert locator["raw_seller_pac_id"] == locator["raw_buyer_pac_id"] == "42"
 
 
 def test_unknown_type_owner_fails_closed() -> None:
