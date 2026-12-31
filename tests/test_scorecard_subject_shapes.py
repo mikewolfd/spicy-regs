@@ -215,3 +215,27 @@ def test_earlier_member_link_policy_and_row_do_not_invent_new_geography():
         restore_source_row("scorecard_member_links", before | {"normalized_district": "0"})
     for policy in (current, v4, geography, previous):
         assert earlier_policies(replace(policy, identity_fields=("scorecard_id",))) == ()
+
+
+def test_scrub_prose_keeps_source_keys_and_scoring_data():
+    title = '<p>{% if active %}{{ member.name }} Vote &amp; Jobs&#8217; Act{% endif %}</p>'
+    source = row("scorecard_items", title=title, source_path="a&amp;b",
+                 publisher_position_text='Before {"native_fields":{"wpc_id":"abc"},"native_title":{"rendered":"A &amp; B"}} after')
+    mapped = map_source_row("scorecard_items", source)
+    assert mapped["title"] == "Vote & Jobs’ Act"
+    assert mapped["publisher_position_text"] == "Before A & B after"
+    assert mapped["source_path"] == "a&amp;b" and source["title"] == title
+    rule = '{"correct_text":"<p>{{ name }} voted &amp; spoke</p>","correct_points":"1.00","url":"a&amp;b"}'
+    result = map_source_row("scorecard_metric_items", row("scorecard_metric_items", contribution_rule_text=rule))
+    assert json.loads(result["contribution_rule_text"]) == {
+        "correct_text": "voted & spoke", "correct_points": "1.00", "url": "a&amp;b",
+    }
+
+
+def test_prose_preserves_literal_braces_unrelated_json_and_malformed_delimiters():
+    from spicy_regs.scorecards.text_normalize import clean_prose
+
+    for literal in ("AT&T and {section 2}", "a < b > c", '{"history":[],"state":"MA"}',
+                    "{{" * 20000, "{%" * 20000, "<a" * 20000, "&amp" * 20000):
+        assert clean_prose(literal) == literal
+    assert clean_prose('<!-- wp:paragraph {"className":"intro"} --><p>Yes</p><!-- /wp:paragraph -->') == "Yes"
