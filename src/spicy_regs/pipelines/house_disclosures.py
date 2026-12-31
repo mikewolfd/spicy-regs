@@ -60,7 +60,7 @@ SCHEMAS = {
                      "state_district_raw signed_date_raw", ("index_year", "source_bytes", "page_count", "transaction_count")),
     PAGES: _schema("page_id report_id doc_id source_uri source_sha256 page_status native_text page_locator",
                    ("page_number",)),
-    TRANSACTIONS: _schema("transaction_id report_id filing_id doc_id owner_raw asset_raw action_raw "
+    TRANSACTIONS: _schema("transaction_id report_id filing_id doc_id owner_raw asset_raw ticker action_raw "
                           "native_transaction_id transaction_date_raw transaction_date_status notification_date_raw "
                           "notification_date_status amount_raw amount_status currency filing_status_raw details_raw "
                           "capital_gains_read_status source_uri source_sha256 page_locator fragments_json",
@@ -472,6 +472,42 @@ _TRADE_FIELDS = ("owner_raw", "asset_raw", "action_raw", "transaction_date_raw",
                  "amount_raw", "filing_status_raw", "details_raw", "native_transaction_id")
 
 
+_SYMBOL = re.compile(r"\(([A-Z]{1,5}(?:\.[A-Z])?)\)")
+_ASSET_CODE = re.compile(r"\s*\[([A-Z]{2})\]\s*")
+_QUALIFIERS = {"DC", "SP", "JT", "S", "P"}
+_NON_TICKER_TYPES = frozenset("GS CT HN HE HF OI OL PE RE VA FA WU BD TR EX FE FN".split())
+_TYPE_CODES = _NON_TICKER_TYPES | frozenset("ST OP OT AB CS EF MO MF PS SA ET".split())
+# CBOE is also the listed symbol for Cboe Global Markets.
+_EXCHANGES = frozenset({"NYSE", "AMEX", "ARCA", "BATS", "NASD", "OTC"})
+
+
+def asset_ticker(asset_raw: str | None) -> str | None:
+    """Read the asset's trailing symbol, before any bracketed type. Leave ambiguous cells unlinked."""
+    asset = (asset_raw or "").strip()
+    matches = [m for m in _SYMBOL.finditer(asset) if m[1] not in _QUALIFIERS]
+    if len(matches) != 1:
+        return None
+    match = matches[0]
+    if not asset[: match.start()].strip():
+        return None
+    suffix = asset[match.end() :]
+    code = _ASSET_CODE.fullmatch(suffix)
+    if suffix and not code:
+        return None
+    asset_type = code[1] if code else None
+    if asset_type in _NON_TICKER_TYPES:
+        return None
+    symbol = match[1]
+    if symbol in _EXCHANGES:
+        return None
+    if symbol in {"USD", "MUNI"} and asset_type not in {"ST", "EF", "ET", "OP"}:
+        return None
+    # GS, MO and ST can be stock or option symbols as well as House type codes.
+    if symbol in _TYPE_CODES and asset_type not in {"ST", "OP"}:
+        return None
+    return symbol
+
+
 def _mask_text(text):
     if not text:
         return text
@@ -513,6 +549,8 @@ def _protect_readings(tables):
                 replacement = "DC" if key == "owner_raw" else "[redacted]"
             masked |= value != replacement
             row[key] = replacement
+        # Recompute on carried rows too, and only from the public asset cell.
+        row["ticker"] = asset_ticker(row["asset_raw"])
         # PDF words can split an account or name across adjacent tokens.
         if child or masked or _mask_text(row["fragments_json"]) != row["fragments_json"]:
             row["fragments_json"] = "[]"

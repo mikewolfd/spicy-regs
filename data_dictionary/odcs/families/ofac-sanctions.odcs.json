@@ -8,7 +8,7 @@
   "domain": "SpicyEntities",
   "dataProduct": "SpicyEntities",
   "description": {
-    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'ofac-sanctions' (2 table(s)), targeting DDK domain 'SpicyEntities'.",
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'ofac-sanctions' (3 table(s)), targeting DDK domain 'SpicyEntities'.",
     "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
   },
   "tags": [
@@ -18,6 +18,317 @@
     "subject:reference"
   ],
   "schema": [
+    {
+      "id": "ofac_entity_feins",
+      "name": "ofac_entity_feins",
+      "physicalName": "ofac_entity_feins.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Employer identification numbers on OFAC sanctions lists",
+      "description": "U.S. employer identification numbers that the Treasury Department lists for organizations under sanctions. Use the snapshot and entity ID to check the source document.",
+      "properties": [
+        {
+          "name": "snapshot_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Source release digest shared with the entity observation."
+        },
+        {
+          "name": "entity_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "OFAC entity ID within this snapshot. Join on both snapshot_id and entity_id."
+        },
+        {
+          "name": "ein",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:entity:concept:ein"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Employer Identification Number assigned by the Internal Revenue Service."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Nine digits from a US FEIN document, preserving leading zeros and removing the optional hyphen after the first two digits. Excludes invalidated documents and all-zero values.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{9}$"
+          }
+        }
+      ],
+      "dataGranularityDescription": "One distinct employer identification number for one entity in one snapshot.",
+      "tags": [
+        "subject:reference",
+        "coverage:derived"
+      ],
+      "relationships": [
+        {
+          "id": "fk-ofac_entity_feins-ein-to-irs527_form8871-ein",
+          "type": "foreignKey",
+          "from": "ofac_entity_feins.ein",
+          "to": "irs527_form8871.ein",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "irs-527"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "identity"
+                ],
+                "parent_transforms": [
+                  "hyphenless_ein"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Compare nine-digit US FEINs to IRS filers. These populations need not overlap. Multiple filings can share an EIN and a match alone cannot establish identity."
+            }
+          ]
+        },
+        {
+          "id": "fk-ofac_entity_feins-ein-to-irs527_form8872-ein",
+          "type": "foreignKey",
+          "from": "ofac_entity_feins.ein",
+          "to": "irs527_form8872.ein",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "irs-527"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "identity"
+                ],
+                "parent_transforms": [
+                  "hyphenless_ein"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Compare nine-digit US FEINs to IRS filers. These populations need not overlap. Multiple filings can share an EIN and a match alone cannot establish identity."
+            }
+          ]
+        },
+        {
+          "id": "fk-ofac_entity_feins-ein-to-irs990_filings-ein",
+          "type": "foreignKey",
+          "from": "ofac_entity_feins.ein",
+          "to": "irs990_filings.ein",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "irs-form990"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "identity"
+                ],
+                "parent_transforms": [
+                  "hyphenless_ein"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Compare nine-digit US FEINs to IRS filers. These populations need not overlap. Multiple filings can share an EIN and a match alone cannot establish identity."
+            }
+          ]
+        },
+        {
+          "id": "fk-ofac_entity_feins-snapshot_id_entity_id-to-ofac_entity_observations-snapshot_id_entity_id",
+          "type": "foreignKey",
+          "from": [
+            "ofac_entity_feins.snapshot_id",
+            "ofac_entity_feins.entity_id"
+          ],
+          "to": [
+            "ofac_entity_observations.snapshot_id",
+            "ofac_entity_observations.entity_id"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "ofac-sanctions"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each employer number belongs to one OFAC entity observation in the same snapshot."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "1b02b9b2e4aab46bd08693e41fac3b801de8a8ffa67650ea39d6c5740007cc07"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "The Office of Foreign Assets Control (OFAC) can list multiple documents for one entity. Repeated forms of the same number produce one key. The original documents remain in `ofac_entity_observations.identifiers_json`. An equal number alone does not establish identity."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "snapshot_id",
+            "entity_id",
+            "ein"
+          ]
+        }
+      ]
+    },
     {
       "id": "ofac_entity_observations",
       "name": "ofac_entity_observations",
@@ -532,12 +843,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "92f2d098f033c56092d9c46f0545c0be907eb4adb194ba1deb1174eb9d1972a4"
+      "value": "3f190941a891c6ce076def8cfbf794875276925db289a60e0c0d6e5c2901fa0e"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "f02b762c5304aeba9a5c1ed291f94bfaacbfd11ea62de11ad12d653710c4c21e"
+      "value": "7627ac71cb851123ac45d40d2d2c0426c5d629db37de65564744f259b3c5f060"
     }
   ]
 }

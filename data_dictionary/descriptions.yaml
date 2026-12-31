@@ -2581,19 +2581,19 @@ tables:
     label: "Congressional Research Service reports"
     subject: oversight
     coverage: >-
-      True range: reports whose current version is dated from 1993-10-22 on
-      (`published_date` is the current version's date, not first issue).
+      True range. Congress.gov API publication dates start on 1993-10-22.
+      The printed edition can carry a different date.
     measured_on: "2026-09-23"
     summary: >-
-      Reports that the Congressional Research Service wrote for Congress,
-      with topics and summaries where available. The dates show the
-      current version, not when a report first came out.
+      Congressional Research Service (CRS) reports and other publications,
+      with topics and text from CRS where available. The text can be a summary
+      or all or part of the publication.
     grain: >-
       One version of one report.
     technical_notes: >-
       One retained revision of a Congressional Research Service report, keyed by
       `report_id` and `update_date`. Distinct dated revisions survive incremental merges.
-      Bounded detail enrichment adds the complete summary, authors, topics, file locators
+      Bounded detail enrichment adds the text from CRS, authors, topics, file locators
       and related materials only when the report and update instant agree and the report
       page's version is not below the list's. `version` is the list's number and
       `detail_version` is the page's; the list keeps the number
@@ -2602,15 +2602,24 @@ tables:
       ordinary list refresh preserves earlier qualified values and their witnesses.
       List walks check their declared population without proving an atomic snapshot or
       complete revision history. Listed file locators do not establish acquired bodies.
-      `published_date` dates a retained version and does not establish the report's first
-      issue. Source locators and role-specific capture witnesses belong to retained capture
-      evidence.
+      Congress.gov can give the same publication date in both API records even when
+      the retained edition shows another date. Check the edition itself for its printed date.
+      Retained evidence includes source locations and capture details.
     columns:
       report_id: "CRS report id (e.g. `R48641`, `IN12713`). Together with `update_date`, identifies one retained revision."
       title: "Report title as returned by the list endpoint."
       report_type: "CRS product category from `contentType` (e.g. `Reports`, `Posts`)."
       status: "Congress.gov's own status, `Active` or `Archived`, as stated; the list route does not define it, and an `Archived` report can carry a recent `published_date`."
-      published_date: "The publisher's `publishDate` for this retained report version, as the list route states it. Dates the version, not necessarily the first issue (R44997, first issued in 2017, carries 2026-04-29 at version 16). The list route gives no first-issue date."
+      published_date: >-
+        Congress.gov's API `publishDate` from the list record. It can lag the date printed on the
+        retained edition when `detail_version > version`. In a December 2026 check, 5 of 56 reports
+        with this gap had a different printed date. The field does not establish first publication.
+      summary: >-
+        Text from CRS (summary or body). Congress.gov supplies this text in `summary`, including any
+        markup. In December 2026, Reports typically had summaries (median 3,315 characters). Posts
+        often included the full text (up to 32,512 characters). Resources often read like the body of
+        the publication and may be truncated (up to 13,076 characters). Infographics and Testimony
+        vary in length and detail. See `detail_fields` for missing, null and empty values.
       update_date: "Source timestamp when the Congress.gov record was updated. Together with report_id, identifies one retained revision; separate from the discovery checkpoint."
       version: "Version number the list route gave the report when it first listed it. It does not rise with later editions; `detail_version` names the current one."
       url: "Congress.gov API URL for the report's detail resource."
@@ -14110,6 +14119,26 @@ tables:
       debts_owed_raw: Original native amount spelling for the selected snapshot; all conflicting spellings remain
         in witnesses_json.
       debts_owed_native_field: Original FEC field name behind this friendly measure label.
+  ofac_entity_feins:
+    label: Employer identification numbers on OFAC sanctions lists
+    subject: reference
+    identity_columns: [snapshot_id, entity_id, ein]
+    summary: >-
+      U.S. employer identification numbers that the Treasury Department lists for
+      organizations under sanctions. Use the snapshot and entity ID to check the source document.
+    grain: One distinct employer identification number for one entity in one snapshot.
+    coverage: >-
+      Derived. Only organization records with a structured US FEIN document in the selected
+      OFAC exports. Individuals, other identifier types and malformed numbers are excluded.
+    measured_on: '2026-12-31'
+    technical_notes: >-
+      The Office of Foreign Assets Control (OFAC) can list multiple documents for one entity.
+      Repeated forms of the same number produce one key. The original documents remain in
+      `ofac_entity_observations.identifiers_json`. An equal number alone does not establish identity.
+    columns:
+      snapshot_id: Source release digest shared with the entity observation.
+      entity_id: OFAC entity ID within this snapshot. Join on both snapshot_id and entity_id.
+      ein: Nine digits from a US FEIN document, preserving leading zeros and removing the optional hyphen after the first two digits. Excludes invalidated documents and all-zero values.
   ofac_entity_observations:
     limitations: >-
       The same name can refer to several parties. Check the list, snapshot and entity identifier
@@ -16994,6 +17023,31 @@ tables:
       observed_at: Original capture instant; not the filing date or financial period.
       source_pointer: Location within the retained file. Uses /filings for root submissions, /accessionNumber for
         a history page, /facts for company facts and "#" for the whole response or archive when facts are absent.
+  sec_company_tickers:
+    label: SEC company tickers and issuer numbers
+    subject: reference
+    identity_columns: [source_sha256, source_key]
+    summary: >-
+      Look up a stock symbol in the Securities and Exchange Commission (SEC) list
+      to find the company title and the number used on its filings.
+    grain: One ticker entry in one SEC file.
+    coverage: >-
+      Not a range. One snapshot of the SEC company ticker file. Symbols can change
+      or be reused. Check the issuer and trade date before relying on a historical match.
+    measured_on: '2026-12-31'
+    technical_notes: >-
+      Several symbols can share one Central Index Key (CIK). Join the ticker to disclosure
+      transactions and the CIK to SEC filings. An exact symbol match can miss differences
+      in share class punctuation, such as BRK.B and BRK-B.
+    columns:
+      cik: SEC Central Index Key as ten digits, padded with leading zeros.
+      ticker: SEC symbol in uppercase with surrounding whitespace removed.
+      company_title: Company title as printed in the SEC file.
+      cik_raw: Original cik_str value as text before padding.
+      ticker_raw: Original symbol including case and whitespace.
+      source_key: JSON object key within this file. It can change on the next download.
+      source_url: SEC address of company_tickers.json.
+      source_sha256: SHA-256 digest of the exact SEC response used for this row.
   sec_enforcement_actions:
     limitations: >-
       Litigation release numbers can recur on different dates or links.
@@ -18512,6 +18566,10 @@ tables:
       doc_id: Literal House filing DocID; distinct from a native transaction ID.
       owner_raw: Printed ownership cell. Dependent children appear as DC and a blank stays blank.
       asset_raw: Printed asset with brokerage identifiers masked. Dependent-child assets are withheld.
+      ticker: >-
+        Parenthetical symbol at the end of the public asset name, before any bracketed type.
+        Preserves a dotted share class. Missing, withheld or ambiguous symbols yield NULL.
+        A symbol alone cannot identify the issuer at the time of the trade.
       action_raw: Printed purchase, sale, partial/full sale or exchange code; original
         spelling and line breaks remain.
       native_transaction_id: Printed transaction ID, including a native blank on a new

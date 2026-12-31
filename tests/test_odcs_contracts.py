@@ -1194,6 +1194,9 @@ def test_column_facts_reach_the_contracts_and_name_only_what_exists() -> None:
             if (item["vendor"], item["property"]) == ("ddk", "semantics")
         ]
 
+    assert column("crs_reports", "summary")["businessName"] == "Text from CRS (summary or body)"
+    assert column("crs_reports", "published_date")["businessName"] == "Congress.gov publication date"
+    assert "businessName" not in column("bill_summaries", "summary")
     assert column("roll_call_votes", "legis_num")["businessName"] == "Measure"
     assert "businessName" not in column("roll_call_votes", "question")
     assert semantics("scdb_cases", "issue_area") == [{"default_aggregation": "none"}]

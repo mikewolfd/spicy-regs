@@ -380,6 +380,13 @@
       "kind": "government",
       "note": "Complete four-region IRS EO BMF extract (eo1.csv through eo4.csv) of organizations currently recognized as tax-exempt, reconciled against the directory page posting date and record count and polled weekly as an independent family."
     },
+    "sec-company-tickers": {
+      "id": "sec-company-tickers",
+      "url": "https://www.sec.gov/files/company_tickers.json",
+      "description": "The SEC lists ticker symbols, issuer titles and Central Index Keys in one current file.",
+      "name": "SEC company tickers",
+      "kind": "government"
+    },
     "sec-edgar": {
       "id": "sec-edgar",
       "url": "https://www.sec.gov/search-filings/edgar-application-programming-interfaces",
@@ -1233,6 +1240,10 @@
       "sources": [
         "irs-eo-bmf"
       ]
+    },
+    "sec-company-tickers": {
+      "sources": ["sec-company-tickers"],
+      "evidence": "src/spicy_regs/pipelines/sec_company_tickers.py"
     },
     "sec-edgar": {
       "sources": [

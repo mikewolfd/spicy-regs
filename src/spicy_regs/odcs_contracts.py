@@ -371,7 +371,7 @@ FAMILY_TABLES: dict[str, tuple[str, ...]] = {
         "native_legal_references_document_file_outcomes",
     ),
     "nominations": ("nominations", "nominations_detail_reads"),
-    "ofac-sanctions": ("ofac_entity_observations", "ofac_snapshots"),
+    "ofac-sanctions": ("ofac_entity_observations", "ofac_snapshots", "ofac_entity_feins"),
     "oira-meetings": ("oira_meetings",),
     "oira-reviews": ("oira_reviews",),
     "openstates-people": ("openstates_organizations", "openstates_people", "openstates_roles"),
@@ -419,6 +419,7 @@ FAMILY_TABLES: dict[str, tuple[str, ...]] = {
         "scorecard_snapshots",
         "scorecards",
     ),
+    "sec-company-tickers": ("sec_company_tickers",),
     "sec-dera-bulk": (
         "sec_dera_13f_managers",
         "sec_dera_form345_owners",
@@ -584,6 +585,7 @@ FAMILY_DOMAIN_ASSIGNMENTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "rulemaking": ("spicygov", ("RefSpec",)),
     "sam-opportunities": ("spicygov", ()),
     "scdb-supreme-court": ("spicygov", ()),
+    "sec-company-tickers": ("spicygov", ("SpicyEntities",)),
     "sec-dera-bulk": ("spicygov", ("SpicyEntities",)),
     "sec-edgar": ("spicygov", ("SpicyEntities",)),
     "sec-enforcement-actions": ("spicygov", ("SpicyEntities",)),
@@ -1891,7 +1893,7 @@ def column_facts_errors(facts: Mapping[str, Any], table_metadata: Mapping[str, A
     anywhere = [*facts["labels"], *facts["not_amounts"]["columns"]]
     in_table = [
         (table, column)
-        for section in (facts["dates"], facts["not_amounts"]["tables"])
+        for section in (facts["dates"], facts["not_amounts"]["tables"], facts.get("table_labels", {}))
         for table, names in section.items()
         for column in names
     ]
@@ -2028,6 +2030,7 @@ def build_table_schema_object(
     identity_pos = {col: idx for idx, col in enumerate(identity_cols, start=1)}
 
     facts = load_column_facts()
+    labels = facts.get("table_labels", {}).get(table_name, {})
     properties: list[dict[str, Any]] = []
     for field in effective_schema:
         col_meta = col_meta_by_name[field.name]
@@ -2042,7 +2045,7 @@ def build_table_schema_object(
             prop["primaryKeyPosition"] = identity_pos[field.name]
         if description := col_meta.get("description"):
             prop["description"] = str(description)
-        if label := facts["labels"].get(field.name):
+        if label := labels.get(field.name) or facts["labels"].get(field.name):
             prop["businessName"] = label
 
         custom_props: list[dict[str, Any]] = list(prop.get("customProperties", ()))

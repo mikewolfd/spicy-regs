@@ -87,6 +87,7 @@ LOCAL_FAMILIES = frozenset({
     "sam-exclusions",
     "sam-opportunities",
     "scdb-supreme-court",
+    "sec-company-tickers",
     "sec-dera-bulk",
     "sec-edgar",
     "sec-enforcement-actions",
@@ -242,6 +243,10 @@ def _family_schemas(family: str) -> Mapping | None:
         return {key: SCHEMAS[key] for key in (TABLES["opportunities"], SNAPSHOTS["opportunities"])}
     if family == "scdb-supreme-court":
         from spicy_regs.transforms.build_scdb import SCHEMAS
+        return SCHEMAS
+    if family == "sec-company-tickers":
+        from spicy_regs.pipelines.sec_company_tickers import SCHEMAS
+
         return SCHEMAS
     if family == "sec-dera-bulk":
         from spicy_regs.transforms.build_sec_dera_bulk import SCHEMAS

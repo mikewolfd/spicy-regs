@@ -22381,10 +22381,10 @@
   "crs_reports": {
     "table": "crs_reports",
     "label": "Congressional Research Service reports",
-    "summary": "Reports that the Congressional Research Service wrote for Congress, with topics and summaries where available. The dates show the current version, not when a report first came out.",
+    "summary": "Congressional Research Service (CRS) reports and other publications, with topics and text from CRS where available. The text can be a summary or all or part of the publication.",
     "grain": "One version of one report.",
-    "technical_notes": "One retained revision of a Congressional Research Service report, keyed by `report_id` and `update_date`. Distinct dated revisions survive incremental merges. Bounded detail enrichment adds the complete summary, authors, topics, file locators and related materials only when the report and update instant agree and the report page's version is not below the list's. `version` is the list's number and `detail_version` is the page's; the list keeps the number it first gave a report, so only `detail_version` names the current edition. Qualified detail and the latest attempt have separate states, so a failed retry or ordinary list refresh preserves earlier qualified values and their witnesses. List walks check their declared population without proving an atomic snapshot or complete revision history. Listed file locators do not establish acquired bodies. `published_date` dates a retained version and does not establish the report's first issue. Source locators and role-specific capture witnesses belong to retained capture evidence.",
-    "coverage": "True range: reports whose current version is dated from 1993-10-22 on (`published_date` is the current version's date, not first issue).",
+    "technical_notes": "One retained revision of a Congressional Research Service report, keyed by `report_id` and `update_date`. Distinct dated revisions survive incremental merges. Bounded detail enrichment adds the text from CRS, authors, topics, file locators and related materials only when the report and update instant agree and the report page's version is not below the list's. `version` is the list's number and `detail_version` is the page's; the list keeps the number it first gave a report, so only `detail_version` names the current edition. Qualified detail and the latest attempt have separate states, so a failed retry or ordinary list refresh preserves earlier qualified values and their witnesses. List walks check their declared population without proving an atomic snapshot or complete revision history. Listed file locators do not establish acquired bodies. Congress.gov can give the same publication date in both API records even when the retained edition shows another date. Check the edition itself for its printed date. Retained evidence includes source locations and capture details.",
+    "coverage": "True range. Congress.gov API publication dates start on 1993-10-22. The printed edition can carry a different date.",
     "kind": "true_range",
     "measured_on": "2026-09-23",
     "data_quality": null,
@@ -22412,7 +22412,7 @@
       {
         "column_name": "published_date",
         "column_type": "TIMESTAMP WITH TIME ZONE",
-        "description": "The publisher's `publishDate` for this retained report version, as the list route states it. Dates the version, not necessarily the first issue (R44997, first issued in 2017, carries 2026-04-29 at version 16). The list route gives no first-issue date."
+        "description": "Congress.gov's API `publishDate` from the list record. It can lag the date printed on the retained edition when `detail_version > version`. In a December 2026 check, 5 of 56 reports with this gap had a different printed date. The field does not establish first publication."
       },
       {
         "column_name": "update_date",
@@ -22427,7 +22427,7 @@
       {
         "column_name": "summary",
         "column_type": "VARCHAR",
-        "description": "Complete summary from the matched report detail, including any publisher markup. See detail_fields for missing, null and empty states."
+        "description": "Text from CRS (summary or body). Congress.gov supplies this text in `summary`, including any markup. In December 2026, Reports typically had summaries (median 3,315 characters). Posts often included the full text (up to 32,512 characters). Resources often read like the body of the publication and may be truncated (up to 13,076 characters). Infographics and Testimony vary in length and detail. See `detail_fields` for missing, null and empty values."
       },
       {
         "column_name": "authors",
@@ -22472,7 +22472,7 @@
       {
         "column_name": "detail_version",
         "column_type": "BIGINT",
-        "description": "Version number stated by the report's own page (`currentVersion`), where the summary, authors, topics and files come from. Equal to `version`, or higher when the list lags at the same `update_date`. NULL when no detail is retained, or when the detail was matched before this column existed; those matched only when the two numbers were equal."
+        "description": "Version number stated by the report's own page (`currentVersion`), where the text, authors, topics and files come from. Equal to `version`, or higher when the list lags at the same `update_date`. NULL when no detail is retained, or when the detail was matched before this column existed; those matched only when the two numbers were equal."
       }
     ],
     "subject": "oversight",
@@ -29895,6 +29895,64 @@
       "trade_number"
     ]
   },
+  "sec_company_tickers": {
+    "table": "sec_company_tickers",
+    "label": "SEC company tickers and issuer numbers",
+    "summary": "Look up a stock symbol in the Securities and Exchange Commission (SEC) list to find the company title and the number used on its filings.",
+    "grain": "One ticker entry in one SEC file.",
+    "technical_notes": "Several symbols can share one Central Index Key (CIK). Join the ticker to disclosure transactions and the CIK to SEC filings. An exact symbol match can miss differences in share class punctuation, such as BRK.B and BRK-B.",
+    "coverage": "Not a range. One snapshot of the SEC company ticker file. Symbols can change or be reused. Check the issuer and trade date before relying on a historical match.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-31",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "cik",
+        "column_type": "VARCHAR",
+        "description": "SEC Central Index Key as ten digits, padded with leading zeros."
+      },
+      {
+        "column_name": "ticker",
+        "column_type": "VARCHAR",
+        "description": "SEC symbol in uppercase with surrounding whitespace removed."
+      },
+      {
+        "column_name": "company_title",
+        "column_type": "VARCHAR",
+        "description": "Company title as printed in the SEC file."
+      },
+      {
+        "column_name": "cik_raw",
+        "column_type": "VARCHAR",
+        "description": "Original cik_str value as text before padding."
+      },
+      {
+        "column_name": "ticker_raw",
+        "column_type": "VARCHAR",
+        "description": "Original symbol including case and whitespace."
+      },
+      {
+        "column_name": "source_key",
+        "column_type": "VARCHAR",
+        "description": "JSON object key within this file. It can change on the next download."
+      },
+      {
+        "column_name": "source_url",
+        "column_type": "VARCHAR",
+        "description": "SEC address of company_tickers.json."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 digest of the exact SEC response used for this row."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "source_sha256",
+      "source_key"
+    ]
+  },
   "sec_enforcement_actions": {
     "table": "sec_enforcement_actions",
     "label": "SEC enforcement actions",
@@ -35481,6 +35539,40 @@
       "snapshot_id"
     ]
   },
+  "ofac_entity_feins": {
+    "table": "ofac_entity_feins",
+    "label": "Employer identification numbers on OFAC sanctions lists",
+    "summary": "U.S. employer identification numbers that the Treasury Department lists for organizations under sanctions. Use the snapshot and entity ID to check the source document.",
+    "grain": "One distinct employer identification number for one entity in one snapshot.",
+    "technical_notes": "The Office of Foreign Assets Control (OFAC) can list multiple documents for one entity. Repeated forms of the same number produce one key. The original documents remain in `ofac_entity_observations.identifiers_json`. An equal number alone does not establish identity.",
+    "coverage": "Derived. Only organization records with a structured US FEIN document in the selected OFAC exports. Individuals, other identifier types and malformed numbers are excluded.",
+    "kind": "derived",
+    "measured_on": "2026-12-31",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "snapshot_id",
+        "column_type": "VARCHAR",
+        "description": "Source release digest shared with the entity observation."
+      },
+      {
+        "column_name": "entity_id",
+        "column_type": "VARCHAR",
+        "description": "OFAC entity ID within this snapshot. Join on both snapshot_id and entity_id."
+      },
+      {
+        "column_name": "ein",
+        "column_type": "VARCHAR",
+        "description": "Nine digits from a US FEIN document, preserving leading zeros and removing the optional hyphen after the first two digits. Excludes invalidated documents and all-zero values."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "snapshot_id",
+      "entity_id",
+      "ein"
+    ]
+  },
   "ofac_entity_observations": {
     "table": "ofac_entity_observations",
     "label": "People and organizations under U.S. sanctions",
@@ -40688,6 +40780,11 @@
         "column_name": "asset_raw",
         "column_type": "VARCHAR",
         "description": "Printed asset with brokerage identifiers masked. Dependent-child assets are withheld."
+      },
+      {
+        "column_name": "ticker",
+        "column_type": "VARCHAR",
+        "description": "Parenthetical symbol at the end of the public asset name, before any bracketed type. Preserves a dotted share class. Missing, withheld or ambiguous symbols yield NULL. A symbol alone cannot identify the issuer at the time of the trade."
       },
       {
         "column_name": "action_raw",

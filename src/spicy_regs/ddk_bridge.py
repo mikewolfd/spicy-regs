@@ -130,6 +130,7 @@ _LAYER_TABLES = {
         "fec_reference_source_pages", "federal_register_document_bodies", "hearing_transcripts",
         "hospital_cost_report_measures", "house_disclosure_pages", "house_disclosure_reports",
         "house_disclosure_transactions", "law_sections", "native_legal_references", "report_sections",
+        "ofac_entity_feins",
         "senate_expenditures", "statute_compilation_sections", "treasury_statement_classification_cells",
         "uscode_edition_sections", "uscode_edition_structure",
     ),
@@ -458,6 +459,12 @@ _DERIVATIONS = (
         "downstream": "nominations",
         "label": "Nomination detail reads",
         "meaning": "Record Congress.gov nomination detail reads normalized into nominations.",
+    },
+    {
+        "upstream": "ofac_entity_observations",
+        "downstream": "ofac_entity_feins",
+        "label": "OFAC employer identification numbers",
+        "meaning": "Extract US FEIN documents from the same entity and snapshot after privacy filtering.",
     },
     {
         "upstream": "ofac_snapshots",

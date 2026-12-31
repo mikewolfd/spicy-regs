@@ -1904,12 +1904,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "92f2d098f033c56092d9c46f0545c0be907eb4adb194ba1deb1174eb9d1972a4"
+      "value": "3f190941a891c6ce076def8cfbf794875276925db289a60e0c0d6e5c2901fa0e"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "f02b762c5304aeba9a5c1ed291f94bfaacbfd11ea62de11ad12d653710c4c21e"
+      "value": "7627ac71cb851123ac45d40d2d2c0426c5d629db37de65564744f259b3c5f060"
     }
   ]
 }

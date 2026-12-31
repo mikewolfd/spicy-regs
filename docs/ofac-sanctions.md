@@ -12,8 +12,18 @@ ZIP member and streams its XML through the existing source-release workflow.
 The mapper reads an admitted release once and writes bounded Parquet batches.
 It retains original entity and identity IDs as different strings, primary
 names, ordered aliases, addresses, identifiers, programs, relationships and
-unknown fields. Dictionary codes remain the publisher's codes; this pipeline
-introduces no cross-source identifier mappings or vocabulary normalization.
+unknown fields. Dictionary codes remain the publisher's codes.
+
+`ofac_entity_feins` gives one row per distinct U.S. employer identification
+number (EIN) on an organization in a snapshot. The builder reads only
+`US FEIN` documents after privacy filtering. It skips invalidated documents,
+malformed numbers and all-zero values. Other tax IDs never qualify by shape
+alone. The original `identifiers_json` stays unchanged.
+
+Join back to the observation on both `snapshot_id` and `entity_id`. Compare
+`ein` with the nine-digit numbers on IRS filings. An equal number is a lead
+to check against the source. The USAspending recipient table carries UEI
+and DUNS identifiers and has no EIN column.
 
 The source trees preserve expanded XML names, ordered attributes, namespace
 declarations, text and children. The original ZIP remains the authority for
@@ -72,7 +82,7 @@ refresh that selects only new snapshots replaces them in the public table;
 naming the generation here keeps its tables on R2 under the retention rule.
 
 The builder requires fresh output paths and refuses failed, discarded,
-incomplete, repeated or contradictory selected observations. It stages both
+incomplete, repeated or contradictory selected observations. It stages all
 tables before generation admission. Original ZIPs are retained once per
 distinct content digest through the existing evidence writer.
 

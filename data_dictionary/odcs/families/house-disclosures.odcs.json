@@ -1343,6 +1343,19 @@
           "description": "Printed asset with brokerage identifiers masked. Dependent-child assets are withheld."
         },
         {
+          "name": "ticker",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Parenthetical symbol at the end of the public asset name, before any bracketed type. Preserves a dotted share class. Missing, withheld or ambiguous symbols yield NULL. A symbol alone cannot identify the issuer at the time of the trade."
+        },
+        {
           "name": "action_raw",
           "logicalType": "string",
           "physicalType": "Utf8",
@@ -1765,7 +1778,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "dedc1178b9914976a99addfa57b8022c81ef260cec4b9cbcabde77453d216cc7"
+          "value": "485bf1fd92de77ffc5a2cbc2c27cdc462a11d578eea3eef47aa7835251dba6d0"
         },
         {
           "vendor": "spicy-regs",
@@ -1818,12 +1831,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "92f2d098f033c56092d9c46f0545c0be907eb4adb194ba1deb1174eb9d1972a4"
+      "value": "3f190941a891c6ce076def8cfbf794875276925db289a60e0c0d6e5c2901fa0e"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "f02b762c5304aeba9a5c1ed291f94bfaacbfd11ea62de11ad12d653710c4c21e"
+      "value": "7627ac71cb851123ac45d40d2d2c0426c5d629db37de65564744f259b3c5f060"
     }
   ]
 }
