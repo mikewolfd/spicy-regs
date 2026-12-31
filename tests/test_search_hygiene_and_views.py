@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date
 import hashlib
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +26,6 @@ from spicy_regs.transforms.search_views import (
     FEC_RECEIPTS_VIEW_FILTERS,
     HOUSE_DISBURSEMENTS_VIEW_FILTERS,
     build_collection_manifest,
-    build_fec_receipts_manifest,
     build_federal_register_bodies_manifest,
     build_house_disbursements_manifest,
     build_spicy_entities_manifest,
@@ -506,14 +506,13 @@ def test_ofac_primary_names_extraction_ignores_xml_ast_blobs() -> None:
     assert extract_ofac_primary_names(xml_ast) == ()
 
 
-def test_view_filter_3vl_fec_receipts_and_house_disbursements_duckdb() -> None:
-    """Exit Gate #5: SQL 3VL verification of fec_receipts and house_disbursements view filters."""
-    fec_manifest = build_fec_receipts_manifest()
-    assert fec_manifest["view_filters"] == list(FEC_RECEIPTS_VIEW_FILTERS)
-    assert fec_manifest["view_filters"] == [
-        {"column": "correction_operation", "op": "is_distinct_from", "value": "deletion"}
-    ]
-    fec_where = compile_view_filters_sql(fec_manifest["view_filters"])
+def test_fec_receipts_cannot_be_indexed_via_a_direct_manifest() -> None:
+    with pytest.raises(ValueError, match="Unknown search view"):
+        build_collection_manifest("fec_receipts")
+
+
+def test_view_filter_3vl_fec_and_house_disbursements_duckdb() -> None:
+    fec_where = compile_view_filters_sql(list(FEC_RECEIPTS_VIEW_FILTERS))
     assert fec_where == "\"correction_operation\" IS DISTINCT FROM 'deletion'"
 
     house_manifest = build_house_disbursements_manifest()
@@ -779,7 +778,8 @@ def test_all_lane_a_manifests_validate_against_sibling_spicyengine_live_schemas(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Validate EVERY Lane A manifest against sibling spicyengine dataset.manifest() & prepared_fields.from_schema()."""
-    spicyengine_src = Path("/Users/mikewolfd/Work/spicy-stack/spicyengine/src")
+    sibling = Path(__file__).resolve().parents[2] / "spicyengine"
+    spicyengine_src = Path(os.environ.get("SPICYENGINE_CHECKOUT", sibling)) / "src"
     if not spicyengine_src.is_dir():
         pytest.skip("Sibling spicyengine checkout not present")
 
@@ -872,7 +872,6 @@ def test_all_lane_a_manifests_validate_against_sibling_spicyengine_live_schemas(
                 "source_role": "VARCHAR",
             },
         ),
-        ("fec_receipts", build_fec_receipts_manifest(), live_cols("fec_receipts")),
         ("house_disbursements", build_house_disbursements_manifest(), live_cols("house_disbursements")),
         (
             "federal_register_document_bodies",

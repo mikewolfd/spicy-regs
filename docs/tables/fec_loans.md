@@ -91,8 +91,8 @@ What committees borrowed, repaid and still owed at the end of each reporting per
 | `lender_middle_name` | `VARCHAR` | The lender's reported middle name. |
 | `lender_prefix` | `VARCHAR` | The lender's reported name prefix. |
 | `lender_suffix` | `VARCHAR` | The lender's reported name suffix. |
-| `lender_street1` | `VARCHAR` | The lender's first reported street-address line. |
-| `lender_street2` | `VARCHAR` | The lender's second reported street-address line. |
+| `lender_street1` | `VARCHAR` | Lender street line 1. Public rows include it only when the filing identifies an organization. |
+| `lender_street2` | `VARCHAR` | Lender street line 2. Public rows include it only when the filing identifies an organization. |
 | `election_code` | `VARCHAR` | Source-stated election designation for this record, preserved without inferring a calendar date. |
 | `election_other_description` | `VARCHAR` | Literal explanation for an election designation outside the standard source categories. |
 | `lender_committee_id` | `VARCHAR` | The lender's literal committee ID where reported; not an inferred committee relationship. |

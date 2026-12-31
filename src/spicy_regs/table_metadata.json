@@ -9004,12 +9004,12 @@
       {
         "column_name": "bundler_street1",
         "column_type": "VARCHAR",
-        "description": "The bundler's first reported street-address line."
+        "description": "Street line 1 for an explicitly identified organization. Withheld for individuals and unknown entity types."
       },
       {
         "column_name": "bundler_street2",
         "column_type": "VARCHAR",
-        "description": "The bundler's second reported street-address line."
+        "description": "Street line 2 for an explicitly identified organization. Withheld for individuals and unknown entity types."
       },
       {
         "column_name": "bundler_city",
@@ -10214,7 +10214,7 @@
       {
         "column_name": "designated_agent_phone_number",
         "column_type": "VARCHAR",
-        "description": "Committee-designated agent phone number, exactly as stated by the source."
+        "description": "Personal phone number withheld from public rows."
       },
       {
         "column_name": "designated_agent_prefix",
@@ -10229,12 +10229,12 @@
       {
         "column_name": "designated_agent_street1",
         "column_type": "VARCHAR",
-        "description": "Committee-designated agent street1, exactly as stated by the source."
+        "description": "Personal street line 1 withheld from public rows."
       },
       {
         "column_name": "designated_agent_street2",
         "column_type": "VARCHAR",
-        "description": "Committee-designated agent street2, exactly as stated by the source."
+        "description": "Personal street line 2 withheld from public rows."
       },
       {
         "column_name": "designated_agent_suffix",
@@ -15225,12 +15225,12 @@
       {
         "column_name": "contributor_street1",
         "column_type": "VARCHAR",
-        "description": "The contributor's first reported street-address line."
+        "description": "Street line 1 for an explicitly identified organization. Withheld for individuals and unknown entity types."
       },
       {
         "column_name": "contributor_street2",
         "column_type": "VARCHAR",
-        "description": "The contributor's second reported street-address line."
+        "description": "Street line 2 for an explicitly identified organization. Withheld for individuals and unknown entity types."
       },
       {
         "column_name": "contributor_city",
@@ -15412,11 +15412,11 @@
     "category": "query_data",
     "summary": "What groups reported spending to support or oppose federal candidates without coordinating with them. Covers the 2024 election cycle and some daily filings. The same spending can appear in both, so adding every row overstates it.",
     "grain": "One payment, as reported in one filing or file.",
-    "technical_notes": "One source-reported independent-expenditure record version. Separates spender, payee, candidate target, expenditure date, dissemination date and report metadata. Generic spender_name, payee_name, candidate_name and expenditure_date apply only to layouts that supply those fields. Original-filing Schedule E rows instead retain payee organization/person-name fields, candidate name components, and separate dissemination_date, disbursement_date and signed_date. For an original-filing row, the filing's cover is the fec_filing_report_observations row with the same collection_id and `report_record_role` `reported-form`; its form_type ends N for a new filing and A for an amendment (`F24N`, `F24A`), with source_amendment_date. The header association view (fec_independent_expenditures_filing_associations) finds no filing for any row, original-filing or bulk. These native fields are valid without synthesizing generic names or choosing one date. Target expansion must not multiply the record's full amount; current/net totals need a qualified selection and financial rule. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. For original-filing rows, definition_set_id joins fec_filing_definitions.record_id and its fec_filing_definition_evidence context witnesses; filing_header_record_id and filing_header_locator_json identify the separate actual header witness. Other source layouts retain their own dictionary evidence. Every row has the amount status `exact`.",
+    "technical_notes": "One source-reported independent-expenditure record version. Separates spender, payee, candidate target, expenditure date, dissemination date and report metadata. Generic spender_name, payee_name, candidate_name and expenditure_date apply only to layouts that supply those fields. Original-filing Schedule E rows instead retain payee organization/person-name fields, candidate name components, and separate dissemination_date, disbursement_date and signed_date. For an original-filing row, the filing's cover is the fec_filing_report_observations row with the same collection_id and `report_record_role` `reported-form`; its form_type ends N for a new filing and A for an amendment (`F24N`, `F24A`), with source_amendment_date. The header association view (fec_independent_expenditures_filing_associations) finds no filing for any row, original-filing or bulk. These native fields are valid without synthesizing generic names or choosing one date. Target expansion must not multiply the record's full amount; current/net totals need a qualified selection and financial rule. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. For original-filing rows, definition_set_id joins fec_filing_definitions.record_id and its fec_filing_definition_evidence context witnesses; filing_header_record_id and filing_header_locator_json identify the separate actual header witness. Other source layouts retain their own dictionary evidence. The amount status describes decimal parsing. The aggregation status separately flags unusually large payments and repeated lines without changing the amount as filed.",
     "coverage": "Sampled. The bulk rows are FEC's 2024-cycle independent-expenditure file (`source_cycle` 2024). The original-filing rows are the Schedule E and Form 5 lines of the filings in the daily electronic-filing archives this service retained, not a cycle: `source_cycle` is NULL on them, and `fec_collections` names each archive (join on `collection_id`). This declaration does not establish complete FEC history or current publication.",
     "kind": "sampled",
     "measured_on": "2026-10-03",
-    "data_quality": "Exact decimals preserve signs. Memo, subtotal and attribution flags require source-specific interpretation; successful mapping does not qualify current, gross or net totals. Keep reported balances, allocation totals/components, overlapping summaries and two-sided transfers at their declared grains. Quality notices do not automatically exclude records.\nThe bulk file is FEC's as filed, including a few single lines of billions of dollars that no committee plausibly spent: THE COMMITTEE OF 300 (C00874586) reports $9,778,412,568 in one line of its 24-hour report 1766664, exactly as its raw filing on docquery.fec.gov states it (checked 2026-10-03), not a sum of amended or memo lines. Do not sum `amount` across all rows without deduplicating amendments (`amendment_indicator` / `previous_report_number`), separating overlapping bulk CSV and electronic-filing partitions, and reviewing the largest rows. Bulk CSV rows (`source_namespace = 'fec-bulk-independent-expenditure-csv'`) leave `reporting_committee_id` and `form_type` NULL because FEC's bulk CSV omits a form-type column and supplies `spe_id` (mapped to `spender_native_id`, since a spender need not be a committee). On 2026-10-03 the original-filing rows came from the archives of 2026-06-08, 2026-06-09 and 2026-07-02.",
+    "data_quality": "Exact decimals preserve signs. Memo, subtotal and attribution flags require source-specific interpretation; successful mapping does not qualify current, gross or net totals. Keep reported balances, allocation totals/components, overlapping summaries and two-sided transfers at their declared grains. Quality notices do not automatically exclude records.\nFilter on `aggregation_status = 'screened'` before calculating a subtotal. The $100 million absolute threshold flags individual payments for review, including negative adjustments. It is a screening rule, not a finding about any filer. A repeated line within a filing retains its source identity and amount. The first occurrence remains subject to the same screening rule.\nThe bulk file is FEC's as filed, including a few single lines of billions of dollars that no committee plausibly spent: THE COMMITTEE OF 300 (C00874586) reports $9,778,412,568 in one line of its 24-hour report 1766664, exactly as its raw filing on docquery.fec.gov states it (checked 2026-10-03), not a sum of amended or memo lines. Do not sum `amount` across all rows without deduplicating amendments (`amendment_indicator` / `previous_report_number`), separating overlapping bulk CSV and electronic-filing partitions, and reviewing the largest rows. Bulk CSV rows (`source_namespace = 'fec-bulk-independent-expenditure-csv'`) leave `reporting_committee_id` and `form_type` NULL because FEC's bulk CSV omits a form-type column and supplies `spe_id` (mapped to `spender_native_id`, since a spender need not be a committee). On 2026-10-03 the original-filing rows came from the archives of 2026-06-08, 2026-06-09 and 2026-07-02.",
     "columns": [
       {
         "column_name": "record_id",
@@ -15921,7 +15921,7 @@
       {
         "column_name": "aggregation_status",
         "column_type": "VARCHAR",
-        "description": "Declared limitation on adding this observation to other records; requires the relevant named financial policy before totals."
+        "description": "For a screened subtotal use `WHERE aggregation_status = 'screened'`. Excludes single payments with absolute value at least $100 million (`excluded-outlier`), subsequent identical lines in the same filing (`excluded-duplicate`), unavailable amounts (`unparsed-amount`) and overlapping observations (`overlap-unqualified`). A screened row can still appear in another filing or source."
       }
     ],
     "subject": "campaign_finance",
@@ -17342,7 +17342,7 @@
     "category": "query_data",
     "summary": "People and organizations that promised to repay a campaign loan if the borrower didn't, with the amount guaranteed. A loan can have several, so don't add these up as borrowing.",
     "grain": "One guarantor of one loan, as reported in one filing.",
-    "technical_notes": "One source guarantor record associated with a reported loan state. Keeps each guarantor's name, address and guaranteed amount separate from loan principal. Unresolved back-references remain explicit; multiple guarantors do not duplicate borrowing activity. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. For original-filing rows, definition_set_id joins fec_filing_definitions.record_id and its fec_filing_definition_evidence context witnesses; filing_header_record_id and filing_header_locator_json identify the separate actual header witness. Other source layouts retain their own dictionary evidence. Every row comes from `fec-electronic-filing-schedule`.",
+    "technical_notes": "One source guarantor record associated with a reported loan state. Keeps each guarantor's name, location and guaranteed amount separate from loan principal. Unresolved back-references remain explicit; multiple guarantors do not duplicate borrowing activity. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. For original-filing rows, definition_set_id joins fec_filing_definitions.record_id and its fec_filing_definition_evidence context witnesses; filing_header_record_id and filing_header_locator_json identify the separate actual header witness. Other source layouts retain their own dictionary evidence. Every row comes from `fec-electronic-filing-schedule`.",
     "coverage": "Sampled. Supported observations from retained Schedule C2 guarantor layouts. The retained selection is explicit in fec_collections and its source-generation evidence; this declaration does not establish complete FEC history or current publication.",
     "kind": "sampled",
     "measured_on": "2026-10-01",
@@ -17516,12 +17516,12 @@
       {
         "column_name": "guarantor_street1",
         "column_type": "VARCHAR",
-        "description": "The loan guarantor's first reported street-address line."
+        "description": "Guarantor street line 1. Public rows include it only when the filing identifies an organization."
       },
       {
         "column_name": "guarantor_street2",
         "column_type": "VARCHAR",
-        "description": "The loan guarantor's second reported street-address line."
+        "description": "Guarantor street line 2. Public rows include it only when the filing identifies an organization."
       },
       {
         "column_name": "guarantor_city",
@@ -18617,12 +18617,12 @@
       {
         "column_name": "lender_street1",
         "column_type": "VARCHAR",
-        "description": "The lender's first reported street-address line."
+        "description": "Lender street line 1. Public rows include it only when the filing identifies an organization."
       },
       {
         "column_name": "lender_street2",
         "column_type": "VARCHAR",
-        "description": "The lender's second reported street-address line."
+        "description": "Lender street line 2. Public rows include it only when the filing identifies an organization."
       },
       {
         "column_name": "election_code",
@@ -19337,7 +19337,7 @@
       {
         "column_name": "treasurer_phone",
         "column_type": "VARCHAR",
-        "description": "Source-reported phone number for the committee treasurer in this observation; preserve source spelling and do not infer person identity."
+        "description": "Personal phone number withheld from public rows."
       },
       {
         "column_name": "treasurer_name_prefix",
@@ -19352,12 +19352,12 @@
       {
         "column_name": "treasurer_street_1",
         "column_type": "VARCHAR",
-        "description": "Source-reported first street-address line for the committee treasurer in this observation; preserve source spelling and do not infer person identity."
+        "description": "Personal street line 1 withheld from public rows."
       },
       {
         "column_name": "treasurer_street_2",
         "column_type": "VARCHAR",
-        "description": "Source-reported second street-address line for the committee treasurer in this observation; preserve source spelling and do not infer person identity."
+        "description": "Personal street line 2 withheld from public rows."
       },
       {
         "column_name": "treasurer_name_suffix",
@@ -19402,7 +19402,7 @@
       {
         "column_name": "custodian_phone",
         "column_type": "VARCHAR",
-        "description": "Source-reported phone number for the committee custodian in this observation; preserve source spelling and do not infer person identity."
+        "description": "Personal phone number withheld from public rows."
       },
       {
         "column_name": "custodian_name_prefix",
@@ -19417,12 +19417,12 @@
       {
         "column_name": "custodian_street_1",
         "column_type": "VARCHAR",
-        "description": "Source-reported first street-address line for the committee custodian in this observation; preserve source spelling and do not infer person identity."
+        "description": "Personal street line 1 withheld from public rows."
       },
       {
         "column_name": "custodian_street_2",
         "column_type": "VARCHAR",
-        "description": "Source-reported second street-address line for the committee custodian in this observation; preserve source spelling and do not infer person identity."
+        "description": "Personal street line 2 withheld from public rows."
       },
       {
         "column_name": "custodian_name_suffix",
@@ -19442,7 +19442,7 @@
       {
         "column_name": "email",
         "column_type": "VARCHAR",
-        "description": "Public contact email stated in this source observation; not verified current contact information."
+        "description": "Reported contact email with consumer mailboxes masked. Institutional domains remain visible."
       },
       {
         "column_name": "fax",
@@ -20362,12 +20362,12 @@
       {
         "column_name": "contributor_street1",
         "column_type": "VARCHAR",
-        "description": "The contributor's first reported street-address line."
+        "description": "Street line 1 for an explicitly identified organization. Withheld for individuals and unknown entity types."
       },
       {
         "column_name": "contributor_street2",
         "column_type": "VARCHAR",
-        "description": "The contributor's second reported street-address line."
+        "description": "Street line 2 for an explicitly identified organization. Withheld for individuals and unknown entity types."
       },
       {
         "column_name": "election_code",
@@ -21012,7 +21012,7 @@
       {
         "column_name": "committee_email",
         "column_type": "VARCHAR",
-        "description": "Committee email address reported in the retained registration source."
+        "description": "Reported contact email with consumer mailboxes masked. Institutional domains remain visible."
       },
       {
         "column_name": "committee_web_url",
@@ -21394,7 +21394,7 @@
     "coverage": "Sampled. Supported observations from retained candidate, committee, presidential and bundling summary layouts. The retained selection is explicit in fec_collections and its source-generation evidence; this declaration does not establish complete FEC history or current publication. Its 2026 candidate and committee summary CSVs are the 2026-09-12 captures; fec_financial_profiles is refreshed separately from the publisher's current files, so the two can disagree for one entity.",
     "kind": "sampled",
     "measured_on": "2026-10-01",
-    "data_quality": "Two layouts repeat one figure. candidate-web-summary/1 holds a candidate's row from FEC's weball file and, for a current House or Senate campaign, an identical row from webl, a subset of weball; committee-summary-csv/1 repeats a committee's row once per linked candidate. Keep one row per layout, entity, cycle and period before summing (cycle 2026, measured 2026-10-03, with 2,949 identical candidate pairs and 70 committees repeated, every repeat identical).",
+    "data_quality": "Two layouts repeat one figure. candidate-web-summary/1 holds a candidate's row from FEC's weball file and, for a current House or Senate campaign, an identical row from webl, a subset of weball; committee-summary-csv/1 repeats a committee's row once per linked candidate. Keep one row per layout, entity, cycle and period before summing (cycle 2026, measured 2026-10-03, with 2,949 identical candidate pairs and 70 committees repeated, every repeat identical). Check has_inverted_coverage_period before period comparisons.",
     "columns": [
       {
         "column_name": "record_id",
@@ -21575,6 +21575,11 @@
         "column_name": "measures",
         "column_type": "STRUCT(native_field VARCHAR, raw_value VARCHAR, \"value\" DECIMAL(38,9), value_status VARCHAR, unit VARCHAR)[]",
         "description": "Source-specific monetary measures as a list of structs: native_field, raw_value, exact DECIMAL value, value_status and unit. Unnest with record_id; never add parent summaries to their itemized details."
+      },
+      {
+        "column_name": "has_inverted_coverage_period",
+        "column_type": "BOOLEAN",
+        "description": "True when period_start is after period_end, false for ordered or equal dates and null when either date is unavailable. Both reported dates remain unchanged."
       }
     ],
     "subject": "campaign_finance",
@@ -37311,7 +37316,7 @@
       {
         "column_name": "email_address",
         "column_type": "VARCHAR",
-        "description": "Organization email address."
+        "description": "Reported contact email with consumer mailboxes masked. Institutional domains remain visible."
       },
       {
         "column_name": "established_date_raw",
@@ -37336,12 +37341,12 @@
       {
         "column_name": "custodian_address_1",
         "column_type": "VARCHAR",
-        "description": "Custodian street address line 1."
+        "description": "Custodian street line 1 withheld from public rows."
       },
       {
         "column_name": "custodian_address_2",
         "column_type": "VARCHAR",
-        "description": "Custodian street address line 2."
+        "description": "Custodian street line 2 withheld from public rows."
       },
       {
         "column_name": "custodian_address_city",
@@ -37371,12 +37376,12 @@
       {
         "column_name": "contact_address_1",
         "column_type": "VARCHAR",
-        "description": "Contact person street address line 1."
+        "description": "Contact street line 1 withheld from public rows."
       },
       {
         "column_name": "contact_address_2",
         "column_type": "VARCHAR",
-        "description": "Contact person street address line 2."
+        "description": "Contact street line 2 withheld from public rows."
       },
       {
         "column_name": "contact_address_city",
@@ -37446,7 +37451,7 @@
       {
         "column_name": "purpose",
         "column_type": "VARCHAR",
-        "description": "Stated purpose of the political organization."
+        "description": "Stated purpose with personal contact details and formatted Social Security numbers masked."
       },
       {
         "column_name": "material_change_date_raw",
@@ -37619,7 +37624,7 @@
       {
         "column_name": "email_address",
         "column_type": "VARCHAR",
-        "description": "Organization email address."
+        "description": "Reported contact email with consumer mailboxes masked. Institutional domains remain visible."
       },
       {
         "column_name": "org_formation_date_raw",
@@ -37644,12 +37649,12 @@
       {
         "column_name": "custodian_address_1",
         "column_type": "VARCHAR",
-        "description": "Custodian street address line 1."
+        "description": "Custodian street line 1 withheld from public rows."
       },
       {
         "column_name": "custodian_address_2",
         "column_type": "VARCHAR",
-        "description": "Custodian street address line 2."
+        "description": "Custodian street line 2 withheld from public rows."
       },
       {
         "column_name": "custodian_address_city",
@@ -37679,12 +37684,12 @@
       {
         "column_name": "contact_address_1",
         "column_type": "VARCHAR",
-        "description": "Contact person street address line 1."
+        "description": "Contact street line 1 withheld from public rows."
       },
       {
         "column_name": "contact_address_2",
         "column_type": "VARCHAR",
-        "description": "Contact person street address line 2."
+        "description": "Contact street line 2 withheld from public rows."
       },
       {
         "column_name": "contact_address_city",
@@ -37897,12 +37902,12 @@
       {
         "column_name": "entity_address_1",
         "column_type": "VARCHAR",
-        "description": "Street address line 1."
+        "description": "Personal street line 1 withheld from public rows."
       },
       {
         "column_name": "entity_address_2",
         "column_type": "VARCHAR",
-        "description": "Street address line 2."
+        "description": "Personal street line 2 withheld from public rows."
       },
       {
         "column_name": "entity_address_city",
@@ -38146,12 +38151,12 @@
       {
         "column_name": "contributor_address_1",
         "column_type": "VARCHAR",
-        "description": "Contributor street address line 1."
+        "description": "Contributor street line 1 withheld from public rows."
       },
       {
         "column_name": "contributor_address_2",
         "column_type": "VARCHAR",
-        "description": "Contributor street address line 2."
+        "description": "Contributor street line 2 withheld from public rows."
       },
       {
         "column_name": "contributor_address_city",
@@ -46126,8 +46131,8 @@
       },
       {
         "column_name": "total",
-        "column_type": "VARCHAR",
-        "description": "Exact USD decimal text for the named publisher group or total."
+        "column_type": "DECIMAL(38,9)",
+        "description": "Exact USD decimal for the official total. Missing or unparseable values remain null and unverified."
       },
       {
         "column_name": "reported_event_dates",

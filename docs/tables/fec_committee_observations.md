@@ -58,11 +58,11 @@ Committee profiles exactly as the Federal Election Commission returned them each
 | `designated_agent_last_name` | `VARCHAR` | Committee-designated agent last name, exactly as stated by the source. |
 | `designated_agent_middle_name` | `VARCHAR` | Committee-designated agent middle name, exactly as stated by the source. |
 | `designated_agent_name` | `VARCHAR` | Committee-designated agent name, exactly as stated by the source. |
-| `designated_agent_phone_number` | `VARCHAR` | Committee-designated agent phone number, exactly as stated by the source. |
+| `designated_agent_phone_number` | `VARCHAR` | Personal phone number withheld from public rows. |
 | `designated_agent_prefix` | `VARCHAR` | Committee-designated agent prefix, exactly as stated by the source. |
 | `designated_agent_state` | `VARCHAR` | Committee-designated agent state, exactly as stated by the source. |
-| `designated_agent_street1` | `VARCHAR` | Committee-designated agent street1, exactly as stated by the source. |
-| `designated_agent_street2` | `VARCHAR` | Committee-designated agent street2, exactly as stated by the source. |
+| `designated_agent_street1` | `VARCHAR` | Personal street line 1 withheld from public rows. |
+| `designated_agent_street2` | `VARCHAR` | Personal street line 2 withheld from public rows. |
 | `designated_agent_suffix` | `VARCHAR` | Committee-designated agent suffix, exactly as stated by the source. |
 | `designated_agent_title` | `VARCHAR` | Committee-designated agent title, exactly as stated by the source. |
 | `designated_agent_zip` | `VARCHAR` | Committee-designated agent zip, exactly as stated by the source. |
