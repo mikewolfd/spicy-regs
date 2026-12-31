@@ -135,7 +135,8 @@ def test_literals_multiplicity_typed_values_and_no_status_invention(tmp_path):
     path = module.build_grants_opportunities([reader], tmp_path)
     first, second = pq.read_table(path).to_pylist()
     assert first["opportunity_id"] == "00123"
-    assert first["title"] == "Research &amp; learning"  # No second HTML decoding.
+    assert first["title"] == "Research & learning"  # Single-pass HTML entity decode.
+    assert json.loads(first["raw_fields_json"])[5]["text"] == "Research &amp; learning"
     assert json.loads(first["assistance_listing_numbers_json"]) == ["01.001", "01.010"]
     assert json.loads(first["eligibility_codes_json"]) == ["25", "99", "ZZ"]
     labels = json.loads(first["eligibility_labels_json"])
@@ -312,7 +313,7 @@ def test_acquire_retains_the_export_in_raw_and_builds_from_its_capture(tmp_path,
     second, first = pq.read_table(output / "generation" / module.OUTPUT).to_pylist()
     assert (first["opportunity_id"], first["notice_type"], first["version"]) == ("00123", "synopsis", "Synopsis 2")
     assert (first["snapshot_date"], first["close_date"]) == (date(2026, 11, 9), date(2026, 10, 20))
-    assert first["title"] == "Research &amp; learning" and first["award_ceiling"] == Decimal("900719925474099.01")
+    assert first["title"] == "Research & learning" and first["award_ceiling"] == Decimal("900719925474099.01")
     assert (second["opportunity_id"], second["notice_type"]) == ("00456", "forecast")
     assert json.loads(first["source_locator_json"])["request_url"] == official
     (retained,) = [event for line in (evidence / "journal.jsonl").read_text().splitlines()
@@ -336,3 +337,47 @@ def test_acquire_refuses_an_export_that_changes_after_its_version_was_stated(tmp
 
     with pytest.raises(ValueError, match="ETag does not match its selected version"):
         pipeline.acquire(["2026-11-09"], tmp_path / "acquire", transport=httpx.MockTransport(serve))
+
+
+def test_html_entities_decoded_once_and_raw_preserved(tmp_path):
+    record = (
+        "synopsis",
+        [
+            ("OpportunityID", "00999"),
+            ("OpportunityNumber", "HHS-2026-R&REG-01"),
+            ("AgencyCode", "HHS&amp;CO"),
+            ("OpportunityCategory", "G&amp;C"),
+            ("CostSharingOrMatchingRequirement", "Y&amp;N"),
+            ("AgencyName", "Health &amp; Human Services"),
+            ("Version", "Synopsis 1"),
+            ("OpportunityTitle", "Science &amp; Tech &#39;26 &quot;Pilot&quot;&nbsp;NOAA&GT-1"),
+            ("Description", "<p>Literal &amp;lt;tag&amp;gt;&#x0b; and&nbsp;space</p>"),
+            ("AdditionalInformationOnEligibility", None),
+            ("CloseDateExplanation", "Closes at 5&nbsp;p.m. &amp; rolling"),
+        ],
+    )
+    forecast_record = (
+        "forecast",
+        [
+            ("OpportunityID", "01000"),
+            ("Version", "Forecast 1"),
+            ("EstimatedSynopsisCloseDateExplanation", "Q4 &amp; subject to funds"),
+        ],
+    )
+    path = module.build_grants_opportunities([Reader([record, forecast_record])], tmp_path)
+    row, frow = pq.read_table(path).to_pylist()
+    # Code/identifier columns stay literal.
+    assert row["opportunity_number"] == "HHS-2026-R&REG-01"
+    assert row["agency_code"] == "HHS&amp;CO"
+    assert row["opportunity_category"] == "G&amp;C"
+    assert row["cost_sharing_or_matching_requirement"] == "Y&amp;N"
+    # Prose fields unescape semicolon-terminated entities once, map NBSP to space, and drop C0 controls.
+    assert row["agency_name"] == "Health & Human Services"
+    assert row["title"] == "Science & Tech '26 \"Pilot\" NOAA&GT-1"
+    assert row["description"] == "<p>Literal &lt;tag&gt; and space</p>"
+    assert row["eligibility_text"] is None
+    assert row["close_date_explanation"] == "Closes at 5 p.m. & rolling"
+    assert frow["estimated_synopsis_close_date_explanation"] == "Q4 & subject to funds"
+    raw_by_tag = {f["tag"].removeprefix(module.NAMESPACE): f["text"] for f in json.loads(row["raw_fields_json"])}
+    assert raw_by_tag["OpportunityTitle"] == "Science &amp; Tech &#39;26 &quot;Pilot&quot;&nbsp;NOAA&GT-1"
+    assert raw_by_tag["Description"] == "<p>Literal &amp;lt;tag&amp;gt;&#x0b; and&nbsp;space</p>"

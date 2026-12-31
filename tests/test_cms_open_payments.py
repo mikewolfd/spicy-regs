@@ -49,13 +49,71 @@ def test_exact_money_association_identity_and_missing_values():
     row = observation(item)
     assert row["general_amount_usd"] == Decimal("-123456789012345.67")
     assert row["associated_research_amount_usd"] == Decimal("99.99")
-    assert row["npi"] == ""
-    assert json.loads(row["raw_row_json"])["future_column"] is None
+    assert row["npi"] is None
+    parsed_raw = json.loads(row["raw_row_json"])
+    assert parsed_raw["future_column"] is None
+    assert "covered_recipient_profile_address_line_1" not in parsed_raw
+    assert "covered_recipient_profile_address_line_2" not in parsed_raw
+    assert parsed_raw["covered_recipient_profile_city"] == item["raw"]["covered_recipient_profile_city"]
+    assert parsed_raw["covered_recipient_profile_state"] == item["raw"]["covered_recipient_profile_state"]
     assert measure(None) == (None, "source_null") and measure("") == (None, "source_empty")
     assert measure("0.0") == (Decimal("0.0"), "reported")
     for malformed in ("1.001", "NaN", "1,000", "bad"):
         with pytest.raises(ValueError):
             measure(malformed)
+
+
+def test_recipient_suffix_whitespace_npi_and_address_scrubbing():
+    _, _, recipient_rows = cohort("recipients")
+    rec = copy.deepcopy(recipient_rows[0])
+    rec["raw"].update(
+        {
+            "covered_recipient_npi": "   ",
+            "covered_recipient_profile_first_name": " JOHN ",
+            "covered_recipient_profile_last_name": " DOE ",
+            "covered_recipient_profile_suffix": " III ",
+            "Recipient_Primary_Business_Street_Address_Line1": "742 Evergreen Ter",
+            "Recipient_Primary_Business_Street_Address_Line2": "Suite 9",
+            "recipient_email": "john.doe@example.org",
+            "recipient_phone": "555-0199",
+        }
+    )
+    row = observation(rec)
+    assert row["npi"] is None
+    assert row["name"] == "JOHN DOE III"
+    parsed = json.loads(row["raw_row_json"])
+    for forbidden in (
+        "covered_recipient_profile_address_line_1",
+        "covered_recipient_profile_address_line_2",
+        "Recipient_Primary_Business_Street_Address_Line1",
+        "Recipient_Primary_Business_Street_Address_Line2",
+        "recipient_email",
+        "recipient_phone",
+    ):
+        assert forbidden not in parsed
+    assert parsed["covered_recipient_profile_primary_specialty"] == rec["raw"][
+        "covered_recipient_profile_primary_specialty"
+    ]
+
+    for last, suffix, expected in [
+        (" DOE ", "JR.", "JOHN DOE JR."),
+        (" DOE ", "SR", "JOHN DOE SR"),
+        (" DOE ", "", "JOHN DOE"),
+        (" DOE ", None, "JOHN DOE"),
+        ("DOE JR.", "JR.", "JOHN DOE JR."),
+        ("DOE JR", "JR.", "JOHN DOE JR"),
+        ("DOE jr.", "JR", "JOHN DOE jr."),
+    ]:
+        rec["raw"]["covered_recipient_profile_last_name"] = last
+        rec["raw"]["covered_recipient_profile_suffix"] = suffix
+        assert observation(rec)["name"] == expected
+
+    _, _, hospital_rows = cohort("hospitals")
+    hosp_raw = json.loads(observation(hospital_rows[0])["raw_row_json"])
+    assert "teaching_hospital_address1" not in hosp_raw
+    assert "teaching_hospital_address2" not in hosp_raw
+    assert hosp_raw["teaching_hospital_city"] == hospital_rows[0]["raw"]["teaching_hospital_city"]
+    assert hosp_raw["teaching_hospital_state"] == hospital_rows[0]["raw"]["teaching_hospital_state"]
 
 
 def test_repeated_provider_associations_are_not_deduplicated_by_npi(tmp_path):

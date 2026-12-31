@@ -12,6 +12,8 @@ Contributions that political organizations (527 groups) reported to the IRS, wit
 
 **Coverage.** Not a range. All Schedule A contribution records present in the captured IRS Section 527 PolOrgsFullData.zip archive. *(measured 2026-11-25)*
 
+**Data quality.** Retains Schedule A lines from superseded amended Form 8872 filings. Filter `WHERE is_latest_amendment` before summing `contribution_amount` (NULL marks orphan lines without a matching Form 8872 header).
+
 - **Parquet file:** `irs527_contributions.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
 - **Publication status:** Not established by this schema page or its measurement date.

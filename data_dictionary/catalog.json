@@ -3664,7 +3664,7 @@
       "coverage": "Sampled. The bulk rows are FEC's 2024-cycle independent-expenditure file (`source_cycle` 2024). The original-filing rows are the Schedule E and Form 5 lines of the filings in the daily electronic-filing archives this service retained, not a cycle: `source_cycle` is NULL on them, and `fec_collections` names each archive (join on `collection_id`). This declaration does not establish complete FEC history or current publication.",
       "kind": "sampled",
       "measured_on": "2026-10-03",
-      "data_quality": "Exact decimals preserve signs. Memo, subtotal and attribution flags require source-specific interpretation; successful mapping does not qualify current, gross or net totals. Keep reported balances, allocation totals/components, overlapping summaries and two-sided transfers at their declared grains. Quality notices do not automatically exclude records.\nThe bulk file is FEC's as filed, including a few single lines of billions of dollars that no committee plausibly spent: THE COMMITTEE OF 300 (C00874586) reports $9,778,412,568 in one line of its 24-hour report 1766664, exactly as its raw filing on docquery.fec.gov states it (checked 2026-10-03), not a sum of amended or memo lines. Review the largest rows before summing. On 2026-10-03 the original-filing rows came from the archives of 2026-06-08, 2026-06-09 and 2026-07-02.",
+      "data_quality": "Exact decimals preserve signs. Memo, subtotal and attribution flags require source-specific interpretation; successful mapping does not qualify current, gross or net totals. Keep reported balances, allocation totals/components, overlapping summaries and two-sided transfers at their declared grains. Quality notices do not automatically exclude records.\nThe bulk file is FEC's as filed, including a few single lines of billions of dollars that no committee plausibly spent: THE COMMITTEE OF 300 (C00874586) reports $9,778,412,568 in one line of its 24-hour report 1766664, exactly as its raw filing on docquery.fec.gov states it (checked 2026-10-03), not a sum of amended or memo lines. Do not sum `amount` across all rows without deduplicating amendments (`amendment_indicator` / `previous_report_number`), separating overlapping bulk CSV and electronic-filing partitions, and reviewing the largest rows. Bulk CSV rows (`source_namespace = 'fec-bulk-independent-expenditure-csv'`) leave `reporting_committee_id` and `form_type` NULL because FEC's bulk CSV omits a form-type column and supplies `spe_id` (mapped to `spender_native_id`, since a spender need not be a committee). On 2026-10-03 the original-filing rows came from the archives of 2026-06-08, 2026-06-09 and 2026-07-02.",
       "columns": [
         "record_id",
         "identity_version",
@@ -8336,7 +8336,7 @@
       "coverage": "Not a range. Every admitted record of each explicitly selected daily export is retained. Each refresh replaces the published snapshot with the export it selects; earlier snapshots are in earlier generations, not in this table. Snapshot membership does not establish active/open status, withdrawal, deletion or historical completeness.",
       "kind": "not_a_range",
       "measured_on": "2026-10-20",
-      "data_quality": null,
+      "data_quality": "Double-encoded semicolon-terminated HTML entities in the six prose text columns (`title`, `agency_name`, `eligibility_text`, `description`, `close_date_explanation`, `estimated_synopsis_close_date_explanation`) are decoded in a single pass (mapping `&nbsp;` to ASCII space and stripping disallowed C0 control characters) without double-unescaping; code/identifier columns (`opportunity_number`, `agency_code`, `opportunity_category`, `cost_sharing_or_matching_requirement`) and `raw_fields_json` remain literal. Same `opportunity_number` / `opportunity_id` values can appear across snapshots and versions, and `amount_unit` is NULL because the XML schema does not establish currency for every amount.",
       "columns": [
         "snapshot_date",
         "notice_type",
@@ -9234,7 +9234,7 @@
       "coverage": "Not a range. All record-type-1 political organization notices (Form 8871) present in the captured IRS Section 527 PolOrgsFullData.zip archive.",
       "kind": "not_a_range",
       "measured_on": "2026-11-25",
-      "data_quality": null,
+      "data_quality": "Retains all historical notices and amendments with no `is_latest_amendment` column; multiple rows share one `ein` (measured 2026-12-03: 9,947 duplicate EINs across 78,849 rows). Deduplicate to one notice per EIN before counting organizations or joining from `irs527_form8872` to avoid many-to-many fanout.",
       "columns": [
         "form_type",
         "form_id_number",
@@ -9298,7 +9298,7 @@
       "coverage": "Not a range. All record-type-2 periodic reports (Form 8872) present in the captured IRS Section 527 PolOrgsFullData.zip archive.",
       "kind": "not_a_range",
       "measured_on": "2026-11-25",
-      "data_quality": null,
+      "data_quality": "Retains superseded original filings alongside amendments. Filter `WHERE is_latest_amendment` before summing `total_sched_a` or `total_sched_b` (rows missing `ein` or parsed period bounds remain standalone `True`, and `superseded_by_form_id` names the superseding filing). Joining to `irs527_form8871` on `ein` fans out across historical Form 8871 notices (measured 2026-12-03: 185,235 inner-join rows across 4,045 matched EINs (of 4,259 distinct Form 8872 EINs)).",
       "columns": [
         "form_type",
         "form_id_number",
@@ -9456,7 +9456,7 @@
       "coverage": "Not a range. All Schedule A contribution records present in the captured IRS Section 527 PolOrgsFullData.zip archive.",
       "kind": "not_a_range",
       "measured_on": "2026-11-25",
-      "data_quality": null,
+      "data_quality": "Retains Schedule A lines from superseded amended Form 8872 filings. Filter `WHERE is_latest_amendment` before summing `contribution_amount` (NULL marks orphan lines without a matching Form 8872 header).",
       "columns": [
         "form_id_number",
         "sched_a_id",
@@ -9496,7 +9496,7 @@
       "coverage": "Not a range. All Schedule B expenditure records present in the captured IRS Section 527 PolOrgsFullData.zip archive.",
       "kind": "not_a_range",
       "measured_on": "2026-11-25",
-      "data_quality": null,
+      "data_quality": "Retains Schedule B lines from superseded amended Form 8872 filings. Filter `WHERE is_latest_amendment` before summing `expenditure_amount` (NULL marks orphan lines without a matching Form 8872 header).",
       "columns": [
         "form_id_number",
         "sched_b_id",
@@ -11785,7 +11785,7 @@
       "coverage": "Sampled: complete declared Table 1 report issues. Supported shape requires current fiscal-year months from October through the report month, complete prior fiscal years, and a separate fiscal-year-to-date row per parent. Other layouts refuse. Table 2 cells are typed in treasury_statement_classification_cells; other statement tables are not typed here.",
       "kind": "sampled",
       "measured_on": "2026-10-20",
-      "data_quality": null,
+      "data_quality": "Do not run `SUM(...)` across all rows of `budget_receipts_usd`, `budget_outlays_usd`, or `budget_deficit_usd`: this table stacks monthly rows alongside cumulative `fiscal_year_to_date` rows and retains multiple `report_date` issues and `source_release_digest` revisions covering the same economic periods. Filter to one `report_date` / `source_release_digest` and one `period_kind` (either monthly rows or the single `fiscal_year_to_date` row per `economic_fiscal_year`) before aggregating.",
       "columns": [
         "report_date",
         "economic_fiscal_year",
@@ -11923,7 +11923,7 @@
       "coverage": "Sampled. Complete published CSV vintages from the pinned US-CBO/cbo-data commit only; earlier unarchived CBO editions are excluded.",
       "kind": "sampled",
       "measured_on": "2026-11-27",
-      "data_quality": null,
+      "data_quality": "Do not run `SUM(value)` across all rows: this table stacks overlapping CBO projection vintages (`vintage`), mixes incompatible `unit` values, and includes aggregate totals (revenues, outlays, deficits, debt) alongside component and category lines (`variable`) across 30-year horizons (`date`). Filter to one `vintage`, one `unit`, and a single non-overlapping `variable` set before aggregating.",
       "columns": [
         "source_record_id",
         "commit_sha",
@@ -12020,7 +12020,7 @@
       "coverage": "Sampled. Complete published CSV vintages from the pinned US-CBO/cbo-data commit only; fiscal-year and calendar-year distributions remain distinguished by `file_type`.",
       "kind": "sampled",
       "measured_on": "2026-11-27",
-      "data_quality": null,
+      "data_quality": "Do not run `SUM(value)` across all rows: this table mixes overlapping projection vintages (`vintage`), fiscal-year and calendar-year series (`file_type`, including separate `source_file` tables sharing `annual_cy`), `actual` and `projected` rows (`estimate_type`), varying `unit` scales, and summary totals alongside component/subtotal lines (`variable`). Filter to one `vintage`, `file_type`, `source_file`, `unit`, and mutually exclusive `variable` set before summing.",
       "columns": [
         "source_record_id",
         "commit_sha",

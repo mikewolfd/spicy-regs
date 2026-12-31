@@ -76,6 +76,16 @@ REMOVED_JOINS = {
     "sam_entities.state+congressional_district -> fec_election_results.state+district":
         "District-to-district join fanned out across every SAM entity and every FEC election row in the same "
         "district (205.1x average, 664x max; ~153M rows). Aggregate each table to district grain before comparing.",
+    "sam_opportunity_observations.naics_code_raw -> sam_entities.primary_naics":
+        "Industry-attribute M:N fanout bomb: joins every opportunity in a NAICS code to up to 23,477 registered "
+        "vendors (measured 2026-12-03: 234,571,078 inner-join rows across 68,555 non-null child rows and 796,614 "
+        "parent rows, 3,422x avg fanout; receipt docs/evidence/join-cross-family-2026-12-03.json). Aggregate each "
+        "table to NAICS grain before comparing.",
+    "senate_expenditures.package_id -> senate_disbursements.package_id":
+        "Volume-level M:N fanout bomb: GovInfo package_id names a whole semiannual PDF report, pairing every ruled "
+        "line with up to 60,309 disbursements (measured 2026-12-03: 140,862,120 inner-join rows across 3,195 child "
+        "rows and 1,519,303 parent rows, 44,088x avg fanout; receipt docs/evidence/join-cross-family-2026-12-03.json). "
+        "Aggregate each table to package_id grain before comparing.",
 }
 
 #: Joins the catalog leaves out, by ``Join.name``. A catalog link compares values as published, and these find their
@@ -1489,11 +1499,6 @@ JOINS += (
           1, 0, "complete",
           f"Each SAM contract opportunity observation belongs to its captured snapshot. {_SS1Z3L}",
           expected_cardinality="one"),
-    _join("sam_opportunity_observations", "naics_code_raw", "sam_entities", "primary_naics",
-          867, 159, "scope",
-          "SAM opportunity NAICS codes matched against active SAM vendor primary NAICS codes (708 of 867 codes matched; "
-          f"4-digit or legacy NAICS prefixes remain unjoined). nonempty excludes blank raw strings. {_SS1Z3L}",
-          expected_cardinality="many", child_transforms="nonempty", parent_transforms="nonempty"),
 
     # Cluster 2: Healthcare payments, providers, drugs & hospitals (all 6 cms-* families + hospital-cost-reports).
     _join("cms_part_b_manufacturer_associations", ("hcpcs_code", "benefit_year"),
@@ -1646,6 +1651,9 @@ JOINS += (
     _join("irs527_form8872", "ein", "irs527_form8871", "ein",
           4_259, 214, "scope",
           "IRS 527 Form 8872 periodic filers linked to Form 8871 registration notices by EIN (4,045 of 4,259 = 94.98%). "
+          "Many-to-many fanout: irs527_form8871 retains historical notices and amendments with no latest-row flag "
+          "(measured 2026-12-03: 9,947 duplicate EINs, max 34 matched notices per EIN, 185,235 inner-join rows); "
+          "deduplicate irs527_form8871 per EIN and filter irs527_form8872 WHERE is_latest_amendment before joining. "
           f"Uses hyphenless_ein normalization without mutating raw columns. {_SS1Z3L}",
           expected_cardinality="many", child_transforms="hyphenless_ein", parent_transforms="hyphenless_ein"),
 
@@ -2089,11 +2097,6 @@ JOINS += (
     _join("crs_report_files", "report_id", "crs_reports", "report_id",
           1, 0, "complete",
           f"Captured CRS report file observations resolve 100% to crs_reports on report_id (1 of 1). {_SS1Z3L}",
-          expected_cardinality="many"),
-    _join("senate_expenditures", "package_id", "senate_disbursements", "package_id",
-          6, 1, "scope",
-          "Senate expenditure PDF packages matched to senate_disbursements by GovInfo package_id (5 of 6 = 83.33%; "
-          f"1 newer package GPO-CDOC-119sdoc8 is not yet in senate_disbursements). {_SS1Z3L}",
           expected_cardinality="many"),
     _join("senate_financial_summary_pages", "package_id", "senate_disbursement_pages", "package_id",
           30, 0, "complete",

@@ -66,6 +66,17 @@ def test_row_count_state_flags_a_stalled_source():
     assert failures
 
 
+def test_sam_entities_is_monitored_by_row_change_budget():
+    assert "sam_entities" not in freshness.SKIPPED
+    assert freshness.ROW_CHANGE_BUDGETS["sam_entities"] == 14
+    state = {"sam_entities": {"count": 790_000, "last_changed": "2026-12-01"}}
+    rows = [("sam_entities", "row count", None, 790_000)]
+    assert evaluate_row_changes(rows, state, date(2026, 12, 15)) == []
+    assert evaluate_row_changes(rows, state, date(2026, 12, 16)) == [
+        "sam_entities row count has not changed for 15d (budget 14d)"
+    ]
+
+
 def test_row_count_change_resets_the_clock():
     state = {"usaspending_recipients": {"count": 99_000, "last_changed": "2026-07-01"}}
     rows = [("usaspending_recipients", "row count", None, 100_000)]

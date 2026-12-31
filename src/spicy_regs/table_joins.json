@@ -7846,32 +7846,6 @@
       "measurement": null
     },
     {
-      "child": "sam_opportunity_observations",
-      "child_columns": [
-        "naics_code_raw"
-      ],
-      "parent": "sam_entities",
-      "parent_columns": [
-        "primary_naics"
-      ],
-      "kind": "scope",
-      "reason": "SAM opportunity NAICS codes matched against active SAM vendor primary NAICS codes (708 of 867 codes matched; 4-digit or legacy NAICS prefixes remain unjoined). nonempty excludes blank raw strings. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
-      "measured_via": null,
-      "baseline_keys": 867,
-      "baseline_missing": 159,
-      "floor_pct": 81.6608,
-      "expected_cardinality": "many",
-      "measurement": null,
-      "normalization": {
-        "child_transforms": [
-          "nonempty"
-        ],
-        "parent_transforms": [
-          "nonempty"
-        ]
-      }
-    },
-    {
       "child": "cms_part_b_manufacturer_associations",
       "child_columns": [
         "hcpcs_code",
@@ -8641,7 +8615,7 @@
         "ein"
       ],
       "kind": "scope",
-      "reason": "IRS 527 Form 8872 periodic filers linked to Form 8871 registration notices by EIN (4,045 of 4,259 = 94.98%). Uses hyphenless_ein normalization without mutating raw columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "reason": "IRS 527 Form 8872 periodic filers linked to Form 8871 registration notices by EIN (4,045 of 4,259 = 94.98%). Many-to-many fanout: irs527_form8871 retains historical notices and amendments with no latest-row flag (measured 2026-12-03: 9,947 duplicate EINs, max 34 matched notices per EIN, 185,235 inner-join rows); deduplicate irs527_form8871 per EIN and filter irs527_form8872 WHERE is_latest_amendment before joining. Uses hyphenless_ein normalization without mutating raw columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
       "measured_via": null,
       "baseline_keys": 4259,
       "baseline_missing": 214,
@@ -10939,24 +10913,6 @@
       "baseline_keys": 1,
       "baseline_missing": 0,
       "floor_pct": 100.0,
-      "expected_cardinality": "many",
-      "measurement": null
-    },
-    {
-      "child": "senate_expenditures",
-      "child_columns": [
-        "package_id"
-      ],
-      "parent": "senate_disbursements",
-      "parent_columns": [
-        "package_id"
-      ],
-      "kind": "scope",
-      "reason": "Senate expenditure PDF packages matched to senate_disbursements by GovInfo package_id (5 of 6 = 83.33%; 1 newer package GPO-CDOC-119sdoc8 is not yet in senate_disbursements). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
-      "measured_via": null,
-      "baseline_keys": 6,
-      "baseline_missing": 1,
-      "floor_pct": 83.3333,
       "expected_cardinality": "many",
       "measurement": null
     },
@@ -22814,15 +22770,6 @@
         "parent_columns": [
           "snapshot_id"
         ]
-      },
-      {
-        "child_columns": [
-          "naics_code_raw"
-        ],
-        "parent_table": "sam_entities",
-        "parent_columns": [
-          "primary_naics"
-        ]
       }
     ],
     "cms_part_b_manufacturer_associations": [
@@ -24036,17 +23983,6 @@
         "parent_table": "crs_reports",
         "parent_columns": [
           "report_id"
-        ]
-      }
-    ],
-    "senate_expenditures": [
-      {
-        "child_columns": [
-          "package_id"
-        ],
-        "parent_table": "senate_disbursements",
-        "parent_columns": [
-          "package_id"
         ]
       }
     ],

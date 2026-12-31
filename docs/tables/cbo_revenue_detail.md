@@ -12,6 +12,8 @@ What the Congressional Budget Office expected from income, payroll and other fed
 
 **Coverage.** Sampled. Complete published CSV vintages from the pinned US-CBO/cbo-data commit only; fiscal-year and calendar-year distributions remain distinguished by `file_type`. *(measured 2026-11-27)*
 
+**Data quality.** Do not run `SUM(value)` across all rows: this table mixes overlapping projection vintages (`vintage`), fiscal-year and calendar-year series (`file_type`, including separate `source_file` tables sharing `annual_cy`), `actual` and `projected` rows (`estimate_type`), varying `unit` scales, and summary totals alongside component/subtotal lines (`variable`). Filter to one `vintage`, `file_type`, `source_file`, `unit`, and mutually exclusive `variable` set before summing.
+
 - **Parquet file:** `cbo_revenue_detail.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
 - **Publication status:** Not established by this schema page or its measurement date.

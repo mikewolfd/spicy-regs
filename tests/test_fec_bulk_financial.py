@@ -131,6 +131,30 @@ def test_independent_spending_keeps_aggregate_separate_and_missing_date():
     assert row["spender_native_id"] == "C90012121" and "reporting_committee_id" not in row
 
 
+def test_independent_expenditure_mapping_covers_retained_23_column_bulk_header():
+    """Every retained FEC bulk CSV header column maps 1:1; bulk omits form_type and CMTE_ID."""
+    header = (
+        "cand_id,cand_name,spe_id,spe_nam,ele_type,can_office_state,can_office_dis,can_office,"
+        "cand_pty_aff,exp_amo,exp_date,agg_amo,sup_opp,pur,pay,file_num,amndt_ind,tran_id,"
+        "image_num,receipt_dat,fec_election_yr,prev_file_num,dissem_dt"
+    ).split(",")
+    mapped_origins = (
+        [origin for _, origin in INDEPENDENT_EXPENDITURES.text]
+        + [origin for _, origin in INDEPENDENT_EXPENDITURES.amounts]
+        + [origin for _, origin, _ in INDEPENDENT_EXPENDITURES.dates]
+    )
+    assert len(mapped_origins) == len(set(mapped_origins)) == 23
+    assert set(mapped_origins) == set(header)
+    assert "form_type" not in {target for target, _ in INDEPENDENT_EXPENDITURES.text}
+    assert "reporting_committee_id" not in {target for target, _ in INDEPENDENT_EXPENDITURES.text}
+    fields = {**dict.fromkeys(header, ""), "spe_id": "C00410803", "exp_amo": "100.00", "exp_date": "01-OCT-24"}
+    row, _ = map_bulk_financial(source(fields), SELECTION, INDEPENDENT_EXPENDITURES)
+    assert row["spender_native_id"] == "C00410803"
+    assert row["spender_identity_status"] == "native_identifier_unresolved"
+    assert json.loads(row["mapping_reason_json"])["uninterpreted_native_fields"] == []
+    assert "reporting_committee_id" not in row and "form_type" not in row
+
+
 def test_two_digit_years_are_typed_between_the_first_fec_cycle_and_the_capture_year():
     """A real row of FEC's 2024 bulk file (image 202410259719618739, captured 2026-09-14): its filer typed `34`."""
     fields = empty_fields(INDEPENDENT_EXPENDITURES)

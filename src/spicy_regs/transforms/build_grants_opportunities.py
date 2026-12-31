@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import json
 import re
 from datetime import date
@@ -76,6 +77,28 @@ SCHEMA = pa.schema(
 
 def _json(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+HTML_ENTITY_TEXT_FIELDS = frozenset(
+    {
+        "title",
+        "agency_name",
+        "eligibility_text",
+        "description",
+        "close_date_explanation",
+        "estimated_synopsis_close_date_explanation",
+    }
+)
+_HTML_ENTITY_PATTERN = re.compile(r"&(?:#\d+|#x[0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]+);")
+_DISALLOWED_C0_PATTERN = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
+def _unescape_text(value: str | None) -> str | None:
+    """Decode semicolon-terminated HTML entities once, map NBSP to space, and strip C0 controls."""
+    if value is None:
+        return None
+    decoded = _HTML_ENTITY_PATTERN.sub(lambda m: html.unescape(m.group(0)), value)
+    return _DISALLOWED_C0_PATTERN.sub("", decoded.replace("\xa0", " "))
 
 
 def _date(raw):
@@ -156,7 +179,10 @@ def _rows(readers):
                 "notice_type": kind,
                 "opportunity_id": opportunity_id,
                 "version": record["version"],
-                **{key: one(field) for key, field in TEXT_FIELDS.items()},
+                **{
+                    key: _unescape_text(one(field)) if key in HTML_ENTITY_TEXT_FIELDS else one(field)
+                    for key, field in TEXT_FIELDS.items()
+                },
                 **{key: _json(fields.get(field, [])) for key, field in LIST_FIELDS.items()},
                 "eligibility_labels_json": _json(
                     [REFERENCE["eligibilities"].get(code) for code in fields.get("EligibleApplicants", [])]

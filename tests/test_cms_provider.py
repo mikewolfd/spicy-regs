@@ -76,7 +76,13 @@ def test_pipeline_and_ordinary_query_preserve_source(tmp_path, monkeypatch):
     assert metadata["metadataStatus"] == metadata["sourceStatus"] == "documented"
     assert metadata["recordIdentity"]["columns"] == ["observation_id"]
     rows = pq.read_table(tmp_path / "result" / "generation" / module.OUTPUT).to_pylist()
-    assert [json.loads(r["raw_row_json"]) for r in rows] == F["rows"]
+    expected_raw = [module.scrub_cms_raw_row(r) for r in F["rows"]]
+    assert [json.loads(r["raw_row_json"]) for r in rows] == expected_raw
+    for r in rows:
+        parsed = json.loads(r["raw_row_json"])
+        assert "Rndrng_Prvdr_St1" not in parsed
+        assert "Rndrng_Prvdr_St2" not in parsed
+        assert parsed["Rndrng_Prvdr_City"] and parsed["Rndrng_Prvdr_State_Abrvtn"] and parsed["Rndrng_Prvdr_Zip5"]
     assert rows[0]["medicare_payment_usd"] == Decimal("35325.46")
     assert rows[0]["beneficiaries"] == 328 and rows[0]["services"] == 399
     monkeypatch.setattr(mcp_server, "DATA_DIR", tmp_path / "result" / "generation")
@@ -100,8 +106,62 @@ def test_suppression_blank_null_and_revision():
     statuses = json.loads(r["value_statuses_json"])
     assert statuses["beneficiaries"] == "null" and statuses["services"] == "blank"
     assert statuses["drug_services"] == "suppressed_lt11" and statuses["medical_services"] == "counter_suppressed"
-    assert json.loads(r["raw_row_json"]) == raw
+    assert json.loads(r["raw_row_json"]) == module.scrub_cms_raw_row(raw)
+    assert "Rndrng_Prvdr_St1" not in json.loads(r["raw_row_json"])
+    assert "Rndrng_Prvdr_St2" not in json.loads(r["raw_row_json"])
     assert module.observation(record, year=2024, selection_digest="b")["observation_id"] != r["observation_id"]
+
+
+def test_raw_row_json_scrubs_street_addresses_and_contact_fields():
+    raw = deepcopy(F["rows"][0])
+    forbidden_fields = {
+        "Rndrng_Prvdr_St1": "123 Private Ln",
+        "Rndrng_Prvdr_St2": "Apt 4B",
+        "Rndrng_Prvdr_St3": "Rear Door",
+        "Provider_Email": "doc@example.org",
+        "Contact_Phone_Num": "555-0100",
+        "Office_Fax": "555-0101",
+        "Residential_Address_1": "999 Home Rd",
+        "mailingAddress": "1 Mail Way",
+        "businessAddressLine1": "2 Biz Blvd",
+        "providerEmail": "p@example.org",
+        "contactPhone": "555-0102",
+        "officeFax": "555-0103",
+        "recipientStreet1": "3 Street Ct",
+        "ADR_LN_1": "4 PECOS Way",
+        "ADR_LN_2": "Unit 5",
+        "po_box": "PO Box 77",
+        "emailaddress": "e@example.org",
+        "phonenumber": "555-0104",
+        "cellphone": "555-0105",
+        "mobilephone": "555-0106",
+        "faxnumber": "555-0107",
+        "mailingaddress": "5 Mail Ave",
+        "Provider_Business_Practice_Location_Address_Telephone_Number": "555-0108",
+        "Provider_Business_Practice_Location_Address_Fax_Number": "555-0109",
+        "Provider_First_Line_Business_Practice_Location_Address": "6 Practice Rd",
+    }
+    kept_fields = {
+        "Bene_CC_Sickle_Cell_Pct": "2",
+        "Sickle_Cell_Anemia_Cnt": "14",
+        "T_Cell_Therapy_Amt": "1234.56",
+        "Provider_Business_Practice_Location_Address_City_Name": "BALTIMORE",
+        "Provider_Business_Practice_Location_Address_State_Name": "MD",
+        "Provider_Business_Practice_Location_Address_Postal_Code": "21201",
+        "Provider_Business_Practice_Location_Address_Country_Code": "US",
+    }
+    raw.update(forbidden_fields)
+    raw.update(kept_fields)
+    r = module.observation({"raw": raw, "selection": {}, "source_locator": {}}, year=2024, selection_digest="a")
+    parsed = json.loads(r["raw_row_json"])
+    for forbidden in forbidden_fields:
+        assert forbidden not in parsed, forbidden
+    for kept, value in kept_fields.items():
+        assert parsed[kept] == value, kept
+    assert parsed["Rndrng_NPI"] == raw["Rndrng_NPI"]
+    assert parsed["Rndrng_Prvdr_City"] == raw["Rndrng_Prvdr_City"]
+    assert parsed["Rndrng_Prvdr_State_Abrvtn"] == raw["Rndrng_Prvdr_State_Abrvtn"]
+    assert parsed["Tot_Mdcr_Pymt_Amt"] == raw["Tot_Mdcr_Pymt_Amt"]
 
 
 @pytest.mark.parametrize("change", ["duplicate", "short", "year", "marker", "measure", "missing-column", "hash"])

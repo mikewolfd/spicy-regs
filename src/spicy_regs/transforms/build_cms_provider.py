@@ -2,8 +2,10 @@
 
 import hashlib
 import re
+from collections.abc import Mapping
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import pyarrow as pa
 
@@ -67,6 +69,68 @@ SCHEMA = pa.schema(
 )
 
 
+_REDACTED_RAW_KEY_EXACT = frozenset(
+    {
+        "rndrng_prvdr_st1",
+        "rndrng_prvdr_st2",
+        "recipient_primary_business_street_address_line1",
+        "recipient_primary_business_street_address_line2",
+        "covered_recipient_profile_address_line_1",
+        "covered_recipient_profile_address_line_2",
+        "teaching_hospital_address1",
+        "teaching_hospital_address2",
+    }
+)
+_SAFE_ADDRESS_GEO_SUFFIX = re.compile(
+    r"(?:^|_)(?:address|addr|adr)_(?:city|state|postal|zip|country|province)(?:_[a-z0-9]+)*$"
+)
+_STRICT_CONTACT_TOKEN = re.compile(
+    r"(?:^|_)(?:st[0-9]+|street|adr_?ln|line|po_?box|e_?mail|phone|telephone|fax|mobile|cell_?(?:phone|num))(?:$|_)"
+)
+_REDACTED_RAW_KEY_PATTERN = re.compile(
+    r"(?:^|_)(?:"
+    r"st[0-9]+"
+    r"|street(?:_?address|_?line)?(?:_?[0-9]+)*"
+    r"|mailing_?address(?:_?line)?(?:_?[0-9]+)*"
+    r"|business_?address(?:_?line)?(?:_?[0-9]+)*"
+    r"|address(?:_?line)?(?:_?[0-9]+)*"
+    r"|addr(?:_?line)?(?:_?[0-9]+)*"
+    r"|adr_?ln(?:_?[0-9]+)*"
+    r"|res(?:idential)?_?addr(?:ess)?(?:_?line)?(?:_?[0-9]+)*"
+    r"|po_?box(?:_?[0-9]+)*"
+    r"|e_?mail(?:_?addr(?:ess)?)?"
+    r"|phone(?:_?num(?:ber)?)?"
+    r"|telephone(?:_?num(?:ber)?)?"
+    r"|fax(?:_?num(?:ber)?)?"
+    r"|mobile(?:_?phone|_?num(?:ber)?)?"
+    r"|cell_?(?:phone|num(?:ber)?)"
+    r")(?:$|_)"
+)
+
+
+def _normalize_raw_key(key: str) -> str:
+    split = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", key.strip())
+    return re.sub(r"[^a-z0-9]+", "_", split.lower()).strip("_")
+
+
+def scrub_cms_raw_row(raw: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a copy of a raw CMS row omitting street-address and direct contact fields."""
+    kept: dict[str, Any] = {}
+    for key, value in raw.items():
+        norm = _normalize_raw_key(key)
+        if norm in _REDACTED_RAW_KEY_EXACT:
+            continue
+        if _REDACTED_RAW_KEY_PATTERN.search(norm) is not None:
+            if (
+                _SAFE_ADDRESS_GEO_SUFFIX.search(norm) is not None
+                and _STRICT_CONTACT_TOKEN.search(norm) is None
+            ):
+                kept[key] = value
+            continue
+        kept[key] = value
+    return kept
+
+
 def required_fields():
     return {*CONTEXT.values(), *MEASURES.values(), "Drug_Sprsn_Ind", "Med_Sprsn_Ind"}
 
@@ -111,7 +175,7 @@ def observation(record, *, year, selection_digest):
         "source_selection_digest": selection_digest,
         "source_selection_json": json_value(record["selection"]),
         "source_locator_json": json_value(record["source_locator"]),
-        "raw_row_json": json_value(raw),
+        "raw_row_json": json_value(scrub_cms_raw_row(raw)),
     }
 
 

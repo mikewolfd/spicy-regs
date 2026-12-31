@@ -24,9 +24,9 @@ Total payments that drug and medical device companies reported making to doctors
 | `release` | `VARCHAR` | Publisher summary publication token from the selected catalog distribution URL. |
 | `aggregation_level` | `VARCHAR` | entities, recipients, hospitals, states or national. Select one level before comparing or adding amounts. |
 | `native_id` | `VARCHAR` | Literal entity/profile/CCN identifier, or JSON tuple of publisher country/state/category/recipient type. Not an NPI identity merge. |
-| `name` | `VARCHAR` | Publisher entity/hospital/state label, or display name from literal recipient first and last name. Full name components remain in raw_row_json. |
+| `name` | `VARCHAR` | Publisher entity/hospital/state label, or display name from literal recipient first name, last name, and suffix when present. Other name components remain in raw_row_json. |
 | `recipient_type` | `VARCHAR` | Literal profile classification for recipients, including combined Physician/Non-Physician Practitioner profiles; literal payment-recipient type for state/national rows. Combined profiles are not split or wholly reassigned to either payment-recipient type. |
-| `npi` | `VARCHAR` | Literal source NPI; empty stays empty. No NPPES enrichment or matching is required. |
+| `npi` | `VARCHAR` | Literal source NPI; blank or whitespace-only values are normalized to NULL. No NPPES enrichment or matching is required. |
 | `state` | `VARCHAR` | Literal source state code, including empty country-level state codes. See state_basis before comparison. |
 | `country_code` | `VARCHAR` | Literal country code where the source summary supplies one; not inferred from addresses. |
 | `country_name` | `VARCHAR` | Literal country name when supplied by the source summary; not inferred when unavailable. |
@@ -51,4 +51,4 @@ Total payments that drug and medical device companies reported making to doctors
 | `source_download_url` | `VARCHAR` | Official catalog-stated CSV distribution locator for this exact summary publication. |
 | `source_catalog_sha256` | `VARCHAR` | SHA-256 of the retained original catalog used to select this publication. |
 | `source_locator_json` | `VARCHAR` | Original request URL, SHA-256, capture time, native record_number and ordinal, plus JSON pointer or CSV byte range/source_format. |
-| `raw_row_json` | `VARCHAR` | All literal source fields, including unknown columns, raw amount spelling, aliases, multiple-ID flags, means, medians and original values. No correction is inferred. |
+| `raw_row_json` | `VARCHAR` | Non-contact literal source fields omitting street-address and direct contact keys (such as `covered_recipient_profile_address_line_1`, `covered_recipient_profile_address_line_2`, `teaching_hospital_address1`, and `teaching_hospital_address2`); retains unknown non-contact columns, raw amount spelling, aliases, multiple-ID flags, means, medians, and original values. |
