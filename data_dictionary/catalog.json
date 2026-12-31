@@ -5093,10 +5093,10 @@
     {
       "table": "crs_reports",
       "label": "Congressional Research Service reports",
-      "summary": "Reports that the Congressional Research Service wrote for Congress, with topics and summaries where available. The dates show the current version, not when a report first came out.",
+      "summary": "Congressional Research Service (CRS) reports and other publications, with topics and text from CRS where available. The text can be a summary or all or part of the publication.",
       "grain": "One version of one report.",
-      "technical_notes": "One retained revision of a Congressional Research Service report, keyed by `report_id` and `update_date`. Distinct dated revisions survive incremental merges. Bounded detail enrichment adds the complete summary, authors, topics, file locators and related materials only when the report and update instant agree and the report page's version is not below the list's. `version` is the list's number and `detail_version` is the page's; the list keeps the number it first gave a report, so only `detail_version` names the current edition. Qualified detail and the latest attempt have separate states, so a failed retry or ordinary list refresh preserves earlier qualified values and their witnesses. List walks check their declared population without proving an atomic snapshot or complete revision history. Listed file locators do not establish acquired bodies. `published_date` dates a retained version and does not establish the report's first issue. Source locators and role-specific capture witnesses belong to retained capture evidence.",
-      "coverage": "True range: reports whose current version is dated from 1993-10-22 on (`published_date` is the current version's date, not first issue).",
+      "technical_notes": "One retained revision of a Congressional Research Service report, keyed by `report_id` and `update_date`. Distinct dated revisions survive incremental merges. Bounded detail enrichment adds the text from CRS, authors, topics, file locators and related materials only when the report and update instant agree and the report page's version is not below the list's. `version` is the list's number and `detail_version` is the page's; the list keeps the number it first gave a report, so only `detail_version` names the current edition. Qualified detail and the latest attempt have separate states, so a failed retry or ordinary list refresh preserves earlier qualified values and their witnesses. List walks check their declared population without proving an atomic snapshot or complete revision history. Listed file locators do not establish acquired bodies. Congress.gov can give the same publication date in both API records even when the retained edition shows another date. Check the edition itself for its printed date. Retained evidence includes source locations and capture details.",
+      "coverage": "True range. Congress.gov API publication dates start on 1993-10-22. The printed edition can carry a different date.",
       "kind": "true_range",
       "measured_on": "2026-09-23",
       "data_quality": null,
@@ -7244,6 +7244,27 @@
       ]
     },
     {
+      "table": "sec_company_tickers",
+      "label": "SEC company tickers and issuer numbers",
+      "summary": "Look up a stock symbol in the Securities and Exchange Commission (SEC) list to find the company title and the number used on its filings.",
+      "grain": "One ticker entry in one SEC file.",
+      "technical_notes": "Several symbols can share one Central Index Key (CIK). Join the ticker to disclosure transactions and the CIK to SEC filings. An exact symbol match can miss differences in share class punctuation, such as BRK.B and BRK-B.",
+      "coverage": "Not a range. One snapshot of the SEC company ticker file. Symbols can change or be reused. Check the issuer and trade date before relying on a historical match.",
+      "kind": "not_a_range",
+      "measured_on": "2026-12-31",
+      "data_quality": null,
+      "columns": [
+        "cik",
+        "ticker",
+        "company_title",
+        "cik_raw",
+        "ticker_raw",
+        "source_key",
+        "source_url",
+        "source_sha256"
+      ]
+    },
+    {
       "table": "sec_enforcement_actions",
       "label": "SEC enforcement actions",
       "summary": "Administrative proceedings, court cases and trading suspensions that the Securities and Exchange Commission has announced since 1995, with the people and companies it names and links to its documents.",
@@ -8768,6 +8789,22 @@
       ]
     },
     {
+      "table": "ofac_entity_feins",
+      "label": "Employer identification numbers on OFAC sanctions lists",
+      "summary": "U.S. employer identification numbers that the Treasury Department lists for organizations under sanctions. Use the snapshot and entity ID to check the source document.",
+      "grain": "One distinct employer identification number for one entity in one snapshot.",
+      "technical_notes": "The Office of Foreign Assets Control (OFAC) can list multiple documents for one entity. Repeated forms of the same number produce one key. The original documents remain in `ofac_entity_observations.identifiers_json`. An equal number alone does not establish identity.",
+      "coverage": "Derived. Only organization records with a structured US FEIN document in the selected OFAC exports. Individuals, other identifier types and malformed numbers are excluded.",
+      "kind": "derived",
+      "measured_on": "2026-12-31",
+      "data_quality": null,
+      "columns": [
+        "snapshot_id",
+        "entity_id",
+        "ein"
+      ]
+    },
+    {
       "table": "ofac_entity_observations",
       "label": "People and organizations under U.S. sanctions",
       "summary": "People, companies, ships and aircraft on the Treasury Department's sanctions lists. Someone can have several names, and a matching name isn't proof that it is the same person.",
@@ -10209,6 +10246,7 @@
         "doc_id",
         "owner_raw",
         "asset_raw",
+        "ticker",
         "action_raw",
         "native_transaction_id",
         "transaction_date_raw",

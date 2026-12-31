@@ -4,13 +4,13 @@
 
 **Congressional Research Service reports**
 
-Reports that the Congressional Research Service wrote for Congress, with topics and summaries where available. The dates show the current version, not when a report first came out.
+Congressional Research Service (CRS) reports and other publications, with topics and text from CRS where available. The text can be a summary or all or part of the publication.
 
 **One row.** One version of one report.
 
-**Technical notes.** One retained revision of a Congressional Research Service report, keyed by `report_id` and `update_date`. Distinct dated revisions survive incremental merges. Bounded detail enrichment adds the complete summary, authors, topics, file locators and related materials only when the report and update instant agree and the report page's version is not below the list's. `version` is the list's number and `detail_version` is the page's; the list keeps the number it first gave a report, so only `detail_version` names the current edition. Qualified detail and the latest attempt have separate states, so a failed retry or ordinary list refresh preserves earlier qualified values and their witnesses. List walks check their declared population without proving an atomic snapshot or complete revision history. Listed file locators do not establish acquired bodies. `published_date` dates a retained version and does not establish the report's first issue. Source locators and role-specific capture witnesses belong to retained capture evidence.
+**Technical notes.** One retained revision of a Congressional Research Service report, keyed by `report_id` and `update_date`. Distinct dated revisions survive incremental merges. Bounded detail enrichment adds the text from CRS, authors, topics, file locators and related materials only when the report and update instant agree and the report page's version is not below the list's. `version` is the list's number and `detail_version` is the page's; the list keeps the number it first gave a report, so only `detail_version` names the current edition. Qualified detail and the latest attempt have separate states, so a failed retry or ordinary list refresh preserves earlier qualified values and their witnesses. List walks check their declared population without proving an atomic snapshot or complete revision history. Listed file locators do not establish acquired bodies. Congress.gov can give the same publication date in both API records even when the retained edition shows another date. Check the edition itself for its printed date. Retained evidence includes source locations and capture details.
 
-**Coverage.** True range: reports whose current version is dated from 1993-10-22 on (`published_date` is the current version's date, not first issue). *(measured 2026-09-23)*
+**Coverage.** True range. Congress.gov API publication dates start on 1993-10-22. The printed edition can carry a different date. *(measured 2026-09-23)*
 
 - **Parquet file:** `crs_reports.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -23,10 +23,10 @@ Reports that the Congressional Research Service wrote for Congress, with topics 
 | `title` | `VARCHAR` | Report title as returned by the list endpoint. |
 | `report_type` | `VARCHAR` | CRS product category from `contentType` (e.g. `Reports`, `Posts`). |
 | `status` | `VARCHAR` | Congress.gov's own status, `Active` or `Archived`, as stated; the list route does not define it, and an `Archived` report can carry a recent `published_date`. |
-| `published_date` | `TIMESTAMP WITH TIME ZONE` | The publisher's `publishDate` for this retained report version, as the list route states it. Dates the version, not necessarily the first issue (R44997, first issued in 2017, carries 2026-04-29 at version 16). The list route gives no first-issue date. |
+| `published_date` | `TIMESTAMP WITH TIME ZONE` | Congress.gov's API `publishDate` from the list record. It can lag the date printed on the retained edition when `detail_version > version`. In a December 2026 check, 5 of 56 reports with this gap had a different printed date. The field does not establish first publication. |
 | `update_date` | `TIMESTAMP WITH TIME ZONE` | Source timestamp when the Congress.gov record was updated. Together with report_id, identifies one retained revision. It is separate from the discovery checkpoint and does not establish first publication. |
 | `version` | `BIGINT` | Version number stated by the list route. It can be lower than the report page's own number, kept in `detail_version`. |
-| `summary` | `VARCHAR` | Complete summary from the matched report detail, including any publisher markup. See detail_fields for missing, null and empty states. |
+| `summary` | `VARCHAR` | Text from CRS (summary or body). Congress.gov supplies this text in `summary`, including any markup. In December 2026, Reports typically had summaries (median 3,315 characters). Posts often included the full text (up to 32,512 characters). Resources often read like the body of the publication and may be truncated (up to 13,076 characters). Infographics and Testimony vary in length and detail. See `detail_fields` for missing, null and empty values. |
 | `authors` | `STRUCT(author VARCHAR)[]` | Native author entries in source order, preserving repeated and null entries. See detail_fields for the state of the source field. |
 | `topics` | `STRUCT(topic VARCHAR)[]` | Native topic entries in source order, preserving repeated and null entries. An explicit empty list remains empty. |
 | `formats` | `STRUCT(format VARCHAR, url VARCHAR)[]` | Native format and URL entries in source order. A listed file is not evidence that its body was acquired. |
@@ -35,4 +35,4 @@ Reports that the Congressional Research Service wrote for Congress, with topics 
 | `detail_attempt_state` | `VARCHAR` | Outcome of the most recent detail attempt, separate from whether qualified detail is retained. |
 | `detail_fields` | `STRUCT("name" VARCHAR, state VARCHAR)[]` | One entry per supported source detail field, recording missing, null, empty or value. These states describe the qualified detail and its witness. |
 | `detail_error` | `VARCHAR` | Reason for a failed detail attempt, when present. Previously qualified values may remain available with their original witness. |
-| `detail_version` | `BIGINT` | Version number stated by the report's own page (`currentVersion`), where the summary, authors, topics and files come from. Equal to `version`, or higher when the list lags at the same `update_date`. NULL when no detail is retained, or when the detail was matched before this column existed; those matched only when the two numbers were equal. |
+| `detail_version` | `BIGINT` | Version number stated by the report's own page (`currentVersion`), where the text, authors, topics and files come from. Equal to `version`, or higher when the list lags at the same `update_date`. NULL when no detail is retained, or when the detail was matched before this column existed; those matched only when the two numbers were equal. |

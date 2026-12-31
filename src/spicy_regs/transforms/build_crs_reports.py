@@ -179,7 +179,11 @@ def _discovery_state(evidence: CaptureEvidence | None) -> dict:
 
 
 def _apply_detail(row: dict, outcome: dict) -> None:
-    """Attach one page to its list row; refuse, leaving the row as it was, when the two contradict each other."""
+    """Attach compatible detail and preserve the list's publishDate.
+
+    Agreement between API records does not verify the date printed on the retained edition.
+    A higher detail_version can accompany an older publishDate. The publisher's summary can contain body text.
+    """
     if outcome["state"] == "revision_mismatch":
         raise GovernmentShapeError(f"CRS detail revision mismatch; prior preserved: {outcome['error']}")
     if any(field in outcome["report"] and row.get(column) is not None

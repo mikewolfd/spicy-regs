@@ -1,0 +1,168 @@
+{
+  "measured_on": "2026-12-31",
+  "scope": "Local candidates checked against selected public files. The checker read only join columns. The House rebuild applied duplicate and privacy rules before deriving tickers. The House join used all 10,315 symbols from the SEC company ticker response. A separate check used sec_issuer_sources to confirm the reported collisions. OFAC EINs came from the public observations. Every child table fit within the 50,000-row bound.",
+  "source_generation_digests": {
+    "house_disclosure_filings.parquet": "sha256:ef84da7ef4795bc27eb744640b96ef82a9534ebc65a13962164c78f6c2b114c6",
+    "house_disclosure_transactions.parquet": "sha256:ef84da7ef4795bc27eb744640b96ef82a9534ebc65a13962164c78f6c2b114c6",
+    "irs527_form8871.parquet": "sha256:278cd6f73b478d045ca1a78ad6e250ee22a2794632591fa6067bd0a1bc30cf5a",
+    "irs527_form8872.parquet": "sha256:278cd6f73b478d045ca1a78ad6e250ee22a2794632591fa6067bd0a1bc30cf5a",
+    "irs990_filings.parquet": "sha256:10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951",
+    "ofac_entity_observations.parquet": "sha256:a0fbfbf1fa0c894ba8097000477aa3d83d847342791c74bfde1391a5b9b49b59",
+    "sec_dera_form345_owners.parquet": "sha256:468c7a32a80d3ff0eebcbad2446f19d8555c3ff567d57a4e0cc1201c2c8ea453",
+    "sec_dera_formd_issuers.parquet": "sha256:468c7a32a80d3ff0eebcbad2446f19d8555c3ff567d57a4e0cc1201c2c8ea453",
+    "sec_filings.parquet": "sha256:a87875374ea8e4a917c5f9c3d74b7c010e721e667ba2c811dc4b902669b7c98e",
+    "sec_issuer_sources.parquet": "sha256:a87875374ea8e4a917c5f9c3d74b7c010e721e667ba2c811dc4b902669b7c98e",
+    "senate_disclosure_transactions.parquet": "sha256:ceb73f3a991f56b3dede3a92fe139c9f9f23092870de7901ab6e8622f587acdf"
+  },
+  "sec_response_sha256": "sha256:c8dffed4c7e79df55f69113c502b9c96d94aa9dfc9434bf218c601c15f3dcdbf",
+  "results": [
+    {
+      "join": "house_disclosure_transactions.ticker -> sec_company_tickers.ticker",
+      "kind": "scope",
+      "expected_cardinality": "one",
+      "status": "OK",
+      "keys": 2072,
+      "missing": 672,
+      "resolved_pct": 67.5676,
+      "max_parent_multiplicity": 1,
+      "inner_join_rows": 15542,
+      "child_nonnull_rows": 17475,
+      "parent_duplicate_keys": 0
+    },
+    {
+      "join": "senate_disclosure_transactions.ticker -> sec_company_tickers.ticker",
+      "kind": "scope",
+      "expected_cardinality": "one",
+      "status": "OK",
+      "keys": 549,
+      "missing": 91,
+      "resolved_pct": 83.4244,
+      "max_parent_multiplicity": 1,
+      "inner_join_rows": 1345,
+      "child_nonnull_rows": 1655,
+      "parent_duplicate_keys": 0
+    },
+    {
+      "join": "sec_company_tickers.cik -> sec_filings.cik",
+      "kind": "scope",
+      "expected_cardinality": "many",
+      "status": "OK",
+      "keys": 7932,
+      "missing": 1419,
+      "resolved_pct": 82.1104,
+      "max_parent_multiplicity": 1194,
+      "inner_join_rows": 529925,
+      "child_nonnull_rows": 10315,
+      "parent_duplicate_keys": 10442
+    },
+    {
+      "join": "sec_company_tickers.cik -> sec_dera_formd_issuers.issuer_cik",
+      "kind": "scope",
+      "expected_cardinality": "many",
+      "status": "OK",
+      "keys": 7932,
+      "missing": 7562,
+      "resolved_pct": 4.6646,
+      "max_parent_multiplicity": 39,
+      "inner_join_rows": 574,
+      "child_nonnull_rows": 10315,
+      "parent_duplicate_keys": 2068
+    },
+    {
+      "join": "sec_company_tickers.cik -> sec_dera_form345_owners.issuer_cik",
+      "kind": "scope",
+      "expected_cardinality": "many",
+      "status": "OK",
+      "keys": 7932,
+      "missing": 2685,
+      "resolved_pct": 66.1498,
+      "max_parent_multiplicity": 801,
+      "inner_join_rows": 116093,
+      "child_nonnull_rows": 10315,
+      "parent_duplicate_keys": 5359
+    },
+    {
+      "join": "ofac_entity_feins.snapshot_id+entity_id -> ofac_entity_observations.snapshot_id+entity_id",
+      "kind": "complete",
+      "expected_cardinality": "one",
+      "status": "OK",
+      "keys": 11,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "max_parent_multiplicity": 1,
+      "inner_join_rows": 11,
+      "child_nonnull_rows": 11,
+      "parent_duplicate_keys": 0
+    },
+    {
+      "join": "ofac_entity_feins.ein -> irs990_filings.ein",
+      "kind": "scope",
+      "expected_cardinality": "many",
+      "normalization": {
+        "child_transforms": [
+          "identity"
+        ],
+        "parent_transforms": [
+          "hyphenless_ein"
+        ]
+      },
+      "status": "OK",
+      "keys": 11,
+      "missing": 11,
+      "resolved_pct": 0.0,
+      "max_parent_multiplicity": 17,
+      "inner_join_rows": 0,
+      "child_nonnull_rows": 11,
+      "parent_duplicate_keys": 395264
+    },
+    {
+      "join": "ofac_entity_feins.ein -> irs527_form8871.ein",
+      "kind": "scope",
+      "expected_cardinality": "many",
+      "normalization": {
+        "child_transforms": [
+          "identity"
+        ],
+        "parent_transforms": [
+          "hyphenless_ein"
+        ]
+      },
+      "status": "OK",
+      "keys": 11,
+      "missing": 11,
+      "resolved_pct": 0.0,
+      "max_parent_multiplicity": 70,
+      "inner_join_rows": 0,
+      "child_nonnull_rows": 11,
+      "parent_duplicate_keys": 9947
+    },
+    {
+      "join": "ofac_entity_feins.ein -> irs527_form8872.ein",
+      "kind": "scope",
+      "expected_cardinality": "many",
+      "normalization": {
+        "child_transforms": [
+          "identity"
+        ],
+        "parent_transforms": [
+          "hyphenless_ein"
+        ]
+      },
+      "status": "OK",
+      "keys": 11,
+      "missing": 11,
+      "resolved_pct": 0.0,
+      "max_parent_multiplicity": 334,
+      "inner_join_rows": 0,
+      "child_nonnull_rows": 11,
+      "parent_duplicate_keys": 3254
+    }
+  ],
+  "visual_review": {
+    "house_disclosure_transactions": "Inspected asset_raw at zero-based rows 0–8, 10, 12, 16–21 and 24–26. All 20 matched the parenthetical ticker before [ST], including wrapped names and (GS). Replaying all 21,205 transactions through _protect_readings kept the same 21,070 rows as 58e71e90f. Only four ticker values changed. LTC and BTC on [CT], GLAS on [HN] and the NYSE exchange tag on [OT] became null. All eight CBOE stock rows kept their symbol. See tests/test_disclosure_keys.py and tests/test_house_disclosures.py.",
+    "senate_disclosure_transactions": "Compared ticker_raw with ticker at zero-based rows 0–19. Ten double dashes became null and ten symbols stayed literal. See tests/test_disclosure_keys.py.",
+    "sec_company_tickers": "Inspected JSON entries 0–19 from https://www.sec.gov/files/company_tickers.json. All 20 CIKs padded to ten digits. BRK-B kept its hyphen. See tests/test_sec_company_tickers.py.",
+    "ofac_entity_observations": "Reviewed masked document shapes in SDN_ENHANCED.XML from ZIP sha256:b1a309ce7249d8fa64d3123b79add447efcb35fa569090c92b6f030b075cbc18. All 12 US FEIN documents and the first 8 Tax ID No. documents. Eight hyphenated and three plain FEINs qualified. The malformed FEIN and all other tax ID types were excluded. See tests/test_ofac.py for synthetic replacements.",
+    "limits": "These checks cover the released House and Senate cells, the SEC file and masked OFAC documents. They do not verify the original disclosure pages, issuer identity, or the accuracy of a reported number."
+  }
+}

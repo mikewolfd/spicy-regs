@@ -25,7 +25,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Congressional Research Service reports",
-      "description": "Reports that the Congressional Research Service wrote for Congress, with topics and summaries where available. The dates show the current version, not when a report first came out.",
+      "description": "Congressional Research Service (CRS) reports and other publications, with topics and text from CRS where available. The text can be a summary or all or part of the publication.",
       "properties": [
         {
           "name": "report_id",
@@ -96,7 +96,8 @@
               "value": "TIMESTAMP WITH TIME ZONE"
             }
           ],
-          "description": "The publisher's `publishDate` for this retained report version, as the list route states it. Dates the version, not necessarily the first issue (R44997, first issued in 2017, carries 2026-04-29 at version 16). The list route gives no first-issue date."
+          "description": "Congress.gov's API `publishDate` from the list record. It can lag the date printed on the retained edition when `detail_version > version`. In a December 2026 check, 5 of 56 reports with this gap had a different printed date. The field does not establish first publication.",
+          "businessName": "Congress.gov publication date"
         },
         {
           "name": "update_date",
@@ -144,7 +145,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Complete summary from the matched report detail, including any publisher markup. See detail_fields for missing, null and empty states."
+          "description": "Text from CRS (summary or body). Congress.gov supplies this text in `summary`, including any markup. In December 2026, Reports typically had summaries (median 3,315 characters). Posts often included the full text (up to 32,512 characters). Resources often read like the body of the publication and may be truncated (up to 13,076 characters). Infographics and Testimony vary in length and detail. See `detail_fields` for missing, null and empty values.",
+          "businessName": "Text from CRS (summary or body)"
         },
         {
           "name": "authors",
@@ -342,7 +344,7 @@
               "value": "BIGINT"
             }
           ],
-          "description": "Version number stated by the report's own page (`currentVersion`), where the summary, authors, topics and files come from. Equal to `version`, or higher when the list lags at the same `update_date`. NULL when no detail is retained, or when the detail was matched before this column existed; those matched only when the two numbers were equal."
+          "description": "Version number stated by the report's own page (`currentVersion`), where the text, authors, topics and files come from. Equal to `version`, or higher when the list lags at the same `update_date`. NULL when no detail is retained, or when the detail was matched before this column existed; those matched only when the two numbers were equal."
         }
       ],
       "dataGranularityDescription": "One version of one report.",
@@ -369,7 +371,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "One retained revision of a Congressional Research Service report, keyed by `report_id` and `update_date`. Distinct dated revisions survive incremental merges. Bounded detail enrichment adds the complete summary, authors, topics, file locators and related materials only when the report and update instant agree and the report page's version is not below the list's. `version` is the list's number and `detail_version` is the page's; the list keeps the number it first gave a report, so only `detail_version` names the current edition. Qualified detail and the latest attempt have separate states, so a failed retry or ordinary list refresh preserves earlier qualified values and their witnesses. List walks check their declared population without proving an atomic snapshot or complete revision history. Listed file locators do not establish acquired bodies. `published_date` dates a retained version and does not establish the report's first issue. Source locators and role-specific capture witnesses belong to retained capture evidence."
+          "value": "One retained revision of a Congressional Research Service report, keyed by `report_id` and `update_date`. Distinct dated revisions survive incremental merges. Bounded detail enrichment adds the text from CRS, authors, topics, file locators and related materials only when the report and update instant agree and the report page's version is not below the list's. `version` is the list's number and `detail_version` is the page's; the list keeps the number it first gave a report, so only `detail_version` names the current edition. Qualified detail and the latest attempt have separate states, so a failed retry or ordinary list refresh preserves earlier qualified values and their witnesses. List walks check their declared population without proving an atomic snapshot or complete revision history. Listed file locators do not establish acquired bodies. Congress.gov can give the same publication date in both API records even when the retained edition shows another date. Check the edition itself for its printed date. Retained evidence includes source locations and capture details."
         },
         {
           "vendor": "ddk",
@@ -413,12 +415,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "a62c4ee438b04fb33cd9f9d94ea315e0ea3049e4bc89b8a6dcdd4617d68f9849"
+      "value": "2137563a6bf0d1d7ce3a96072c3e395229c7f6cac2d2b2e94c0f6f2d4e2dec2c"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "f02b762c5304aeba9a5c1ed291f94bfaacbfd11ea62de11ad12d653710c4c21e"
+      "value": "7627ac71cb851123ac45d40d2d2c0426c5d629db37de65564744f259b3c5f060"
     }
   ]
 }

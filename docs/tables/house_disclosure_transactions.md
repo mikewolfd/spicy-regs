@@ -27,6 +27,7 @@ Stock and other trades listed in reports filed with the House. Amounts are given
 | `doc_id` | `VARCHAR` | Literal House filing DocID; distinct from a native transaction ID. |
 | `owner_raw` | `VARCHAR` | Printed ownership cell. Dependent children appear as DC and a blank stays blank. |
 | `asset_raw` | `VARCHAR` | Printed asset with brokerage identifiers masked. Dependent-child assets are withheld. |
+| `ticker` | `VARCHAR` | Parenthetical symbol at the end of the public asset name, before any bracketed type. Preserves a dotted share class. Missing, withheld or ambiguous symbols yield NULL. A symbol alone cannot identify the issuer at the time of the trade. |
 | `action_raw` | `VARCHAR` | Printed purchase, sale, partial/full sale or exchange code; original spelling and line breaks remain. |
 | `native_transaction_id` | `VARCHAR` | Printed transaction ID, including a native blank on a new row. It is not the filing DocID. |
 | `transaction_date_raw` | `VARCHAR` | Printed transaction date, retained even when an amended report later states a different date. |

@@ -653,6 +653,7 @@ TABLES: tuple[str, ...] = (
     "sec_dera_ncen_funds",
     "sec_dera_formd_issuers",
     "sec_insider_trades",
+    "sec_company_tickers",
     "sec_enforcement_actions",
     "cisa_dotgov_domains",
     "openstates_people",
@@ -689,6 +690,7 @@ TABLES: tuple[str, ...] = (
     "fara_snapshots",
     "sec_issuer_sources", "sec_filings", "sec_reported_facts", "sec_fact_scopes",
     "gsa_iolp_properties", "gsa_iolp_leases", "gsa_iolp_snapshots",
+    "ofac_entity_feins",
     "ofac_entity_observations",
     "ofac_snapshots",
     "historical_veto_administrations",
@@ -908,6 +910,7 @@ MCP_QUERYABLE: frozenset[str] = frozenset(
         "sec_dera_ncen_funds",
         "sec_dera_formd_issuers",
         "sec_insider_trades",
+        "sec_company_tickers",
         "sec_enforcement_actions",
         "cisa_dotgov_domains",
         "openstates_people",
@@ -943,6 +946,7 @@ MCP_QUERYABLE: frozenset[str] = frozenset(
         "fara_short_forms",
         "fara_snapshots",
         "gsa_iolp_properties", "gsa_iolp_leases", "gsa_iolp_snapshots",
+        "ofac_entity_feins",
         "ofac_entity_observations",
         "sec_issuer_sources",
         "sec_filings",
@@ -1319,6 +1323,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
     from spicy_regs.transforms.build_cms_ownership import SCHEMAS_BY_TABLE as CMS_OWNERSHIP_SCHEMAS
     from spicy_regs.transforms.build_gleif_goldencopy import SCHEMAS as GLEIF_GOLDENCOPY_SCHEMAS
     from spicy_regs.transforms.build_pudl_ex21 import SCHEMA as PUDL_EX21_SCHEMA, TABLE as PUDL_EX21_TABLE
+    from spicy_regs.pipelines.sec_company_tickers import SCHEMAS as SEC_TICKER_SCHEMAS
     from spicy_regs.transforms.build_sec_enforcement_actions import SCHEMAS as SEC_ENFORCEMENT_SCHEMAS
     from spicy_regs.transforms.build_sec_foia_adv import SCHEMAS as SEC_FOIA_ADV_SCHEMAS
     from spicy_regs.transforms.build_sec_dera_bulk import SCHEMAS as SEC_DERA_BULK_SCHEMAS
@@ -1518,6 +1523,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
         **IRS527_SCHEMAS,
         **SEC_SCHEMAS,
         **SEC_INSIDER_TRADE_SCHEMAS,
+        **SEC_TICKER_SCHEMAS,
         **SEC_ENFORCEMENT_SCHEMAS,
         **FJC_SCHEMAS,
         **HOUSE_DISCLOSURE_SCHEMAS,

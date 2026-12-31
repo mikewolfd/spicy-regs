@@ -31,6 +31,26 @@ Central Index Key; tickers remain descriptive metadata. Tables are described in
 Parquet reader and SQL service. The weekly workflow publishes; other builds are
 published by hand.
 
+## Look up a ticker
+
+Build a separate snapshot of the SEC's [company ticker file](https://www.sec.gov/files/company_tickers.json)
+with a real contact mailbox in `SPICY_DOCS_CONTACT_EMAIL`. Use a fresh output directory.
+
+```sh
+uv run --frozen python -m spicy_regs.pipelines.sec_company_tickers --output-dir output/sec-tickers
+```
+
+Each entry retains its symbol, original CIK, company title, file key, URL and
+response digest. The build records hash-only evidence. Compare `ticker` with
+`house_disclosure_transactions.ticker` or `senate_disclosure_transactions.ticker`,
+then use `cik` to look up filings. Check for symbol reuse and class punctuation
+such as `BRK.B` versus `BRK-B` before drawing conclusions about a past trade.
+Multiple tickers can share a CIK. Select distinct CIKs before counting filings.
+The build rejects the entire snapshot if two symbols match after trimming
+whitespace and converting to uppercase, even when they share a CIK.
+
+## Acquire EDGAR filings
+
 Acquire through the source-owned bounded SEC client with a real contact mailbox:
 
 ```sh

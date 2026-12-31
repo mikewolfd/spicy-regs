@@ -86,8 +86,11 @@ SECOND_KEYS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("lobbying_filings", ("client_id",)),
     ("lobbying_filings", ("registrant_id",)),
     ("lobbying_filings", ("registrant_zip",)),
+    ("ofac_entity_feins", ("ein",)),
     ("sam_entities", ("zip_code",)),
     ("sam_opportunity_observations", ("naics_code_raw",)),
+    ("sec_company_tickers", ("cik",)),
+    ("sec_company_tickers", ("ticker",)),
     ("usaspending_transactions", ("recipient_state_code",)),
     ("usaspending_transactions", ("recipient_uei",)),
 )
