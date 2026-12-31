@@ -56,7 +56,7 @@ def test_all_eight_live_clusters_declared_and_exported_without_dead_stubs():
         # Cluster 3: Nonprofit & political tax flow (IRS 990 <-> IRS 527 <-> FEC)
         "irs527_form8871.ein -> irs990_filings.ein",
         "irs527_form8871.ein -> irs990_grants.recipient_ein",
-        "irs990_grants.recipient_ein -> irs990_filings.ein",
+        "irs990_grants.filing_id+ein -> irs990_filings.filing_id+ein",
         "irs527_eains.election_authority_id_number -> fec_committees.committee_id",
         # Cluster 4: Rulemaking, executive orders, Federal Register & CFR
         "oira_reviews.rin -> unified_agenda.rin",

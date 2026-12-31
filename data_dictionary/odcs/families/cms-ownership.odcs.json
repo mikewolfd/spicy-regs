@@ -929,7 +929,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "10-digit zero-padded PAC ID of the owning or managing party."
+          "description": "10-digit zero-padded PAC ID for named organizations, otherwise NULL."
         },
         {
           "name": "type_owner",
@@ -1166,7 +1166,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Privacy segregation marker: 'public_org' for 'O', 'individual_owner_withheld' for 'I'."
+          "description": "Only organizations coded O with a reported name qualify as public_org. For all other owners, individual_owner_withheld means owner_pac_id, raw_owner_pac_id in the locator, owner_org_name, owner_city, owner_state and owner_zip5 are NULL."
         },
         {
           "name": "release_date",
@@ -1208,7 +1208,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "JSON provenance locator with raw PAC IDs, raw flags, and CSV record coordinates (zero individual PII)."
+          "description": "JSON provenance locator with the enrollee PAC ID, raw flags and CSV record coordinates. The raw owner PAC ID is present only for named organizations."
         }
       ],
       "dataGranularityDescription": "One PECOS ownership or managerial control disclosure row keyed by ownership_record_id (distinguished by dataset_kind in {'owner', 'chow_owner'}). Blank percentages stay NULL and individual owner PII is segregated.",
@@ -1324,12 +1324,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "4125408c7bca3a86e4f10fb1ebc35e3191d9c6252c2c0056861c36bd04e4e658"
+      "value": "69daba96df92d3be0a8f9b2e97e4a1e7a6ff49962085443ec560d2b6c090a683"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "37c206e1551113f76a66833d1439cfbadfdf973177dd2370feea1e3a7e036ccd"
+      "value": "f02b762c5304aeba9a5c1ed291f94bfaacbfd11ea62de11ad12d653710c4c21e"
     }
   ]
 }

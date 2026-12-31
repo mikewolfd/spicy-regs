@@ -60,6 +60,15 @@ BASELINE_RECEIPTS = (
 #: has published until its removal is reviewed; this list is that review. Removing or renaming a declared join
 #: without an entry fails the changed-joins check, which would otherwise surface only as a stalled refresh.
 REMOVED_JOINS = {
+    "irs990_grants.recipient_ein -> irs990_filings.ein":
+        "Each grant matched every filing year for its recipient (23.83 million pairs). Use irs_eo_bmf for "
+        "recipient identity and match filing_id plus ein for the grant's own filing.",
+    "sec_filings.cik -> sec_issuer_sources.cik":
+        "An issuer has submissions, history pages and company facts. Its CIK cannot identify a filing's source.",
+    "sec_insider_trades.issuer_cik -> sec_issuer_sources.cik":
+        "Each trade matched every source page for its issuer. A CIK identifies the issuer only.",
+    "sec_fact_scopes.cik -> sec_issuer_sources.cik":
+        "Every concept also matched unrelated submissions and history pages. Only company facts describe the scope.",
     "rule_targets.cfr_title+cfr_part -> cfr_sections.title+part":
         "A part citation does not identify a section. This many-to-many match produced 56,400,498 edges, "
         "including 10,214,484 for 40 CFR Part 52 alone. Use refspec:cfr-parts for part lookups.",
@@ -1597,12 +1606,6 @@ JOINS += (
           "IRS Section 527 political organizations that received Form 990 Schedule I grants (1,242 distinct EINs matched "
           "across 2,516 Form 8871 rows). Uses hyphenless_ein normalization without mutating raw columns. " + _SS1Z3L,
           expected_cardinality="many", child_transforms="hyphenless_ein", parent_transforms="hyphenless_ein"),
-    _join("irs990_grants", "recipient_ein", "irs990_filings", "ein",
-          659_428, 430_356, "scope",
-          "Form 990 Schedule I grant recipients that themselves appear as Form 990 filers (229,072 of 659,428 distinct "
-          "recipient EINs = 34.74%, 3.48M grant rows; government, foreign, church, and small-filer recipients remain unjoined). "
-          f"Uses hyphenless_ein normalization without mutating raw columns. {_SS1Z3L}",
-          expected_cardinality="many", child_transforms="hyphenless_ein", parent_transforms="hyphenless_ein"),
     _join("irs527_eains", "election_authority_id_number", "fec_committees", "committee_id",
           11_228, 10_334, "scope",
           "Federal Section 527 Election Authority IDs matched to OpenFEC committee_id (894 of 11,228 distinct non-empty "
@@ -2004,18 +2007,6 @@ JOINS += (
           "Case-insensitive ticker links to SEC EDGAR issuers are exposed via the senate_disclosure_sec_issuers "
           f"MCP relationship view without mutating raw columns. {_SS1Z3L}",
           expected_cardinality="one"),
-    _join("sec_filings", "cik", "sec_issuer_sources", "cik",
-          2, 0, "complete",
-          f"Every SEC EDGAR filing resolves 100% to its issuer source capture (2 of 2 CIKs). {_SS1Z3L}",
-          expected_cardinality="many"),
-    _join("sec_insider_trades", "issuer_cik", "sec_issuer_sources", "cik", 0, 0,
-          "unmeasured", "The company whose shares were traded. Funds and companies without a yearly or quarterly "
-          "report since 2023 have trades but no row in sec_issuer_sources.",
-          expected_cardinality="many"),
-    _join("sec_fact_scopes", "cik", "sec_issuer_sources", "cik",
-          2, 0, "complete",
-          f"Every SEC EDGAR fact scope resolves 100% to its issuer source capture (2 of 2 CIKs). {_SS1Z3L}",
-          expected_cardinality="many"),
     _join("sec_reported_facts", ("cik", "accession"), "sec_filings", ("cik", "accession"),
           27, 12, "scope",
           "SEC reported XBRL facts matched to captured sec_filings by (cik, accession) (15 of 27 = 55.56%, 1:1; "

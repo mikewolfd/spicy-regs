@@ -21,10 +21,10 @@ A maintenance log of the Securities and Exchange Commission files used for the c
 | --- | --- | --- |
 | `cik` | `VARCHAR` | SEC Central Index Key, zero-padded to ten digits. Stable issuer identity; tickers are descriptive metadata. |
 | `kind` | `VARCHAR` | Official API route: submissions or companyfacts. |
-| `continuation` | `VARCHAR` | Advertised history filename; NULL identifies the root route. |
+| `continuation` | `VARCHAR` | SEC history filename for a submissions page, or CIK followed by the ten-digit issuer ID and .json for root submissions and company facts. |
 | `source_bytes` | `BIGINT` | Exact original response byte size. |
 | `metadata_json` | `VARCHAR` | Complete native issuer metadata and advertised continuation inventory; parsed decimal numbers use exact text. |
 | `source_sha256` | `VARCHAR` | SHA-256 of the retained original response. A capture identity, not a publisher release date. |
 | `source_url` | `VARCHAR` | Exact official SEC JSON locator. |
 | `observed_at` | `VARCHAR` | Original capture instant; not the filing date or financial period. |
-| `source_pointer` | `VARCHAR` | JSON Pointer into the retained original. A filing pointer identifies its accession in compact arrays; matching indexes locate other columns. |
+| `source_pointer` | `VARCHAR` | Location within the retained file. Uses /filings for root submissions, /accessionNumber for a history page, /facts for company facts and "#" for the whole response or archive when facts are absent. |

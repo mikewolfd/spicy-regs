@@ -282,7 +282,7 @@ def build_tables(selection, concepts, output_dir, *, fact_start, fact_end, store
                         "end_through": fact_end,
                         "outcome": "no_companyfacts",
                         "observation_count": 0,
-                        **_provenance(source, ""),
+                        **_provenance(source, "#"),
                     }
                 )
             continue
@@ -852,7 +852,7 @@ def build_bulk_tables(
                             "end_through": fact_end,
                             "outcome": "no_companyfacts",
                             "observation_count": 0,
-                            **_provenance(source, ""),
+                            **_provenance(source, "#"),
                         },
                     )
 

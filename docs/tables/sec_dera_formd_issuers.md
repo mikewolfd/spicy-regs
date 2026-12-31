@@ -25,7 +25,7 @@ Issuer CIK, jurisdiction, and PREVIOUSNAMES temporal aliases from FORMDSUBMISSIO
 | `previous_names_json` | `VARCHAR` | JSON array of distinct former names from PREVIOUSNAMES. |
 | `jurisdiction_of_inc` | `VARCHAR` | Jurisdiction of incorporation. |
 | `entity_type` | `VARCHAR` | Reported entity type. |
-| `year_of_inc` | `VARCHAR` | Reported year of incorporation or status. |
+| `year_of_inc` | `VARCHAR` | Four-digit incorporation year, otherwise NULL. The source locator retains status labels and invalid values such as 0000 in year_of_inc_status. |
 | `state_or_country` | `VARCHAR` | Issuer state or country. |
 | `industry_group_type` | `VARCHAR` | Form D industry group. |
 | `is_primary_issuer` | `BOOLEAN` | Primary issuer flag. |

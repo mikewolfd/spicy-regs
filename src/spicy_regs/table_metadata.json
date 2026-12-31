@@ -1456,7 +1456,7 @@
     "label": "Sections of the Code of Federal Regulations",
     "summary": "Citations and headings for the sections of current federal regulations, from the yearly edition. The text of each regulation isn't included. Covers the 2025 edition and, for some titles, 2026.",
     "grain": "One section, appendix or other part in one yearly edition.",
-    "technical_notes": "One GovInfo annual CFR granule: a section, appendix or other structural unit. This is metadata, not regulatory body text. Enclosing parts come from annual volume PART headings, preserving compound and unusual numbering; printed section numbers alone do not identify a part. `cfr_ref` supplies the printed citation. Unchanged or unread volumes can retain earlier placement; the annual index package is excluded. A granule's GovInfo page is `https://www.govinfo.gov/app/details/{package_id}/{granule_id}`, composed from the identifiers and not stored (until 2026-11 only the per-row receipts held it).",
+    "technical_notes": "One GovInfo annual CFR granule: a section, appendix or other structural unit. This is metadata, not regulatory body text. Enclosing parts come from annual volume PART headings, preserving compound and unusual numbering; printed section numbers alone do not identify a part. `cfr_ref` supplies the printed citation. Unchanged or unread volumes can retain earlier placement. Excludes the annual index package and table-of-contents rows with the -toc- marker in the identifier or section. A granule's GovInfo page is `https://www.govinfo.gov/app/details/{package_id}/{granule_id}`, composed from the identifiers and not stored (until 2026-11 only the per-row receipts held it).",
     "coverage": "Window. Annual-edition section metadata from the 2025 edition and, for some titles, the 2026 edition (`SELECT DISTINCT edition_year, title` lists which), not full publication history or body text. Each section's part comes from its volume's PART heading; on 2026-09-23 every compared Title 41, 43 and 14 section agreed with eCFR's 2025-01-01 structure. Receipts: fork-execution-2026-09-21/cfr-ancestry-fix-2026-09-23/ (candidate.json, validation.json).",
     "kind": "window",
     "measured_on": "2026-10-03",
@@ -28001,7 +28001,7 @@
     "summary": "Pinned CMS PECOS All-Owners and historical change-of-ownership owner disclosures across Hospitals, SNFs, HHAs, and Hospices, preserving publisher PE, REIT, holding, and chain flags and nullable ownership percentages while withholding individual owner PII. Filter to active All-Owners rows before joining enrollments or summing ownership percentages.",
     "grain": "One PECOS ownership or managerial control disclosure row keyed by ownership_record_id (distinguished by dataset_kind in {'owner', 'chow_owner'}). Blank percentages stay NULL and individual owner PII is segregated.",
     "technical_notes": null,
-    "coverage": "Not a range. Combines active All-Owners ('owner') and historical CHOW-Owner ('chow_owner') releases distinguished by dataset_kind. Individual owners (type_owner = 'I') have personal names and addresses withheld from public columns (owner_org_name/city/state/zip5 = NULL; privacy_segregation = 'individual_owner_withheld').",
+    "coverage": "Not a range. Combines active All-Owners ('owner') and historical CHOW-Owner ('chow_owner') releases distinguished by dataset_kind. Only named organizations have public owner identifiers and locations.",
     "kind": "not_a_range",
     "measured_on": "2026-12-23",
     "data_quality": null,
@@ -28044,7 +28044,7 @@
       {
         "column_name": "owner_pac_id",
         "column_type": "VARCHAR",
-        "description": "10-digit zero-padded PAC ID of the owning or managing party."
+        "description": "10-digit zero-padded PAC ID for named organizations, otherwise NULL."
       },
       {
         "column_name": "type_owner",
@@ -28134,7 +28134,7 @@
       {
         "column_name": "privacy_segregation",
         "column_type": "VARCHAR",
-        "description": "Privacy segregation marker: 'public_org' for 'O', 'individual_owner_withheld' for 'I'."
+        "description": "Only organizations coded O with a reported name qualify as public_org. For all other owners, individual_owner_withheld means owner_pac_id, raw_owner_pac_id in the locator, owner_org_name, owner_city, owner_state and owner_zip5 are NULL."
       },
       {
         "column_name": "release_date",
@@ -28149,7 +28149,7 @@
       {
         "column_name": "source_locator_json",
         "column_type": "VARCHAR",
-        "description": "JSON provenance locator with raw PAC IDs, raw flags, and CSV record coordinates (zero individual PII)."
+        "description": "JSON provenance locator with the enrollee PAC ID, raw flags and CSV record coordinates. The raw owner PAC ID is present only for named organizations."
       }
     ],
     "subject": "reference",
@@ -29634,7 +29634,7 @@
       {
         "column_name": "year_of_inc",
         "column_type": "VARCHAR",
-        "description": "Reported year of incorporation or status."
+        "description": "Four-digit incorporation year, otherwise NULL. The source locator retains status labels and invalid values such as 0000 in year_of_inc_status."
       },
       {
         "column_name": "state_or_country",
@@ -30005,10 +30005,10 @@
   "openstates_people": {
     "table": "openstates_people",
     "label": "OpenStates 50-state legislators",
-    "summary": "CC0-1.0 state legislators across all 50 states, DC, and PR keyed by ocd-person UUID with official capitol and district offices plus credential-free HTTP(S) links and sources, and personal phone/email/residential addresses and full birth dates stripped.",
+    "summary": "State legislators across all 50 states, DC, and Puerto Rico, with official legislative offices for active members only. Public exports withhold birth years and district offices.",
     "grain": "One state legislator record keyed by ocd_person_id.",
     "technical_notes": null,
-    "coverage": "Not a range. Pinned CC0-1.0 snapshot of github.com/openstates/people across all 50 states, DC, and Puerto Rico; retains official capitol/district offices and credential-free HTTP(S) links/sources while stripping personal/home/campaign/cell offices, email, contact_details, image, and full birth dates.",
+    "coverage": "Not a range. Pinned CC0-1.0 snapshot of github.com/openstates/people across all 50 states, DC, and Puerto Rico. Includes current and retired members and credential-free HTTP(S) links and sources.",
     "kind": "not_a_range",
     "measured_on": "2026-12-23",
     "data_quality": null,
@@ -30036,7 +30036,7 @@
       {
         "column_name": "birth_year",
         "column_type": "INTEGER",
-        "description": "Four-digit birth year only (month and day stripped for privacy)."
+        "description": "Always NULL in public exports. The column remains for schema compatibility."
       },
       {
         "column_name": "primary_party",
@@ -30056,7 +30056,7 @@
       {
         "column_name": "offices_json",
         "column_type": "VARCHAR",
-        "description": "JSON array of official capitol or district legislative offices (classification, name, address, voice, fax) with personal, home, residential, campaign, cell, and email entries stripped."
+        "description": "JSON array of official capitol and legislative chamber offices for active legislators. Excludes district and personal offices. Retired and other non-serving people have an empty array."
       },
       {
         "column_name": "links_json",
@@ -30076,7 +30076,7 @@
       {
         "column_name": "record_status",
         "column_type": "VARCHAR",
-        "description": "OpenStates directory bucket status (current or retired)."
+        "description": "OpenStates directory status (active or retired). Missing status is unknown and hides all offices."
       },
       {
         "column_name": "role_bucket",
@@ -32601,7 +32601,7 @@
       {
         "column_name": "legal_name",
         "column_type": "VARCHAR",
-        "description": "Registered legal entity name as published by the state registry."
+        "description": "Registered legal entity name with any embedded consumer email address redacted."
       },
       {
         "column_name": "normalized_name",
@@ -32646,7 +32646,7 @@
       {
         "column_name": "principal_address_norm",
         "column_type": "VARCHAR",
-        "description": "USPS building-level normalized principal office address ('STREET | CITY | ST', suite/unit stripped)."
+        "description": "USPS building-level normalized principal office address ('STREET | CITY | ST', suite/unit stripped). Withholds copies of private agent addresses and scrubs consumer emails."
       },
       {
         "column_name": "principal_zip5",
@@ -32656,32 +32656,32 @@
       {
         "column_name": "mailing_address_norm",
         "column_type": "VARCHAR",
-        "description": "USPS building-level normalized mailing address ('STREET | CITY | ST')."
+        "description": "Normalized mailing address with consumer emails and copies of private agent addresses withheld."
       },
       {
         "column_name": "registered_agent_name_raw",
         "column_type": "VARCHAR",
-        "description": "Verbatim registered agent name as published by the state registry."
+        "description": "Known commercial agent or recurring corporate agent name with consumer email addresses removed. NULL for other agents."
       },
       {
         "column_name": "registered_agent_name_norm",
         "column_type": "VARCHAR",
-        "description": "Normalized registered agent name used by the statutory-agent stoplist brake."
+        "description": "Normalized public agent name. NULL for other agents."
       },
       {
         "column_name": "registered_agent_address_norm",
         "column_type": "VARCHAR",
-        "description": "USPS building-level normalized registered agent office address."
+        "description": "Known commercial building or recurring office of a commercial agent. NULL for individual agents, unverified addresses and residential unit markers."
       },
       {
         "column_name": "is_statutory_agent_name",
         "column_type": "BOOLEAN",
-        "description": "TRUE when registered_agent_name_norm matches a commercial RA seed or dynamic >20-charter fanout brake; forbidden as a merge/blocking key."
+        "description": "TRUE for a known commercial agent or a corporate agent on more than 20 charters. Do not use this shared name to merge businesses."
       },
       {
         "column_name": "is_statutory_agent_address",
         "column_type": "BOOLEAN",
-        "description": "TRUE when registered agent or principal address matches a commercial RA hub, PO_BOX/PMB/CMRA mail-drop, or dynamic >20-charter fanout brake; forbidden as a merge/blocking key."
+        "description": "Flags shared offices, known agent buildings and mail drops. The flag alone never releases an agent name or address."
       },
       {
         "column_name": "release_date",
@@ -32718,7 +32718,7 @@
       {
         "column_name": "manager_name_raw",
         "column_type": "VARCHAR",
-        "description": "Verbatim corporate manager/officer legal name (strictly non-natural-person, non-statutory-agent)."
+        "description": "Corporate manager name with consumer emails removed. Excludes people and statutory agents."
       },
       {
         "column_name": "manager_name_norm",
@@ -32728,7 +32728,7 @@
       {
         "column_name": "manager_role_raw",
         "column_type": "VARCHAR",
-        "description": "Verbatim role/title reported by the state registry (e.g. Managing Member, Manager, General Partner)."
+        "description": "Role or title from the registry with consumer emails redacted."
       },
       {
         "column_name": "manager_charter_id_optional",
@@ -32751,10 +32751,10 @@
   "state_statutory_agent_stoplist": {
     "table": "state_statutory_agent_stoplist",
     "label": "Statutory registered-agent and commercial mail-drop stoplist",
-    "summary": "Combined deterministic seed list and dynamic DuckDB >20-charter high-fanout brake for commercial registered-agent names, commercial RA office buildings, and PO Box, PMB, or CMRA mail-drops. Consumed read-only by SpicyEntities to forbid false merges and blocking collapses.",
+    "summary": "Shared registered agents and mail drops that could incorrectly link unrelated businesses. Includes known agents and corporate agents on more than 20 charters. Addresses must occur on at least 10 distinct charters, including known buildings and mail drops. Excludes residential unit markers.",
     "grain": "One row per (entry_kind, normalized_key) stoplisted registered agent name or building address.",
     "technical_notes": null,
-    "coverage": "Not a range. Snapshot stoplist combining deterministic commercial registered-agent seeds with dynamic >20-charter high-fanout keys mined over the corresponding state_business_charters build.",
+    "coverage": "Not a range. Snapshot stoplist combining deterministic commercial registered-agent seeds with recurring corporate names and addresses from the corresponding state_business_charters build.",
     "kind": "not_a_range",
     "measured_on": "2026-12-24",
     "data_quality": null,
@@ -32772,7 +32772,7 @@
       {
         "column_name": "distinct_charter_count",
         "column_type": "BIGINT",
-        "description": "Count of distinct state_charter_id filings observed at this key in the corpus (0 for unobserved deterministic seeds)."
+        "description": "Number of distinct qualifying charters for the key. Only known agent names can have zero observations."
       },
       {
         "column_name": "jurisdictions",
@@ -32782,7 +32782,7 @@
       {
         "column_name": "source_basis",
         "column_type": "VARCHAR",
-        "description": "Basis for stoplisting: 'seed_known_ra', 'dynamic_fanout_gt_20', 'both', or 'mail_drop_pobox'."
+        "description": "Basis for stoplisting: 'seed_known_ra', 'dynamic_fanout_gt_20', 'both', 'recurring_agent_office' or 'mail_drop_pobox'."
       }
     ],
     "subject": "reference",
@@ -34611,7 +34611,7 @@
       {
         "column_name": "continuation",
         "column_type": "VARCHAR",
-        "description": "Advertised history filename; NULL identifies the root route."
+        "description": "SEC history filename for a submissions page, or CIK followed by the ten-digit issuer ID and .json for root submissions and company facts."
       },
       {
         "column_name": "source_bytes",
@@ -34641,7 +34641,7 @@
       {
         "column_name": "source_pointer",
         "column_type": "VARCHAR",
-        "description": "JSON Pointer into the retained original. A filing pointer identifies its accession in compact arrays; matching indexes locate other columns."
+        "description": "Location within the retained file. Uses /filings for root submissions, /accessionNumber for a history page, /facts for company facts and \"#\" for the whole response or archive when facts are absent."
       }
     ],
     "subject": "reference",
@@ -34945,7 +34945,7 @@
       {
         "column_name": "source_pointer",
         "column_type": "VARCHAR",
-        "description": "JSON Pointer into the retained original. A filing pointer identifies its accession in compact arrays; matching indexes locate other columns."
+        "description": "Location checked for this concept. Uses /facts when the file exists and \"#\" for the whole response or archive when the issuer has no company facts file."
       }
     ],
     "subject": "reference",
@@ -35980,17 +35980,17 @@
       {
         "column_name": "person_name",
         "column_type": "VARCHAR",
-        "description": "Literal PersonNm for this Part VII Section A entry; not a resolved person identifier. Corporate trustee entries populate business_name and leave person_name NULL."
+        "description": "Reported officer name with consumer emails and dashed Social Security numbers redacted. Corporate trustees use business_name instead."
       },
       {
         "column_name": "business_name",
         "column_type": "VARCHAR",
-        "description": "Literal BusinessName lines joined with a space for corporate trustees or management companies reported in Part VII Section A; NULL for individual entries. Exact separate lines remain in native_entry_json."
+        "description": "BusinessName lines joined with a space for corporate trustees and management companies. The public XML entry retains separate lines with the same redactions. NULL for individuals."
       },
       {
         "column_name": "title",
         "column_type": "VARCHAR",
-        "description": "Literal TitleTxt for this officer, director, trustee, employee or organization entry."
+        "description": "Reported title with consumer emails and dashed Social Security numbers redacted."
       },
       {
         "column_name": "compensation_raw",
@@ -36025,7 +36025,7 @@
       {
         "column_name": "native_entry_json",
         "column_type": "VARCHAR",
-        "description": "Complete original entry with expanded XML names, literal values, attributes, repeated children and XML positions."
+        "description": "Public XML entry with source positions preserved. Omits address elements and redacts consumer emails and dashed Social Security numbers in text and attributes."
       },
       {
         "column_name": "source_locator_json",
@@ -36816,7 +36816,7 @@
       {
         "column_name": "ruling_month",
         "column_type": "VARCHAR",
-        "description": "Literal ruling date in YYYYMM format (CSV RULING); 000000 where the IRS holds no ruling date. NULL when empty."
+        "description": "IRS ruling month in YYYYMM format. Blank, 000000 and invalid year or month values are NULL."
       },
       {
         "column_name": "deductibility_code",

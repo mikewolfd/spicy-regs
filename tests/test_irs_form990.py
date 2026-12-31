@@ -4662,3 +4662,56 @@ def test_enclave_sidecar_refuses_insecure_dir_and_cleans_up_writer_failures(tmp_
         with EnclaveParquetWriter(enc_dir, "sidecar.parquet", schema) as w2:
             w2.write_row({"id": "second"})
     assert pq.read_table(enc_dir / "sidecar.parquet").to_pylist() == [{"id": "first"}]
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+def test_officer_contacts_are_scrubbed_before_deriving_columns(streaming):
+    consumer = "fixture+test" + "@GMAIL.COM"
+    institutional = "fixture" + "@gmail.com.example"
+    number = "-".join(("000", "00", "0000"))
+    xml = _make_xml(part_vii=(
+        f'<Form990PartVIISectionAGrp note="{consumer}">'
+        f"<PersonNm>Fixture {consumer} {number}</PersonNm>"
+        f"<TitleTxt>Chair {number} ({consumer}) 000000000 {institutional} @Large</TitleTxt>"
+        f"<BusinessName><BusinessNameLine1Txt>Fixture @ Work LLC</BusinessNameLine1Txt></BusinessName>"
+        f"</Form990PartVIISectionAGrp>"
+    ))
+    _, [officer], _ = transform.interpret(record(xml, streaming=streaming))
+    assert officer["person_name"] == "Fixture [redacted] [redacted]"
+    assert officer["title"] == f"Chair [redacted] ([redacted]) 000000000 {institutional} @Large"
+    assert officer["business_name"] == "Fixture @ Work LLC"
+    native = officer["native_entry_json"]
+    assert consumer not in native and number not in native
+    assert json.loads(native)["attributes"]["note"] == "[redacted]"
+
+
+def test_form990_shards_preserve_order_indexes_and_all_year_members(tmp_path, monkeypatch):
+    import random
+
+    rng = random.Random(0)
+    names = [rng.randbytes(256).hex() for _ in range(180)]
+    xml = _make_xml(part_vii="".join(
+        f"<Form990PartVIISectionAGrp><PersonNm>{name}</PersonNm></Form990PartVIISectionAGrp>" for name in names
+    ))
+    limit = 48 * 1024
+    summary = transform.build_irs_form990_year(2023, [record(xml)], tmp_path, batch_size=40, max_shard_bytes=limit)
+    directory = tmp_path / summary["partition_files"][transform.OFFICERS]
+    parts = sorted(directory.glob("*.parquet"))
+    assert len(parts) > 1
+    assert parts == [tmp_path / p for p in summary["partition_members"][transform.OFFICERS]]
+    actual = []
+    for i, path in enumerate(parts):
+        assert path.name == f"part-{i:06d}.parquet" and path.stat().st_size <= limit
+        with pq.ParquetFile(path) as file:
+            for j in range(file.metadata.num_row_groups):
+                key = file.metadata.row_group(j).column(0)
+                assert key.compression == "ZSTD" and key.has_offset_index and key.has_column_index
+            actual.extend(file.read().to_pylist())
+    assert [(row["entry_ordinal"], row["person_name"]) for row in actual] == list(enumerate(names, 1))
+    assert pipeline._can_copy_year_partitions(tmp_path, 2023)
+    assert pipeline._copy_year_partitions(tmp_path, tmp_path / "carried", 2023)[transform.OFFICERS] == len(names)
+    monkeypatch.setattr(pipeline, "TARGET_PARTITION_SHARD_MAX_BYTES", max(p.stat().st_size for p in parts) - 1)
+    assert not pipeline._can_copy_year_partitions(tmp_path, 2023)
+    with pytest.raises(ValueError, match="max_shard_bytes"):
+        transform.build_irs_form990_year(2023, [record()], tmp_path / "tiny", max_shard_bytes=1)
+    assert not list((tmp_path / "tiny").rglob("*.parquet"))

@@ -18,8 +18,8 @@ Corporate entities listed as managers, managing members, officers, or general pa
 | Column | Type | Description |
 | --- | --- | --- |
 | `charter_id` | `VARCHAR` | Managed entity's composite state_charter_id (US-<STATE>\|<charter_number>). |
-| `manager_name_raw` | `VARCHAR` | Verbatim corporate manager/officer legal name (strictly non-natural-person, non-statutory-agent). |
+| `manager_name_raw` | `VARCHAR` | Corporate manager name with consumer emails removed. Excludes people and statutory agents. |
 | `manager_name_norm` | `VARCHAR` | Normalized uppercase corporate manager name. |
-| `manager_role_raw` | `VARCHAR` | Verbatim role/title reported by the state registry (e.g. Managing Member, Manager, General Partner). |
+| `manager_role_raw` | `VARCHAR` | Role or title from the registry with consumer emails redacted. |
 | `manager_charter_id_optional` | `VARCHAR` | Optional composite state_charter_id of the corporate manager when explicitly reported by the state registry. |
 | `source_locator_json` | `VARCHAR` | Compact JSON locator pointing to the retained state principals/officers export row. |

@@ -67,6 +67,24 @@ def test_the_bundled_joins_are_a_fresh_build_of_the_declarations():
     assert dd.joins_errors() == []
 
 
+def test_issuer_pages_and_recipient_filing_years_are_not_identity_links():
+    removed = {
+        "irs990_grants.recipient_ein -> irs990_filings.ein",
+        "sec_filings.cik -> sec_issuer_sources.cik",
+        "sec_insider_trades.issuer_cik -> sec_issuer_sources.cik",
+        "sec_fact_scopes.cik -> sec_issuer_sources.cik",
+    }
+    current = {join.name for join in table_joins.JOINS}
+    assert removed.isdisjoint(current)
+    assert removed <= table_joins.REMOVED_JOINS.keys()
+    assert {
+        "irs990_grants.filing_id+ein -> irs990_filings.filing_id+ein",
+        "irs_eo_bmf.ein -> irs990_grants.recipient_ein",
+        "irs_eo_bmf.source_region -> irs_eo_bmf_region_files.source_region",
+        "sec_reported_facts.cik+accession -> sec_filings.cik+accession",
+    } <= current
+
+
 def test_mn_fanout_bomb_joins_are_removed_with_evidence():
     active = {join.name for join in table_joins.JOINS}
     for name in (

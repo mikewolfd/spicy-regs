@@ -99,6 +99,10 @@ def test_every_year_is_built_and_an_untouched_order_keeps_its_published_row(tmp_
     assert first["changes"] == {"added": ["94-290@1994-01-05", "95-1001@1995-01-20", "C1-1995-500@1995-03-01"],
                                 "changed": [], "removed": []}
     table, rows = built_rows(first, tmp_path / "build-1")
+    group = pq.read_metadata(table).row_group(0)
+    columns = {group.column(i).path_in_schema: group.column(i) for i in range(group.num_columns)}
+    for field in ("body_url", "body_text", "raw_metadata_json", "offered_renditions_json"):
+        assert columns[field].has_offset_index and not columns[field].has_dictionary_page, field
     assert {key: (row["publication_year"], row["executive_order_number"]) for key, row in rows.items()} == {
         "94-290@1994-01-05": (1994, "12890"), "95-1001@1995-01-20": (1995, "12945"),
         "C1-1995-500@1995-03-01": (1995, None)}

@@ -118,6 +118,7 @@ def test_generation_and_ordinary_company_period_query(tmp_path, monkeypatch):
             ]
             == "concept_not_reported"
         )
+        assert con.execute("SELECT DISTINCT source_pointer FROM sec_fact_scopes").fetchall() == [("/facts",)]
         assert (
             select_fact(con, cik="789019", taxonomy="us-gaap", concept="Assets", unit="USD", end="2024-09-28")[
                 "outcome"
@@ -477,6 +478,7 @@ def test_non_xbrl_filer_404_companyfacts_empty_facts_and_bulk_no_companyfacts(tm
         ).fetchall() == [("CIK0000320193.json", "#")]
         res = select_fact(con, cik="320193", taxonomy="us-gaap", concept="Assets", unit="USD", end="2024-09-28")
         assert res == {"outcome": "no_companyfacts", "observations": []}
+        assert con.execute("SELECT DISTINCT source_pointer FROM sec_fact_scopes").fetchall() == [("#",)]
 
     # HTTP 500 on companyfacts or HTTP 404 on submissions must still fail loudly.
     with pytest.raises(RetryableHTTPStatusError):
@@ -551,6 +553,9 @@ def test_non_xbrl_filer_404_companyfacts_empty_facts_and_bulk_no_companyfacts(tm
             "SELECT continuation, source_pointer, source_bytes FROM sec_issuer_sources "
             "WHERE kind = 'companyfacts' AND cik = '0000789019'"
         ).fetchall() == [("CIK0000789019.json", "#", 0)]
+        assert con.execute(
+            "SELECT DISTINCT source_pointer FROM sec_fact_scopes WHERE outcome = 'no_companyfacts'"
+        ).fetchall() == [("#",)]
         assert (
             select_fact(con, cik="789019", taxonomy="us-gaap", concept="Assets", unit="USD", end="2024-09-28")["outcome"]
             == "no_companyfacts"

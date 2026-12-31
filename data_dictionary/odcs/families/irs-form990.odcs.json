@@ -760,61 +760,6 @@
               "value": "Schedule I recipient entries belong to their source filing, not an inferred organization match."
             }
           ]
-        },
-        {
-          "id": "fk-irs990_grants-recipient_ein-to-irs990_filings-ein",
-          "type": "foreignKey",
-          "from": "irs990_grants.recipient_ein",
-          "to": "irs990_filings.ein",
-          "customProperties": [
-            {
-              "vendor": "spicy-regs",
-              "property": "joinKind",
-              "value": "scope"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "expectedCardinality",
-              "value": "many"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "baselineKeys",
-              "value": 659428
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "baselineMissing",
-              "value": 430356
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "floorPct",
-              "value": 34.7379
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "targetFamily",
-              "value": "irs-form990"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "keyNormalization",
-              "value": {
-                "child_transforms": [
-                  "hyphenless_ein"
-                ],
-                "parent_transforms": [
-                  "hyphenless_ein"
-                ]
-              }
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "reason",
-              "value": "Form 990 Schedule I grant recipients that themselves appear as Form 990 filers (229,072 of 659,428 distinct recipient EINs = 34.74%, 3.48M grant rows; government, foreign, church, and small-filer recipients remain unjoined). Uses hyphenless_ein normalization without mutating raw columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
-            }
-          ]
         }
       ],
       "customProperties": [
@@ -932,7 +877,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Literal PersonNm for this Part VII Section A entry; not a resolved person identifier. Corporate trustee entries populate business_name and leave person_name NULL."
+          "description": "Reported officer name with consumer emails and dashed Social Security numbers redacted. Corporate trustees use business_name instead."
         },
         {
           "name": "business_name",
@@ -945,7 +890,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Literal BusinessName lines joined with a space for corporate trustees or management companies reported in Part VII Section A; NULL for individual entries. Exact separate lines remain in native_entry_json."
+          "description": "BusinessName lines joined with a space for corporate trustees and management companies. The public XML entry retains separate lines with the same redactions. NULL for individuals."
         },
         {
           "name": "title",
@@ -958,7 +903,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Literal TitleTxt for this officer, director, trustee, employee or organization entry."
+          "description": "Reported title with consumer emails and dashed Social Security numbers redacted."
         },
         {
           "name": "compensation_raw",
@@ -1049,7 +994,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Complete original entry with expanded XML names, literal values, attributes, repeated children and XML positions."
+          "description": "Public XML entry with source positions preserved. Omits address elements and redacts consumer emails and dashed Social Security numbers in text and attributes."
         },
         {
           "name": "source_locator_json",
@@ -3131,12 +3076,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "4125408c7bca3a86e4f10fb1ebc35e3191d9c6252c2c0056861c36bd04e4e658"
+      "value": "69daba96df92d3be0a8f9b2e97e4a1e7a6ff49962085443ec560d2b6c090a683"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "37c206e1551113f76a66833d1439cfbadfdf973177dd2370feea1e3a7e036ccd"
+      "value": "f02b762c5304aeba9a5c1ed291f94bfaacbfd11ea62de11ad12d653710c4c21e"
     }
   ]
 }

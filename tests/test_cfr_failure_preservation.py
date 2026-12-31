@@ -713,6 +713,20 @@ def test_a_failed_volume_without_prior_rows_does_not_hold_the_marker_back(monkey
     assert set(rows) == {GRANULE["granuleId"]}
     assert is_marked(tmp_path)
 
+def test_new_and_carried_contents_rows_are_excluded_before_reuse(monkeypatch, tmp_path):
+    toc = {**GRANULE, "granuleId": f"{PACKAGE_ID}-sec1-1-toc-id2"}
+    walk = Transport(page("packages", [PACKAGE]), page("granules", [GRANULE, toc]))
+    acquirer, calls = volumes()
+    prior = [
+        placed_prior(),
+        build._shape({**toc, "_package_id": PACKAGE_ID}),
+        {**placed_prior(), "granule_id": f"{PACKAGE_ID}-sec1-2", "section": "2-toc-id3"},
+    ]
+    rows = build_with(monkeypatch, tmp_path, walk, acquirer, prior_rows=prior, marked=True)
+    assert set(rows) == {GRANULE["granuleId"]}
+    assert not calls and is_marked(tmp_path)
+
+
 def test_prior_index_package_rows_are_dropped(monkeypatch, tmp_path):
     """GPO-CFR-INDEX-2025's rows are not CFR sections; the walk skips the package and the table drops them."""
     index = build._shape(

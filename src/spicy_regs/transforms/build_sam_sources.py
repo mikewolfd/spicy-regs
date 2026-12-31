@@ -16,6 +16,7 @@ from types import MappingProxyType
 
 import pyarrow as pa
 
+from spicy_regs.parquet_layout import table_layout
 from spicy_regs.parquet_rows import write_rows
 
 COMMON = ["snapshot_id", "native_id", "source_url", "source_sha256", "observed_at", "snapshot_date", "text_encoding",
@@ -209,7 +210,7 @@ def build_sam_source(records, output_dir: Path, *, kind, capture, selection, sna
             }
 
     table = TABLES[kind]
-    path = write_rows(rows(), output_dir / (table + ".parquet"), SCHEMAS[table])
+    path = write_rows(rows(), output_dir / (table + ".parquet"), SCHEMAS[table], layout=table_layout(table))
     summary = {
         "snapshot_id": snapshot_id, "source_kind": kind, "source_url": capture["request_url"],
         "source_sha256": capture["response_sha256"], "observed_at": capture["observed_at"],
