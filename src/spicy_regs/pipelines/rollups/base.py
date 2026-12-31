@@ -1236,6 +1236,7 @@ class RollupPipeline(Pipeline):
                 KIND_SOURCE_COLUMNS,
                 CheckpointMember,
                 family_may_have_checkpoints,
+                sidecar_key,
             )
 
             prior_root_cached = (
@@ -1250,14 +1251,27 @@ class RollupPipeline(Pipeline):
             )
             prior_cps = publication.checkpoint_members_for_family(public_url, prior) if need_cp_lookup else {}
             built_cp_keys = {cp.object_key for cp in raw_checkpoints}
+            # Repartitioning can change every member name. Check coverage against the new parts.
+            replaced = {
+                publication.member_table(spec["target"])
+                for spec, _ in prior_cps.values() if spec["kind"] == KIND_SOURCE_COLUMNS
+            } & partial_written
+            for key, path in zip(output_keys(out_paths, partitioned), out_paths, strict=True):
+                if key not in replaced:
+                    continue
+                members = path.rglob("*.parquet") if path.is_dir() else (path,)
+                for member in members:
+                    target = member.relative_to(path.parent).as_posix()
+                    if sidecar_key(target) not in built_cp_keys:
+                        raise publication.PublicationError(
+                            f"Partial writer replaced {target} without rebuilding its internal checkpoint"
+                        )
             carried_partial_cps = []
             for cp_key, (cp_spec, cp_member) in sorted(prior_cps.items()):
                 if cp_key in built_cp_keys:
                     continue
-                if cp_spec["kind"] == KIND_SOURCE_COLUMNS and publication.member_table(cp_spec["target"]) in partial_written:
-                    raise publication.PublicationError(
-                        f"Partial writer replaced {cp_spec['target']} without rebuilding its internal checkpoint {cp_key}"
-                    )
+                if cp_spec["kind"] == KIND_SOURCE_COLUMNS and publication.member_table(cp_spec["target"]) in replaced:
+                    continue
                 cp_target = build_dir / cp_key
                 cp_target.parent.mkdir(parents=True, exist_ok=True)
                 if not publication.fetch_member(public_url, cp_member, cp_target, cp_member.path):

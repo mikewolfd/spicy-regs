@@ -68,7 +68,10 @@ def dataset_policy(name):
 class SelectedPriors:
     """Capture one publication index and fetch only its pinned subject/receipt pairs."""
 
-    def __init__(self, directory, *, index=None, public_url=None, root=None, ranged=frozenset(), last_receipts=frozenset()):
+    def __init__(
+        self, directory, *, index=None, public_url=None, root=None, ranged=frozenset(), last_receipts=frozenset(),
+        builder_partitioned=frozenset(),
+    ):
         """``ranged`` names the Congress datasets whose receipts may be read by row group (``SelectedInputs.select``):
         another family's soft inputs, each read for its own rows. A family's own priors read many datasets of one
         member, so they fetch it whole once, verify its SHA-256, and then read each dataset's row groups alone."""
@@ -93,6 +96,7 @@ class SelectedPriors:
         self.ranged = (
             frozenset(ranged) | ((frozenset(PROMOTED) | frozenset({"amendments"})) & self.last_receipts)
         ) & set(CONGRESS)
+        self.builder_partitioned = builder_partitioned
         self.restored = {}
         self.selections = {}
         self.scoped = {}
@@ -315,7 +319,8 @@ class SelectedPriors:
                     if outcome_selection is not None:
                         file_outcomes = outcome_selection.subjects
                 # Keep the member layout for builders that merge and carry partitions independently.
-                if dataset not in PARTITION_COLUMNS and subjects and subjects[0].name != output.name and any(
+                keep_members = dataset in self.builder_partitioned or dataset not in PARTITION_COLUMNS
+                if keep_members and subjects and subjects[0].name != output.name and any(
                     parent.name == dataset for parent in subjects[0].parents
                 ):
                     output = output.with_suffix("")
@@ -640,6 +645,15 @@ class SelectedPriors:
             result.append(destination)
         return tuple(result)
 
+    def already_split(self, dataset: str) -> bool:
+        """A full rebuild can skip downloading the prior and still need its published layout."""
+        if dataset in self.selections:
+            subjects, _, _ = self.selections[dataset]
+        else:
+            selected = self.select(dataset)
+            subjects = selected.subjects if selected is not None else ()
+        return bool(subjects and subjects[0].name.startswith("part-"))
+
 
 class NativeReceiptLifecycle(RollupPipeline):
     """Prime and build from the same captured native inputs, never convenience copies."""
@@ -661,6 +675,7 @@ class NativeReceiptLifecycle(RollupPipeline):
             private / "selected-priors",
             root=self.output_dir or output_dir,
             index=snapshot if os.getenv("R2_PUBLIC_URL") else None,
+            builder_partitioned=frozenset(key.removesuffix(".parquet") for key in self.partitioned),
             # Another family's soft inputs (votes' bill_vote_references); never this family's own priors.
             ranged=frozenset(key.removesuffix(".parquet") for key in self.soft_inputs if key not in outputs),
             last_receipts=RECEIPT_CHECKPOINT_DATASETS.intersection(key.removesuffix(".parquet") for key in outputs),
@@ -855,6 +870,7 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
 
     source_outputs: ClassVar[tuple[str, ...]]
     retired_receipt_datasets: ClassVar[tuple[str, ...]]
+    file_table: ClassVar[str | None]
     congress_outputs: ClassVar[bool] = False
     source_pointer_datasets: ClassVar[frozenset[str]] = frozenset()
 
@@ -876,16 +892,20 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
         )
         outcomes = tuple(READ_TABLES[name] for name in names if name in READ_TABLES)
         family = getattr(cls, "publication_family", None) or cls.name
-        if family in FILE_TABLES:
-            outcomes += (FILE_TABLES[family],)
+        # A Congress-only partial repair must leave the legislative file outcomes with its siblings.
+        cls.file_table = FILE_TABLES.get(family) if set(names) - congress_names or processing_only else None
+        if cls.file_table:
+            outcomes += (cls.file_table,)
         retired_names = tuple(dict.fromkeys((*names, *outcomes)))
         if unretired := sorted(set(retired_names) - retired_receipt_datasets()):
             raise ValueError(f"{cls.__name__}: {unretired} still publish receipts")
         cls.retired_receipt_datasets = retired_names
         from spicy_regs.legislative_shards import PARTITION_COLUMNS
 
-        cls.optional_partitions = {f"{name}.parquet": (PARTITION_COLUMNS[name],)
-                                   for name in names if name in PARTITION_COLUMNS}
+        cls.optional_partitions = {
+            f"{name}.parquet": (PARTITION_COLUMNS[name],)
+            for name in names if name in PARTITION_COLUMNS and f"{name}.parquet" not in cls.partitioned
+        }
         cls.receipt_policies = ()
         cls.receipt_only_tables = ()
         cls.added_tables = tuple(dict.fromkeys((*cls.added_tables, *(name + ".parquet" for name in outcomes))))
@@ -998,14 +1018,14 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
                         keys = [target.name]
                         has_checkpoint = congress_tables._checkpoint_columns(dataset)
                     else:
-                        bills = work / "congress_bills.parquet" if dataset == "bill_versions" else None
+                        bills = work / "congress_bills.parquet"
+                        if dataset != "bill_versions" or not bills.is_file():
+                            bills = None
                         keys = legislative_tables.to_public(dataset, path, target, bills=bills)
                         has_checkpoint = legislative_tables._bill_checkpoint_columns(dataset)
                     carry_sources(dataset, target)
                     if target.name in self.optional_partitions:
-                        previous, _, _ = prior.selections.get(dataset, ((), None, None))
-                        split = bool(previous and previous[0].name.startswith("part-"))
-                        target = shard_table(target, already_split=split)
+                        target = shard_table(target, already_split=prior.already_split(dataset))
                         if target.is_dir():
                             keys = [p.relative_to(candidate).as_posix() for p in sorted(target.rglob("*.parquet"))]
                 if not congress:
@@ -1041,7 +1061,7 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
                 carry_outcomes(outcome_target)
                 mapped_subjects[outcome_name] = [f"{outcome_name}.parquet"]
                 subjects.append(outcome_target)
-        if file_table := FILE_TABLES.get(family):
+        if file_table := self.file_table:
             file_target = candidate / f"{file_table}.parquet"
             with phase_log("file-outcomes", dataset=file_table):
                 legislative_tables.write_file_outcomes(

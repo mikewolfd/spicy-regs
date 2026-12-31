@@ -8,7 +8,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from spicy_regs import legislative_shards, legislative_tables
-from spicy_regs.generations import verify_generation
+from spicy_regs.generations import build_generation, verify_generation
 from spicy_regs.pipelines.rollups import committee_reports, laws
 from spicy_regs.processing_checkpoints import custom_metadata, sidecar_path
 from tests.test_legislative_tables_layout import _varchar_row, _write_source
@@ -95,13 +95,123 @@ def test_public_parts_and_next_run_restore(tmp_path, monkeypatch, dataset, rollu
     assert seen == [False, True]
 
 
+def test_full_printing_rebuild_without_bills_or_prior_download_keeps_split_layout(tmp_path, monkeypatch):
+    from spicy_regs.pipelines.rollups.subject_receipts import LegislativeTableRollup
+    from tests.test_bill_family_hygiene import _table
+
+    monkeypatch.delenv("R2_PUBLIC_URL", raising=False)
+    rows = [dict(bill_id="119-hr-1", source="congress", version_code="ih", version_date="2025-01-03")]
+
+    class Printings(LegislativeTableRollup):
+        name = "printings"
+        output = "bill_versions.parquet"
+
+        def build(self, output_dir):
+            return self.build_tables(output_dir, lambda work: _table(work, "bill_versions", rows))
+
+    source = _table(tmp_path, "bill_versions", rows)
+    root = tmp_path / "public"
+    public = root / source.name
+    legislative_tables.to_public("bill_versions", source, public)
+    legislative_shards.shard_table(public, already_split=True)
+    Printings(output_dir=root, skip_upload=True).run()
+    [generation] = (root / "generations").iterdir()
+    [part] = (generation / "bill_versions").rglob("*.parquet")
+    assert pq.ParquetFile(part).read()["kind"].to_pylist() == [None]
+    assert pq.ParquetFile(sidecar_path(part)).read()["version_date"].to_pylist() == ["2025-01-03"]
+
+
+@pytest.mark.parametrize("dataset,column", [
+    ("report_sections", "part_id"),
+    ("table3_records", "congress"),
+    ("section_diffs", "from_version_code"),
+    ("bill_publisher_summaries", "source_schema_version"),
+])
+def test_unbounded_values_do_not_create_one_member_per_value(tmp_path, monkeypatch, dataset, column):
+    monkeypatch.setattr(legislative_shards, "TARGET_PARTITION_SHARD_MAX_BYTES", CAP)
+    path = tmp_path / f"{dataset}.parquet"
+    values = [str(i) for i in range(1, 120)] + [None]
+    pq.write_table(pa.table({column: values, "body": (_bodies() * 4)[:len(values)]}), path)
+    original = path.read_bytes()
+    assert len(original) > CAP
+    assert legislative_shards.shard_table(path) == path
+    assert path.read_bytes() == original and not path.with_suffix("").exists()
+
+
+def test_financial_changes_split_in_order_without_using_free_text(tmp_path, monkeypatch):
+    monkeypatch.setattr(legislative_shards, "TARGET_PARTITION_SHARD_MAX_BYTES", CAP)
+    path = tmp_path / "financial_changes.parquet"
+    table = pa.table({"label": ["", None, " Sec. 1 / 2 ", ".."] * 8, "body": _bodies(),
+                      "pairing_claim": ["word_alignment"] * 32})
+    pq.write_table(table, path)
+    parts = sorted(legislative_shards.shard_table(path).rglob("*.parquet"))
+    assert 1 < len(parts) <= legislative_shards.MAX_TABLE_MEMBERS
+    assert all(p.parent.name == "pairing_claim=word_alignment" and p.stat().st_size <= CAP for p in parts)
+    assert pa.concat_tables([pq.ParquetFile(p).read() for p in parts]).equals(table)
+
+
+@pytest.mark.parametrize("kinds", [
+    ["full_text", "full_text"],  # One label still needs more than two compressed parts.
+    ["full_text", "unsafe/name"],
+    [None, legislative_shards.HIVE_DEFAULT_PARTITION],
+])
+def test_unsuitable_layout_leaves_original_and_checkpoint_intact(tmp_path, monkeypatch, kinds):
+    monkeypatch.setattr(legislative_shards, "TARGET_PARTITION_SHARD_MAX_BYTES", CAP)
+    monkeypatch.setattr(legislative_shards, "MAX_TABLE_MEMBERS", 2)
+    path = tmp_path / "bill_versions.parquet"
+    cp = sidecar_path(path)
+    cp.parent.mkdir()
+    pq.write_table(pa.table({"kind": kinds * 16, "text": _bodies()}), path)
+    pq.write_table(pa.table({"id": range(32)}), cp)
+    original = path.read_bytes(), cp.read_bytes()
+    assert legislative_shards.shard_table(path) == path
+    assert (path.read_bytes(), cp.read_bytes()) == original
+    assert not path.with_suffix("").exists() and not cp.with_suffix("").exists()
+
+
+@pytest.mark.parametrize("dataset,column,values", [
+    ("bill_actions", "is_latest_action", [True, None, False, False]),
+    ("bill_cosponsors", "is_original", [None, False, True, None]),
+    ("bill_versions", "kind", ["unknown", "full_text", None, "procedural_amendments"]),
+])
+def test_null_partitions_preserve_physical_values_and_pass_generation_checks(
+    tmp_path, monkeypatch, dataset, column, values
+):
+    monkeypatch.setattr(legislative_shards, "TARGET_PARTITION_SHARD_MAX_BYTES", CAP)
+    path = tmp_path / f"{dataset}.parquet"
+    table = pa.table({"id": range(32), column: values * 8, "text": _bodies()})
+    pq.write_table(table, path)
+    directory = legislative_shards.shard_table(path)
+    parts = sorted(directory.rglob("*.parquet"))
+    assert len(parts) > 1 and all(part.stat().st_size <= CAP for part in parts)
+    assert pa.concat_tables([pq.ParquetFile(p).read() for p in parts]).sort_by("id").equals(table)
+    build_generation(tmp_path / "generation", family="fixture", files=[directory],
+                     expected_keys=[path.name], partitioned={path.name: (column,)})
+    verify_generation(tmp_path / "generation")
+
+
 def test_repartitioned_bill_sidecars_keep_native_order(tmp_path, monkeypatch):
+    active = peak = 0
+
+    class CountWriters(legislative_shards.BufferedParquetWriter):
+        def __enter__(self):
+            nonlocal active, peak
+            active += 1
+            peak = max(peak, active)
+            return super().__enter__()
+
+        def __exit__(self, *args):
+            nonlocal active
+            active -= 1
+            return super().__exit__(*args)
+
+    monkeypatch.setattr(legislative_shards, "BufferedParquetWriter", CountWriters)
     monkeypatch.setattr(legislative_shards, "TARGET_PARTITION_SHARD_MAX_BYTES", CAP)
     path = tmp_path / "section_diff_items.parquet"
     cp = sidecar_path(path)
     cp.parent.mkdir()
     payload = _bodies()
-    pq.write_table(pa.table({"id": range(32), "op": ["added", "removed"] * 16, "text": payload}), path)
+    pq.write_table(pa.table({"id": range(32), "op": ["added", "removed", None, "moved"] * 8, "text": payload}), path)
     pq.write_table(pa.table({"id": range(32), "raw": payload}), cp)
     directory = legislative_shards.shard_table(path)
     keys = []
@@ -112,6 +222,7 @@ def test_repartitioned_bill_sidecars_keep_native_order(tmp_path, monkeypatch):
         assert public["id"].equals(checkpoint["id"]) and public["text"].equals(checkpoint["raw"])
         keys.extend(public["id"].to_pylist())
     assert sorted(keys) == list(range(32))
+    assert peak == 2 and active == 0
 
 
 def test_split_actions_restore_source_positions_even_after_a_smaller_build(tmp_path, monkeypatch):

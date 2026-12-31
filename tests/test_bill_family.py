@@ -1942,7 +1942,7 @@ def test_a_printing_with_no_govinfo_suffix_is_a_row_not_a_dead_run():
     """`Private Law` resolves as a slug and has no GovInfo package; that is one printing's problem.
 
     Measured on the first cold-start walk of the 119th
-    (`~/Work/corpora/supply-2026-09-02/receipts/d1-measured-run-2026-09-19/`,
+    (`supply-2026-09-02/receipts/d1-measured-run-2026-09-19`,
     attempt 1): `bill_version_package_id` raised `VersionCodeError` for
     `private-law` from outside any refusal boundary, and all seventeen outputs
     were lost to it after 532 seconds and 1,802 requests. The wheel answers the

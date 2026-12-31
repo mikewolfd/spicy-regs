@@ -3900,8 +3900,8 @@ def iter_selected_corpora(
     if hearings_p is not None:
         builders["hearing_transcripts"] = lambda p=hearings_p: iter_hearing_transcripts(p, limit=max_rows_per_corpus, coverage=coverage)
 
-    cr_p = _existing(committee_reports_path, input_dir, "committee_reports.parquet")
-    rs_p = _existing(report_sections_path, input_dir, "report_sections.parquet")
+    cr_p = _existing(committee_reports_path, input_dir, "committee_reports.parquet", "committee_reports")
+    rs_p = _existing(report_sections_path, input_dir, "report_sections.parquet", "report_sections")
     if cr_p is not None or rs_p is not None:
         builders["committee_reports"] = lambda cp=cr_p, sp=rs_p: iter_committee_reports(
             committee_reports_path=cp, report_sections_path=sp, limit=max_rows_per_corpus, coverage=coverage
@@ -3913,7 +3913,9 @@ def iter_selected_corpora(
             p, limit=max_rows_per_corpus, coverage=coverage
         )
 
-    bps_p = _existing(bill_publisher_summaries_path, input_dir, "bill_publisher_summaries.parquet")
+    bps_p = _existing(
+        bill_publisher_summaries_path, input_dir, "bill_publisher_summaries.parquet", "bill_publisher_summaries"
+    )
     if bps_p is not None:
         builders["bill_publisher_summaries"] = lambda p=bps_p: iter_bill_publisher_summaries(
             p, limit=max_rows_per_corpus, coverage=coverage
