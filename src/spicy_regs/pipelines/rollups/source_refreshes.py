@@ -68,13 +68,20 @@ class OfacSanctionsRollup(SourceRefreshRollup):
     evidence_policy = "hash_only"
     name = "ofac-sanctions"
     outputs = tuple(f"{table}.parquet" for table in build_ofac.SCHEMAS)
+    added_tables = (f"{build_ofac.FEIN_TABLE}.parquet",)
 
     def build(self, output_dir: Path) -> tuple[Path, ...]:
         from spicy_docs.sources.ofac_profile import OFAC_PROFILE, iter_retained_pages
 
         evidence = self.evidence
         scopes = ofac.capture(evidence, ("sdn", "consolidated"), transport=self.transport)
-        if all(published_before(evidence, ofac.STAGE, scope["capture"]["response_sha256"]) for scope in scopes):
+        # A generation built before the FEIN table needs a rebuild even if both ZIPs are unchanged.
+        prior = (evidence.read_snapshot or {}).get("families", {}).get(self.name)
+        if (
+            prior
+            and set(prior["tables"]) == set(self.outputs)
+            and all(published_before(evidence, ofac.STAGE, scope["capture"]["response_sha256"]) for scope in scopes)
+        ):
             raise Unchanged("both exports are the published ones")
         readers, _ = snapshot_readers(OFAC_PROFILE, iter_retained_pages, scopes, output_dir / "source-releases",
                                       store=evidence.store)

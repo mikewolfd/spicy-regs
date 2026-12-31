@@ -5052,12 +5052,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "a62c4ee438b04fb33cd9f9d94ea315e0ea3049e4bc89b8a6dcdd4617d68f9849"
+      "value": "2137563a6bf0d1d7ce3a96072c3e395229c7f6cac2d2b2e94c0f6f2d4e2dec2c"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "f02b762c5304aeba9a5c1ed291f94bfaacbfd11ea62de11ad12d653710c4c21e"
+      "value": "7627ac71cb851123ac45d40d2d2c0426c5d629db37de65564744f259b3c5f060"
     }
   ]
 }

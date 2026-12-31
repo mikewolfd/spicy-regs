@@ -74,7 +74,7 @@ def child(node, *path):
 def test_reviewed_ids_aliases_sparse_addresses_and_metadata(tmp_path):
     readers = [Reader("sdn"), Reader("consolidated")]
     paths = module.build_ofac(readers, tmp_path)
-    (sdn, consolidated), snapshots = read(paths)
+    (sdn, consolidated), snapshots, _ = read(paths)
     assert [reader.iterations for reader in readers] == [1, 1]
     assert [(row["entity_id"], row["identity_id"]) for row in (sdn, consolidated)] == [
         ("36", "4375"), ("9640", "1979"),
@@ -110,14 +110,14 @@ def test_unknown_metadata_and_entity_values_survive(tmp_path):
     metadata["element"] = deepcopy(extension)
     metadata["kind"] = "extension"
     records.insert(2, metadata)
-    rows, snapshots = read(module.build_ofac([Reader(records=records)], tmp_path))
+    rows, snapshots, _ = read(module.build_ofac([Reader(records=records)], tmp_path))
     assert json.loads(rows[0]["raw_entity_json"])["content"][-1] == extension
     assert json.loads(snapshots[0]["raw_metadata_json"])[2]["record"]["element"] == extension
 
 
 def test_reviewed_document_number_and_typed_relationship_remain_literal(tmp_path):
     records = deepcopy(EXCERPTS["sdn"]["records"][:-1] + FIXTURE["deeper_sdn"]["records"])
-    (company, related), _ = read(module.build_ofac([Reader(records=records)], tmp_path))
+    (company, related), _, _ = read(module.build_ofac([Reader(records=records)], tmp_path))
     assert company["entity_id"] == "906" and company["identity_id"] == "4267"
     document = child(json.loads(company["identifiers_json"])[0], "identityDocument")
     assert child(document, "documentNumber")["content"] == ["01074897"]
@@ -152,7 +152,7 @@ def test_refresh_add_change_and_absence_preserve_prior_observations(tmp_path):
     after.append(added)
     first = Reader(records=before)
     later = Reader(records=after, observation="2026-10-21T18:00:00Z")
-    rows, snapshots = read(module.build_ofac([first, later], tmp_path))
+    rows, snapshots, _ = read(module.build_ofac([first, later], tmp_path))
     assert [(row["snapshot_id"], row["entity_id"]) for row in rows] == [
         (first.pin.artifact_digest, "36"), (first.pin.artifact_digest, "old"),
         (later.pin.artifact_digest, "36"), (later.pin.artifact_digest, "new"),
@@ -171,7 +171,7 @@ def test_moving_entity_position_does_not_claim_content_change(tmp_path):
 
     shifted = deepcopy(EXCERPTS["sdn"]["records"])
     move(shifted[-1]["element"])
-    rows, _ = read(module.build_ofac([
+    rows, _, _ = read(module.build_ofac([
         Reader(), Reader(records=shifted, observation="2026-10-21T18:00:00Z"),
     ], tmp_path))
     assert rows[0]["entity_content_sha256"] == rows[1]["entity_content_sha256"]
@@ -226,7 +226,8 @@ def test_stream_failure_and_fresh_output_boundary(tmp_path):
 def test_explicit_empty_snapshot_retains_metadata_and_typed_tables(tmp_path):
     records = EXCERPTS["sdn"]["records"][:-1]
     paths = module.build_ofac([Reader(records=records)], tmp_path)
-    rows, snapshots = read(paths)
+    rows, snapshots, feins = read(paths)
+    assert feins == []
     assert rows == [] and snapshots[0]["entity_count"] == 0
     assert pq.read_schema(paths[0]).equals(module.ENTITY_SCHEMA)
 
@@ -272,7 +273,7 @@ def test_changed_archive_refuses_before_table_or_generation(tmp_path):
     assert not list(output.glob("*.parquet")) and not (output / "generation").exists()
 
 
-@pytest.mark.parametrize("blocked_output", [0, 1])
+@pytest.mark.parametrize("blocked_output", [0, 1, 2])
 def test_concurrent_output_is_preserved_and_install_can_retry(tmp_path, monkeypatch, blocked_output):
     targets = [tmp_path / f"{table}.parquet" for table in module.SCHEMAS]
     unrelated = tmp_path / "owner-notes"
@@ -281,7 +282,7 @@ def test_concurrent_output_is_preserved_and_install_can_retry(tmp_path, monkeypa
 
     def reserve_destination_after_staging(rows, path, schema, **kwargs):
         staged = write_rows(rows, path, schema, **kwargs)
-        if path.name == targets[1].name:
+        if path.name == targets[-1].name:
             targets[blocked_output].write_bytes(b"foreign")
         return staged
 
@@ -290,10 +291,10 @@ def test_concurrent_output_is_preserved_and_install_can_retry(tmp_path, monkeypa
         with pytest.raises(FileExistsError):
             module.build_ofac([Reader()], tmp_path)
     assert targets[blocked_output].read_bytes() == b"foreign"
-    assert not targets[1 - blocked_output].exists()
+    assert [target for target in targets if target.exists()] == [targets[blocked_output]]
     assert unrelated.read_bytes() == b"unrelated"
     targets[blocked_output].unlink()
-    entities, snapshots = read(module.build_ofac([Reader()], tmp_path))
+    entities, snapshots, _ = read(module.build_ofac([Reader()], tmp_path))
     assert entities and snapshots[0]["entity_count"] == len(entities)
     assert unrelated.read_bytes() == b"unrelated"
 
@@ -427,7 +428,7 @@ def test_individual_pii_scrubbed_while_entity_vessel_aircraft_stay_intact(tmp_pa
         ]
         entities.append(rec)
 
-    rows, _ = read(module.build_ofac([Reader(records=base + entities)], tmp_path))
+    rows, _, _ = read(module.build_ofac([Reader(records=base + entities)], tmp_path))
     by_id = {row["entity_id"]: row for row in rows}
 
     indiv = by_id["9001"]
@@ -534,7 +535,7 @@ def test_acquire_retains_the_export_in_raw_and_builds_from_its_capture(tmp_path,
     pipeline.main()
     built = json.loads(capsys.readouterr().out)
     evidence = Path(built["sourceEvidence"])
-    (entity,), (snapshot,) = read([output / "generation" / f"{table}.parquet" for table in module.SCHEMAS])
+    (entity,), (snapshot,), _ = read([output / "generation" / f"{table}.parquet" for table in module.SCHEMAS])
     assert (entity["entity_id"], entity["identity_id"]) == ("36", "4375")
     assert json.loads(entity["primary_names_json"]) == ["AEROCARIBBEAN AIRLINES"]
     assert json.loads(entity["source_locator_json"])["request_url"] == official
@@ -551,3 +552,69 @@ def test_acquire_retains_the_export_in_raw_and_builds_from_its_capture(tmp_path,
         prior_index=publication.empty_index(), evidence_directories=(evidence,),
     )
     assert index["families"]["ofac-sanctions"]["artifactDigest"] == built["artifactDigest"]
+
+
+def test_reviewed_fein_shapes_and_native_irs_joins(tmp_path):
+    """Review of 20 SDN identity documents with synthetic replacements for every number.
+
+    SDN_ENHANCED.XML in archive b1a309ce7249d8fa64d3123b79add447efcb35fa569090c92b6f030b075cbc18.
+    All 12 US FEIN entries (8 hyphenated, 3 plain, 1 malformed) and the first 8 Tax ID No. entries.
+    The latter included nine-digit and hyphenated lookalikes. Only the 11 well-formed US FEINs qualify.
+    """
+    import duckdb
+
+    from scripts import check_table_joins
+    from spicy_regs import table_joins
+
+    def document(kind, number, valid="true"):
+        return _el(
+            "identityDocument",
+            [_el("type", [kind]), _el("documentNumber", [number]), _el("isValid", [valid])],
+        )
+
+    expected = [f"01{i:07d}" for i in range(1, 12)]
+    docs = [document("US FEIN", f"{n[:2]}-{n[2:]}") for n in expected[:8]]
+    docs.extend(document("US FEIN", n) for n in expected[8:])
+    docs.append(document("US FEIN", "01-000-0-000-000-0"))
+    docs.extend(document("Tax ID No.", f"02{i:07d}") for i in range(8))
+    docs.extend(
+        [
+            document("US FEIN", expected[0]),
+            document("US FEIN", "  01-0000002  "),
+            document("US FEIN", "000000000"),
+            document("US FEIN", "123-456789"),
+            document("US FEIN", "01-0000012", "false"),
+            document("US FEIN", "01-000001X"),
+            document("US FEIN", "０１-００００００１"),
+        ]
+    )
+    section = _el("identityDocuments", docs)
+    records = deepcopy(EXCERPTS["sdn"]["records"])
+    records[-1]["element"]["content"].append(section)
+    reader = Reader(records=records)
+    (entity,), _, feins = read(module.build_ofac([reader], tmp_path))
+    assert entity["identifiers_json"] == module._json([section])
+    assert json.loads(entity["raw_entity_json"]) == records[-1]["element"]
+    assert feins == [
+        {"entity_id": entity["entity_id"], "snapshot_id": reader.pin.artifact_digest, "ein": number}
+        for number in expected
+    ]
+    for person in ({"entity_type_raw": "Individual"}, {"entity_type_ref_id": "600"}):
+        assert not list(module.entity_feins({**entity, **person}))
+
+    # Live IRS populations have no overlap in this snapshot. Prove actual matching and fanout on fixture filings.
+    joins = [j for j in table_joins.JOINS if j.child == module.FEIN_TABLE]
+    with duckdb.connect() as con:
+        for parent in ("irs990_filings", "irs527_form8871", "irs527_form8872"):
+            con.execute(
+                f"COPY (SELECT unnest(?) AS ein) TO '{tmp_path}/{parent}.parquet' (FORMAT PARQUET)",
+                [[*expected, "01-0000001"]],
+            )
+        results = check_table_joins.check(con, joins, lambda name: [str(tmp_path / f"{name}.parquet")], bounded_rows=50)
+    assert len(results) == 4
+    for result in results:
+        # Fixture matches do not establish a published baseline.
+        assert result["status"] == "UNBASELINED"
+        # One entity has eleven EINs. The first EIN matches two filings in each IRS table.
+        counts = (result["keys"], result["missing"], result["inner_join_rows"])
+        assert counts == ((1, 0, 11) if result["expected_cardinality"] == "one" else (11, 0, 12))

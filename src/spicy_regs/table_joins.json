@@ -1,7 +1,7 @@
 {
   "format": "spicy-regs-table-joins",
   "version": 1,
-  "basis": "Declared cross-table joins, bundled when the dictionary was generated. baseline_keys and baseline_missing count distinct non-null child keys and those absent from the parent on the baseline date; floor_pct is the resolution rate scripts/check_table_joins.py holds the live tables to. 'complete' says every non-null child key names a parent row; it does not check that the publisher paired them correctly. A 'scope' or 'design' join may resolve partly; its reason documents the intended scope or known gap. A measured baseline does not establish that missing matches are correct. This is not an exhaustive relationship catalog: JSON-array joins and other undeclared relationships may be described in the column meanings. An empty join list does not establish that no relationship exists.",
+  "basis": "The dictionary lists declared joins. At each baseline, baseline_keys counts distinct non-null child keys and baseline_missing counts those absent from the parent. scripts/check_table_joins.py checks live match rates against floor_pct. A 'complete' join expects every non-null key to match a parent row, but it does not check that the publisher paired them correctly. A 'scope' or 'design' join can have gaps. Read its reason and check missing matches. Even with an empty list, column descriptions may explain other links, including JSON-array joins.",
   "baseline": {
     "date": "2026-09-26",
     "receipts": [
@@ -7658,6 +7658,158 @@
       "floor_pct": 100.0,
       "expected_cardinality": "one",
       "measurement": null
+    },
+    {
+      "child": "sec_company_tickers",
+      "child_columns": [
+        "cik"
+      ],
+      "parent": "sec_filings",
+      "parent_columns": [
+        "cik"
+      ],
+      "kind": "unmeasured",
+      "reason": "A company can have multiple symbols and multiple EDGAR filings in the selected window.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "sec_company_tickers",
+      "child_columns": [
+        "cik"
+      ],
+      "parent": "sec_dera_formd_issuers",
+      "parent_columns": [
+        "issuer_cik"
+      ],
+      "kind": "unmeasured",
+      "reason": "Only issuers reporting a Form D offering in the selected quarters appear here.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "sec_company_tickers",
+      "child_columns": [
+        "cik"
+      ],
+      "parent": "sec_dera_form345_owners",
+      "parent_columns": [
+        "issuer_cik"
+      ],
+      "kind": "unmeasured",
+      "reason": "Match the issuer on Forms 3, 4 and 5, not the reporting owner. Multiple ownership filings can match.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "ofac_entity_feins",
+      "child_columns": [
+        "snapshot_id",
+        "entity_id"
+      ],
+      "parent": "ofac_entity_observations",
+      "parent_columns": [
+        "snapshot_id",
+        "entity_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "Each employer number belongs to one OFAC entity observation in the same snapshot.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "ofac_entity_feins",
+      "child_columns": [
+        "ein"
+      ],
+      "parent": "irs990_filings",
+      "parent_columns": [
+        "ein"
+      ],
+      "kind": "unmeasured",
+      "reason": "Compare nine-digit US FEINs to IRS filers. These populations need not overlap. Multiple filings can share an EIN and a match alone cannot establish identity.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "identity"
+        ],
+        "parent_transforms": [
+          "hyphenless_ein"
+        ]
+      }
+    },
+    {
+      "child": "ofac_entity_feins",
+      "child_columns": [
+        "ein"
+      ],
+      "parent": "irs527_form8871",
+      "parent_columns": [
+        "ein"
+      ],
+      "kind": "unmeasured",
+      "reason": "Compare nine-digit US FEINs to IRS filers. These populations need not overlap. Multiple filings can share an EIN and a match alone cannot establish identity.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "identity"
+        ],
+        "parent_transforms": [
+          "hyphenless_ein"
+        ]
+      }
+    },
+    {
+      "child": "ofac_entity_feins",
+      "child_columns": [
+        "ein"
+      ],
+      "parent": "irs527_form8872",
+      "parent_columns": [
+        "ein"
+      ],
+      "kind": "unmeasured",
+      "reason": "Compare nine-digit US FEINs to IRS filers. These populations need not overlap. Multiple filings can share an EIN and a match alone cannot establish identity.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "identity"
+        ],
+        "parent_transforms": [
+          "hyphenless_ein"
+        ]
+      }
     },
     {
       "child": "sam_exclusion_observations",
@@ -22550,6 +22702,75 @@
         "parent_table": "executive_disclosure_filings",
         "parent_columns": [
           "filing_id"
+        ]
+      }
+    ],
+    "sec_company_tickers": [
+      {
+        "child_columns": [
+          "cik"
+        ],
+        "parent_table": "sec_filings",
+        "parent_columns": [
+          "cik"
+        ]
+      },
+      {
+        "child_columns": [
+          "cik"
+        ],
+        "parent_table": "sec_dera_formd_issuers",
+        "parent_columns": [
+          "issuer_cik"
+        ]
+      },
+      {
+        "child_columns": [
+          "cik"
+        ],
+        "parent_table": "sec_dera_form345_owners",
+        "parent_columns": [
+          "issuer_cik"
+        ]
+      }
+    ],
+    "ofac_entity_feins": [
+      {
+        "child_columns": [
+          "snapshot_id",
+          "entity_id"
+        ],
+        "parent_table": "ofac_entity_observations",
+        "parent_columns": [
+          "snapshot_id",
+          "entity_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "ein"
+        ],
+        "parent_table": "irs990_filings",
+        "parent_columns": [
+          "ein"
+        ]
+      },
+      {
+        "child_columns": [
+          "ein"
+        ],
+        "parent_table": "irs527_form8871",
+        "parent_columns": [
+          "ein"
+        ]
+      },
+      {
+        "child_columns": [
+          "ein"
+        ],
+        "parent_table": "irs527_form8872",
+        "parent_columns": [
+          "ein"
         ]
       }
     ],

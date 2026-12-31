@@ -108,6 +108,14 @@ unsaved PTRs, and `build` adds to the published tables. Without it, `build` hold
 only what the selection names, and the publisher refuses such a build if it is
 much smaller than what is live.
 
+The transaction `ticker` comes from the final parenthetical symbol in the
+public `asset_raw` cell, before the bracketed asset type. For example,
+`Goldman Sachs Group, Inc. (GS) [OP]` gives `GS`. A bare symbol without an
+asset name, government securities (`[GS]`), owner codes and withheld child
+assets give no symbol. The parser accepts `USD` and `MUNI` only with an
+explicit `[ST]`, `[EF]` or `[OP]` type. A current SEC ticker match cannot
+confirm who issued the security on the transaction date.
+
 ## Inspect reported changes
 
 This query compares the two retained Schneider filings without replacing either
@@ -117,7 +125,7 @@ replacement link.
 
 ```sql
 SELECT f.first, f.last, f.filing_date, t.doc_id, t.filing_status_raw,
-       t.native_transaction_id, t.owner_raw, t.asset_raw,
+       t.native_transaction_id, t.owner_raw, t.asset_raw, t.ticker,
        t.transaction_date, t.notification_date, t.amount_raw, t.page_locator
 FROM house_disclosure_transactions t
 JOIN house_disclosure_filings f USING (filing_id)

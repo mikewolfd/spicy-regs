@@ -1,0 +1,354 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:sec-company-tickers",
+  "version": "1.0.0",
+  "name": "spicy-regs sec-company-tickers",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'sec-company-tickers' (1 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:SpicyEntities",
+    "family:sec-company-tickers",
+    "subject:reference"
+  ],
+  "schema": [
+    {
+      "id": "sec_company_tickers",
+      "name": "sec_company_tickers",
+      "physicalName": "sec_company_tickers.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "SEC company tickers and issuer numbers",
+      "description": "Look up a stock symbol in the Securities and Exchange Commission (SEC) list to find the company title and the number used on its filings.",
+      "properties": [
+        {
+          "name": "cik",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:corporate:concept:sec-cik"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Central Index Key assigned by the Securities and Exchange Commission to identify a filer."
+            }
+          ],
+          "description": "SEC Central Index Key as ten digits, padded with leading zeros.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{10}$"
+          }
+        },
+        {
+          "name": "ticker",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SEC symbol in uppercase with surrounding whitespace removed."
+        },
+        {
+          "name": "company_title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Company title as printed in the SEC file."
+        },
+        {
+          "name": "cik_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original cik_str value as text before padding."
+        },
+        {
+          "name": "ticker_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original symbol including case and whitespace."
+        },
+        {
+          "name": "source_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "JSON object key within this file. It can change on the next download."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SEC address of company_tickers.json."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "SHA-256 digest of the exact SEC response used for this row."
+        }
+      ],
+      "dataGranularityDescription": "One ticker entry in one SEC file.",
+      "tags": [
+        "subject:reference",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-sec_company_tickers-cik-to-sec_dera_form345_owners-issuer_cik",
+          "type": "foreignKey",
+          "from": "sec_company_tickers.cik",
+          "to": "sec_dera_form345_owners.issuer_cik",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "sec-dera-bulk"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Match the issuer on Forms 3, 4 and 5, not the reporting owner. Multiple ownership filings can match."
+            }
+          ]
+        },
+        {
+          "id": "fk-sec_company_tickers-cik-to-sec_dera_formd_issuers-issuer_cik",
+          "type": "foreignKey",
+          "from": "sec_company_tickers.cik",
+          "to": "sec_dera_formd_issuers.issuer_cik",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "sec-dera-bulk"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Only issuers reporting a Form D offering in the selected quarters appear here."
+            }
+          ]
+        },
+        {
+          "id": "fk-sec_company_tickers-cik-to-sec_filings-cik",
+          "type": "foreignKey",
+          "from": "sec_company_tickers.cik",
+          "to": "sec_filings.cik",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "sec-edgar"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "A company can have multiple symbols and multiple EDGAR filings in the selected window."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "c482943932764bd0ab61cd1d2bb7fff9707da4cf79dd342108262d2dd03c04d4"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Several symbols can share one Central Index Key (CIK). Join the ticker to disclosure transactions and the CIK to SEC filings. An exact symbol match can miss differences in share class punctuation, such as BRK.B and BRK-B."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "source_sha256",
+            "source_key"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "SpicyEntities"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "sec-company-tickers"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "2137563a6bf0d1d7ce3a96072c3e395229c7f6cac2d2b2e94c0f6f2d4e2dec2c"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "7627ac71cb851123ac45d40d2d2c0426c5d629db37de65564744f259b3c5f060"
+    }
+  ]
+}

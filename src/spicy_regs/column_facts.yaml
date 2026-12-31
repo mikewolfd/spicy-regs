@@ -52,6 +52,12 @@ labels:
   tracking_nbr: Tracking number
   uei: Unique Entity ID
 
+# Override the shared label only where the publisher uses a column differently.
+table_labels:
+  crs_reports:
+    summary: Text from CRS (summary or body)
+    published_date: Congress.gov publication date
+
 # `true` marks the date that says when a row happened. `false` rules one out.
 dates:
   cms_provider_enrollments:

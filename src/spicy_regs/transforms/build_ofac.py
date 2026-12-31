@@ -52,7 +52,9 @@ SNAPSHOT_SCHEMA = pa.schema([
     ("source_selection_json", pa.string()),
     ("raw_metadata_json", pa.string()),
 ])
-SCHEMAS = {ENTITY_TABLE: ENTITY_SCHEMA, SNAPSHOT_TABLE: SNAPSHOT_SCHEMA}
+FEIN_TABLE = "ofac_entity_feins"
+FEIN_SCHEMA = pa.schema([(key, pa.string()) for key in ("snapshot_id", "entity_id", "ein")])
+SCHEMAS = {ENTITY_TABLE: ENTITY_SCHEMA, SNAPSHOT_TABLE: SNAPSHOT_SCHEMA, FEIN_TABLE: FEIN_SCHEMA}
 
 
 def _json(value):
@@ -343,7 +345,31 @@ def _entity(item, snapshot_id, scope):
     }
 
 
-def _rows(readers, snapshots):
+def entity_feins(row):
+    """Distinct EINs from valid US FEIN documents in the already privacy-filtered observation."""
+    if row["entity_type_raw"] != "Entity" or row["entity_type_ref_id"] == "600":
+        return
+    # Most observations have no FEIN. Only decode candidate sections, then require an exact structured type.
+    if "US FEIN" not in row["identifiers_json"]:
+        return
+    seen = set()
+    for section in json.loads(row["identifiers_json"]):
+        for doc in _children(section, "identityDocument"):
+            if _text(_one(doc, "type")) != "US FEIN":
+                continue
+            validity = _text(_one(doc, "isValid"))
+            if validity is not None and validity.strip().lower() not in {"true", "1"}:
+                continue
+            number = (_text(_one(doc, "documentNumber")) or "").strip()
+            if not re.fullmatch(r"[0-9]{2}-?[0-9]{7}", number):
+                continue
+            ein = number.replace("-", "")
+            if ein != "000000000" and ein not in seen:
+                seen.add(ein)
+                yield {"snapshot_id": row["snapshot_id"], "entity_id": row["entity_id"], "ein": ein}
+
+
+def _rows(readers, snapshots, feins):
     releases = set()
     for reader in readers:
         snapshot_id = reader.pin.artifact_digest
@@ -380,6 +406,7 @@ def _rows(readers, snapshots):
                 if row["entity_id"] in entity_ids:
                     raise ValueError("OFAC repeats an entity within one selected snapshot")
                 entity_ids.add(row["entity_id"])
+                feins.extend(entity_feins(row))
                 yield row
             else:
                 metadata.append(item)
@@ -412,12 +439,13 @@ def build_ofac(readers, output_dir: Path):
     destinations = [output_dir / (table + ".parquet") for table in SCHEMAS]
     if any(path.exists() for path in destinations):
         raise ValueError("Use fresh output paths for each OFAC generation")
-    snapshots = []
+    snapshots, feins = [], []
     with TemporaryDirectory(dir=output_dir) as temporary:
         staging = Path(temporary)
-        entities = write_rows(_rows(readers, snapshots), staging / destinations[0].name, ENTITY_SCHEMA, batch_size=128)
-        metadata = write_rows(snapshots, staging / destinations[1].name, SNAPSHOT_SCHEMA)
-        outputs = ((entities, destinations[0]), (metadata, destinations[1]))
+        write_rows(_rows(readers, snapshots, feins), staging / f"{ENTITY_TABLE}.parquet", ENTITY_SCHEMA, batch_size=128)
+        write_rows(snapshots, staging / f"{SNAPSHOT_TABLE}.parquet", SNAPSHOT_SCHEMA)
+        write_rows(feins, staging / f"{FEIN_TABLE}.parquet", FEIN_SCHEMA)
+        outputs = [(staging / path.name, path) for path in destinations]
         try:
             for source, destination in outputs:
                 destination.hardlink_to(source)

@@ -165,14 +165,12 @@ def contract_link_id(name: str) -> str:
 #: What the declared joins in a description establish, bundled as the record's ``basis`` so the server states
 #: the meaning beside the record it describes rather than holding a second copy.
 BASIS = (
-    "Declared cross-table joins, bundled when the dictionary was generated. baseline_keys and "
-    "baseline_missing count distinct non-null child keys and those absent from the parent on the baseline "
-    "date; floor_pct is the resolution rate scripts/check_table_joins.py holds the live tables to. "
-    "'complete' says every non-null child key names a parent row; it does not check that the publisher paired "
-    "them correctly. A 'scope' or 'design' join may resolve partly; its reason documents the intended scope "
-    "or known gap. A measured baseline does not establish that missing matches are correct. "
-    "This is not an exhaustive relationship catalog: JSON-array joins and other undeclared relationships "
-    "may be described in the column meanings. An empty join list does not establish that no relationship exists."
+    "The dictionary lists declared joins. At each baseline, baseline_keys counts distinct non-null child keys "
+    "and baseline_missing counts those absent from the parent. scripts/check_table_joins.py checks live match "
+    "rates against floor_pct. A 'complete' join expects every non-null key to match a parent row, but it does "
+    "not check that the publisher paired them correctly. A 'scope' or 'design' join can have gaps. Read its "
+    "reason and check missing matches. Even with an empty list, column descriptions may explain other links, "
+    "including JSON-array joins."
 )
 
 #: Expected resolution. ``complete``: every key should resolve and an orphan is
@@ -1448,6 +1446,70 @@ JOINS += (
         "(live Harris-2024 pilot baseline: 1/1 filing_id = 100%).",
         expected_cardinality="one",
     ),
+)
+
+# Local candidate counts in docs/evidence/join-disclosures-ofac-2026-12-31.json are not public baselines.
+JOINS += (
+    _join(
+        "sec_company_tickers",
+        "cik",
+        "sec_filings",
+        "cik",
+        0,
+        0,
+        "unmeasured",
+        "A company can have multiple symbols and multiple EDGAR filings in the selected window.",
+        expected_cardinality="many",
+    ),
+    _join(
+        "sec_company_tickers",
+        "cik",
+        "sec_dera_formd_issuers",
+        "issuer_cik",
+        0,
+        0,
+        "unmeasured",
+        "Only issuers reporting a Form D offering in the selected quarters appear here.",
+        expected_cardinality="many",
+    ),
+    _join(
+        "sec_company_tickers",
+        "cik",
+        "sec_dera_form345_owners",
+        "issuer_cik",
+        0,
+        0,
+        "unmeasured",
+        "Match the issuer on Forms 3, 4 and 5, not the reporting owner. Multiple ownership filings can match.",
+        expected_cardinality="many",
+    ),
+    _join(
+        "ofac_entity_feins",
+        ("snapshot_id", "entity_id"),
+        "ofac_entity_observations",
+        ("snapshot_id", "entity_id"),
+        0,
+        0,
+        "unmeasured",
+        "Each employer number belongs to one OFAC entity observation in the same snapshot.",
+        expected_cardinality="one",
+    ),
+)
+JOINS += tuple(
+    _join(
+        "ofac_entity_feins",
+        "ein",
+        table,
+        "ein",
+        0,
+        0,
+        "unmeasured",
+        "Compare nine-digit US FEINs to IRS filers. These populations need not overlap. "
+        "Multiple filings can share an EIN and a match alone cannot establish identity.",
+        expected_cardinality="many",
+        parent_transforms="hyphenless_ein",
+    )
+    for table in ("irs990_filings", "irs527_form8871", "irs527_form8872")
 )
 
 # Verified cross-family joins across all 8 live-verified clusters (ss-1z3l, measured 2026-12-03;
