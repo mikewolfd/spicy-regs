@@ -150,8 +150,9 @@ def test_only_reviewed_institutional_rollups_request_full_evidence():
     assert RollupPipeline.evidence_policy == "hash_only"
     policies = {cls.name: cls.evidence_policy for cls in _rollup_classes() if getattr(cls, "name", None)}
     assert set(policies.values()) == {"full", "hash_only"}
+    assert policies["gao-reports"] == "hash_only"
     assert {name for name, policy in policies.items() if policy == "full"} == {
-        "congress-sessions", "bill-subjects", "treasury-fiscal", "gao-reports",
+        "congress-sessions", "bill-subjects", "treasury-fiscal",
     }
 
 

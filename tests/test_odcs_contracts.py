@@ -273,6 +273,15 @@ def test_single_family_export_does_not_prune_other_families_and_validates_slug(t
 # ---------------------------------------------------------------------------
 
 
+def test_executive_disclosures_have_no_secondary_domain():
+    loaded = odcs.load_enrolled_family_contract("executive-disclosures")
+    assert loaded is not None
+    contract, _ = loaded
+    assert contract["domain"] == "spicygov"
+    assert "ddk-secondary-domain:SpicyEntities" not in contract["tags"]
+    assert _custom_map(contract, "ddk")["secondaryDomains"] == []
+
+
 def test_pilot_ddk_domain_tags_and_secondary_domains():
     expected_domains = {
         "amendments": ("spicycongress", ()),

@@ -23,10 +23,10 @@ The foreign governments, companies and people that registered foreign agents sai
 | `native_principal_id` | `VARCHAR` | Null: these production exports supply no separate foreign-principal entity identifier. The source_record_id identifies the relationship observation. |
 | `principal_name` | `VARCHAR` | Literal foreign-principal label supplied by the DOJ bulk export. Labels do not establish entity equivalence. |
 | `country` | `VARCHAR` | Literal country/location represented; not a nationality, domicile or vocabulary match. |
-| `registration_date` | `DATE` | Parsed source registration date; original text and absent/blank/unparsed diagnostics remain available. |
+| `registration_date` | `DATE` | Parsed registration date. See raw_fields_json for the original text and date_diagnostics_json for the parse result. |
 | `termination_date` | `DATE` | Parsed source termination date; null alone does not establish current activity. |
 | `relationship_status` | `VARCHAR` | Date-derived relationship status: terminated, no_termination_reported, or unresolved; separate from registrant status. |
-| `date_diagnostics_json` | `VARCHAR` | Per-date parse status: value, absent, blank or unparsed; original fields remain unchanged. |
+| `date_diagnostics_json` | `VARCHAR` | Each date has status value, absent, blank, unparsed or out_of_range. Dates before 1938 or more than two calendar years after the capture year are null. See raw_fields_json for the original text. |
 | `source_record_id` | `VARCHAR` | Export kind, exact original digest and row ordinal. Identifies an observation, not an inferred entity. |
 | `source_release_digest` | `VARCHAR` | Admitted SpicyDocs source-release digest when materialized from a source-native cohort release; null for direct full-export bulk builds whose exact original ZIP digest is recorded in source_locator_json and fara_snapshots.capture_sha256. |
 | `source_locator_json` | `VARCHAR` | Original URL, digest, capture time, ZIP member digest and original XML XPath or CSV line coordinates. Encoding corrections are explicit. |

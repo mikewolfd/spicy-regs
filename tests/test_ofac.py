@@ -494,6 +494,17 @@ def export_zip(selected="sdn"):
     return body.getvalue()
 
 
+def test_acquisition_refuses_a_descriptor_without_private_custody(tmp_path, monkeypatch):
+    from spicy_regs.source_evidence import SourceEvidenceError
+
+    def missing_original(*args, **kwargs):
+        return {"response_sha256": "sha256:" + "a" * 64, "byte_size": 42}
+
+    monkeypatch.setattr(pipeline, "download_original", missing_original)
+    with pytest.raises(SourceEvidenceError, match="Missing private custody"):
+        pipeline.acquire(["sdn"], tmp_path / "acquire")
+
+
 def test_acquire_retains_the_export_in_raw_and_builds_from_its_capture(tmp_path, monkeypatch, capsys):
     """The ZIP lands in the raw archive bound to the official URL; the build reads it from there."""
     from spicy_docs.storage.raw_archive import CentralRawArchiveStore, iter_acquisition_receipts

@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 from copy import deepcopy
+from datetime import date
 from xml.sax.saxutils import escape
 from zipfile import ZipFile
 
@@ -315,7 +316,42 @@ def test_capture_bulk_journals_hash_only_without_raw_archive_copy(tmp_path):
     assert all(c["evidence_policy"] == "hash_only" and c["body_retained"] is False and "blob_member" not in c for c in captures)
 
 
-def test_short_forms_scrub_residential_street_lines_and_keep_links(tmp_path):
+def test_fara_date_bounds_and_termination_status():
+    from spicy_regs.transforms.build_fara import _date, _status
+
+    last_year = date.today().year + 2
+    for year in (1938, last_year):
+        assert _date(f"01/01/{year}") == (date(year, 1, 1), "value")
+    for year in (1937, last_year + 1):
+        assert _date(f"01/01/{year}") == (None, "out_of_range")
+    assert _status("out_of_range") == "unresolved"
+    assert _date("02/30/2000") == (None, "unparsed")
+
+
+def test_replay_bounds_dates_by_each_export_capture_year(tmp_path):
+    selected = retained(tmp_path, include_pdf=False)
+    for scope in selected["releases"]:
+        # The same 2016 date is in range for a 2014 capture but too late for 2013.
+        scope["capture"]["observed_at"] = (
+            "2013-12-31T23:59:59Z" if scope["kind"] == "ShortForms" else "2014-01-01T00:00:00Z"
+        )
+    fara.build(selected, tmp_path / "build")
+    generation = tmp_path / "build/generation"
+    for table in ("fara_registrants", "fara_foreign_principals"):
+        [row] = pq.read_table(generation / f"{table}.parquet").to_pylist()
+        assert row["registration_date"].year == 2016 and row["termination_date"] is None
+        assert json.loads(row["date_diagnostics_json"])["termination"] == "out_of_range"
+    [short_form] = pq.read_table(generation / "fara_short_forms.parquet").to_pylist()
+    assert short_form["short_form_date"] is None
+    assert json.loads(short_form["date_diagnostics_json"])["short_form"] == "out_of_range"
+    within, beyond = pq.read_table(generation / "fara_filings.parquet").to_pylist()
+    assert within["stamped_date"].year == 2016 and within["date_after_capture"] is True
+    assert beyond["stamped_date"] is None and beyond["date_after_capture"] is None
+    assert beyond["date_diagnostic"] == "out_of_range"
+    assert json.loads(beyond["raw_fields_json"])["CDATE_STAMPED"] == "12/01/2026"
+
+
+def test_short_forms_scrub_street_lines_and_preserve_implausible_source_dates(tmp_path):
     from spicy_docs.sources.fara import export_url, fara_scope
 
     raw_exports = originals()
@@ -323,7 +359,7 @@ def test_short_forms_scrub_residential_street_lines_and_keep_links(tmp_path):
         "Registration_number": "0012",
         "Registration_date": "01/08/2016",
         "Registrant_name": "Agent",
-        "Short_form_date": "01/08/2016",
+        "Short_form_date": "11/16/0200",
         "Short_form_last_name": "Example",
         "Short_form_first_name": "Pat",
         "Address_1": "123 Main St Apt 4B",
@@ -349,6 +385,8 @@ def test_short_forms_scrub_residential_street_lines_and_keep_links(tmp_path):
     [sf] = pq.read_table(tmp_path / "build/generation/fara_short_forms.parquet").to_pylist()
     assert sf["address_1"] is None and sf["address_2"] is None
     raw_sf = json.loads(sf["raw_fields_json"])
+    assert raw_sf["Short_form_date"] == "11/16/0200" and sf["short_form_date"] is None
+    assert json.loads(sf["date_diagnostics_json"])["short_form"] == "out_of_range"
     assert raw_sf["Address_1"] is None and raw_sf["Address_2"] is None
     assert "123 Main St Apt 4B" not in sf["raw_fields_json"]
     assert "Home Office" not in sf["raw_fields_json"]

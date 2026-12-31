@@ -16425,15 +16425,16 @@ tables:
         zeros. Repeated registrations remain separate observations.
       registrant_name: Literal registrant name; no name normalization or cross-source
         identity resolution.
-      registration_date: Parsed source registration date; original text and absent/blank/unparsed
-        diagnostics remain available.
+      registration_date: Parsed registration date. See raw_fields_json for the original text
+        and date_diagnostics_json for the parse result.
       termination_date: Parsed source termination date; null alone does not establish
         current activity.
       registration_status: 'Date-derived status: terminated, no_termination_reported,
         or unresolved. No termination reported is not independently verified active
         status.'
-      date_diagnostics_json: 'Per-date parse status: value, absent, blank or unparsed;
-        original fields remain unchanged.'
+      date_diagnostics_json: 'Each date has status value, absent, blank, unparsed or out_of_range.
+        Dates before 1938 or more than two calendar years after the capture year are null.
+        See raw_fields_json for the original text.'
       source_record_id: Export kind, exact original digest and row ordinal. Identifies
         an observation, not an inferred entity.
       source_release_digest: Admitted SpicyDocs source-release digest when materialized
@@ -16476,14 +16477,15 @@ tables:
         Labels do not establish entity equivalence.
       country: Literal country/location represented; not a nationality, domicile or
         vocabulary match.
-      registration_date: Parsed source registration date; original text and absent/blank/unparsed
-        diagnostics remain available.
+      registration_date: Parsed registration date. See raw_fields_json for the original text
+        and date_diagnostics_json for the parse result.
       termination_date: Parsed source termination date; null alone does not establish
         current activity.
       relationship_status: 'Date-derived relationship status: terminated, no_termination_reported,
         or unresolved; separate from registrant status.'
-      date_diagnostics_json: 'Per-date parse status: value, absent, blank or unparsed;
-        original fields remain unchanged.'
+      date_diagnostics_json: 'Each date has status value, absent, blank, unparsed or out_of_range.
+        Dates before 1938 or more than two calendar years after the capture year are null.
+        See raw_fields_json for the original text.'
       source_record_id: Export kind, exact original digest and row ordinal. Identifies
         an observation, not an inferred entity.
       source_release_digest: Admitted SpicyDocs source-release digest when materialized
@@ -16531,9 +16533,11 @@ tables:
       document_type: Literal publisher filing type. No document content is extracted
         into structured activity or financial facts.
       stamped_date: Parsed publisher Date Stamped; source text remains in raw_fields_json.
-      date_diagnostic: 'Stamped-date parse status: value, absent, blank or unparsed.'
-      date_after_capture: True when the literal stamped date is later than the capture
-        date. The publisher date is retained and flagged, not guessed or corrected.
+      date_diagnostic: 'The stamped date has status value, absent, blank, unparsed or out_of_range.
+        Dates before 1938 or more than two calendar years after the capture year are null.
+        See raw_fields_json for the original text.'
+      date_after_capture: For in-range stamped dates, true when the stamped date is later
+        than the capture date and false otherwise. Null when either date is unavailable.
       principal_name: Literal foreign-principal label supplied by the DOJ bulk export.
         Labels do not establish entity equivalence.
       principal_country: Literal filing-export principal country; null/empty is distinct
@@ -16595,8 +16599,8 @@ tables:
         DOJ records and preserved as null without guessing.
       short_form_first_name: Literal short-form individual first name; absent in a small number of
         DOJ records and preserved as null without guessing.
-      short_form_date: Parsed short-form registration date; original text and absent/blank/unparsed
-        diagnostics remain available.
+      short_form_date: Parsed short-form registration date. See raw_fields_json for the original text
+        and date_diagnostics_json for the parse result.
       termination_date: Parsed short-form termination date; null alone does not establish
         current activity.
       short_form_status: 'Date-derived short-form status: terminated, no_termination_reported,
@@ -16607,8 +16611,9 @@ tables:
         empty strings distinct from null.
       state: Literal state code supplied by DOJ's ShortForms export, null when absent.
       zip: Literal postal code preserved as text without trimming leading/trailing spaces.
-      date_diagnostics_json: 'Per-date parse status (registration, short_form, termination):
-        value, absent, blank or unparsed; original fields remain unchanged.'
+      date_diagnostics_json: 'Each date has status value, absent, blank, unparsed or out_of_range.
+        Dates before 1938 or more than two calendar years after the capture year are null.
+        See raw_fields_json for the original text.'
       source_record_id: Export kind, exact original digest and row ordinal. Identifies
         an observation, not an inferred entity.
       source_release_digest: Admitted SpicyDocs source-release digest when materialized
@@ -17123,7 +17128,8 @@ tables:
       release_number: First release number, such as 34-107320 or LR-26729.
       all_release_numbers: Every release number the list gives, separated by semicolons.
       file_number: The SEC's file number for an administrative proceeding. Releases in the same proceeding share it.
-      release_date: Day of the release.
+      release_date: The SEC release day as validated ISO text (YYYY-MM-DD). Use CAST(release_date AS DATE)
+        for date arithmetic. The source page identified by source_sha256 preserves the original spelling.
       respondents: The people and companies the release names, as typed in the SEC's list. "et al." means there are more.
       release_url: The release on SEC.gov.
       related_documents_json: Other documents the list links to, such as the complaint, as a JSON array of label and url.

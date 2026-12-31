@@ -24,6 +24,22 @@ from spicy_regs.transforms.native_publication_fields import (
     SOURCE_LOCATOR_COLUMNS,
 )
 
+# Raw contact-bearing evidence is never a searchable value, even for older releases.
+PRIVATE_SOURCE_FIELDS = {
+    "cms_medicare_provider": {"raw_row_json"},
+    "cms_open_payments_summaries": {"raw_row_json"},
+    "grants_opportunity_observations": {"raw_fields_json"},
+}
+
+# These fields cannot supply public text, identifiers, facets, URLs or keys.
+PRIVATE_SEARCH_FIELDS = {
+    **PRIVATE_SOURCE_FIELDS,
+    "fara_short_forms": {"address_1", "address_2"},
+    "court_people": {"dob_city", "dob_state"},
+    "lobbying_registrants": {"address_1", "address_2", "address_3", "address_4", "contact_telephone"},
+    "lobbying_foreign_entities": {"address"},
+}
+
 #: Minimum raw UTF-8 byte size before mass-mail paragraph deduplication activates.
 BOILERPLATE_DEDUP_MIN_TEXT_BYTES = 64 * 1024
 #: Minimum normalized paragraph length (chars) hashed for within-comment deduplication.
@@ -233,14 +249,6 @@ def clean_entity_prose(value: str | None) -> str | None:
     return strip_html_xml(value)
 
 
-# Raw contact-bearing evidence is never a searchable value, even for older releases.
-PRIVATE_SOURCE_FIELDS = {
-    "cms_medicare_provider": {"raw_row_json"},
-    "cms_open_payments_summaries": {"raw_row_json"},
-    "grants_opportunity_observations": {"raw_fields_json"},
-}
-
-
 def clean_grants_text(value: str | None) -> str | None:
     # Older releases can still contain consumer addresses, including HTML-encoded ones.
     text = clean_entity_prose(value)
@@ -300,7 +308,7 @@ TABLE_FIELD_CLEANERS: dict[tuple[str, str], Callable[[str | None], str | None]] 
 
 def clean_table_field(table: str, field: str, value: str | None) -> str | None:
     """Apply the registered Lane B hygiene cleaner for ``(table, field)`` when present."""
-    if field.casefold() in PRIVATE_SOURCE_FIELDS.get(table, ()):
+    if field.casefold() in PRIVATE_SEARCH_FIELDS.get(table.lower().replace("-", "_"), ()):
         return None
     cleaner = TABLE_FIELD_CLEANERS.get((table, field))
     if cleaner is None:

@@ -11,6 +11,7 @@ import pytest
 from spicy_regs.pipelines.opm_plumbook import build as build_plum_pipeline
 from spicy_regs.pipelines.opm_plumbook import main as plum_main
 from spicy_regs.transforms.build_opm_plumbook import TABLE, build_opm_plumbook, published_ids, with_departures
+from tests.private_evidence import assert_private_originals
 
 SPA_URL = "https://www.opm.gov/about-us/open-government/plum-reporting/plum-data-2024.csv"
 PDF_URL = "https://www.govinfo.gov/content/pkg/GPO-PLUMBOOK-2024/pdf/GPO-PLUMBOOK-2024.pdf"
@@ -82,7 +83,7 @@ def test_opm_plumbook_pipeline_with_pdf_crosscheck(
     )
 
     out_dir = tmp_path / "out"
-    artifact, _ = build_plum_pipeline(
+    artifact, evidence = build_plum_pipeline(
         csv_path,
         out_dir,
         source_url=SPA_URL,
@@ -94,6 +95,7 @@ def test_opm_plumbook_pipeline_with_pdf_crosscheck(
     )
     assert artifact.pin.artifact_digest
     assert matched_counts == [2]
+    assert_private_originals(evidence)
 
     rows = pq.read_table(out_dir / "generation" / f"{TABLE}.parquet").to_pylist()
     assert len(rows) == 2
@@ -305,6 +307,7 @@ def test_planted_political_row_must_agree_with_its_status_and_edition(tmp_path: 
 def test_escs_post_acquisition_and_parse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import httpx
 
+    from spicy_docs.storage.raw_archive import iter_acquisition_receipts
     from spicy_regs.pipelines.opm_plumbook import ESCS_DOWNLOAD_URL, acquire_escs_csv
 
     sample_csv = (
@@ -326,6 +329,7 @@ def test_escs_post_acquisition_and_parse(tmp_path: Path, monkeypatch: pytest.Mon
         seen.append((request.method, str(request.url), request.content))
         return httpx.Response(200, headers={"content-type": "text/csv"}, content=sample_csv)
 
+    monkeypatch.setenv("SPICYGOV_RAW_ROOT", str(tmp_path / "raw"))
     csv_path = tmp_path / "escs.csv"
     descriptor = acquire_escs_csv(csv_path, transport=httpx.MockTransport(serve))
     assert seen == [("POST", ESCS_DOWNLOAD_URL, b"{}")]
@@ -333,7 +337,14 @@ def test_escs_post_acquisition_and_parse(tmp_path: Path, monkeypatch: pytest.Mon
     assert descriptor["byte_size"] == len(sample_csv)
     assert descriptor["source_format"] == "opm_spa_csv"
 
-    monkeypatch.setenv("SPICYGOV_RAW_ROOT", str(tmp_path / "raw"))
+    # The download must already be recoverable before any parser sees it.
+    [pin] = [
+        file for _, doc in iter_acquisition_receipts(tmp_path / "raw", verify_objects=True)
+        for file in doc["files"]
+    ]
+    assert pin["source_url"] == ESCS_DOWNLOAD_URL
+    assert "sha256:" + pin["sha256"] == descriptor["response_sha256"]
+    assert pin["bytes"] == len(sample_csv)
     out_dir = tmp_path / "out"
     build_plum_pipeline(
         csv_path,

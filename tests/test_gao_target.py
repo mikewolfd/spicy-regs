@@ -6,7 +6,7 @@ import pyarrow.parquet as pq
 from tests.government_fakes import literal_table
 import pytest
 
-from spicy_docs.sources.gao.files import gao_report_index_locator
+from spicy_docs.sources.gao.files import gao_report_index_locator, gao_report_pdf_locator
 from spicy_docs.transport.captured import CapturedBodyResponse
 from spicy_docs.transport.credentials import CredentialRefusedError
 from spicy_regs.transforms.build_gao_reports import _SCHEMA
@@ -107,9 +107,13 @@ def test_complete_generation_candidate_uses_prior_pin_without_publication(tmp_pa
     monkeypatch.setattr(publication,'fetch_member',fetch_member)
     from pathlib import Path
     page = (Path(__file__).parent/'fixtures/gao_target/product-page.zip').read_bytes() if product_page else None
+    pdf_url = gao_report_pdf_locator(PRODUCT)
+    pdf = CapturedBodyResponse(pdf_url, pdf_url, 200, "application/pdf", "2026-09-27T00:00:00Z",
+                               b"%PDF-1.4\nprivate fixture\n%%EOF\n")
     report=prepare_target_generation(tmp_path/'target',product_id=None if product_page else PRODUCT,prior_file=prior,
         prior_index=snapshot,public_url='https://test.invalid',
         retained_index=None if product_page else retained(),
+        retained_pdf=None if product_page else pdf,
         retained_product_pages={PRODUCT: page} if page is not None else None)
     artifact=verify_generation(tmp_path/'target/generation')
     assert report['status']=='verified_candidate_not_published'
@@ -118,20 +122,28 @@ def test_complete_generation_candidate_uses_prior_pin_without_publication(tmp_pa
     assert 'parents' not in artifact.root['spec']
     assert [i['artifactDigest'] for i in artifact.root['inputs'] if i['role']=='prior-generation']==[prior_digest]
     assert report['candidate_rows']==2
-    if product_page:
-        assert page is not None
-        from hashlib import sha256
-        from spicy_regs.source_evidence import verify_evidence
-        evidence_dir = Path(report['evidence_directory'])
-        admitted = verify_evidence(evidence_dir)
-        publication.publish_evidence(store, 'test', evidence_dir, admitted)
-        events = [json.loads(line) for line in (evidence_dir/'journal.jsonl').read_text().splitlines()]
+    from hashlib import sha256
+    from spicy_regs.source_evidence import verify_evidence
+    from tests.private_evidence import assert_private_originals
+
+    evidence_dir = Path(report['evidence_directory'])
+    admitted = verify_evidence(evidence_dir)
+    publication.publish_evidence(store, 'test', evidence_dir, admitted)
+    events = [json.loads(line) for line in (evidence_dir/'journal.jsonl').read_text().splitlines()]
+    assert not any(key.startswith("source-evidence/blobs/") for key in store.objects)
+    assert_private_originals(evidence_dir)
+    if page is not None:
         page_event = next(event for event in events if event.get('stage') == 'gao-retained-product-page')
         assert page_event['evidence_policy'] == 'hash_only' and page_event['body_retained'] is False
         assert page_event['sha256'] == 'sha256:' + sha256(page).hexdigest()
         assert page_event['byte_size'] == len(page) and 'blob_member' not in page_event
-        assert 'source-evidence/blobs/sha256/' + sha256(page).hexdigest() not in store.objects
         assert not any(page == body for body in store.objects.values())
+    else:
+        assert {e["stage"]: e["sha256"] for e in events if e["event"] == "capture"} == {
+            "gao-explicit-target-index": retained().sha256,
+            "gao-explicit-target-retained-pdf": pdf.sha256,
+        }
+        assert all(pdf.body not in body and BODY not in body for body in store.objects.values())
     if with_decisions:
         assert pq.read_table(tmp_path/'target/generation/gao_decisions.parquet').equals(before)
 

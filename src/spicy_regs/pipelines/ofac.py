@@ -34,6 +34,7 @@ def capture(evidence, selected_lists, *, transport=None) -> list[dict]:
             stage=STAGE, max_bytes=ofac.MAX_ZIP_BYTES, transport=transport,
             validate_url=lambda url, selected=selected: ofac.validate_download_url(url, selected_list=selected),
         )
+        evidence.require_custody(descriptor["response_sha256"], descriptor["byte_size"])
         scopes.append(ofac.ofac_scope(descriptor, selected))
     return scopes
 
