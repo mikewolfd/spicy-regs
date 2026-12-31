@@ -105,6 +105,10 @@ def test_complete_native_exact_href_shapes_and_abstentions():
         if element.attrib["href"] == "/us/stat/61/633":
             assert candidates[0]["target_key"] == "61-633"
         if element.attrib["href"] == "/us/pl/107/207/s2/b":
+            assert status == "native_public_law_href"
+            assert candidates[0]["target_key"] == "107-public-207"
+            assert candidates[0]["sub_locator"] == "s2/b"
+        if element.attrib["href"] == "/us/act/1874-12-28/ch9/s2":
             assert status == "unsupported_href" and not candidates
     assert counts["native_statute_href"] > 0 and counts["native_public_law_href"] > 0
     assert counts["unsupported_href"] > 0

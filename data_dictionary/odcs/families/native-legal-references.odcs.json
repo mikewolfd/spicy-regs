@@ -571,7 +571,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "How the reading under rule_version read this observation: `native_section_href`, `native_statute_href`, `native_public_law_href` or `unsupported_href` for an href, `native_bill_usc_cite` for a qualified bill DTD cite, `partial_text_findings` or `no_qualified_text_findings` for text; it does not claim exhaustive extraction."
+          "description": "How the reading under rule_version read this observation: `native_section_href`, `native_statute_href`, `native_public_law_href`, `native_cfr_href`, `native_cfr_part_href`, `native_bill_href` or `unsupported_href` for an href, `native_bill_usc_cite` or `native_bill_public_law_cite` for a qualified bill DTD cite, `partial_text_findings` or `no_qualified_text_findings` for text; it does not claim exhaustive extraction."
         },
         {
           "name": "target_candidates",
@@ -879,6 +879,11 @@
                 "name": "error_type",
                 "logicalType": "string",
                 "physicalType": "Utf8"
+              },
+              {
+                "name": "sub_locator",
+                "logicalType": "string",
+                "physicalType": "Utf8"
               }
             ]
           },
@@ -886,10 +891,10 @@
             {
               "vendor": "spicy-regs",
               "property": "duckdbType",
-              "value": "STRUCT(candidate_ordinal BIGINT, cite_kind VARCHAR, normalized_key VARCHAR, matched_text VARCHAR, span_start BIGINT, span_end BIGINT, rendition_span_start BIGINT, rendition_span_end BIGINT, target_kind VARCHAR, target_key VARCHAR, target_grain VARCHAR, candidate_keys STRUCT(target_key_ordinal BIGINT, bill_id VARCHAR, congress VARCHAR, law_type VARCHAR, number VARCHAR, \"session\" VARCHAR, seq VARCHAR, usc_title VARCHAR, usc_section_key VARCHAR, package_id VARCHAR, granule_id VARCHAR, document_number VARCHAR, publication_date VARCHAR, rin VARCHAR, agenda_edition VARCHAR, report_id VARCHAR, docket_id VARCHAR, system_code VARCHAR, cluster_id VARCHAR)[], derivation_rule VARCHAR, derivation_version VARCHAR, document_key VARCHAR, document_kind VARCHAR, expected_cardinality VARCHAR, match_count BIGINT, occurrence_key VARCHAR, reason VARCHAR, resolution_rule VARCHAR, source_record_key VARCHAR, source_status VARCHAR, target_resolved BOOLEAN, target_snapshot STRUCT(status VARCHAR, sha256 VARCHAR, \"family\" VARCHAR, artifact_digest VARCHAR, generation_id VARCHAR, receipt_sha256 VARCHAR), target_status VARCHAR, target_table_selected VARCHAR, text_sha256 VARCHAR, match_basis VARCHAR, error_type VARCHAR)[]"
+              "value": "STRUCT(candidate_ordinal BIGINT, cite_kind VARCHAR, normalized_key VARCHAR, matched_text VARCHAR, span_start BIGINT, span_end BIGINT, rendition_span_start BIGINT, rendition_span_end BIGINT, target_kind VARCHAR, target_key VARCHAR, target_grain VARCHAR, candidate_keys STRUCT(target_key_ordinal BIGINT, bill_id VARCHAR, congress VARCHAR, law_type VARCHAR, number VARCHAR, \"session\" VARCHAR, seq VARCHAR, usc_title VARCHAR, usc_section_key VARCHAR, package_id VARCHAR, granule_id VARCHAR, document_number VARCHAR, publication_date VARCHAR, rin VARCHAR, agenda_edition VARCHAR, report_id VARCHAR, docket_id VARCHAR, system_code VARCHAR, cluster_id VARCHAR)[], derivation_rule VARCHAR, derivation_version VARCHAR, document_key VARCHAR, document_kind VARCHAR, expected_cardinality VARCHAR, match_count BIGINT, occurrence_key VARCHAR, reason VARCHAR, resolution_rule VARCHAR, source_record_key VARCHAR, source_status VARCHAR, target_resolved BOOLEAN, target_snapshot STRUCT(status VARCHAR, sha256 VARCHAR, \"family\" VARCHAR, artifact_digest VARCHAR, generation_id VARCHAR, receipt_sha256 VARCHAR), target_status VARCHAR, target_table_selected VARCHAR, text_sha256 VARCHAR, match_basis VARCHAR, error_type VARCHAR, sub_locator VARCHAR)[]"
             }
           ],
-          "description": "The typed targets the reading found, as a Native list in reading order, each with the outcome of the host's lookup in the target tables it selected; several targets in one note stay one row, and an unsupported href has none. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+          "description": "The typed targets the reading found, as a Native list in reading order, each with the outcome of the host's lookup in the target tables it selected (and an optional `sub_locator` string preserving any trailing provision path on a parent USLM target); several targets in one note stay one row, and an unsupported href has none. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
         },
         {
           "name": "rule_version",
@@ -1107,7 +1112,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "04bfa78c45fc0358d5b33f7d519626a3fa0b2243ab245feeac79f94481efbac6"
+          "value": "9b71c365dab1194aaad755a8dd8ef813ac38b27c0bde889475a64b50586cfcea"
         },
         {
           "vendor": "spicy-regs",
@@ -1440,7 +1445,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "ad8170c64d19f97819ab16317a51a6a7020f288848ba4479cfe118a65a30d631"
+      "value": "8acd48ae35b5d1a6f1ff79af10e7e0b1eee4ce0c313a1cd0250952ca04ea6c02"
     },
     {
       "vendor": "spicy-regs",

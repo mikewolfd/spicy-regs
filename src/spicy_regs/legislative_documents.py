@@ -40,7 +40,7 @@ NATIVE_TARGET_KEY_FIELDS = (
     "report_id", "docket_id", "system_code", "cluster_id",
 )
 # The registry uses this reviewed type name; Arrow carries the complete nested schema.
-NATIVE_CANDIDATE_TYPE = "list<native-legal-target/4>"
+NATIVE_CANDIDATE_TYPE = "list<native-legal-target/5>"
 
 DUCKDB_TYPES: dict[str, str] = {
     "string": "VARCHAR",
@@ -82,7 +82,7 @@ DUCKDB_TYPES: dict[str, str] = {
         "resolution_rule VARCHAR, source_record_key VARCHAR, source_status VARCHAR, target_resolved BOOLEAN, "
         'target_snapshot STRUCT(status VARCHAR, sha256 VARCHAR, "family" VARCHAR, artifact_digest VARCHAR, '
         "generation_id VARCHAR, receipt_sha256 VARCHAR), target_status VARCHAR, target_table_selected VARCHAR, "
-        "text_sha256 VARCHAR, match_basis VARCHAR, error_type VARCHAR)[]"
+        "text_sha256 VARCHAR, match_basis VARCHAR, error_type VARCHAR, sub_locator VARCHAR)[]"
     ),
 }
 
@@ -146,7 +146,7 @@ def _arrow_types() -> dict[str, pa.DataType]:
             "target_kind", "target_key", "target_grain", "candidate_keys", "derivation_rule", "derivation_version",
             "document_key", "document_kind", "expected_cardinality", "match_count", "occurrence_key", "reason",
             "resolution_rule", "source_record_key", "source_status", "target_resolved", "target_snapshot",
-            "target_status", "target_table_selected", "text_sha256", "match_basis", "error_type",
+            "target_status", "target_table_selected", "text_sha256", "match_basis", "error_type", "sub_locator",
         )
     ]
     struct_list(NATIVE_CANDIDATE_TYPE, native_candidate_fields)
@@ -524,10 +524,16 @@ def recorded_subject(dataset: str, raw: Mapping[str, Any], subject: Mapping[str,
         # Earlier native observations (/1 omitted recorded main fields and nested
         # diagnostics; /2 predated release-point usc_title/usc_section_key candidate
         # keys and /004 span columns; /3 added release-point candidate keys before
-        # /004 top-level/rendition spans). Verify against that exact reviewed shape,
-        # while preserving the original receipt and selected public values unchanged.
+        # /004 top-level/rendition spans; /4 predated optional candidate sub_locator).
+        # Verify against that exact reviewed shape, while preserving the original
+        # receipt and selected public values unchanged.
         earlier: pa.Schema | None = None
-        if policy_version in {"legislative-documents/1", "legislative-documents/2", "legislative-documents/3"}:
+        if policy_version in {
+            "legislative-documents/1",
+            "legislative-documents/2",
+            "legislative-documents/3",
+            "legislative-documents/4",
+        }:
             earlier = _earlier_native_schema(dataset, policy_version)
         elif policy_version is None:
             subject_cols = set(subject) - {"raw_source_row"}
@@ -546,6 +552,14 @@ def recorded_subject(dataset: str, raw: Mapping[str, Any], subject: Mapping[str,
                         earlier = _earlier_native_schema(dataset, "legislative-documents/3")
                     else:
                         earlier = v2
+                else:
+                    v4 = _earlier_native_schema(dataset, "legislative-documents/4")
+                    if subject_cols == set(v4.names):
+                        candidates = [
+                            cand for cand in (subject.get("target_candidates") or ()) if isinstance(cand, Mapping)
+                        ]
+                        if candidates and any("sub_locator" not in cand for cand in candidates):
+                            earlier = v4
         if earlier is not None:
             mapped = {f.name: _project_historical_value(mapped.get(f.name), f.type) for f in earlier}
     if mapped is not None and dataset == "native_legal_reference_reads":

@@ -37,9 +37,9 @@ from spicy_regs.legislative_receipts import (
 def _processor(dataset: str) -> str:
     if dataset == "native_legal_references":
         return "legislative-documents/5"
-    if dataset in {"hearing_transcripts", "native_legal_reference_reads"}:
+    if dataset == "hearing_transcripts":
         return "legislative-documents/4"
-    if dataset == "bill_publisher_summaries":
+    if dataset in {"bill_publisher_summaries", "native_legal_reference_reads"}:
         return "legislative-documents/3"
     if dataset == "senate_expenditures":
         return "legislative-documents/2"

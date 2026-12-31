@@ -38,7 +38,21 @@ name, so their digests are recorded here, hashed from the bytes at `000770ea`:
 | `spicy_docs-0.63.0-py3-none-any.whl` | `7e5786e93d2bd8dc9773313b6b4dcc5f8d96513da02de734f9011097b44d82e4` | 2,587,129 |
 | `spicy_docs-0.64.0-py3-none-any.whl` | `fbe34056c040b624c00b38117eb57f8b945e9ce5d188ec59de46454e2141ff0e` | 2,613,712 |
 
-- **Current reader provider** `spicy_docs-0.85.0+readers.20261230.1`, paired with
+- **Current reader provider** `spicy_docs-0.85.0+readers.20261231.1`, paired with
+  `spicy_docs_citations-1.2.3+ss.kew8.20261231.1` and vendored `spicy_docs_persons-0.1.4`, is built
+  from `spicy-docs` commit `bb45d85f3fd260964082f85bde4e1cc33c408cac` (tree
+  `603ecdbd680badc3211a732679bc116439e22bb3`, `mikewolfd/spicy-docs` `chore/release-20261231-1`).
+  Every packaged file in all three wheels (669 reader, 35 citations, 7 persons) and every `RECORD`
+  hash matches that commit (`spicy_docs/schemas/citation_keys.py` matches its symlink target
+  `src/spicy_docs_citations/keys.py`). Bundles Tick 7-11 PRs `#114`–`#118` atop `20261230.1`.
+  Reader `sha256:335a5e47...` (4,080,186 bytes), citations `sha256:35b5cc48...` (307,945 bytes),
+  persons `sha256:44619e7a...` (51,325 bytes). The superseded `20261230.1` reader and `20261228.2`
+  citations wheels are recoverable from this commit's parent; their receipts remain.
+  [Reader receipt](spicy_docs-0.85.0+readers.20261231.1.json) ·
+  [Citations receipt](spicy_docs_citations-1.2.3+ss.kew8.20261231.1.json) ·
+  [Persons receipt](spicy_docs_persons-0.1.4.json)
+
+- **Prior reader provider** `spicy_docs-0.85.0+readers.20261230.1`, paired with
   `spicy_docs_citations-1.2.3+ss.kew8.20261228.2`, is built reproducibly
   (`SOURCE_DATE_EPOCH=1700000000`, two byte-identical `git archive` builds) from `spicy-docs`
   commit `c85176b0bdc1c211f79521814d1cb2ced2613a5a` (tree

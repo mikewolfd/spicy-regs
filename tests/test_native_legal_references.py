@@ -565,7 +565,7 @@ def test_statute_replay_emits_verified_spans_and_merges_over_legacy_xpath_only_p
     assert cand1622["target_table_selected"] == "usc_release_point_sections"
     assert cand1622["candidate_keys"] == [{"usc_title": "50", "usc_section_key": "1622"}]
 
-    # Seal under legislative-documents/4 (refs) and /3 (reads) without receipts and verify native Arrow spans.
+    # Seal under legislative-documents/5 (refs) and /3 (reads) without receipts and verify native Arrow spans.
     from spicy_regs import legislative_tables
     from spicy_regs.navigation_read_outcomes import FILE_TABLES
     from spicy_regs.pipelines.rollups.native_legal_references import NativeLegalReferencesRollup
@@ -582,7 +582,7 @@ def test_statute_replay_emits_verified_spans_and_merges_over_legacy_xpath_only_p
     assert pa.types.is_int64(sealed_refs.schema.field("text_span_start").type)
     assert pa.types.is_int64(sealed_refs.schema.field("text_span_end").type)
     assert pa.types.is_string(sealed_refs.schema.field("span_text").type)
-    assert policy("native_legal_references").policy_version == "legislative-documents/4"
+    assert policy("native_legal_references").policy_version == "legislative-documents/5"
     assert policy("native_legal_reference_reads").policy_version == "legislative-documents/3"
     artifact = build_generation(
         tmp_path / "candidate",

@@ -40,8 +40,6 @@ ADD --checksum=sha256:c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf3
     ${ENTITY_SOURCE}/LICENSE /usr/local/lib/python3.12/site-packages/spicyentities/
 ADD --checksum=sha256:9ceeb581b6a1d8b4c170b51705e972803d69eee7c3761a0a2d2b24463c65ac81 \
     ${ENTITY_SOURCE}/NOTICE /usr/local/lib/python3.12/site-packages/spicyentities/
-ADD --checksum=sha256:c5c6735d504dc026cdcb160c8e6ac87749f542d60c603316f272ef83cec983b8 \
-    https://raw.githubusercontent.com/Formspec-Labs/RefSpec/0053f9c8e5003ded2317695cbc85cb77cd95140d/vendor/spicy_docs_persons-0.1.0-py3-none-any.whl /app/vendor/
 
 COPY uv.lock deploy/cloudflare/lock_pins.py /app/lock/
 RUN python /app/lock/lock_pins.py constraints /app/lock/uv.lock > /app/lock/constraints.txt \
@@ -55,13 +53,15 @@ COPY src ./src
 COPY packaging ./packaging
 COPY data_dictionary ./data_dictionary
 COPY vendor/refspec-0.1.0.dev32-py3-none-any.whl /app/vendor/
-COPY vendor/spicy_docs_citations-1.2.3+ss.kew8.20261228.2-py3-none-any.whl /app/vendor/
+COPY vendor/spicy_docs_citations-1.2.3+ss.kew8.20261231.1-py3-none-any.whl /app/vendor/
+COPY vendor/spicy_docs_persons-0.1.4-py3-none-any.whl /app/vendor/
 RUN python /app/lock/lock_pins.py local-wheel /app/lock/uv.lock spicy-docs-citations > /app/lock/citation-reader.txt \
-    && pip install --require-hashes --no-deps -c /app/lock/constraints.txt -r /app/lock/citation-reader.txt
+    && python /app/lock/lock_pins.py local-wheel /app/lock/uv.lock spicy-docs-persons > /app/lock/person-reader.txt \
+    && pip install --require-hashes --no-deps -c /app/lock/constraints.txt -r /app/lock/citation-reader.txt -r /app/lock/person-reader.txt
 RUN python /app/lock/lock_pins.py verify-wheel /app/vendor/refspec-0.1.0.dev32-py3-none-any.whl \
-    && pip install --no-deps -c /app/lock/constraints.txt /app/vendor/refspec-0.1.0.dev32-py3-none-any.whl
-RUN pip install --no-deps -c /app/lock/constraints.txt /app/vendor/spicy_docs_persons-0.1.0-py3-none-any.whl
-RUN pip install --no-deps . && python /app/lock/lock_pins.py check /app/lock/uv.lock
+    && pip install --no-deps -c /app/lock/constraints.txt /app/vendor/refspec-0.1.0.dev32-py3-none-any.whl \
+    && pip install --no-deps . \
+    && python /app/lock/lock_pins.py check /app/lock/uv.lock
 
 # Final runtime image: installed site-packages + uvicorn + /app/lock guards only
 # (zero duplicate /app/src, /app/data_dictionary, /app/packaging, or /app/vendor).
@@ -88,7 +88,7 @@ COPY uv.lock \
 RUN python /app/lock/lock_pins.py check /app/lock/uv.lock
 RUN python -c "import sqlite3, sys, zstandard; from spicyentities.resolver import FORMAT, RUNTIME, SUPPORTED_FORMATS, Resolver; \
     assert FORMAT == 'spicyentities.resolver.v2' and SUPPORTED_FORMATS == frozenset({'spicyentities.resolver.v1', 'spicyentities.resolver.v2'}); \
-    assert RUNTIME == ['name-normalize@2', '0.1.0', 'df959ccb7aac112d063d93c234fc7649f4c2e12e63097fd2d97e76e26a543e77']; \
+    assert RUNTIME == ['name-normalize@2', '0.1.4', 'df959ccb7aac112d063d93c234fc7649f4c2e12e63097fd2d97e76e26a543e77']; \
     assert 'pyarrow' not in sys.modules and 'duckdb' not in sys.modules; \
     sqlite3.connect(':memory:').execute('CREATE VIRTUAL TABLE smoke USING fts5(label)')"
 RUN python /app/lock/runtime_readers.py

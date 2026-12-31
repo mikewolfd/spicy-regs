@@ -339,9 +339,8 @@ def test_the_bulk_states_what_the_act_s_own_page_states():
     rendition = ("stated_key", "congress", "act_date", "statutes_at_large_volume")
     assert [{k: v for k, v in row.items() if k not in rendition} for row in from_bulk] == [
         {k: v for k, v in row.items() if k not in rendition} for row in from_page]
-    # The act-level context is the same statement in each source's own spelling.
-    assert {tuple(row[k] for k in rendition) for row in from_page} == {("119\u201337", "119th Cong.", "Nov. 12, 2025",
-                                                                        "139 Stat.")}
+    # Both the act page and the bulk member now emit the same canonical spelling (spicy-docs#114).
+    assert {tuple(row[k] for k in rendition) for row in from_page} == {("119-37", "119", "2025-11-12", "139")}
     assert {tuple(row[k] for k in rendition) for row in from_bulk} == {("119-37", "119", "2025-11-12", "139")}
 
 
