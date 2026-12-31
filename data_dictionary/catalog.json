@@ -3662,7 +3662,7 @@
       "coverage": "Sampled. The bulk rows are FEC's 2024-cycle independent-expenditure file (`source_cycle` 2024). The original-filing rows are the Schedule E and Form 5 lines of the filings in the daily electronic-filing archives this service retained, not a cycle: `source_cycle` is NULL on them, and `fec_collections` names each archive (join on `collection_id`). This declaration does not establish complete FEC history or current publication.",
       "kind": "sampled",
       "measured_on": "2026-10-03",
-      "data_quality": "Exact decimals preserve signs. Memo, subtotal and attribution flags require source-specific interpretation; successful mapping does not qualify current, gross or net totals. Keep reported balances, allocation totals/components, overlapping summaries and two-sided transfers at their declared grains. Quality notices do not automatically exclude records.\nThe bulk file is FEC's as filed, including a few single lines of billions of dollars that no committee plausibly spent: THE COMMITTEE OF 300 (C00874586) reports $9,778,412,568 in one line of its 24-hour report 1766664, exactly as its raw filing on docquery.fec.gov states it (checked 2026-10-03), not a sum of amended or memo lines. Review the largest rows before summing. On 2026-10-03 the original-filing rows came from the archives of 2026-06-08, 2026-06-09 and 2026-07-02.",
+      "data_quality": "Exact decimals preserve signs. Memo, subtotal and attribution flags require source-specific interpretation; successful mapping does not qualify current, gross or net totals. Keep reported balances, allocation totals/components, overlapping summaries and two-sided transfers at their declared grains. Quality notices do not automatically exclude records.\nThe bulk file is FEC's as filed, including a few single lines of billions of dollars that no committee plausibly spent: THE COMMITTEE OF 300 (C00874586) reports $9,778,412,568 in one line of its 24-hour report 1766664, exactly as its raw filing on docquery.fec.gov states it (checked 2026-10-03), not a sum of amended or memo lines. Do not sum `amount` across all rows without deduplicating amendments (`amendment_indicator` / `previous_report_number`), separating overlapping bulk CSV and electronic-filing partitions, and reviewing the largest rows. Bulk CSV rows (`source_namespace = 'fec-bulk-independent-expenditure-csv'`) leave `reporting_committee_id` and `form_type` NULL because FEC's bulk CSV omits a form-type column and supplies `spe_id` (mapped to `spender_native_id`, since a spender need not be a committee). On 2026-10-03 the original-filing rows came from the archives of 2026-06-08, 2026-06-09 and 2026-07-02.",
       "columns": [
         "record_id",
         "identity_version",
@@ -9232,7 +9232,7 @@
       "coverage": "Not a range. All record-type-1 political organization notices (Form 8871) present in the captured IRS Section 527 PolOrgsFullData.zip archive.",
       "kind": "not_a_range",
       "measured_on": "2026-11-25",
-      "data_quality": null,
+      "data_quality": "Retains all historical notices and amendments with no `is_latest_amendment` column; multiple rows share one `ein` (measured 2026-12-03: 9,947 duplicate EINs across 78,849 rows). Deduplicate to one notice per EIN before counting organizations or joining from `irs527_form8872` to avoid many-to-many fanout.",
       "columns": [
         "form_type",
         "form_id_number",
@@ -9296,7 +9296,7 @@
       "coverage": "Not a range. All record-type-2 periodic reports (Form 8872) present in the captured IRS Section 527 PolOrgsFullData.zip archive.",
       "kind": "not_a_range",
       "measured_on": "2026-11-25",
-      "data_quality": null,
+      "data_quality": "Retains superseded original filings alongside amendments. Filter `WHERE is_latest_amendment` before summing `total_sched_a` or `total_sched_b` (rows missing `ein` or parsed period bounds remain standalone `True`, and `superseded_by_form_id` names the superseding filing). Joining to `irs527_form8871` on `ein` fans out across historical Form 8871 notices (measured 2026-12-03: 185,235 inner-join rows across 4,045 matched EINs (of 4,259 distinct Form 8872 EINs)).",
       "columns": [
         "form_type",
         "form_id_number",
@@ -9454,7 +9454,7 @@
       "coverage": "Not a range. All Schedule A contribution records present in the captured IRS Section 527 PolOrgsFullData.zip archive.",
       "kind": "not_a_range",
       "measured_on": "2026-11-25",
-      "data_quality": null,
+      "data_quality": "Retains Schedule A lines from superseded amended Form 8872 filings. Filter `WHERE is_latest_amendment` before summing `contribution_amount` (NULL marks orphan lines without a matching Form 8872 header).",
       "columns": [
         "form_id_number",
         "sched_a_id",
@@ -9494,7 +9494,7 @@
       "coverage": "Not a range. All Schedule B expenditure records present in the captured IRS Section 527 PolOrgsFullData.zip archive.",
       "kind": "not_a_range",
       "measured_on": "2026-11-25",
-      "data_quality": null,
+      "data_quality": "Retains Schedule B lines from superseded amended Form 8872 filings. Filter `WHERE is_latest_amendment` before summing `expenditure_amount` (NULL marks orphan lines without a matching Form 8872 header).",
       "columns": [
         "form_id_number",
         "sched_b_id",
