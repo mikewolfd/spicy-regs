@@ -27,7 +27,7 @@ Judges with lifetime appointments to federal courts, from the Federal Judicial C
 | `last_name` | `VARCHAR` | Literal FJC Last Name, without name matching. |
 | `first_name` | `VARCHAR` | Literal FJC First Name. |
 | `middle_name_raw` | `VARCHAR` | Literal Middle Name, including whitespace. |
-| `suffix_raw` | `VARCHAR` | Literal Suffix with whitespace-only values normalized to NULL (original preserved in raw_fields_json). |
+| `suffix_raw` | `VARCHAR` | Literal Suffix with surrounding whitespace trimmed; blank/whitespace-only values normalized to NULL (original preserved in raw_fields_json). |
 | `gender_raw` | `VARCHAR` | Literal publisher Gender; no analytical recoding. |
 | `race_or_ethnicity_raw` | `VARCHAR` | Literal publisher Race or Ethnicity; subjective historical and self-reported categories remain unchanged. |
 | `birth_month_raw` | `VARCHAR` | Literal FJC Birth Month; preserve blanks and source precision without constructing a complete date. |

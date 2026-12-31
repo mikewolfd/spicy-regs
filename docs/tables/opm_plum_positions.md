@@ -28,10 +28,10 @@ Named political appointees (PAS, PA, NA, SC) from OPM exports or the 2004 throug
 | `level_or_grade` | `VARCHAR` | Executive level or pay grade. |
 | `tenure` | `VARCHAR` | Statutory term length when specified. |
 | `location` | `VARCHAR` | Duty station city and state. |
-| `incumbent_start_date` | `VARCHAR` | Reported incumbent start date when available; impossible sentinel dates (year < 1900 or 9999, e.g. 01/01/0001) are normalized to NULL. |
-| `expiration_date` | `VARCHAR` | Statutory term expiration date when fixed-term; impossible sentinel dates (year < 1900 or 9999, e.g. 01/01/0001) are normalized to NULL. |
+| `incumbent_start_date` | `VARCHAR` | Reported incumbent start date when available; impossible sentinel dates (year < 1900 or >= 2099, or zero-dates 00/00/0000 / 0000-00-00, e.g. 01/01/0001) are normalized to NULL. |
+| `expiration_date` | `VARCHAR` | Statutory term expiration date when fixed-term; impossible sentinel dates (year < 1900 or >= 2099, or zero-dates 00/00/0000 / 0000-00-00, e.g. 01/01/0001) are normalized to NULL. |
 | `position_status` | `VARCHAR` | OPM's status, as published: Filled, or Historical when the named person has left this position. A person can be Historical here and Filled in another row. Empty for rows from the printed book. |
-| `vacate_date` | `VARCHAR` | Date the named person left the position, from OPM; impossible sentinel dates (year < 1900 or 9999, e.g. 01/01/0001) are normalized to NULL. Someone with a date here no longer held the position; empty means OPM gave no departure date, not that the person is still there today. |
+| `vacate_date` | `VARCHAR` | Date the named person left the position, from OPM; impossible sentinel dates (year < 1900 or >= 2099, or zero-dates 00/00/0000 / 0000-00-00, e.g. 01/01/0001) are normalized to NULL. Someone with a date here no longer held the position; empty means OPM gave no departure date, not that the person is still there today. |
 | `publication_date` | `VARCHAR` | Plum Book or SPA snapshot publication date. |
 | `edition_year` | `INTEGER` | Year of the selected Plum Book edition. Empty for rolling OPM exports without a specified edition. |
 | `source_edition` | `VARCHAR` | GovInfo package identifier for a printed edition or the official URL of the OPM export. |

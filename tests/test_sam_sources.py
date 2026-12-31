@@ -140,10 +140,37 @@ def test_ordinary_acquisition_retains_public_redirects_without_signed_query(tmp_
                               transport=httpx.MockTransport(answer))
     assert result["request_url"] == download_url("exclusions", "SAM_Exclusions_Public_Extract_V2_26316.ZIP")
     assert result["byte_size"] == len(body) and len(calls) == 2
-    assert seen_headers[0] == ("sam.gov", "application/hal+json, */*;q=0.8", "spicy-regs/1.0")
-    assert seen_headers[1] == ("falextracts.s3.amazonaws.com", "*/*", "spicy-regs/1.0")
+    assert seen_headers[0] == ("sam.gov", "application/hal+json, */*;q=0.8", "spicy-docs/0.2 FEC acquisition")
+    assert seen_headers[1] == ("falextracts.s3.amazonaws.com", "*/*", "spicy-docs/0.2 FEC acquisition")
     text = "\n".join(path.read_text() for path in out.rglob("*.jsonl"))
     assert "private-signature" not in text
+
+
+def test_opportunities_acquire_allows_spicy_regs_user_agent_string_in_s3_body(tmp_path, monkeypatch):
+    monkeypatch.setenv("SPICYGOV_RAW_ROOT", str(tmp_path / "raw"))
+    target = (
+        "https://falextracts.s3.amazonaws.com/Contract%20Opportunities/datagov/"
+        "ContractOpportunitiesFullCSV.csv?X-Amz-Signature=private-signature"
+    )
+    body = b"NoticeId,Title\nn-1,Published by spicy-regs/1.0 mirror\n"
+    seen_headers: list[tuple[str, str | None, str | None]] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen_headers.append((request.url.host, request.headers.get("accept"), request.headers.get("user-agent")))
+        if request.url.host == "sam.gov":
+            return httpx.Response(303, headers={"Location": target}, stream=httpx.ByteStream(b""))
+        return httpx.Response(200, headers={"Content-Type": "text/csv"}, stream=httpx.ByteStream(body))
+
+    result = pipeline.acquire(
+        "opportunities",
+        "ContractOpportunitiesFullCSV.csv",
+        tmp_path / "acquire-opp",
+        max_bytes=1024,
+        transport=httpx.MockTransport(answer),
+    )
+    assert result["byte_size"] == len(body)
+    assert seen_headers[0][:2] == ("sam.gov", "application/hal+json, */*;q=0.8")
+    assert seen_headers[1][:2] == ("falextracts.s3.amazonaws.com", "*/*")
 
 
 def test_installed_schemas_and_source_descriptions_are_consumable():
@@ -377,6 +404,42 @@ def test_exclusions_scrub_impossible_active_dates_and_luhn_invalid_npis_keeping_
             "Active Date": "01/01/2099",
         },
         {
+            "SAM Number": "S-NPI-PREFIX-0",
+            "Name": "Bad NPI Prefix 0",
+            "NPI": "0000000006",
+            "Active Date": "20991230",
+        },
+        {
+            "SAM Number": "S-NPI-PREFIX-3",
+            "Name": "Bad NPI Prefix 3",
+            "NPI": "3000000000",
+            "Active Date": "00000000",
+        },
+        {
+            "SAM Number": "S-NPI-ARABIC-INDIC",
+            "Name": "Bad NPI Non-ASCII",
+            "NPI": "\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669\u0661",
+            "Active Date": "2024-03-15",
+        },
+        {
+            "SAM Number": "S-VALID-NPI-1679576722",
+            "Name": "Valid NPI A",
+            "NPI": "1679576722",
+            "Active Date": "2024-03-15",
+        },
+        {
+            "SAM Number": "S-VALID-NPI-1992999825",
+            "Name": "Valid NPI B",
+            "NPI": "1992999825",
+            "Active Date": "2024-03-15",
+        },
+        {
+            "SAM Number": "S-VALID-NPI-1245319599",
+            "Name": "Valid NPI C",
+            "NPI": "1245319599",
+            "Active Date": "2024-03-15",
+        },
+        {
             "SAM Number": "S-VALID-ROW",
             "Name": "Valid Row",
             "NPI": "1234567893",
@@ -406,5 +469,16 @@ def test_exclusions_scrub_impossible_active_dates_and_luhn_invalid_npis_keeping_
     assert by_id["S-SENTINEL-1899"]["active_date_raw"] is None
     assert by_id["S-SENTINEL-2099-START"]["npi"] == "1003000126"
     assert by_id["S-SENTINEL-2099-START"]["active_date_raw"] is None
+    assert by_id["S-NPI-PREFIX-0"]["npi"] is None
+    assert by_id["S-NPI-PREFIX-0"]["active_date_raw"] is None
+    assert json.loads(by_id["S-NPI-PREFIX-0"]["raw_fields_json"])["Active Date"] == "20991230"
+    assert by_id["S-NPI-PREFIX-3"]["npi"] is None
+    assert by_id["S-NPI-PREFIX-3"]["active_date_raw"] is None
+    assert json.loads(by_id["S-NPI-PREFIX-3"]["raw_fields_json"])["Active Date"] == "00000000"
+    assert by_id["S-NPI-ARABIC-INDIC"]["npi"] is None
+    assert by_id["S-NPI-ARABIC-INDIC"]["active_date_raw"] == "2024-03-15"
+    assert by_id["S-VALID-NPI-1679576722"]["npi"] == "1679576722"
+    assert by_id["S-VALID-NPI-1992999825"]["npi"] == "1992999825"
+    assert by_id["S-VALID-NPI-1245319599"]["npi"] == "1245319599"
     assert by_id["S-VALID-ROW"]["npi"] == "1234567893"
     assert by_id["S-VALID-ROW"]["active_date_raw"] == "2024-03-15"

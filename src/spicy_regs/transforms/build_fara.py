@@ -179,7 +179,12 @@ def _write_tables(selected: dict[str, list[tuple[str, dict, str | None]]], snaps
             "termination_date": end[0],
             "relationship_status": _status(fields["Foreign Principal Termination Date"]),
             "date_diagnostics_json": _json({"registration": start[1], "termination": end[1]}),
-            **common(record_id, row, release_digest),
+            **common(
+                record_id,
+                row,
+                release_digest,
+                raw_fields=_redact_address_native_fields(row["native_fields"]),
+            ),
         })
 
     used_documents = set()

@@ -603,7 +603,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Literal native field names and values. Absent XML fields stay absent; empty elements stay empty strings; unknown fields survive."
+          "description": "Literal native field names and values, except `Address_1` and `Address_2` are redacted to null while city, state, ZIP and registrant metadata remain intact. Absent XML fields stay absent; empty elements stay empty strings; unknown fields survive."
         }
       ],
       "dataGranularityDescription": "One agent and one foreign client.",
@@ -1445,7 +1445,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "69453fd3e8dc73d3447c131107f49bd61431f3440350bec13d1c2a092e2cf830"
+      "value": "813c0458371ced88324556b05e6572854c13365907aa829b985b227758bf9a8f"
     },
     {
       "vendor": "spicy-regs",

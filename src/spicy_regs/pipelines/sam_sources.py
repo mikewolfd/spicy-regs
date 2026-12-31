@@ -20,17 +20,21 @@ from spicy_regs.transforms.build_sam_sources import SCHEMAS, SNAPSHOTS, TABLES, 
 
 _SAM_PUBLIC_HEADERS = {
     "Accept": "application/hal+json, */*;q=0.8",
-    "User-Agent": "spicy-regs/1.0",
 }
-_SAM_REDIRECT_HEADERS = {"User-Agent": "spicy-regs/1.0"}
 
 
 def _sam_request_headers(url: str) -> dict[str, str]:
-    """Advertise HAL+JSON on ``sam.gov`` endpoints while sending only User-Agent to S3 redirects."""
+    """Advertise HAL+JSON on ``sam.gov`` endpoints while sending no extra headers to S3 redirects.
+
+    ``BoundedAcquirer`` already sets its own default ``User-Agent`` and ``Accept-Encoding: identity``,
+    and scans every value returned here as a secret API credential against streamed response bytes.
+    Returning ``{}`` for non-``sam.gov`` hosts avoids leaking ``Accept: application/hal+json`` or
+    triggering false-positive ``CredentialRefusedError`` hits on S3 payloads.
+    """
     parts = urlsplit(url)
     if parts.scheme == "https" and parts.hostname == "sam.gov":
         return dict(_SAM_PUBLIC_HEADERS)
-    return dict(_SAM_REDIRECT_HEADERS)
+    return {}
 
 
 def acquire(kind, filename, output_dir, *, max_bytes, transport=None):

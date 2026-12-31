@@ -127,7 +127,8 @@ def with_departures(records: Iterable[Mapping[str, Any]], body: bytes, source_fo
 
 
 _MIN_PLUM_YEAR = 1900
-_MAX_PLUM_YEAR = 9998  # 9999-12-31 is a sentinel date.
+_MAX_PLUM_YEAR = 2098  # 2099-12-31, 2999-12-31, and 9999-12-31 are sentinel dates.
+_ZERO_DATE_SENTINELS = frozenset({"00/00/0000", "0000-00-00", "0000/00/00"})
 _STRICT_DATE_FORMATS = ("%Y-%m-%d", "%m/%d/%Y", "%Y/%m/%d")
 _PERMISSIVE_DATE_FORMATS = ("%Y-%m-%d", "%m/%d/%Y", "%Y/%m/%d", "%m/%d/%y")
 
@@ -139,13 +140,15 @@ def _clean_plum_date(
     strict: bool = False,
     formats: tuple[str, ...] = _PERMISSIVE_DATE_FORMATS,
 ) -> str | None:
-    """Parse an ISO/US OPM Plum date to YYYY-MM-DD, scrubbing impossible sentinels (e.g. 01/01/0001) to None."""
+    """Parse an ISO/US OPM Plum date to YYYY-MM-DD, scrubbing impossible sentinels to None."""
     if value is None:
         return None
     text = str(value).strip()
     if not text:
         return None
     date_token = text.split("T", 1)[0].split(" ", 1)[0]
+    if date_token in _ZERO_DATE_SENTINELS:
+        return None
     for form in formats:
         try:
             parsed = datetime.strptime(date_token, form).date()

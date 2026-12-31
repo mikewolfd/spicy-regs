@@ -367,7 +367,7 @@ def _validate_common_access(item: Mapping[str, Any]) -> None:
                 raise ValueError(
                     "Route B OGE filings require access_basis='human_attestation_required' (5 U.S.C. § 13107)"
                 )
-            raise ValueError("this route only replays public postings; human access is separate")
+            raise ValueError("Route A filings require access_basis='public_posting'; human access is separate")
         if not isinstance(item.get("source_sha256"), str) or not _SHA256_RE.fullmatch(item["source_sha256"]):
             raise ValueError("available filing requires an exact original digest")
         if type(item.get("byte_size")) is not int or item["byte_size"] <= 0:

@@ -66,13 +66,14 @@ _MIN_EXCLUSION_TERM_YEAR = 1900
 _MAX_EXCLUSION_TERM_YEAR = 2099
 _MAX_EXCLUSION_ACTIVE_YEAR = 2098
 _EXCLUSION_SENTINEL_ID_COLUMNS = frozenset({"npi", "cage_code", "uei"})
-_NPI_DIGITS_RE = re.compile(r"^\d{10}$")
-_ISO_DATE_YEAR_RE = re.compile(r"^(\d{4})[-/]\d{1,2}[-/]\d{1,2}(?:[T ].*)?$")
-_US_DATE_YEAR_RE = re.compile(r"^\d{1,2}[-/]\d{1,2}[-/](\d{4})(?:[T ].*)?$")
+_NPI_DIGITS_RE = re.compile(r"^[12][0-9]{9}$")
+_ISO_DATE_YEAR_RE = re.compile(r"^([0-9]{4})[-/][0-9]{1,2}[-/][0-9]{1,2}(?:[T ].*)?$")
+_US_DATE_YEAR_RE = re.compile(r"^[0-9]{1,2}[-/][0-9]{1,2}[-/]([0-9]{4})(?:[T ].*)?$")
+_COMPACT_DATE_YEAR_RE = re.compile(r"^([0-9]{4})(?:0[1-9]|1[0-2]|00)(?:[0-2][0-9]|3[01]|00)$")
 
 
 def _is_valid_npi(value: str) -> bool:
-    """Return True iff ``value`` passes CMS 10-digit NPI Luhn validation with the ``80840`` prefix."""
+    """Return True iff ``value`` is a CMS ASCII 10-digit Entity Type 1/2 NPI passing ``80840`` Luhn validation."""
     if _NPI_DIGITS_RE.fullmatch(value) is None:
         return False
     total = 0
@@ -98,7 +99,11 @@ def _clean_exclusion_value(column: str, value: str | None) -> str | None:
     if column == "npi" and not _is_valid_npi(stripped):
         return None
     if column in {"active_date_raw", "termination_date_raw"}:
-        match = _ISO_DATE_YEAR_RE.match(stripped) or _US_DATE_YEAR_RE.match(stripped)
+        match = (
+            _ISO_DATE_YEAR_RE.match(stripped)
+            or _US_DATE_YEAR_RE.match(stripped)
+            or _COMPACT_DATE_YEAR_RE.match(stripped)
+        )
         if match:
             year = int(match.group(1))
             max_year = _MAX_EXCLUSION_ACTIVE_YEAR if column == "active_date_raw" else _MAX_EXCLUSION_TERM_YEAR
