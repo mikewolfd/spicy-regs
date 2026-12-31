@@ -418,8 +418,8 @@ def _build_cohort(
         selected = list(group)
         expected = Counter()
         open_archive = partial(_open_archive, evidence=evidence, expected=expected, used=used)
+        year_root = root / f"_year_{year}"
         if split:
-            year_root = root / f"_year_{year}"
             tables = build_year(
                 selected,
                 year_root,
@@ -428,17 +428,17 @@ def _build_cohort(
                 sharded=True,
                 max_part_bytes=max_part_bytes,
             )
-            rows = {
-                path.name: sum(pq.read_metadata(part).num_rows for part in sorted(path.glob("part-*.parquet")))
-                for path in tables
-            }
         else:
             with open_archive(selected[0]) as archive:
                 if enclave_writer is not None:
-                    tables = build_tables(archive, root, selection=selected[0], enclave_writer=enclave_writer)
+                    tables = build_tables(archive, year_root, selection=selected[0], enclave_writer=enclave_writer)
                 else:
-                    tables = build_tables(archive, root, selection=selected[0])
-            rows = {path.stem: pq.read_metadata(path).num_rows for path in tables}
+                    tables = build_tables(archive, year_root, selection=selected[0])
+            split = tables[0].is_dir()
+        rows = {
+            path.stem: sum(pq.read_metadata(part).num_rows for part in path.glob("part-*.parquet"))
+            if path.is_dir() else pq.read_metadata(path).num_rows for path in tables
+        }
         if any(rows[name] != expected[name] for name in (TRANSACTIONS, SUBAWARDS, MEMBERS)):
             raise ValueError("Full cohort build must retain every original record and CSV member")
         counts.update(rows)
@@ -475,15 +475,15 @@ def build(
     max_part_bytes: int = DEFAULT_MAX_PART_BYTES,
 ):
     """Replay a list as fiscal-year partitions. Preserve flat filenames for a single legacy selection object."""
-    if type(max_part_bytes) is not int or max_part_bytes <= 0:
-        raise ValueError("max_part_bytes must be a positive integer")
+    if type(max_part_bytes) is not int or not 0 < max_part_bytes <= DEFAULT_MAX_PART_BYTES:
+        raise ValueError("max_part_bytes must be a positive integer at most 180 MiB")
     output_dir = Path(output_dir)
     if enclave_dir is not None:
         validate_enclave_dir(enclave_dir, (output_dir, output_dir / "generation"))
     if (output_dir / "generation").exists():
         raise ValueError("Use a fresh candidate directory")
-    split = not isinstance(selection, dict)
-    selections = _cohort(list(selection) if split else [selection])
+    selections = _cohort([selection] if isinstance(selection, dict) else list(selection))
+    split = not isinstance(selection, dict) or max_part_bytes != DEFAULT_MAX_PART_BYTES
     evidence = CaptureEvidence(output_dir, FAMILY, archive_root=archive_root)
     enclave_ctx = (
         EnclaveParquetWriter(
@@ -511,7 +511,7 @@ def build(
                 family=FAMILY,
                 files=files,
                 expected_keys=keys,
-                partitioned={key: ["fiscal_year"] for key in keys} if split else None,
+                partitioned={key: ["fiscal_year"] for key in keys} if files[0].is_dir() else None,
                 schemas={name: described_schema(schema) for name, schema in SCHEMAS.items()},
                 inputs=evidence.inputs(),
                 publication_status="complete-family",
@@ -544,7 +544,7 @@ def main():
         "--max-part-bytes",
         type=int,
         default=DEFAULT_MAX_PART_BYTES,
-        help="Target compressed byte size per fiscal-year Parquet shard (default: 300 MiB)",
+        help="Maximum bytes per fiscal-year Parquet part (up to 180 MiB)",
     )
     args = parser.parse_args()
     if not args.discover and (args.agency_code or args.fiscal_year or args.award_family):

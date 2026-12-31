@@ -32,7 +32,7 @@ What selected lobbying firms said they were paid, and what organizations said th
 | `selected_filing_type` | `VARCHAR` | Native selected type, including termination and no-activity suffixes. No-activity never implies zero money. |
 | `selected_source_url` | `VARCHAR` | Publisher document URL from the selected native filing; not a newly fetched document. |
 | `income` | `VARCHAR` | Reported registrant income estimate in USD as decimal text, preserving precision. Null never means zero. Never add to client expenses. |
-| `income_status` | `VARCHAR` | Reported_estimate, source_null, source_empty, below_threshold_or_zero_unresolved, invalid_amount, unsupported_amount, unsupported_number, both_measures_reported_unresolved or unresolved_selection. |
+| `income_status` | `VARCHAR` | Only reported_estimate qualifies for active totals. No-activity reports with nonzero money use no_activity_with_amount. Quarterly amounts above $100 million use unverified_outlier. Positive amounts below $5,000 use below_threshold. A literal zero is below_threshold_or_zero_unresolved because the API omits the checkbox. Active Q1–Q4 filings with both measures null use active_threshold_or_missing. Other missing amounts use source_null or source_empty. Invalid values, conflicting measures and unresolved selections remain separate. See witnesses_json for the filed amounts. |
 | `expenses` | `VARCHAR` | Reported in-house expense estimate in USD as decimal text; may include external firm fees. Different accounting methods are not harmonized. |
 | `expenses_status` | `VARCHAR` | Amount qualification as for income, or reporting_method_unresolved when an expense estimate has no recognized method. |
 | `expenses_method` | `VARCHAR` | Literal selected expense-method spelling. A/a uses LDA definitions; B/b and C/c use different Internal Revenue Code definitions. |
@@ -45,11 +45,11 @@ What selected lobbying firms said they were paid, and what organizations said th
 | `excluded_filing_uuids_json` | `VARCHAR` | Observed filings posted after the declared cutoff, retained as evidence but excluded from the as-of decision. |
 | `cutoff` | `VARCHAR` | Explicit aware as-of timestamp applied to publisher posting dates. Later-discovered or unrequested filings may be missing. |
 | `source_table_generation` | `VARCHAR` | Exact pinned source generation selected by the caller; not a current-publication claim. |
-| `source_table_sha256` | `VARCHAR` | Verified SHA-256 of the actual native lobbying_filings.parquet read for this build. |
+| `source_table_sha256` | `VARCHAR` | SHA-256 of the native filings file or the ordered member pins for a split table. |
 | `coverage_status` | `VARCHAR` | Always incomplete_retained_population: a declared retained snapshot does not prove publisher-wide completeness, absence or future amendment closure. |
 | `amount_basis` | `VARCHAR` | Always reported_estimate_usd. Source amounts are good-faith estimates, usually rounded to nearest 10000 USD when at least 5000 USD; no exact-spending claim. |
 | `overlap_policy` | `VARCHAR` | Keep income and in-house expenses separate because expenses may include fees reported separately as firm income. No combined national total. |
-| `selection_policy` | `VARCHAR` | Versioned interpretation rule, lda-quarterly-selection/1. |
+| `selection_policy` | `VARCHAR` | Versioned interpretation rule, lda-quarterly-selection/2. |
 | `selection_sha256` | `VARCHAR` | SHA-256 of the exact replayable selection control. |
 | `filing_year` | `INTEGER` | Declared reporting calendar year, starting with quarterly reporting in 2008. |
 | `filing_count` | `INTEGER` | Distinct retained native filings for this pair and quarter, including observed filings after cutoff. |

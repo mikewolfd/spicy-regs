@@ -2570,7 +2570,6 @@
         ],
         "body": [
           "name",
-          "address",
           "city",
           "state_display",
           "country_display",
@@ -2625,8 +2624,6 @@
         "body": [
           "name",
           "description",
-          "address_1",
-          "address_2",
           "city",
           "state",
           "country_display"

@@ -64,21 +64,40 @@ def test_termination_and_no_activity_do_not_erase_amount():
     restated = amended(filing_type="1@Y", termination_date="2025-03-31")
     result = m.profile([original, restated], selection())
     assert result["selected_filing_type"] == "1@Y"
-    assert result["income"] == "10000.00" and result["termination_date"] == "2025-03-31"
+    assert result["income"] is None and result["termination_date"] == "2025-03-31"
+    assert result["income_status"] == "no_activity_with_amount"
+    assert result["income_amendment_change"] is None
+    assert json.loads(result["witnesses_json"])[1]["income"] == "10000.00"
     assert m.profile([original], selection())["income"] == "9000.00"
 
 
-@pytest.mark.parametrize("value,status", [(None, "source_null"), ("", "source_empty"), ("0.00", "below_threshold_or_zero_unresolved"),
-    ("4999", "below_threshold_or_zero_unresolved"), ("-1", "invalid_amount"), ("NaN", "invalid_amount"), (12.5, "unsupported_number")])
+@pytest.mark.parametrize("value,status", [(None, "active_threshold_or_missing"), ("", "source_empty"), ("0.00", "below_threshold_or_zero_unresolved"),
+    ("4999", "below_threshold"), ("-1", "invalid_amount"), ("NaN", "invalid_amount"), (12.5, "unsupported_number")])
 def test_amount_missing_threshold_and_invalid_states(value, status):
     result = m.profile([filing(income=value)], selection())
     assert result["income"] is None and result["income_status"] == status
     assert json.loads(result["witnesses_json"])[0]["income"] == value
 
 
+def test_blank_active_returns_are_distinct_from_missing_measures_and_no_activity():
+    assert m.profile([filing()], selection())["expenses_status"] == "source_null"
+    blank = m.profile([filing(income=None, filing_type="Q1Y")], selection())
+    assert blank["income_status"] == blank["expenses_status"] == "source_null"
+    active = m.profile([filing(income=None)], selection())
+    assert active["income_status"] == active["expenses_status"] == "active_threshold_or_missing"
+    assert active["income"] is active["expenses"] is None
+
+
+def test_restatement_does_not_compute_a_change_against_an_outlier():
+    result = m.profile([filing(income="990000000"), amended()], selection())
+    assert result["income"] == "10000.00"
+    assert result["original_income"] is result["income_amendment_change"] is None
+    assert json.loads(result["witnesses_json"])[0]["income"] == "990000000"
+
+
 def test_expense_method_and_dual_measure_qualifications():
     for method in ["A", "a", "B", "c", None, ""]:
-        result = m.profile([filing(income=None, expenses="9007199254740993.01", expenses_method=method)], selection())
+        result = m.profile([filing(income=None, expenses="100000000.00", expenses_method=method)], selection())
         assert result["expenses_method"] == method
         assert (result["expenses"] is not None) == (method not in [None, ""])
     both = m.profile([filing(expenses="10000.00", expenses_method="A")], selection())
@@ -206,8 +225,10 @@ def test_amendment_difference_keeps_full_native_decimal_precision():
     before = "99999999999999999999999999999999.999999"
     after = "99999999999999999999999999999998.999998"
     result = m.profile([filing(income=before), amended(income=after)], selection())
-    assert result["income"] == after and result["original_income"] == before
-    assert result["income_amendment_change"] == "-1.000001"
+    assert m.reported_change(after, before) == "-1.000001"
+    assert result["income"] is result["original_income"] is result["income_amendment_change"] is None
+    assert result["income_status"] == "unverified_outlier"
+    assert [r["income"] for r in json.loads(result["witnesses_json"])] == [before, after]
 
 
 def test_generation_binding_publication_and_ordinary_mcp(tmp_path, monkeypatch):
@@ -401,7 +422,7 @@ def test_refresh_published_skips_unchanged_and_publishes_with_fresh_index(tmp_pa
     assert workflow["jobs"]["sector_comparisons"]["needs"] == ["run", "quarterly_profiles"]
     assert workflow["jobs"]["sector_comparisons"]["with"]["command"] == "run-rollup-sector-comparisons"
     qp_run = workflow["jobs"]["quarterly_profiles"]["steps"][-1]["run"]
-    assert '--filing-year "2025-$(date -u +%Y)"' in qp_run
+    assert "--filing-year all" in qp_run
     assert "--filing-year 2025 " not in qp_run
 
 
@@ -596,3 +617,73 @@ def test_refresh_published_unchanged_when_newest_year_has_only_registrations(tmp
         "source_table_generation": src_digest,
         "source_table_sha256": src_sha,
     }
+
+
+@pytest.mark.parametrize("period,quarter", list(m.PERIODS.items()))
+def test_no_activity_money_is_visible_only_as_filed(period, quarter):
+    row = filing(filing_type=f"Q{quarter}Y", filing_period=period, dt_posted=datetime(2026, 1, 14, tzinfo=UTC))
+    result = m.profile([row], selection(periods=[period]))
+    assert result["selected_filing_type"] == f"Q{quarter}Y"
+    assert result["income_status"] == "no_activity_with_amount"
+    assert result["income"] is result["original_income"] is None
+    assert json.loads(result["witnesses_json"])[0]["income"] == "9000.00"
+
+
+@pytest.mark.parametrize(("value", "status"), [
+    ("4999.99", "below_threshold"), ("5000", "reported_estimate"),
+    ("100000000", "reported_estimate"), ("100000000.01", "unverified_outlier"),
+    ("999999999", "unverified_outlier"), ("990000000", "unverified_outlier"),
+])
+def test_only_qualified_quarterly_expenses_can_enter_totals(value, status):
+    result = m.profile([filing(income=None, expenses=value, expenses_method="A")], selection())
+    assert result["expenses_status"] == status
+    assert result["expenses"] == (value if status == "reported_estimate" else None)
+    assert json.loads(result["witnesses_json"])[0]["expenses"] == value
+
+
+def test_pinned_split_filings_refresh_every_held_year_and_refuse_modified_parts(tmp_path, monkeypatch):
+    from rulespec_artifacts import LocalMemberSource, iter_member_descriptors
+
+    from spicy_regs.contract_types import described_schema
+    from spicy_regs.generations import build_generation, verify_generation
+    from spicy_regs.pipelines import lobbying_quarterly_profiles as pipeline
+    from spicy_regs.sources import publication
+    from spicy_regs.transforms.build_lobbying_filings import SUBJECT_SCHEMAS, map_subject, stage_filing_years
+
+    rows = [
+        filing("past", filing_year=2008, dt_posted=datetime(2008, 4, 20, tzinfo=UTC)),
+        filing("recent", filing_type="Q1Y"),
+    ]
+    schema = SUBJECT_SCHEMAS["lobbying_filings"]
+    native = [map_subject("lobbying_filings", row) for row in rows]
+    source = tmp_path / "source.parquet"
+    pq.write_table(pa.Table.from_pylist(native, schema=schema), source)
+    parts = stage_filing_years(source, tmp_path / "lobbying_filings", 64 * 1024)
+    gen = tmp_path / "generation"
+    root = build_generation(gen, family="lobbying-filings", files=(parts,), expected_keys=(pipeline.FILINGS,),
+                            schemas={"lobbying_filings": described_schema(schema)},
+                            partitioned={pipeline.FILINGS: ["filing_year"]})
+    entry = publication.generation_entry(root, iter_member_descriptors(root, LocalMemberSource(gen)))
+    assert entry["tables"][pipeline.FILINGS]["memberCount"] == 2
+    index = {"families": {"lobbying-filings": entry}}
+
+    def fetch(_url, member, dest, label):
+        dest.write_bytes((gen / member.path.removeprefix(entry["prefix"] + "/")).read_bytes())
+        return True
+
+    monkeypatch.setattr(publication, "_load_manifest_bytes", lambda *a, **kw: (gen / "members.json").read_bytes())
+    built = pipeline.refresh_published(tmp_path / "refresh", public_url="https://fixture.invalid",
+                                       filing_year="all", load_index_fn=lambda _: index, fetch_member_fn=fetch)
+    output = tmp_path / "refresh/build/generation"
+    assert verify_generation(output).pin.artifact_digest == built["generation"]
+    records = pq.read_table(output / m.OUTPUT).to_pylist()
+    assert [(r["filing_year"], r["income_status"]) for r in records] == [
+        (2008, "reported_estimate"), (2025, "no_activity_with_amount"),
+    ]
+    selected = selection(source_table_generation=root.pin.artifact_digest,
+                         source_table_sha256=built["source_table_sha256"])
+    source_dir = gen / "lobbying_filings"
+    assert pipeline.source_pin(selected, source_dir).pin == root.pin
+    next(source_dir.rglob("part-*.parquet")).unlink()
+    with pytest.raises(ValueError, match="SHA-256"):
+        m.build_profiles(selected, source_dir, tmp_path / "refused.parquet")

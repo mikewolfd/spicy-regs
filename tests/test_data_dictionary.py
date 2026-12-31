@@ -1188,16 +1188,22 @@ def test_accepts_exact_earlier_receipt_free_schema_until_pointer_is_published(
     assert notices == []
 
 
-@pytest.mark.parametrize(("family", "table"), [
-    ("bill-family", "bill_versions"),
-    ("lobbying-filings", "lobbying_filings"),
-    ("crs-reports", "crs_reports"),
+@pytest.mark.parametrize(("family", "table", "trailing"), [
+    ("bill-family", "bill_versions", ["source_sha256"]),
+    ("lobbying-filings", "lobbying_filings", ["source_sha256"]),
+    ("lobbying-filings", "lobbying_activities", ["filing_year"]),
+    ("lobbying-filings", "lobbying_activities", ["source_sha256", "filing_year"]),
+    ("lobbying-filings", "lobbying_activity_lobbyists", ["filing_year"]),
+    ("crs-reports", "crs_reports", ["detail_version"]),
+    ("usaspending-awards", "usaspending_transactions", ["transaction_number"]),
+    ("usaspending-awards", "usaspending_awards", ["award_type_code", "obligation_transaction_key"]),
 ])
-def test_pointer_compatibility_requires_exact_selected_family_root(family, table):
+def test_pointer_compatibility_requires_exact_selected_family_root(family, table, trailing):
     expected = {table: dd.expected_schemas()[table]}
-    pointer = ("detail_version", "BIGINT") if table == "crs_reports" else ("source_sha256", "VARCHAR")
-    assert expected[table][-1] == pointer
-    prior = {table: expected[table][:-1]}
+    assert expected[table][-len(trailing):] == [
+        (name, "BIGINT" if name in {"detail_version", "filing_year"} else "VARCHAR") for name in trailing
+    ]
+    prior = {table: expected[table][:-len(trailing)]}
     descriptions = {table: dd.load_descriptions()[table]}
     old_tables = {table + ".parquet": {"columns": [list(pair) for pair in prior[table]]}}
     index = {"families": {family: {"tables": old_tables}}}
@@ -1209,8 +1215,8 @@ def test_pointer_compatibility_requires_exact_selected_family_root(family, table
 
     accepted = check({"spec": {"tables": old_tables}})
     assert accepted[1] == prior
-    assert pointer[0] not in accepted[0][table]["columns"]
-    assert len(accepted[2]) == 1 and pointer[0] in accepted[2][0]
+    assert set(trailing).isdisjoint(accepted[0][table]["columns"])
+    assert len(accepted[2]) == 1 and all(name in accepted[2][0] for name in trailing)
 
     wrong_columns = {table + ".parquet": {"columns": [list(pair) for pair in expected[table]]}}
     assert check({"spec": {"tables": wrong_columns}})[1:] == (expected, [])

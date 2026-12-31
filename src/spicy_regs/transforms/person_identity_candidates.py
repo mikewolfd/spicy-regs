@@ -1613,7 +1613,12 @@ def load_live_lda_witness_candidates(
     pub.raise_for_status()
     pub_index = pub.json()
     lf = pub_index["families"]["lobbying-filings"]
-    lda_base = f"{base_url}/{lf['prefix']}"
+    from spicy_regs.sources import publication
+
+    def lda_scan(key: str) -> str:
+        members = publication.table_members(pub_index, key, base_url=base_url)
+        return publication.parquet_scan([f"{base_url}/{m.path}" for m in members])
+
     lobbying_digest = lf["artifactDigest"]
 
     con = duckdb.connect(config={"custom_user_agent": user_agent})
@@ -1706,8 +1711,8 @@ def load_live_lda_witness_candidates(
 
         lda_dicts = query_prefiltered_lda_rows(
             con,
-            lobbyists_source=f"read_parquet('{lda_base}/lobbying_activity_lobbyists.parquet')",
-            filings_source=f"read_parquet('{lda_base}/lobbying_filings.parquet')",
+            lobbyists_source=lda_scan("lobbying_activity_lobbyists.parquet"),
+            filings_source=lda_scan("lobbying_filings.parquet"),
             witness_name_pairs=sorted(witness_name_pairs),
         )
     finally:

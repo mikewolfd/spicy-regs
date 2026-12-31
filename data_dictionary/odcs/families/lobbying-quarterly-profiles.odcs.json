@@ -249,7 +249,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Reported_estimate, source_null, source_empty, below_threshold_or_zero_unresolved, invalid_amount, unsupported_amount, unsupported_number, both_measures_reported_unresolved or unresolved_selection."
+          "description": "Only reported_estimate qualifies for active totals. No-activity reports with nonzero money use no_activity_with_amount. Quarterly amounts above $100 million use unverified_outlier. Positive amounts below $5,000 use below_threshold. A literal zero is below_threshold_or_zero_unresolved because the API omits the checkbox. Active Q1–Q4 filings with both measures null use active_threshold_or_missing. Other missing amounts use source_null or source_empty. Invalid values, conflicting measures and unresolved selections remain separate. See witnesses_json for the filed amounts."
         },
         {
           "name": "expenses",
@@ -418,7 +418,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Verified SHA-256 of the actual native lobbying_filings.parquet read for this build."
+          "description": "SHA-256 of the native filings file or the ordered member pins for a split table."
         },
         {
           "name": "coverage_status",
@@ -470,7 +470,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Versioned interpretation rule, lda-quarterly-selection/1."
+          "description": "Versioned interpretation rule, lda-quarterly-selection/2."
         },
         {
           "name": "selection_sha256",
@@ -764,7 +764,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "c3ef2043bfaee133f839a7afbea4dfcfd75f38e2da6f6c4c7682da8b53516aef"
+      "value": "fe7f81b78ea18be8e8b971c0e2b79a173998eb59af07d617b3e9a013825304ad"
     },
     {
       "vendor": "spicy-regs",

@@ -5,7 +5,7 @@ native registrant/client pairs. It retains the selected filing and every competi
 filing. Income and in-house expenses remain separate estimates in USD, serialized
 as decimal text to preserve precision in browser clients.
 
-The caller declares a filing year from 2008 onward, native quarterly periods,
+The caller declares one or more filing years from 2008 onward, native quarterly periods,
 registrant identifiers (or all held registrants), a timezone-aware posting cutoff,
 and exact source generation and table SHA-256 pins. `client_id` means the source's
 `client.id`; it identifies a client record within one registrant, never the same
@@ -15,17 +15,24 @@ filing remain absent, not zero.
 A unique original report can stand alone. One later amendment can restate that
 original's quarter. Multiple originals, multiple amendments without predecessor
 links, missing originals and anomalous posting times remain unresolved. A timestamp
-alone never breaks a tie. Registrations are excluded. Termination reports and
-no-activity suffixes retain their monetary disclosures. After-cutoff filings remain
-in the witnesses but do not determine the as-of amount.
+alone never breaks a tie. Registrations are excluded. Termination reports can
+still carry eligible estimates. After-cutoff filings remain in the witnesses.
 
 The [publisher's reporting guidance](https://lobbyingdisclosure.house.gov/ldaguidance.pdf),
-section 6, describes good-faith quarterly estimates, the reporting threshold,
-expense accounting methods and external firm fees. The API does not expose the
-threshold checkbox. A source amount below $5,000 therefore stays in the witnesses
-without becoming a qualified zero or an invented range. Null, empty, unsupported,
-negative and conflicting amounts have separate statuses. Non-rounded reported
-amounts are preserved as filed; this pipeline does not round or correct them.
+section 6, describes good-faith quarterly estimates and expense methods. Use
+`income_status` and `expenses_status` to decide which amounts to count. Only
+`reported_estimate` enters active totals or amendment differences. The original
+amounts and filing types remain in `witnesses_json` and `lobbying_filings`.
+
+| Filed observation | Profile treatment |
+| --- | --- |
+| No-activity report with nonzero money, including a Y-suffix amendment | `no_activity_with_amount` |
+| Active quarter above $100 million | `unverified_outlier` pending verification. This is a review cutoff. |
+| Positive amount under $5,000 | `below_threshold` |
+| Literal zero | `below_threshold_or_zero_unresolved`. The API omits the threshold checkbox. |
+| Active Q1–Q4 return with both measures null | `active_threshold_or_missing`. The API cannot distinguish a below-threshold return from missing data. |
+| Other missing or empty amount | `source_null` or `source_empty`. Neither establishes zero or a threshold claim. |
+
 An authoritative amendment can change the selected report without erasing its
 original. An expense-method change prevents a comparable amendment difference.
 
@@ -58,9 +65,13 @@ uv run --frozen python -m spicy_regs.pipelines.lobbying_quarterly_profiles \
   --output-dir "$RUN/quarterly-profiles"
 ```
 
-The existing artifact reader binds the table to the source root; the builder
-hashes the actual table before reading it. DuckDB uses one thread, a 256 MB
-execution limit and no spill; this is not a process RSS limit. The maintained
+The daily workflow selects `--filing-year all` so each replacement covers every
+held quarterly year since 2008. For a split source, point `--source` at the
+generation's `lobbying_filings/` directory. The table pin hashes a compact JSON
+object mapping sorted generation-relative part names to their SHA-256 digests.
+A flat file keeps its original byte digest. The reader checks the selected root
+and rehashes the files before reading. DuckDB sorts with one thread and a 256 MB
+memory limit and can spill to the build directory. The maintained
 Arrow writer replaces its destination only after full consumption. The output
 uses the ordinary generation, metadata, MCP and local-family publication paths.
 `publish-local-generation --dry-run --family lobbying-quarterly-profiles` is a

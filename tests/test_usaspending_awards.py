@@ -291,8 +291,7 @@ def test_gsdm_fy2026_assistance_codes_and_contract_mod_snapshots(tmp_path):
         },
     ]
     # Multi-modification FPDS contract where total_dollars_obligated advances per modification
-    # (and includes scientific notation >= $10M): transactions keep reported values, summary leaves
-    # conflicting award-wide obligated amount NULL rather than guessing while keeping exact FY sum.
+    # (and includes scientific notation >= $10M). The summary identifies its cumulative source action.
     contract_rows = [
         _contract(
             contract_transaction_unique_key="M0",
@@ -322,7 +321,9 @@ def test_gsdm_fy2026_assistance_codes_and_contract_mod_snapshots(tmp_path):
     assert awards_rows["A1"]["selected_fy_obligations"] == Decimal("100.01")
     assert awards_rows["A-LOAN"]["selected_fy_obligations"] is None
     assert awards_rows["CONT_AWD_01"]["selected_fy_obligations"] == Decimal("11672181.76")
-    assert awards_rows["CONT_AWD_01"]["publisher_overall_award_obligated_amount"] is None
+    assert awards_rows["CONT_AWD_01"]["publisher_overall_award_obligated_amount"] == Decimal("11672181.76")
+    assert awards_rows["CONT_AWD_01"]["obligation_transaction_key"] == "M1"
+    assert awards_rows["A1"]["award_type_code"] == "F001"
     assert awards_rows["CONT_AWD_01"]["publisher_overall_award_outlayed_amount"] == Decimal("37.25")
     tx_rows = {
         r["transaction_key"]: r
@@ -599,6 +600,9 @@ def test_contract_partition_distinguishes_idvs_from_orders(tmp_path):
     assert [row["award_type_code"] for row in actions] == ["B", "IDV_A", "IDV_B", "IDV_C", "IDV_D", "IDV_E"]
     # The vehicle and order can share a PIID. Keep their native award keys and obligations separate.
     awards = pq.ParquetFile(root / "usaspending_awards" / part).read().to_pylist()
+    assert {row["award_key"]: row["award_type_code"] for row in awards} == {
+        "CONT_AWD_01": "B", **{f"CONT_IDV_{c}": f"IDV_{c}" for c in "ABCDE"}
+    }
     assert {row["award_key"]: row["selected_fy_obligations"] for row in awards} == {
         "CONT_AWD_01": Decimal("101.02"),
         "CONT_IDV_A": None,
@@ -1130,7 +1134,7 @@ def test_subaward_and_contract_individual_pii_screens(tmp_path):
     assert org_ind_contract["recipient_name"] == REDACTED_RECIPIENT_NAME
     assert org_ind_contract["recipient_zip"] is None
     assert org_sole_prop_contract["recipient_name"] == "TEST"
-    assert org_sole_prop_contract["recipient_zip"] == "012340123"
+    assert org_sole_prop_contract["recipient_zip"] == "01234"
     assert normal_contract["recipient_name"] == "TEST"
     assert normal_contract["recipient_zip"] == "012340123"
     assert not list(tmp_path.iterdir())
@@ -1387,3 +1391,59 @@ def test_enclave_sidecar_emits_private_individual_and_shared_address_rows(tmp_pa
     sym_escape.symlink_to(tmp_path / "real-enclave")
     with pytest.raises(ValueError, match="symlink"):
         build(selections, tmp_path / "pub-sym", archive_root=raw, enclave_dir=sym_escape)
+
+
+def test_latest_cumulative_snapshot_is_replayable_even_after_deobligations_and_blanks(tmp_path):
+    from spicy_regs.transforms.build_usaspending_awards import ArchiveStream
+
+    def action(key, day, mod, tx, amount, *, award="A", revised="2026-01-01"):
+        return _contract(contract_transaction_unique_key=key, contract_award_unique_key=award,
+                         action_date=f"2025-10-{day:02d}", modification_number=mod,
+                         last_modified_date=revised, transaction_number=tx, total_dollars_obligated=amount)
+
+    rows = [
+        action("late-blank", 4, "P11", "1", ""),
+        action("old", 1, "Z99", "1", "500"),
+        action("same-day", 3, "P2", "1", "400"),
+        action("earlier-tx", 3, "P10", "2", "300"),
+        action("old-revision", 3, "P10", "10", "200", revised="2025-12-31"),
+        action("tie-a", 3, "P10", "10", "100"),
+        action("tie-b", 3, "P10", "10", "-2.50"),
+        action("missing", 1, "0", "", "", award="B"),
+        action("zero", 1, "0", "", "0", award="C") | {"recipient_name": "FIXTURE, SAMPLE"},
+    ]
+    for n, ordered in enumerate((rows, rows[::-1])):
+        body = archive(ordered)
+        sel = selection(body) | {"award_family": "contracts", "fiscal_year": 2026, "agency_code": "097"}
+        _, awards, *_ = build_tables(ArchiveStream(io.BytesIO(body), digest(body), "contracts"),
+                                     tmp_path / str(n), selection=sel)
+        by_key = {r["award_key"]: r for r in pq.read_table(awards).to_pylist()}
+        assert {k: (v["publisher_overall_award_obligated_amount"], v["obligation_transaction_key"])
+                for k, v in by_key.items()} == {
+            "A": (Decimal("-2.50"), "tie-b"), "B": (None, None), "C": (Decimal(0), "zero"),
+        }
+        assert by_key["C"]["recipient_zip"] == "01234"
+        assert by_key["A"]["selected_fy_obligations"] == 7 * Decimal("101.02")
+
+
+@pytest.mark.parametrize("extra", [
+    {"recipient_name": "EXAMPLE, SAMPLE Q."},
+    {"recipient_name_raw": "EXAMPLE, SAMPLE"},
+    {"recipient_name": "SAMPLE EXAMPLE D/B/A FIXTURE"},
+    {"recipient_doing_business_as_name": "FIXTURE"},
+    {"business_types_description": "Small Business, Sole Proprietor"},
+    {"sole_proprietorship": "Y"},
+])
+def test_zip_plus_four_screen_preserves_business_name_and_removes_raw_zip(extra, monkeypatch):
+    from spicy_docs.sources import usaspending_awards as source
+    from spicy_regs.transforms.build_usaspending_awards import _transaction
+
+    base = {"award_family": "contracts", "fiscal_year": 2026, "awarding_agency_code": "097"}
+    monkeypatch.setattr(source, "pii_filtered_fields", lambda row: {"recipient_zip_4_code": row["recipient_zip_4_code"]})
+    for postal in ("012345678", "01234-5678", "12345678"):
+        raw = _contract(recipient_zip_4_code=postal, **extra)
+        row = _transaction(raw, base)
+        assert row["recipient_name"] == raw["recipient_name"]
+        assert row["recipient_zip"] == "01234" and json.loads(row["raw_cells_json"]) == {}
+    for org in ("FIXTURE, INC.", "EXAMPLE, UNIVERSITY", "EXAMPLE LLC DBA FIXTURE"):
+        assert _transaction(_contract(recipient_name=org), base)["recipient_zip"] == "012340123"

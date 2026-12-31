@@ -26,7 +26,7 @@ from spicy_regs.env_values import date_env, int_env, text_env
 from spicy_regs.native_types import described_schema
 from spicy_regs.pipelines.rollups.base import make_rollup_app
 from spicy_regs.pipelines.rollups.government import GovernmentTableRollup
-from spicy_regs.transforms.build_lobbying_filings import build_lobbying_filings, rebuild_lobbying_filings
+from spicy_regs.transforms.build_lobbying_filings import PARTITIONED, build_lobbying_filings, rebuild_lobbying_filings
 from spicy_regs.transforms.government_source_shapes import LOBBYING_SOURCE_SCHEMAS
 
 
@@ -44,6 +44,7 @@ class LobbyingFilingsRollup(GovernmentTableRollup):
     # Decision 47: the activities and their lobbyists join the family as their own tables; Q12 (2026-10-30): the
     # registrant and client records, one row per LDA id as last captured; round 8 Q1 (2026-10-31): the filing's
     # foreign entity, affiliated organization and conviction disclosure lists.
+    partitioned = PARTITIONED
     added_tables: ClassVar[tuple[str, ...]] = outputs[1:]
 
     def generation_schemas(self):
@@ -52,7 +53,7 @@ class LobbyingFilingsRollup(GovernmentTableRollup):
     def build(self, output_dir: Path) -> tuple[Path, ...]:
         return build_lobbying_filings(
             output_dir,
-            evidence=self.source_evidence,
+            partitioned=True, evidence=self.source_evidence,
             since=date_env("LDA_SINCE"),
             until=date_env("LDA_UNTIL"),
             filing_year=int_env("LDA_FILING_YEAR"),
@@ -68,7 +69,7 @@ class LobbyingRetainedRebuild(LobbyingFilingsRollup):
         if manifest is None or digest is None:
             raise ValueError("A retained rebuild needs LDA_RETAINED_MANIFEST and LDA_RETAINED_MANIFEST_SHA256")
         return rebuild_lobbying_filings(
-            output_dir, manifest=Path(manifest), manifest_sha256=digest, evidence=self.source_evidence,
+            output_dir, partitioned=True, manifest=Path(manifest), manifest_sha256=digest, evidence=self.source_evidence,
         )
 
 

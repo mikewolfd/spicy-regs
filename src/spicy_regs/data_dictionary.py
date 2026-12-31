@@ -1839,8 +1839,9 @@ def accept_pending_policy_columns(index: dict, base_url: str, descriptions: dict
     not yet published: reported as a notice, not a failure. It is recognised from the generation itself, never from a
     list: the family root states the policy the table was written under (or, for a ``receipts_retired`` generation with
     nested struct additions or a source pointer addition, its root table columns must match a declared
-    earlier policy in ``receipt_policies``; so may ``member_vote_terms`` lack ``congress``). Bill and lobbying source pointers and the CRS page version also admit
-    their exact earlier native columns if the selected family's immutable root confirms them.
+    earlier policy in ``receipt_policies``; so may ``member_vote_terms`` lack ``congress``). Bill, lobbying, CRS and
+    USAspending producers also admit their exact earlier native columns if the selected family's immutable root
+    confirms them.
     A column both policies hold that the file lacks, an unrelated type drift, and an unrecognized root remain errors.
     """
     from spicy_regs.bill_source_pointers import DESCRIPTIONS as BILL_SOURCE_POINTERS, POINTER as BILL_SOURCE_POINTER
@@ -1851,15 +1852,17 @@ def accept_pending_policy_columns(index: dict, base_url: str, descriptions: dict
     from spicy_regs.schemas.regulations_original import DETAIL_TABLES
     from spicy_regs.sources import publication
     from spicy_regs.subject_catalog import retired_receipt_datasets
-    from spicy_regs.transforms.government_source_shapes import PRODUCER_SCHEMAS
+    from spicy_regs.transforms.government_source_shapes import LOBBYING_YEAR_CHILDREN, PRODUCER_SCHEMAS
 
     load_root = load_root or publication.load_family_root
     installed, retired, roots, notices = installed_policies(), retired_receipt_datasets(), {}, []
     descriptions, expected = dict(descriptions), dict(expected)
-    # Each table's owning family and the one trailing column its selected generation may predate.
+    # Each table's owning family and the exact trailing columns its selected generation may predate.
     trailing_columns = {
-        **dict.fromkeys(BILL_SOURCE_POINTERS, ("bill-family", BILL_SOURCE_POINTER.name)),
-        **{table: ("crs-reports" if table == "crs_reports" else "lobbying-filings", schema.names[-1])
+        **dict.fromkeys(BILL_SOURCE_POINTERS, ("bill-family", (BILL_SOURCE_POINTER.name,))),
+        "usaspending_transactions": ("usaspending-awards", ("transaction_number",)),
+        "usaspending_awards": ("usaspending-awards", ("award_type_code", "obligation_transaction_key")),
+        **{table: ("crs-reports" if table == "crs_reports" else "lobbying-filings", (schema.names[-1],))
            for table, schema in PRODUCER_SCHEMAS.items()},
     }
     versioned_source_pointers = VOTE_SOURCE_TABLES | DETAIL_TABLES | {
@@ -1871,11 +1874,14 @@ def accept_pending_policy_columns(index: dict, base_url: str, descriptions: dict
         extra = set(live_map) - set(exp_map)
         type_mismatches = {name for name in set(exp_map) & set(live_map) if exp_map[name] != live_map[name]}
         owner = publication.table_owner(index, table + ".parquet")
-        trailing_family, trailing = trailing_columns.get(table, (None, None))
+        trailing_family, trailing = trailing_columns.get(table, (None, ()))
+        # The earliest native children predate both the source pointer and the parent's year.
+        if table in LOBBYING_YEAR_CHILDREN and "source_sha256" in missing:
+            trailing = ("source_sha256", "filing_year")
         if (
             owner is not None and owner[0] == trailing_family
-            and "etlReceipts" not in owner[1] and missing == {trailing}
-            and live[table] == expected[table][:-1]
+            and "etlReceipts" not in owner[1] and missing == set(trailing)
+            and live[table] == expected[table][:-len(trailing)]
         ):
             family, entry = owner
             if family not in roots:
@@ -1885,9 +1891,9 @@ def accept_pending_policy_columns(index: dict, base_url: str, descriptions: dict
             if "etlReceipts" not in root_spec and stated == [list(pair) for pair in live[table]]:
                 expected[table] = live[table]
                 columns = {name: desc for name, desc in descriptions[table]["columns"].items()
-                           if name != trailing}
+                           if name not in trailing}
                 descriptions[table] = {**descriptions[table], "columns": columns}
-                notices.append(f"[{table}] {trailing} is pending in the selected generation")
+                notices.append(f"[{table}] {', '.join(trailing)} is pending in the selected generation")
                 continue
         if (not missing and not extra and not type_mismatches) or table not in installed or owner is None:
             continue

@@ -23,3 +23,13 @@ def test_local_state_comment_copy_scrubs_text_and_preserves_input_and_keys(tmp_p
     assert cleaned["comment"].to_pylist() == ["[redacted]", None]
     assert cleaned["author"].to_pylist() == ["Test public@agency.gov", "[redacted]"]
     assert pq.read_table(source).equals(table)
+
+
+def test_state_comment_batches_share_row_groups(tmp_path):
+    from spicy_regs.parquet_layout import ROW_GROUP_ROWS
+
+    path = tmp_path / "input.parquet"
+    count = ROW_GROUP_ROWS + 17
+    pq.write_table(pa.table({"comment": ["fixture"] * count}), path, row_group_size=4096)
+    meta = pq.read_metadata(build_state_comments(path, tmp_path / "public.parquet"))
+    assert [meta.row_group(i).num_rows for i in range(meta.num_row_groups)] == [ROW_GROUP_ROWS, 17]

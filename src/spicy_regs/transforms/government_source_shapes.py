@@ -23,6 +23,7 @@ from typing import Any, Mapping
 import pyarrow as pa
 
 from spicy_regs.parquet_layout import ParquetWriter
+from spicy_regs.transforms.lobbying_public import clean_lobbying_text
 from spicy_regs.gao_citation_keys import citation_product_id
 from spicy_regs.crs_report_detail import DETAIL_ARRAYS, DETAIL_COLUMNS, DETAIL_VERSION, RECEIPT_COLUMNS, detail_array
 
@@ -520,9 +521,13 @@ LOBBYING_SOURCE_SCHEMAS = {
     for dataset in LOBBYING_SOURCE_TABLES
 }
 
+LOBBYING_YEAR_CHILDREN = frozenset({"lobbying_activities", "lobbying_activity_lobbyists"})
+for _child in LOBBYING_YEAR_CHILDREN:
+    LOBBYING_SOURCE_SCHEMAS[_child] = LOBBYING_SOURCE_SCHEMAS[_child].append(pa.field("filing_year", pa.int64()))
+
 # The CRS builder owns the page's version; the historical receipt policy keeps its exact schema.
 CRS_SOURCE_SCHEMA = SUBJECT_SCHEMAS["crs_reports"].append(pa.field(DETAIL_VERSION, pa.int64()))
-#: Published schemas whose producer owns one trailing column its receipt policy never held.
+#: Published schemas with trailing columns that the historical receipt policy never held.
 PRODUCER_SCHEMAS = {**LOBBYING_SOURCE_SCHEMAS, "crs_reports": CRS_SOURCE_SCHEMA}
 
 #: The whitespace stripped: ASCII only, the set DuckDB's ``trim`` is given, so both writers agree on every value.
@@ -533,7 +538,6 @@ EDGE_WHITESPACE = " \t\n\v\f\r"
 #: values (`` Part 76``).
 STRIPPED_TEXT = {
     "fcc_proceedings": frozenset({"rule_section"}),
-    "lobbying_activities": frozenset({"foreign_entity_issues"}),
 }
 #: Literal placeholder tokens Senate LDA filers type in ``covered_position`` instead of leaving the field blank.
 #: Normalized to NULL in typed subject rows while retained raw API captures keep the text verbatim.
@@ -561,10 +565,17 @@ COVERED_POSITION_SENTINELS = frozenset(
 LOBBYING_CLIENT_EFFECTIVE_DATE_SENTINELS = frozenset({date(1899, 12, 30), date(1950, 12, 30)})
 
 
-def _normalize_covered_position(value: str | None) -> str | None:
-    if value is None:
-        return None
-    return None if value.strip(EDGE_WHITESPACE).lower() in COVERED_POSITION_SENTINELS else value
+def normalize_lobbying(dataset: str, row: dict) -> dict:
+    """Apply the same public rules to newly mapped rows and typed copies of historical rows."""
+    clean_lobbying_text(dataset, row)
+    if dataset == "lobbying_activity_lobbyists":
+        if (row["covered_position"] or "").strip(EDGE_WHITESPACE).lower() in COVERED_POSITION_SENTINELS:
+            row["covered_position"] = None
+    elif dataset == "lobbying_clients" and row["effective_date"] in LOBBYING_CLIENT_EFFECTIVE_DATE_SENTINELS:
+        row["effective_date"] = None
+    elif dataset == "lobbying_activities":
+        row["foreign_entity_issues"] = (row["foreign_entity_issues"] or "").strip(EDGE_WHITESPACE) or None
+    return row
 
 
 def _text(value: Any, *, identifier: bool = False) -> str | None:
@@ -774,12 +785,6 @@ def map_subject(dataset: str, row: Mapping[str, Any], *, generation_id: str | No
                     raise ValueError("Expected an ISO day")
             except ValueError as error:
                 raise GovernmentShapeError(f"{name}: invalid calendar date") from error
-            if (
-                dataset == "lobbying_clients"
-                and name == "effective_date"
-                and value in LOBBYING_CLIENT_EFFECTIVE_DATE_SENTINELS
-            ):
-                value = None
         elif pa.types.is_timestamp(field.type) and value is not None:
             try:
                 value = datetime.fromisoformat(value) if isinstance(value, str) else value
@@ -794,13 +799,13 @@ def map_subject(dataset: str, row: Mapping[str, Any], *, generation_id: str | No
                 value = value.strip(EDGE_WHITESPACE) or None
             if dataset == "fcc_proceedings" and name.startswith("date_"):
                 value = _fcc_date(value)
-            if dataset == "lobbying_activity_lobbyists" and name == "covered_position":
-                value = _normalize_covered_position(value)
         subject[name] = value
     if subject.get(IDENTITY_FIELDS[dataset][0]) in (None, ""):
         raise GovernmentShapeError(f"{dataset}: missing stable identity")
     if dataset == "gao_reports":
         subject["citation_product_id"] = citation_product_id(subject)
+    if dataset in LOBBYING_SOURCE_TABLES:
+        return normalize_lobbying(dataset, subject)
     return subject
 
 

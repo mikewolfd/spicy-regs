@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from spicy_regs.parquet_layout import ParquetWriter
+from spicy_regs.parquet_layout import BufferedParquetWriter
 from spicy_regs.transforms.public_contacts import clean_public_text
 
 
@@ -26,7 +26,7 @@ def build_state_comments(source: Path, destination: Path) -> Path:
         if "comment" not in {field.name for field in text_fields}:
             raise ValueError("Expected state_comments.comment text")
         staged = Path(work) / "state_comments.parquet"
-        with ParquetWriter(staged, schema, compression="zstd") as writer:
+        with BufferedParquetWriter(staged, schema, compression="zstd") as writer:
             for batch in data.iter_batches(batch_size=4096):
                 for field in text_fields:
                     index = schema.get_field_index(field.name)

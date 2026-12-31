@@ -2410,6 +2410,23 @@ def test_public_search_excludes_dockets_ao10_comments_and_judge_birth_locations(
             ddk_bridge.search_source_mapping_from_dict("alias", {**wave["court_people"], "keyFields": [field]})
 
 
+@pytest.mark.parametrize(("table", "forbidden"), [
+    ("lobbying_registrants", {"address_1", "address_2", "address_3", "address_4", "contact_telephone"}),
+    ("lobbying_foreign_entities", {"address"}),
+])
+def test_lobbying_search_never_uses_street_addresses(table, forbidden):
+    wave = json.loads(ddk_bridge.WAVE_SEARCH_SOURCEMAP_PATH.read_text())["ddk_sourcemap"]
+    for sources in (wave, ddk_bridge.build_search_source_map(indexed_collections=ddk_bridge.SEARCH_COLLECTIONS)):
+        assert {"name", "country_display"} <= set(sources[table]["snippetSourceFields"]["body"])
+        for field in forbidden:
+            assert json.dumps(field) not in json.dumps(sources[table])
+    for field in forbidden:
+        for override in ({"snippetSourceFields": {"body": [field]}}, {"derivedFieldSources": {"domains": [field]}},
+                         {"sourceUrlField": field}):
+            with pytest.raises(ValueError, match="Lobbying contact"):
+                ddk_bridge.search_source_mapping_from_dict("alias", wave[table] | override)
+
+
 def test_search_source_map_registry_covers_expected_non_comment_collections_and_tables() -> None:
     assert ddk_bridge.SEARCH_COLLECTIONS == tuple(_EXPECTED_SEARCH_COLLECTIONS)
     assert len(ddk_bridge.CORE_SEARCH_SOURCE_MAPPINGS) == 31
