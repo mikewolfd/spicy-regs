@@ -14,7 +14,7 @@ import httpx
 
 from spicy_regs.contract_types import described_schema
 from spicy_regs.generations import build_generation
-from spicy_regs.source_evidence import CaptureEvidence
+from spicy_regs.source_evidence import CaptureEvidence, acquisition_evidence
 from spicy_regs.transforms.build_opm_plumbook import (
     SCHEMA,
     TABLE,
@@ -85,12 +85,21 @@ def acquire_escs_csv(
                 raise ValueError("OPM ESCS download body contains HTML instead of CSV")
             if _JSON_SNIFF_RE.match(sniffed):
                 raise ValueError("OPM ESCS download body contains JSON instead of CSV")
+            # The CLI removes this download even when parsing fails. Verify private custody first.
+            observed_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+            digest = "sha256:" + hasher.hexdigest()
+            with acquisition_evidence(FAMILY) as evidence:
+                evidence.retain_file(
+                    staged, stage="opm-plum-escs-download", raw_source=True, original_location=url,
+                    source_url=url, observed_at=observed_at,
+                )
+                evidence.require_custody(digest, size)
             staged.replace(output_path)
     return {
         "request_url": url,
-        "response_sha256": "sha256:" + hasher.hexdigest(),
+        "response_sha256": digest,
         "byte_size": size,
-        "observed_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+        "observed_at": observed_at,
         "source_format": "opm_spa_csv",
     }
 

@@ -6,6 +6,7 @@ from dataclasses import replace
 import pytest
 
 from spicy_regs.pipelines.rollups.fcc_filings import FccFilingsRollup
+from spicy_regs.pipelines.rollups.gao_reports import GaoReportsRollup
 from spicy_regs.source_catalog import hosted_receipts
 from spicy_regs.source_evidence import CaptureEvidence, SourceEvidenceError, acquisition_evidence
 from spicy_regs.sources import publication
@@ -89,6 +90,17 @@ def test_cleared_institutional_listing_is_replayable(tmp_path):
     evidence.capture(listing(raw), stage="gao-listing")
     publish(store, evidence)
     assert store.objects["source-evidence/blobs/sha256/" + hashlib.sha256(raw).hexdigest()] == raw
+
+
+def test_gao_rollup_keeps_unlisted_stages_in_private_custody(tmp_path):
+    store = Store()
+    evidence = CaptureEvidence(tmp_path, GaoReportsRollup.name, policy=GaoReportsRollup.evidence_policy)
+    raw = capture(b"<mods>source metadata</mods>")
+    receipt = evidence.capture(raw, stage="govinfo-mods")
+    assert receipt["evidence_policy"] == "hash_only" and receipt["body_retained"] is False
+    evidence.require_custody(raw.sha256, raw.byte_size)
+    publish(store, evidence)
+    assert store.writes and not any("/blobs/" in key for key in store.writes)
 
 
 def test_unreviewed_acquisitions_default_to_verified_private_custody(tmp_path):

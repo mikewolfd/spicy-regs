@@ -1,7 +1,7 @@
 """Explicit GAO target repair from one qualified index, without RSS discovery.
 
-The current report table stores metadata only. PDF bytes and offered locators
-belong in generation evidence until a separate body-reference schema is adopted.
+The current report table stores metadata only. Keep PDF bytes in the private raw archive
+and publish only their digest and retrieval metadata.
 """
 from __future__ import annotations
 
@@ -196,7 +196,7 @@ def prepare_target_generation(output_dir: Path, *, prior_file: Path, prior_index
     if retained_product_pages is not None and (retained_index is not None or retained_pdf is not None):
         raise ValueError('Select one retained metadata source')
     _verified_member(prior_index, key, prior_file)
-    evidence=CaptureEvidence(output_dir, "gao-reports", policy="full")
+    evidence = CaptureEvidence(output_dir, "gao-reports", policy="hash_only")
     page_evidence = evidence if retained_product_pages is None else evidence.for_source(
         'gao-product-pages', 'hash_only', parser_version=version('spicy-docs'),
         policy_decision_id='gao-product-pages-contacts-hash-only/1',
@@ -223,7 +223,8 @@ def prepare_target_generation(output_dir: Path, *, prior_file: Path, prior_index
             if retained_pdf.byte_size>32*1024*1024 or retained_pdf.status_code!=200:
                 raise ValueError('Retained PDF exceeds bounds or is not a successful capture')
             validate_gao_report_pdf(retained_pdf,product_id=index.product_id)
-            evidence.capture(retained_pdf,stage='gao-explicit-target-retained-pdf')
+            evidence.capture(retained_pdf, stage="gao-explicit-target-retained-pdf")
+            evidence.require_custody(retained_pdf.sha256, retained_pdf.byte_size)
         selected_dir = output_dir / 'selected-prior'
         selected_dir.mkdir(parents=True, exist_ok=True)
         siblings = []
