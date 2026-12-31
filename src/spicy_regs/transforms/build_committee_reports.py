@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from collections import Counter
 from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import asdict, dataclass, replace
@@ -631,6 +632,106 @@ def _refuse_unsafe_reread(reread: Collection[str], checkpointed: set[str], reads
         raise ValueError(f"reread names packages with no prior checkpoint: {unknown}")
     if unchecked := sorted(set(reads) - checkpointed):
         raise ValueError(f"reread needs every prior row checkpointed; run discovery first: {unchecked}")
+
+
+_SSN = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
+_DOCUMENT_NUMBER = re.compile(
+    r"\b(?:docket|hearing|bill|report|serial|case|file|h\.?\s*r\.?|[hs]\.?\s*(?:rept|rg)\.?)"
+    r"\s*(?:(?:no\.?|number|id)\s*)?[:#-]?\s*$", re.I,
+)
+_CONSUMER_EMAIL = re.compile(
+    r"(?<![\w.+%-])[\w.+%-]{1,64}@(?:gmail|googlemail|yahoo|hotmail|outlook|live|msn|icloud|me|mac|"
+    r"aol|protonmail|fastmail|ymail|mail)\.com\b(?!\.\w)|"
+    r"(?<![\w.+%-])[\w.+%-]{1,64}@(?:proton\.me|comcast\.net|att\.net|verizon\.net|cox\.net)\b(?!\.\w)",
+    re.I,
+)
+
+
+def _hearing_prose(value: str) -> str:
+    """Redact personal contacts, leaving labeled document numbers and institutional domains intact."""
+    if "-" in value:
+        def redact(match: re.Match[str]) -> str:
+            prefix = value[max(0, match.start() - 64):match.start()]
+            return match[0] if _DOCUMENT_NUMBER.search(prefix) else "[REDACTED]"
+
+        value = _SSN.sub(redact, value)
+    if "@" in value:
+        value = _CONSUMER_EMAIL.sub("[REDACTED]", value)
+    return value
+
+
+def _duplicate_hearings(transcripts: Path, links: list[dict]) -> set[tuple[str, str]]:
+    """Keep the newest equivalent revision, retaining any change in content, facts or cover links."""
+    covers: dict[tuple[str, str], set[tuple]] = {}
+    for link in links:
+        key = (link["package_id"], link["last_modified"])
+        covers.setdefault(key, set()).add(tuple(v for k, v in link.items() if k != "last_modified"))
+    latest: dict[tuple, str] = {}
+    discard = set()
+    # Check actual text as well as the stated digest. Do not group placeholders
+    # or a changed detail response under a shared package/body identifier.
+    with duckdb.connect(config={"threads": 1}) as db:
+        result = db.execute(
+            """SELECT * EXCLUDE (body_text, observed_at), sha256(body_text) AS actual
+               FROM read_parquet(?) WHERE text_sha256 IS NOT NULL AND body_text IS NOT NULL""",
+            [str(transcripts)],
+        )
+        columns = [column[0] for column in result.description]
+        for values in result.fetchall():
+            row = dict(zip(columns, values, strict=True))
+            package = row["package_id"]
+            stamp = row.pop("last_modified")
+            if row.get("hearing_detail_json"):
+                detail = json.loads(row["hearing_detail_json"])
+                detail.pop("observed_at", None)
+                row["hearing_detail_json"] = json.dumps(detail, sort_keys=True)
+            identity = (tuple(row.values()), frozenset(covers.get((package, stamp), ())))
+            previous = latest.get(identity)
+            if previous is not None:
+                previous, stamp = sorted((previous, stamp), key=lambda value: (revision_instant(value), value))
+                discard.add((package, previous))
+            latest[identity] = stamp
+    return discard
+
+
+def _clean_hearings(transcripts: Path, links: Path) -> None:
+    """Clean held and newly read hearings in bounded batches and keep dated joins intact."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    from spicy_regs.parquet_layout import BufferedParquetWriter
+
+    link_table = pq.read_table(links)
+    link_rows = link_table.to_pylist()
+    discard = _duplicate_hearings(transcripts, link_rows)
+    staged = transcripts.with_suffix(".clean.parquet")
+    try:
+        with pq.ParquetFile(transcripts) as reader, BufferedParquetWriter(
+            staged, reader.schema_arrow.remove_metadata(), compression="zstd"
+        ) as writer:
+            metadata = {k: v for k, v in (reader.metadata.metadata or {}).items() if k != b"ARROW:schema"}
+            if metadata:
+                writer.add_key_value_metadata(metadata)
+            for batch in reader.iter_batches(batch_size=16):
+                rows = []
+                for row in batch.to_pylist():
+                    if (row["package_id"], row["last_modified"]) in discard:
+                        continue
+                    if row["title"] is not None:
+                        row["title"] = _hearing_prose(row["title"].replace("\xa0", " ").strip()) or None
+                    body = row["body_text"]
+                    if body and (clean := _hearing_prose(body)) != body:
+                        row["body_text"] = clean
+                        row["text_sha256"] = "sha256:" + hashlib.sha256(clean.encode()).hexdigest()
+                    rows.append(row)
+                if rows:
+                    writer.write_table(pa.Table.from_pylist(rows, schema=batch.schema))
+        if discard:
+            keep = [(r["package_id"], r["last_modified"]) not in discard for r in link_rows]
+            if not all(keep):
+                write_in_place(link_table.filter(keep), links)
+        staged.replace(transcripts)
+    finally:
+        staged.unlink(missing_ok=True)
 
 
 def _link_committee_codes(links: Path, transcripts: Path) -> int:
@@ -1442,6 +1543,7 @@ def build_committee_reports(
                                 ("hearing_transcripts", hearing_rows), ("hearing_bill_links", link_rows),
                                 ("committee_report_cbo_letters", letter_rows))}
     relinked = _link_committee_codes(paths["hearing_bill_links"], paths["hearing_transcripts"])
+    _clean_hearings(paths["hearing_transcripts"], paths["hearing_bill_links"])
     logger.info("Committee reports: {:,} hearing links take their hearing's committee code", relinked)
     reads = {key: latest_read(previous_reads.get(key, {}), row) for key, row in reads.items()}
     read_path = merge_table(output_dir, name=READS_TABLE, columns=READ_COLUMNS,
