@@ -3896,7 +3896,7 @@ def iter_selected_corpora(
             crs_reports_path=rp, crs_report_files_path=fp, limit=max_rows_per_corpus, coverage=coverage
         )
 
-    hearings_p = _existing(hearing_transcripts_path, input_dir, "hearing_transcripts.parquet")
+    hearings_p = _existing(hearing_transcripts_path, input_dir, "hearing_transcripts.parquet", "hearing_transcripts")
     if hearings_p is not None:
         builders["hearing_transcripts"] = lambda p=hearings_p: iter_hearing_transcripts(p, limit=max_rows_per_corpus, coverage=coverage)
 

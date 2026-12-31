@@ -1263,6 +1263,23 @@ def _reread(first: Path, status: bytes) -> dict[str, Path]:
                 _priors(first))
 
 
+def test_a_shorter_status_retires_trailing_positions_and_duplicate_votes(tmp_path, scoped):
+    first = tmp_path / "first"
+    raw = _voted_status()
+    _run(first, StubBulkAcquirer(status=_shifted_status(raw, votes=True)))
+    # The replacement list repeats just the first vote. No action from
+    # the longer prior survives at position 2, even if its text differs.
+    prefix, actions = raw.split(b"<actions>", 1)
+    items, suffix = actions.split(b"</actions>", 1)
+    first_item = items.split(b"</item>", 1)[0] + b"</item>"
+    paths = _reread(first, prefix + b"<actions>" + first_item * 2 + b"</actions>" + suffix)
+    # The reader links latestAction to the last matching source occurrence.
+    kept = pq.read_table(paths["bill_actions"])
+    assert kept["action_index"].to_pylist() == ["1"] and kept["is_latest_action"].to_pylist() == ["true"]
+    assert pq.read_table(paths["congress_bills"])["action_count"].to_pylist() == ["1"]
+    assert pq.read_table(paths[VOTE_REFERENCES_TABLE])["action_index"].to_pylist() == ["1"]
+
+
 def test_a_re_read_bill_replaces_its_recorded_vote_references(tmp_path, scoped):
     """The publisher's action list is newest-first, so a position moves with every action added; a read status is
     the complete statement of its recorded votes, and the positions an earlier capture stated go with it. The votes

@@ -432,6 +432,8 @@ class RollupPipeline(Pipeline):
     #: Outputs stored as several files, by key, to their partition columns. The build returns each as a directory
     #: named for the table, holding ``<col>=<value>/part-NNNNNN.parquet`` (multi-file design §4.2).
     partitioned: ClassVar[Mapping[str, tuple[str, ...]]] = {}
+    # Only outputs over the byte cap use these predeclared partition columns.
+    optional_partitions: ClassVar[Mapping[str, tuple[str, ...]]] = {}
 
     #: The single artifact this rollup writes and publishes (e.g.
     #: ``"feed_summary.parquet"``). Its R2 remote key is the same filename.
@@ -745,6 +747,9 @@ class RollupPipeline(Pipeline):
             raise ResumeRefusedError("Invalid expected_keys in resume binding")
         if not isinstance(partitioned, dict):
             raise ResumeRefusedError("Invalid partitioned mapping in resume binding")
+        for key, columns in self.optional_partitions.items():
+            if key in partitioned:
+                own_partitioned[key] = list(columns)
         if self.publication_family is None:
             if expected_keys != own_keys or partitioned != own_partitioned:
                 raise ResumeRefusedError("Resume binding outputs/partitioned differ from current pipeline declaration")
@@ -810,6 +815,8 @@ class RollupPipeline(Pipeline):
         spec = artifact.root["spec"]
         if spec["family"] != family or set(spec["tables"]) != set(expected_keys):
             raise ResumeRefusedError("Admitted generation family/tables differ from resume binding")
+        if any(spec["tables"][k].get("partitionColumns") != partitioned.get(k) for k in self.optional_partitions):
+            raise ResumeRefusedError("Admitted generation partitioning differs from resume binding")
         if not self.skip_upload and spec["publicationStatus"] != "complete-family":
             raise ResumeRefusedError("Cannot resume a local-partial generation for live publication")
 
@@ -1069,7 +1076,7 @@ class RollupPipeline(Pipeline):
         directory.mkdir()
         for key in expected_keys:
             r2.download_members(key, directory)
-        return tuple(directory / (key.removesuffix(".parquet") if key in self.partitioned else key)
+        return tuple(directory / (key.removesuffix(".parquet") if "partitionColumns" in prior["tables"][key] else key)
                      for key in expected_keys)
 
     def _run_tables(self, output_dir: Path) -> None:
@@ -1174,14 +1181,17 @@ class RollupPipeline(Pipeline):
                                 target=cp_spec.get("target"),
                             )
                         )
-            if len(out_paths) != len(expected_keys) or set(output_keys(out_paths, self.partitioned)) != set(
+            partitioned = dict(self.partitioned)
+            for path in out_paths:
+                if path.is_dir() and (key := f"{path.name}.parquet") in self.optional_partitions:
+                    partitioned[key] = self.optional_partitions[key]
+            if len(out_paths) != len(expected_keys) or set(output_keys(out_paths, partitioned)) != set(
                 expected_keys
             ):
                 raise publication.PublicationError("Build outputs differ from its declared complete set")
             carried_forward = {
-                key: prior["artifactDigest"] for key in expected_keys if key not in self.partitioned
+                key: prior["artifactDigest"] for key in expected_keys if key not in partitioned
             } if unchanged is not None and prior is not None else {}
-            partitioned = dict(self.partitioned)
             publication_status = "complete-family"
             partial_written: set[str] | None = None
             if self.publication_family:
@@ -1197,7 +1207,7 @@ class RollupPipeline(Pipeline):
                 else:
                     family = self.publication_family
                     expected_keys = tuple(prior["tables"])
-                    written = set(output_keys(out_paths, self.partitioned))
+                    written = set(output_keys(out_paths, partitioned))
                     partial_written = written
                     if not written <= set(expected_keys):
                         raise publication.PublicationError("Partial writer output is outside its existing family")

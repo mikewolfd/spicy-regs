@@ -228,6 +228,19 @@ def _build(tmp_path, directory, monkeypatch, reread=""):
     )  # fmt: skip
 
 
+def test_directory_reread_reaches_the_builder_only_on_manual_dispatch():
+    workflows = Path(__file__).parents[1] / ".github" / "workflows"
+    caller = yaml.safe_load((workflows / "rollup-committee-rosters.yml").read_text())
+    shared = yaml.safe_load((workflows / "_rollup.yml").read_text())
+    key = "committee_rosters_directory_reread"
+    for setting in (caller[True]["workflow_dispatch"]["inputs"]["directory_reread"],
+                    shared[True]["workflow_call"]["inputs"][key]):
+        assert setting["type"] == "string" and setting["default"] == ""
+    assert caller["jobs"]["run"]["with"][key] == "${{ github.event_name == 'workflow_dispatch' && inputs.directory_reread || '' }}"
+    step = next(s for s in shared["jobs"]["rollup"]["steps"] if s.get("name") == "Run rollup")
+    assert step["env"][bcr.DIRECTORY_REREAD_ENV] == "${{ inputs.committee_rosters_directory_reread }}"
+
+
 def test_an_edition_is_read_once_kept_after_and_re_read_only_when_named(tmp_path, monkeypatch):
     first = StubDirectory()
     _, assignments, entries = _build(tmp_path, first, monkeypatch)

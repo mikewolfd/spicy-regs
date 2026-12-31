@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from datetime import date
 from decimal import Decimal, InvalidOperation, localcontext
 from functools import cache
 from importlib.resources import files
@@ -289,13 +290,29 @@ def _key(kind: str, values: list[Any]) -> str:
 _SECTION_NOISE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffd]")
 
 
-def printing_date(bill_id: str | None, value: str | None) -> str | None:
+def printing_date(bill_id: str | None, value: str | None, introduced_date: str | None = None) -> str | None:
     """Correct only printing dates, never legislative effective dates."""
     if value and value.startswith("2066-06-07") and bill_id == "109-s-3466":
         # https://www.govinfo.gov/app/details/BILLS-109s3466is lists June 7, 2006.
         return "2006" + value[4:]
     if value and value[:4].isascii() and value[:4].isdigit() and value[:4] > "2098" and value[4:5] == "-":
         return None
+    if value and bill_id:
+        congress = bill_id.partition("-")[0]
+        try:
+            printed = date.fromisoformat(value[:10])
+        except ValueError:
+            return value
+        # Modern Congresses begin January 3. Within the term, allow drafts
+        # printed ahead of filing but reject dates a full year or more early.
+        if len(congress) <= 3 and congress.isdecimal() and int(congress) >= 74 and printed < date(1787 + 2 * int(congress), 1, 3):
+            return None
+        try:
+            introduced = date.fromisoformat(introduced_date[:10]) if introduced_date else None
+        except ValueError:
+            return value
+        if introduced and (introduced - printed).days >= 365:
+            return None
     return value
 
 
@@ -380,7 +397,7 @@ def _identity_value(column: str, row: Mapping[str, Any]) -> str | None:
     return printing_id(row.get("bill_id"), row.get(prefix + "version_code"), value)
 
 
-def map_subject(dataset: str, row: Mapping[str, Any]) -> dict[str, Any] | None:
+def map_subject(dataset: str, row: Mapping[str, Any], *, introduced_date: str | None = None) -> dict[str, Any] | None:
     """Map one qualified source-owner row; keep the untouched input for its receipt."""
     spec = field_registry()[dataset]
     from spicy_regs.govinfo_revisions import DATED_TABLES, revision_instant
@@ -435,7 +452,7 @@ def map_subject(dataset: str, row: Mapping[str, Any]) -> dict[str, Any] | None:
             if isinstance(value := subject[column], str):
                 subject[column] = _SECTION_NOISE.sub(" ", value)
     if dataset == "bill_versions":
-        subject["version_date"] = printing_date(subject["bill_id"], subject["version_date"])
+        subject["version_date"] = printing_date(subject["bill_id"], subject["version_date"], introduced_date)
     if dataset == "document_citations":
         subject["document_key"] = native_document_key(row.get("document_kind"), row.get("document_key"))
     for name, derived in spec.get("derived_fields", {}).items():

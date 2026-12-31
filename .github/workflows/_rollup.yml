@@ -261,6 +261,11 @@ on:
         required: false
         default: false
         type: boolean
+      committee_rosters_directory_reread:
+        description: 'Comma-separated Congresses whose directory editions should be read again'
+        required: false
+        default: ''
+        type: string
       senate_paid_ladder:
         description: "committee_rosters: opt in to the paid walled-fetch ladder (Zyte/Firecrawl) for today's Senate file; manual dispatch only"
         required: false
@@ -756,6 +761,7 @@ jobs:
           # workflow sets them. The other declared family outputs still build.
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           COMMITTEE_REPORTS_SINCE: ${{ inputs.committee_reports_since }}
+          COMMITTEE_ROSTERS_DIRECTORY_REREAD: ${{ inputs.committee_rosters_directory_reread }}
           PRINT_CITATIONS_SINCE: ${{ inputs.print_citations_since }}
           SENATE_EXPENDITURES_SINCE: ${{ inputs.senate_expenditures_since }}
           FCC_SINCE: ${{ inputs.fcc_since }}

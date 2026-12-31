@@ -97,12 +97,16 @@ def stage_partition(
     parts: list[Path] = []
     with pq.ParquetFile(source) as parquet:
         metadata = parquet.metadata
+        # Writers can attach checkpoints directly to the footer, outside ARROW:schema.
+        custom = {k: v for k, v in (metadata.metadata or {}).items() if k != b"ARROW:schema"}
 
         def emit(start: int, stop: int, rows: pa.Table | None = None) -> None:
             path = directory / f"part-{len(parts):06d}.parquet"
             with GroupWriter(
-                path, parquet.schema_arrow, compression="zstd", use_dictionary=use_dictionary, layout=layout
+                path, parquet.schema_arrow.remove_metadata(), compression="zstd", use_dictionary=use_dictionary, layout=layout
             ) as writer:
+                if custom:
+                    writer.add_key_value_metadata(custom)
                 if rows is None:
                     for i in range(start, stop):
                         writer.write_table(parquet.read_row_group(i))
@@ -138,3 +142,25 @@ def stage_partition(
         emit(start, metadata.num_row_groups)
     source.unlink()
     return parts
+
+
+def cap_partition(directory: Path, *, max_shard_bytes: int) -> dict[Path, list[Path]]:
+    """Split oversized staged parts, numbering all siblings in their original order.
+
+    Only use on private build outputs. A hard link here may share its bytes with a
+    pinned input, so move names and write new files without modifying any inode.
+    """
+    members = sorted(directory.glob("*.parquet"))
+    if all(path.stat().st_size <= max_shard_bytes for path in members):
+        return {path: [path] for path in members}
+    result = {}
+    ordinal = 0
+    with TemporaryDirectory(dir=directory.parent) as work:
+        scratch = Path(work)
+        for member in members:
+            member.rename(scratch / member.name)
+        for member in members:
+            parts = stage_partition(scratch / member.name, scratch / member.stem, max_shard_bytes=max_shard_bytes)
+            result[member] = [part.rename(directory / f"part-{i:06d}.parquet") for i, part in enumerate(parts, ordinal)]
+            ordinal += len(parts)
+    return result

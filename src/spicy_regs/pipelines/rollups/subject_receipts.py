@@ -255,6 +255,7 @@ class SelectedPriors:
         """
         from spicy_regs import legislative_tables
         from spicy_regs.congress_tables import READABLE, as_builder_input
+        from spicy_regs.legislative_shards import PARTITION_COLUMNS
         from spicy_regs.pipelines.rollups.fec_tables import FEC_PUBLISHED_READABLE, published_as_fec_source
         from spicy_regs.transforms.regulations_shape import SOURCE_COLUMNS, published_as_source
 
@@ -314,7 +315,7 @@ class SelectedPriors:
                     if outcome_selection is not None:
                         file_outcomes = outcome_selection.subjects
                 # Keep the member layout for builders that merge and carry partitions independently.
-                if subjects and subjects[0].name != output.name and any(
+                if dataset not in PARTITION_COLUMNS and subjects and subjects[0].name != output.name and any(
                     parent.name == dataset for parent in subjects[0].parents
                 ):
                     output = output.with_suffix("")
@@ -881,6 +882,10 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
         if unretired := sorted(set(retired_names) - retired_receipt_datasets()):
             raise ValueError(f"{cls.__name__}: {unretired} still publish receipts")
         cls.retired_receipt_datasets = retired_names
+        from spicy_regs.legislative_shards import PARTITION_COLUMNS
+
+        cls.optional_partitions = {f"{name}.parquet": (PARTITION_COLUMNS[name],)
+                                   for name in names if name in PARTITION_COLUMNS}
         cls.receipt_policies = ()
         cls.receipt_only_tables = ()
         cls.added_tables = tuple(dict.fromkeys((*cls.added_tables, *(name + ".parquet" for name in outcomes))))
@@ -928,6 +933,7 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
 
     def build_tables(self, output_dir, builder, **kwargs):
         from spicy_regs import congress_tables, legislative_tables
+        from spicy_regs.legislative_shards import shard_table
         from spicy_regs.bill_source_pointers import retain_pointers
         from spicy_regs.processing_checkpoints import (
             KIND_FILE_CHECKPOINT,
@@ -936,7 +942,6 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
             file_checkpoint_key,
             file_checkpoint_path,
             sidecar_key,
-            sidecar_path,
         )
 
         self._built_checkpoints = []
@@ -980,52 +985,41 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
             if dataset in FILE_CHECKPOINTS:
                 checkpoints[dataset] = path
                 continue
-            if dataset in CONGRESS:
-                target = candidate / path.name
-                with phase_log("public-table", dataset=dataset):
-                    congress_tables.to_public(dataset, path, target)
-                    carry_sources(dataset, target)
-                if congress_tables._checkpoint_columns(dataset):
-                    candidate_checkpoints.append(
-                        CheckpointMember(
-                            object_key=sidecar_key(target.name),
-                            path=sidecar_path(target),
-                            dataset=dataset,
-                            kind=KIND_SOURCE_COLUMNS,
-                            target=target.name,
-                        )
-                    )
-                subjects.append(target)
-                continue
-            source_outputs.append((dataset, path))
-            if registry[dataset]["processing_only"]:
+            congress = dataset in CONGRESS
+            if not congress:
+                source_outputs.append((dataset, path))
+            if not congress and registry[dataset]["processing_only"]:
                 mapped_subjects[dataset] = []
             else:
                 target = candidate / (dataset if path.is_dir() else f"{dataset}.parquet")
                 with phase_log("public-table", dataset=dataset):
-                    mapped_subjects[dataset] = legislative_tables.to_public(dataset, path, target)
-                    carry_sources(dataset, target)
-                if legislative_tables._bill_checkpoint_columns(dataset):
-                    if target.is_dir():
-                        for rel in mapped_subjects[dataset]:
-                            cp_key = sidecar_key(rel)
-                            candidate_checkpoints.append(
-                                CheckpointMember(
-                                    object_key=cp_key,
-                                    path=candidate / cp_key,
-                                    dataset=dataset,
-                                    kind=KIND_SOURCE_COLUMNS,
-                                    target=rel,
-                                )
-                            )
+                    if congress:
+                        congress_tables.to_public(dataset, path, target)
+                        keys = [target.name]
+                        has_checkpoint = congress_tables._checkpoint_columns(dataset)
                     else:
+                        bills = work / "congress_bills.parquet" if dataset == "bill_versions" else None
+                        keys = legislative_tables.to_public(dataset, path, target, bills=bills)
+                        has_checkpoint = legislative_tables._bill_checkpoint_columns(dataset)
+                    carry_sources(dataset, target)
+                    if target.name in self.optional_partitions:
+                        previous, _, _ = prior.selections.get(dataset, ((), None, None))
+                        split = bool(previous and previous[0].name.startswith("part-"))
+                        target = shard_table(target, already_split=split)
+                        if target.is_dir():
+                            keys = [p.relative_to(candidate).as_posix() for p in sorted(target.rglob("*.parquet"))]
+                if not congress:
+                    mapped_subjects[dataset] = keys
+                if has_checkpoint:
+                    for key in keys:
+                        cp_key = sidecar_key(key)
                         candidate_checkpoints.append(
                             CheckpointMember(
-                                object_key=sidecar_key(target.name),
-                                path=sidecar_path(target),
+                                object_key=cp_key,
+                                path=candidate / cp_key,
                                 dataset=dataset,
                                 kind=KIND_SOURCE_COLUMNS,
-                                target=target.name,
+                                target=key,
                             )
                         )
                 subjects.append(target)
