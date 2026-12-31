@@ -357,7 +357,7 @@ def test_only_commercial_agents_and_recurring_offices_are_public(tmp_path):
     rows.extend(_charter(100 + i, "CSC", "OFFICE_FIXTURE") for i in range(10))
     rows.extend(_charter(200 + i, "CT Corp", "LOW_VOLUME") for i in range(9))
     rows.extend(_charter(300 + i, "Registered Agents Inc", "SUITE_FIXTURE") for i in range(21))
-    for start, marker in enumerate(("APT 1", "UNIT 2", "#3"), 4):
+    for start, marker in enumerate(("APT 4B", "UNIT 2", "CONDO #3"), 4):
         rows.extend(_charter(start * 100 + i, "CSC", f"FIXTURE {marker}") for i in range(21))
     rows.extend([
         _charter(700, f"CSC {email}", "OFFICE_FIXTURE", mailing_address_norm=f"MAIL {email}"),
@@ -394,6 +394,30 @@ def test_only_commercial_agents_and_recurring_offices_are_public(tmp_path):
     serialized = json.dumps([public, manager, stoplist], default=str).upper()
     assert email.upper() not in serialized
     assert "PRIVATE FIXTURE" not in serialized and "PRIVATE_BUILDING" not in serialized
+
+
+def test_recurring_commercial_suites_and_mail_drops_keep_number_signs(tmp_path):
+    rows = [_charter(i, "CSC", "600 MAIN AVE #400", mailing_address_norm="PMB #331") for i in range(10)]
+    rows.extend(_charter(100 + i, "CSC", "SUITE #107") for i in range(21))
+    rows.extend(_charter(200 + i, "CSC", "SUITE #108") for i in range(9))
+
+    _, _, stop_file = build_state_charters(rows, [], tmp_path)
+    addresses = {
+        row["normalized_key"]: row["distinct_charter_count"]
+        for row in pq.read_table(stop_file).to_pylist() if row["entry_kind"] == "address"
+    }
+    assert addresses == {"600 MAIN AVE #400": 10, "SUITE #107": 21, "PMB #331": 10}
+
+
+def test_existing_charter_partition_blocks_entire_rerun(tmp_path):
+    directory, _, _ = build_state_charters([_charter(1)], [], tmp_path)
+    before = {p: p.read_bytes() for p in tmp_path.rglob("*.parquet")}
+    earlier = _charter(2, jurisdiction="US-CT", state_charter_id="US-CT|0000002")
+    for rows in ([_charter(1)], [earlier, _charter(3)]):
+        with pytest.raises(FileExistsError, match="jurisdiction=US-NY"):
+            build_state_charters(rows, [], tmp_path)
+        assert not (directory / "jurisdiction=US-CT").exists()
+        assert {p: p.read_bytes() for p in tmp_path.rglob("*.parquet")} == before
 
 
 def test_charter_shards_are_bounded_sorted_and_repeatable(tmp_path):

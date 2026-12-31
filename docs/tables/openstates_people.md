@@ -21,7 +21,7 @@ State legislators across all 50 states, DC, and Puerto Rico, with official legis
 | `name` | `VARCHAR` | Full display name of the state legislator. |
 | `given_name` | `VARCHAR` | Given name when reported in OpenStates YAML. |
 | `family_name` | `VARCHAR` | Family name when reported in OpenStates YAML. |
-| `birth_year` | `INTEGER` | Always NULL in public exports. The column remains for schema compatibility. |
+| `birth_year` | `INTEGER` | New public exports withhold birth years (NULL) for privacy. The column remains for schema compatibility. |
 | `primary_party` | `VARCHAR` | Primary political party affiliation. |
 | `other_names_json` | `VARCHAR` | JSON array of alternate names or former spellings. |
 | `external_ids_json` | `VARCHAR` | JSON object of publisher-stated external identifiers (bioguide, wikidata, votesmart, ballotpedia). |

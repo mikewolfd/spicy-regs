@@ -4685,6 +4685,12 @@ def test_officer_contacts_are_scrubbed_before_deriving_columns(streaming):
     assert json.loads(native)["attributes"]["note"] == "[redacted]"
 
 
+def test_officer_redaction_preserves_longer_codes():
+    number = "-".join(("123", "45", "6789"))
+    codes = f"Code {number}-01 Part 12-{number} A{number} {number}B"
+    assert transform._public_officer_text(f"{codes} ({number})") == f"{codes} ([redacted])"
+
+
 def test_form990_shards_preserve_order_indexes_and_all_year_members(tmp_path, monkeypatch):
     import random
 

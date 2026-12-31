@@ -36,7 +36,8 @@ STOPLIST_TABLE = "state_statutory_agent_stoplist"
 
 FANOUT_THRESHOLD = 20
 MIN_ADDRESS_CHARTERS = 10
-_UNIT_MARKER = re.compile(r"\b(?:APT|APARTMENT|UNIT|CONDO|TRAILER|LOT)(?:\b|(?=\d))|#", re.I)
+# Commercial suites and mail drops also use "#". Require an explicit residential marker.
+_UNIT_MARKER = re.compile(r"\b(?:APT|APARTMENT|UNIT|CONDO|TRAILER|LOT)(?:\b|(?=\d))", re.I)
 
 CHARTERS_SCHEMA = pa.schema(
     [
@@ -524,21 +525,22 @@ def build_state_charters(
             }
         )
 
-    out_dir = Path(output_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    # Stage a complete set of parts before exposing each jurisdiction.
-    charters_dir = out_dir / CHARTERS_TABLE
-    charters_dir.mkdir(parents=True, exist_ok=True)
     by_jur: dict[str, list[dict[str, Any]]] = {}
     for row in validated_charters:
         by_jur.setdefault(row["jurisdiction"], []).append(row)
     if not by_jur:
-        # Empty table still writes a valid placeholder partition directory only if callers pass non-empty rows;
-        # fail closed on zero charters so generations never silently empty out.
         raise ValueError("Cannot build state_business_charters with zero validated charter rows")
-    for jur in sorted(by_jur):
-        part_dir = charters_dir / f"jurisdiction={jur}"
+
+    # Check every destination before exposing the first jurisdiction of a new build.
+    out_dir = Path(output_dir)
+    charters_dir = out_dir / CHARTERS_TABLE
+    destinations = {jur: charters_dir / f"jurisdiction={jur}" for jur in sorted(by_jur)}
+    for part_dir in destinations.values():
+        if part_dir.exists() or part_dir.is_symlink():
+            raise FileExistsError(f"Charter partition {part_dir.name} already exists. Use a fresh output directory.")
+
+    charters_dir.mkdir(parents=True, exist_ok=True)
+    for jur, part_dir in destinations.items():
         with TemporaryDirectory(dir=charters_dir) as scratch:
             staged = Path(scratch) / "parts"
             source = write_rows(

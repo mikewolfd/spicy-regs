@@ -843,7 +843,7 @@ def _additional_details(
 _OFFICER_ADDRESS_FIELDS = frozenset({
     "USAddress", "ForeignAddress", "AddressLine1Txt", "AddressLine2Txt", "AddressLine1", "AddressLine2",
 })
-_OFFICER_SSN = re.compile(r"(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)")
+_OFFICER_SSN = re.compile(r"(?<![\w-])\d{3}-\d{2}-\d{4}(?![\w-])")
 
 
 def _public_officer_text(value: str) -> str:

@@ -20999,7 +20999,7 @@ tables:
       name: Full display name of the state legislator.
       given_name: Given name when reported in OpenStates YAML.
       family_name: Family name when reported in OpenStates YAML.
-      birth_year: Always NULL in public exports. The column remains for schema compatibility.
+      birth_year: New public exports withhold birth years (NULL) for privacy. The column remains for schema compatibility.
       primary_party: Primary political party affiliation.
       other_names_json: JSON array of alternate names or former spellings.
       external_ids_json: JSON object of publisher-stated external identifiers (bioguide, wikidata, votesmart,
