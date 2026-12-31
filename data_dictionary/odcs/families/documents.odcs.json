@@ -652,8 +652,20 @@
             },
             {
               "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "fr_doc_num_unpadded"
+                ],
+                "parent_transforms": [
+                  "fr_doc_num_unpadded"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
               "property": "reason",
-              "value": "fr_doc_num is Regulations.gov's spelling, which zero-pads where the Register did not (every 2010-2012 number: 2011-01234 is the Register's 2011-1234) and carries errata prefixes, en dashes and citations. Compared on spicy-docs' unpadded_federal_register_document_number key, 447,929 of the 454,231 values resolve (98.6%); the rest are citations and placeholders ('91 FR 13845', 'none'), pre-1994 numbers the table does not reach and malformed values. The resolved link is interpretation and belongs in a typed layer over both tables, not here. Receipt join-map-2026-09-26/fr-link-classify.txt."
+              "value": "fr_doc_num is Regulations.gov's spelling, which zero-pads where the Register did not (every 2010-2012 number: 2011-01234 is the Register's 2011-1234) and carries errata prefixes, en dashes and citations. Normalized via fr_doc_num_unpadded (matching spicy-docs' unpadded_federal_register_document_number key), 447,929 of the 454,231 values resolve (98.6%; raw baseline retained above until next live --record refresh); the rest are citations and placeholders ('91 FR 13845', 'none'), pre-1994 numbers the table does not reach and malformed values. Receipt join-map-2026-09-26/fr-link-classify.txt."
             }
           ]
         }
@@ -723,7 +735,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "5e046580bb7208ed3d67da0d19a76534a98dfeffe93348bcdbda97a577d6164e"
+      "value": "4db63f1ac3a8df68c522c91bd820c2d77101b2c168037f0b9de3136c685dca53"
     }
   ]
 }

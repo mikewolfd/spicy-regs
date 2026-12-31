@@ -22,9 +22,9 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from loguru import logger
 
-# A docket's rows are fetched by range from the group that holds them.
-from spicy_regs.parquet_layout import ParquetWriter
-from spicy_regs.transforms.regulations_shape import ROW_GROUP_ROWS
+# Coalesce streaming batches into coarse row groups with page indexes so docket
+# lookups prune groups and pages instead of scanning 2,000-row micro-groups.
+from spicy_regs.parquet_layout import BufferedParquetWriter
 #: The link's own columns; every other published column is the Register's, carried for display.
 OWN = ("docket_id", "docket_source_ordinal", "link_source", "normalized_docket_candidates")
 
@@ -71,7 +71,7 @@ def build_fr_docket_links(output_dir: Path) -> Path:
                'regulations_dot_gov_info' AS link_source
         FROM fr ANTI JOIN (SELECT document_number, publication_date FROM tagged WHERE link_source = 'both') carried
              USING (document_number, publication_date)
-        WHERE fr._stated IS NOT NULL
+        WHERE fr._stated IS NOT NULL AND TRIM(fr._stated) <> ''
         ORDER BY docket_id, publication_date DESC, document_number, docket_source_ordinal NULLS LAST
     """
     with duckdb.connect() as con:
@@ -81,9 +81,9 @@ def build_fr_docket_links(output_dir: Path) -> Path:
         con.execute("SET preserve_insertion_order=false")
         con.execute("SET threads=2")
         con.execute(f"SET temp_directory='{spill_dir}'")
-        with ParquetWriter(out_file, schema, compression="zstd") as writer:
+        with BufferedParquetWriter(out_file, schema, compression="zstd") as writer:
             for batch in con.execute(query).to_arrow_reader(50_000):
-                writer.write_table(pa.Table.from_batches([batch]).cast(schema), row_group_size=ROW_GROUP_ROWS)
+                writer.write_table(pa.Table.from_batches([batch]).cast(schema))
 
     rows = pq.ParquetFile(out_file).metadata.num_rows
     logger.info("FR docket links: {:,} rows", rows)

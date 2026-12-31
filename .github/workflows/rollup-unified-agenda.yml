@@ -1,8 +1,9 @@
 name: Rollup — unified_agenda
 on:
   schedule:
-    # 20:00 UTC — ingest the Unified Agenda ahead of the other RIN-keyed rollups.
-    - cron: '0 20 * * *'
+    # Weekly (Mondays 20:00 UTC): the Unified Agenda publishes biannually, and the rollup
+    # short-circuits as Unchanged when reginfo.gov serves the same edition XML bytes.
+    - cron: '0 20 * * 1'
   workflow_dispatch:
     inputs:
       skip_upload:

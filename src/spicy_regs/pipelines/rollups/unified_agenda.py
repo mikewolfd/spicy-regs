@@ -30,7 +30,12 @@ class UnifiedAgendaRollup(RegulationsTableRollup):
     output: ClassVar[str] = "unified_agenda.parquet"
 
     def build(self, output_dir: Path) -> Path:
-        return self.build_table(output_dir, build_unified_agenda, evidence=self.source_evidence)
+        return self.build_table(
+            output_dir,
+            build_unified_agenda,
+            evidence=self.source_evidence,
+            skip_if_unchanged=True,
+        )
 
 
 app = make_rollup_app(UnifiedAgendaRollup)

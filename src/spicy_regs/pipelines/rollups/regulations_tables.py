@@ -47,7 +47,13 @@ class RegulationsTableRollup(RollupPipeline):
             published.unlink()
             return True
 
-        text = builder(work, download_prior=prior, **kwargs)
+        from spicy_regs.pipelines.rollups.base import Unchanged
+
+        try:
+            text = builder(work, download_prior=prior, **kwargs)
+        except Unchanged:
+            shutil.rmtree(work, ignore_errors=True)
+            raise
         with phase_log("public-table", dataset=dataset):
             table = mapped_table(dataset, text, output_dir / self.output, row_group_rows=ROW_GROUP_ROWS)
         # The Parquet metadata pins this exact manifest; retain it alongside the

@@ -125,6 +125,23 @@ def test_document_extract_handles_missing_file_formats() -> None:
     assert out["fr_doc_num"] is None
 
 
+def test_document_extract_normalizes_fr_doc_num_dashes_without_altering_padding() -> None:
+    cases = {
+        "2024\u201300123": "2024-00123",
+        "2024\u201400123": "2024-00123",
+        "  2018\u201328359  ": "2018-28359",
+        "06-04731": "06-04731",
+        "2011-01234": "2011-01234",
+        "99 20888": "99 20888",
+        "   ": None,
+        "": None,
+        None: None,
+    }
+    for raw_value, expected in cases.items():
+        out = DOCUMENT.extract({"data": {"id": "X-1", "attributes": {"frDocNum": raw_value}}})
+        assert out["fr_doc_num"] == expected, raw_value
+
+
 def test_document_extract_matches_real_sample_payload() -> None:
     # Guard against drift from the real regulations.gov shape: run the extract
     # against the committed sample payload, not a hand-built dict.

@@ -354,3 +354,74 @@ def test_oira_rollup_wiring():
     assert OiraMeetingsRollup.retain_source_evidence is True
     assert OiraMeetingsRollup.inputs == ()
     assert OiraMeetingsRollup.output == "oira_meetings.parquet"
+
+
+@pytest.mark.parametrize("placeholder", ["Unknown", "unknown", " None ", "N/A", "n/a"])
+def test_oira_normalizes_placeholder_rins_to_none_without_dropping_rows(tmp_path: Path, placeholder: str):
+    reviews_xml = f"""<?xml version="1.0" encoding="UTF-8"?>
+<OIRA_DATA>
+  <REGACT>
+    <AGENCY_CODE>0938</AGENCY_CODE>
+    <RIN>{placeholder}</RIN>
+    <TITLE>Historical Placeholder Review</TITLE>
+    <STAGE>Final Rule</STAGE>
+    <DATE_RECEIVED>1995-01-01</DATE_RECEIVED>
+    <DATE_COMPLETED>1995-01-10</DATE_COMPLETED>
+    <DECISION>Consistent without Change</DECISION>
+  </REGACT>
+  <REGACT>
+    <AGENCY_CODE>0938</AGENCY_CODE>
+    <RIN>0938-AV01</RIN>
+    <TITLE>Valid Review</TITLE>
+    <STAGE>Final Rule</STAGE>
+    <DATE_RECEIVED>2025-11-01</DATE_RECEIVED>
+    <DATE_COMPLETED>2025-12-01</DATE_COMPLETED>
+    <DECISION>Consistent with Change</DECISION>
+  </REGACT>
+</OIRA_DATA>
+""".encode()
+    meetings_xml = f"""<?xml version="1.0" encoding="UTF-8"?>
+<RESULTS>
+  <ROW>
+    <RIN>{placeholder}</RIN>
+    <MEETING_ID>999</MEETING_ID>
+    <TITLE>Placeholder Meeting</TITLE>
+    <AGENCYSUBAGENCYACRONYM>0938-HHS/CMS</AGENCYSUBAGENCYACRONYM>
+    <MEETINGDATETIME>02-OCT-24</MEETINGDATETIME>
+    <REQUESTOR>Group</REQUESTOR>
+  </ROW>
+</RESULTS>
+""".encode()
+    urls = {
+        REPORT_LIST_URL: REPORT_LIST_HTML,
+        xml_file_url(AGENCY_LIST_FILE): AGENCY_LIST_XML,
+        xml_file_url("EO_RULE_COMPLETED_2025.xml"): reviews_xml,
+        xml_file_url("EO_12866_Meeting_Data_First_Half_2024.xml"): meetings_xml,
+    }
+    rev_path = build_oira_reviews(
+        tmp_path,
+        reader=OiraReviewsReader(files=["EO_RULE_COMPLETED_2025.xml"], fetch_bytes=_mock_fetcher(urls)),
+    )
+    rev_rows = pq.read_table(rev_path).to_pylist()
+    assert [(r["title"], r["rin"]) for r in rev_rows] == [
+        ("Valid Review", "0938-AV01"),
+        ("Historical Placeholder Review", None),
+    ]
+
+    mtg_path = build_oira_meetings(
+        tmp_path,
+        reader=OiraMeetingsReader(files=["EO_12866_Meeting_Data_First_Half_2024.xml"], fetch_bytes=_mock_fetcher(urls)),
+    )
+    [mtg_row] = pq.read_table(mtg_path).to_pylist()
+    assert mtg_row["title"] == "Placeholder Meeting"
+    assert mtg_row["rin"] is None
+    assert mtg_row["url"] is None
+
+
+def test_oira_shape_turns_blank_rin_to_none():
+    from spicy_regs.transforms.build_oira import _shape_meeting, _shape_review
+
+    for blank in (None, "", "   "):
+        assert _shape_review({"rin": blank}, {})["rin"] is None
+        mtg = _shape_meeting({"rin": blank, "meeting_id": "999"}, {})
+        assert mtg["rin"] is None and mtg["url"] is None
