@@ -10,7 +10,8 @@ from typing import Any
 import pyarrow as pa
 
 from spicy_regs.parquet_layout import table_layout
-from spicy_regs.parquet_rows import write_rows
+from spicy_regs.parquet_rows import write_annual_table
+from spicy_regs.sources.publication import TARGET_PARTITION_SHARD_MAX_BYTES
 from spicy_regs.transforms.cms_drug_spending import json_value, measurement
 
 TABLE = "cms_medicare_provider"
@@ -179,7 +180,9 @@ def observation(record, *, year, selection_digest):
     }
 
 
-def build_cms_provider(records, output_dir: Path, *, scope, year: int):
+def build_cms_provider(
+    records, output_dir: Path, *, scope, year: int, max_shard_bytes=TARGET_PARTITION_SHARD_MAX_BYTES
+):
     from spicy_docs.sources.cms import PROVIDER_SERIES
     from spicy_docs.sources.cms_provider import validate_scope
 
@@ -206,6 +209,13 @@ def build_cms_provider(records, output_dir: Path, *, scope, year: int):
         if len(seen) != selection["total_rows"]:
             raise ValueError("CMS provider population differs")
 
-    output_dir = Path(output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    return write_rows(rows(), output_dir / OUTPUT, SCHEMA, layout=table_layout(TABLE))
+    return write_annual_table(
+        rows(),
+        Path(output_dir),
+        TABLE,
+        SCHEMA,
+        year_column="benefit_year",
+        year=year,
+        max_shard_bytes=max_shard_bytes,
+        layout=table_layout(TABLE),
+    )

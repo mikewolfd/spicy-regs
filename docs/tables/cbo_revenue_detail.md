@@ -12,7 +12,7 @@ What the Congressional Budget Office expected from income, payroll and other fed
 
 **Coverage.** Sampled. Complete published CSV vintages from the pinned US-CBO/cbo-data commit only; fiscal-year and calendar-year distributions remain distinguished by `file_type`. *(measured 2026-11-27)*
 
-**Data quality.** Do not run `SUM(value)` across all rows: this table mixes overlapping projection vintages (`vintage`), fiscal-year and calendar-year series (`file_type`, including separate `source_file` tables sharing `annual_cy`), `actual` and `projected` rows (`estimate_type`), varying `unit` scales, and summary totals alongside component/subtotal lines (`variable`). Filter to one `vintage`, `file_type`, `source_file`, `unit`, and mutually exclusive `variable` set before summing.
+**Data quality.** Do not run `SUM(value)` across all rows: this table mixes overlapping projection vintages (`vintage`), fiscal-year and calendar-year series (`file_type`, including `annual_cy` and `annual_cy_iit`), `actual` and `projected` rows (`estimate_type`), varying `unit` scales, and summary totals alongside component/subtotal lines (`variable`). Filter to one `vintage`, `file_type`, `source_file`, `unit`, and mutually exclusive `variable` set before summing.
 
 - **Parquet file:** `cbo_revenue_detail.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -21,11 +21,11 @@ What the Congressional Budget Office expected from income, payroll and other fed
 
 | Column | Type | Description |
 | --- | --- | --- |
-| `source_record_id` | `VARCHAR` | Row identifier (`dataset:vintage:file_type:source_row_index`). Pair with `source_file` because the standard and individual income tax files share `annual_cy` and restart row numbering. |
+| `source_record_id` | `VARCHAR` | Unique row identifier (`dataset:vintage:file_type:source_row_index`). Older releases used the same type for both calendar-year files. Include `source_file` when reading those releases. |
 | `commit_sha` | `VARCHAR` | Pinned 40-character Git commit SHA in US-CBO/cbo-data. |
 | `publication_id` | `VARCHAR` | CBO publication identifier (`51138`). |
 | `vintage` | `VARCHAR` | Publication vintage (`YYYY-MM`). |
-| `file_type` | `VARCHAR` | Distribution series type (`annual_fy`, `annual_cy`). |
+| `file_type` | `VARCHAR` | Distribution series type (`annual_fy`, `annual_cy`, or `annual_cy_iit` for individual income tax). |
 | `date` | `VARCHAR` | Fiscal or calendar year label (`FYYYYY` or `CYYYYY`). |
 | `variable` | `VARCHAR` | Snake_case CBO series identifier from `schema.json`. |
 | `value` | `DOUBLE` | Numeric observation parsed from the CSV cell. |

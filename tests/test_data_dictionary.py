@@ -1211,22 +1211,41 @@ def test_accepts_exact_earlier_receipt_free_schema_until_pointer_is_published(
     assert notices == []
 
 
-@pytest.mark.parametrize(("family", "table", "trailing"), [
-    ("bill-family", "bill_versions", ["source_sha256"]),
-    ("lobbying-filings", "lobbying_filings", ["source_sha256"]),
-    ("lobbying-filings", "lobbying_activities", ["filing_year"]),
-    ("lobbying-filings", "lobbying_activities", ["source_sha256", "filing_year"]),
-    ("lobbying-filings", "lobbying_activity_lobbyists", ["filing_year"]),
-    ("crs-reports", "crs_reports", ["detail_version"]),
-    ("usaspending-awards", "usaspending_transactions", ["transaction_number"]),
-    ("usaspending-awards", "usaspending_awards", ["award_type_code", "obligation_transaction_key"]),
-])
+@pytest.mark.parametrize(
+    ("family", "table", "trailing"),
+    [
+        ("bill-family", "bill_versions", ["source_sha256"]),
+        ("lobbying-filings", "lobbying_filings", ["source_sha256"]),
+        ("lobbying-filings", "lobbying_activities", ["filing_year"]),
+        ("lobbying-filings", "lobbying_activities", ["source_sha256", "filing_year"]),
+        ("lobbying-filings", "lobbying_activity_lobbyists", ["filing_year"]),
+        ("crs-reports", "crs_reports", ["detail_version"]),
+        ("house-disbursements", "house_disbursements", ["is_personnel_expense", "has_inverted_service_period"]),
+        (
+            "senate-disbursements",
+            "senate_disbursements",
+            ["has_inverted_service_period", "has_date_outside_report_period"],
+        ),
+        (
+            "grants-opportunities",
+            "grants_opportunity_observations",
+            ["has_extreme_funding", "has_distant_close_date", "has_inverted_award_range"],
+        ),
+        ("gsa-iolp", "gsa_iolp_properties", ["has_negative_rentable_area", "available_exceeds_rentable"]),
+        ("gsa-iolp", "gsa_iolp_leases", ["has_negative_rentable_area", "available_exceeds_rentable"]),
+        ("usaspending-awards", "usaspending_transactions", ["transaction_number"]),
+        ("usaspending-awards", "usaspending_awards", ["award_type_code", "obligation_transaction_key"]),
+    ],
+)
 def test_pointer_compatibility_requires_exact_selected_family_root(family, table, trailing):
     expected = {table: dd.expected_schemas()[table]}
-    assert expected[table][-len(trailing):] == [
-        (name, "BIGINT" if name in {"detail_version", "filing_year"} else "VARCHAR") for name in trailing
-    ]
-    prior = {table: expected[table][:-len(trailing)]}
+    if family in {"house-disbursements", "senate-disbursements", "grants-opportunities", "gsa-iolp"}:
+        assert expected[table][-len(trailing) :] == [(name, "BOOLEAN") for name in trailing]
+    else:
+        assert expected[table][-len(trailing) :] == [
+            (name, "BIGINT" if name in {"detail_version", "filing_year"} else "VARCHAR") for name in trailing
+        ]
+    prior = {table: expected[table][: -len(trailing)]}
     descriptions = {table: dd.load_descriptions()[table]}
     old_tables = {table + ".parquet": {"columns": [list(pair) for pair in prior[table]]}}
     index = {"families": {family: {"tables": old_tables}}}

@@ -3100,7 +3100,7 @@
       {
         "column_name": "zip_code",
         "column_type": "VARCHAR",
-        "description": "ZIP / postal code of the physical address."
+        "description": "Physical address postal code. For USA records only, four digits receive a leading zero. Other countries and records without a country retain the supplied value."
       },
       {
         "column_name": "congressional_district",
@@ -26895,7 +26895,7 @@
     "coverage": "Sampled by design; source coverage is not measured by this schema. The date records this design statement, not a source measurement. The mapper requires one complete admitted Part D release and selects its newest benefit year; earlier years come from the same source rows, and a drug with no figures in a year has no row for it. This does not establish current prices, net spending, all Medicare coverage or all historical releases. Local and public qualification are separate.",
     "kind": "sampled",
     "measured_on": "2026-10-20",
-    "data_quality": null,
+    "data_quality": "For 2024, use `WHERE benefit_year = 2024 AND aggregation_level = 'all_manufacturers'` before `SUM(total_spending_usd)`. Substitute the year you need. Adding named manufacturers to the overall rows counts the same spending twice. For a manufacturer breakdown, select `aggregation_level = 'manufacturer'` instead.",
     "columns": [
       {
         "column_name": "observation_id",
@@ -27022,7 +27022,7 @@
     "coverage": "Sampled by design; source coverage is not measured by this schema. The date records this design statement, not a source measurement. The mapper requires one complete admitted Medicaid release and selects its newest benefit year; earlier years come from the same source rows, and a drug with no figures in a year has no row for it. This does not establish current prices, net spending, all Medicaid services or beneficiaries or all historical releases. CMS excludes drugs with fewer than 11 claims in the latest year and redacts earlier-year cells below that threshold. A missing drug is not evidence of zero spending. Actual qualification is recorded by the selected generation and retained source evidence.",
     "kind": "sampled",
     "measured_on": "2026-10-20",
-    "data_quality": null,
+    "data_quality": "For 2024, use `WHERE benefit_year = 2024 AND aggregation_level = 'all_manufacturers'` before `SUM(total_spending_usd)`. Substitute the year you need. Adding named manufacturers to the overall rows counts the same spending twice. For a manufacturer breakdown, select `aggregation_level = 'manufacturer'` instead.",
     "columns": [
       {
         "column_name": "observation_id",
@@ -27762,7 +27762,7 @@
     "coverage": "Windowed by design; one declared program year and publication across native reporting-entity, practitioner, hospital, state and supplied national summaries. This schema statement does not measure current public coverage. Complete local source verification, coordinator integration and public publication are separate evidence. Detailed payment records, deletion history and NPPES enrichment are outside this summary product.",
     "kind": "window",
     "measured_on": "2026-11-13",
-    "data_quality": null,
+    "data_quality": "For general payments to teaching hospitals within one program year and release, use `WHERE aggregation_level = 'states' AND payment_category = 'General' AND recipient_type = 'Covered Recipient Teaching Hospital' AND NULLIF(TRIM(state), '') IS NOT NULL` before `SUM(category_amount_usd)`. This excludes country totals with blank states. The audited national rows omit teaching hospitals. Missing national amounts are unknown. Never add state and national rows together or combine them with hospital, practitioner or company totals. Associated research is separate.",
     "columns": [
       {
         "column_name": "observation_id",
@@ -34045,7 +34045,7 @@
     "coverage": "Not a range. Every admitted record of each explicitly selected daily export is retained. Each refresh replaces the published snapshot with the export it selects; earlier snapshots are in earlier generations, not in this table. Snapshot membership does not establish active/open status, withdrawal, deletion or historical completeness.",
     "kind": "not_a_range",
     "measured_on": "2026-10-20",
-    "data_quality": "Double-encoded semicolon-terminated HTML entities in the six prose text columns (`title`, `agency_name`, `eligibility_text`, `description`, `close_date_explanation`, `estimated_synopsis_close_date_explanation`) are decoded in a single pass (mapping `&nbsp;` to ASCII space and stripping disallowed C0 control characters) without double-unescaping; code/identifier columns (`opportunity_number`, `agency_code`, `opportunity_category`, `cost_sharing_or_matching_requirement`) and `raw_fields_json` remain literal. Same `opportunity_number` / `opportunity_id` values can appear across snapshots and versions, and `amount_unit` is NULL because the XML schema does not establish currency for every amount.",
+    "data_quality": "Check `has_extreme_funding` before adding estimated funding. Opportunity 338482 reports 178 billion in the audited export. Confirm unusually large estimates with the agency. Review `has_distant_close_date` for possible placeholders such as 2099-01-01 and `has_inverted_award_range` for inconsistent award limits. All three checks retain the reported values. Public fields, including `raw_fields_json`, mask consumer email addresses and retain agency contacts. Double-encoded semicolon-terminated HTML entities in the six prose text columns (`title`, `agency_name`, `eligibility_text`, `description`, `close_date_explanation`, `estimated_synopsis_close_date_explanation`) are decoded in a single pass (mapping `&nbsp;` to ASCII space and stripping disallowed C0 control characters) without double-unescaping; code/identifier columns (`opportunity_number`, `agency_code`, `opportunity_category`, `cost_sharing_or_matching_requirement`) and `raw_fields_json` otherwise remain literal. Same `opportunity_number` / `opportunity_id` values can appear across snapshots and versions, and `amount_unit` is NULL because the XML schema does not establish currency for every amount.",
     "columns": [
       {
         "column_name": "snapshot_date",
@@ -34240,12 +34240,27 @@
       {
         "column_name": "raw_fields_json",
         "column_type": "VARCHAR",
-        "description": "Every direct XML field occurrence in original order with expanded tag, exact decoded text, attributes and source XPath; unknown fields remain."
+        "description": "Every direct XML field occurrence in original order with expanded tag, decoded text, attributes and source XPath. Unknown fields remain. Consumer email addresses are masked."
       },
       {
         "column_name": "vocabulary_source_sha256",
         "column_type": "VARCHAR",
         "description": "Digest of the official Grants.gov code page parsed by the pinned RefSpec implementation."
+      },
+      {
+        "column_name": "has_extreme_funding",
+        "column_type": "BOOLEAN",
+        "description": "True for estimated total program funding of at least 10 billion in reported units."
+      },
+      {
+        "column_name": "has_distant_close_date",
+        "column_type": "BOOLEAN",
+        "description": "True for a parsed close date after 2035, including possible sentinel dates."
+      },
+      {
+        "column_name": "has_inverted_award_range",
+        "column_type": "BOOLEAN",
+        "description": "True when the reported ceiling is below the floor, including a zero ceiling."
       }
     ],
     "subject": "spending",
@@ -35065,7 +35080,7 @@
     "coverage": "Not a range. Complete caller-selected dated GSA IOLP workbook pair. A replacement selects a new complete snapshot; earlier immutable generations and originals remain retained. A missing row does not establish disposal, lease termination or source deletion. Coverage is GSA inventory, not government-wide FRPP.",
     "kind": "not_a_range",
     "measured_on": "2026-11-13",
-    "data_quality": null,
+    "data_quality": "Check negative rentable area and available area greater than rentable area before comparing buildings. Use `WHERE has_negative_rentable_area = FALSE AND available_exceeds_rentable = FALSE` to require both checks to pass. Building area can repeat across leases. Count it once per location and snapshot.",
     "columns": [
       {
         "column_name": "snapshot_id",
@@ -35115,7 +35130,7 @@
       {
         "column_name": "zip_code",
         "column_type": "VARCHAR",
-        "description": "Literal source ZIP code including leading zeros, hyphens and ZIP+4 where supplied."
+        "description": "ZIP code with a dangling hyphen after five digits removed. Leading zeros and full ZIP+4 codes remain intact. See raw_fields_json for the original."
       },
       {
         "column_name": "latitude_raw",
@@ -35246,6 +35261,16 @@
         "column_name": "building_status",
         "column_type": "VARCHAR",
         "description": "Literal source Building Status; no current occupancy or disposal conclusion is inferred."
+      },
+      {
+        "column_name": "has_negative_rentable_area",
+        "column_type": "BOOLEAN",
+        "description": "True for a negative building rentable area. Null if the value is unavailable or invalid."
+      },
+      {
+        "column_name": "available_exceeds_rentable",
+        "column_type": "BOOLEAN",
+        "description": "True when available area exceeds rentable area. Null if either area is unavailable or invalid."
       }
     ],
     "subject": "spending",
@@ -35263,7 +35288,7 @@
     "coverage": "Not a range. Complete caller-selected dated GSA IOLP workbook pair. A replacement selects a new complete snapshot; earlier immutable generations and originals remain retained. A missing row does not establish disposal, lease termination or source deletion. Coverage is GSA inventory, not government-wide FRPP.",
     "kind": "not_a_range",
     "measured_on": "2026-11-13",
-    "data_quality": null,
+    "data_quality": "Check negative rentable area and available area greater than rentable area before comparing buildings. Use `WHERE has_negative_rentable_area = FALSE AND available_exceeds_rentable = FALSE` to require both checks to pass. Building area can repeat across leases. Count it once per location and snapshot.",
     "columns": [
       {
         "column_name": "snapshot_id",
@@ -35313,7 +35338,7 @@
       {
         "column_name": "zip_code",
         "column_type": "VARCHAR",
-        "description": "Literal source ZIP code including leading zeros, hyphens and ZIP+4 where supplied."
+        "description": "ZIP code with a dangling hyphen after five digits removed. Leading zeros and full ZIP+4 codes remain intact. See raw_fields_json for the original."
       },
       {
         "column_name": "latitude_raw",
@@ -35449,6 +35474,16 @@
         "column_name": "lease_expiration_date",
         "column_type": "DATE",
         "description": "Parsed calendar date from source lease expiration text; does not by itself prove termination or active lease status."
+      },
+      {
+        "column_name": "has_negative_rentable_area",
+        "column_type": "BOOLEAN",
+        "description": "True for a negative building rentable area. Null if the value is unavailable or invalid."
+      },
+      {
+        "column_name": "available_exceeds_rentable",
+        "column_type": "BOOLEAN",
+        "description": "True when available area exceeds rentable area. Null if either area is unavailable or invalid."
       }
     ],
     "subject": "spending",
@@ -41130,7 +41165,7 @@
     "coverage": "Window. Explicitly selected official quarterly House CSVs, available from 2016 onward. Each admitted generation requires every file in its selected detail and summary scope. Earlier PDF reports are outside this CSV table population.",
     "kind": "window",
     "measured_on": "2026-11-06",
-    "data_quality": "Original bytes and original row positions remain available. Qualified repairs retain original values and evidence in the row audit. Unresolved dates remain flagged, and valid service periods can precede or follow the reporting quarter. Repeated source rows and signed credits remain separate observations. Organization labels identify reporting accounts and do not establish an elected member's identity.",
+    "data_quality": "Use `WHERE row_kind = 'transaction'` before `SUM(amount)`. Adding the printed subtotals and organization totals as well counted spending four times in the audited data. Transactions include personnel compensation and benefits. To exclude both, add `AND NOT is_personnel_expense`. Check reversed dates before calculating service duration. Original bytes and original row positions remain available. Qualified repairs retain original values and evidence in the row audit. Unresolved dates remain flagged, and valid service periods can precede or follow the reporting quarter. Repeated source rows and signed credits remain separate observations. Organization labels identify reporting accounts and do not establish an elected member's identity.",
     "columns": [
       {
         "column_name": "source_file_id",
@@ -41316,6 +41351,16 @@
         "column_name": "amount",
         "column_type": "DECIMAL(38,2)",
         "description": "Exact signed U.S. dollar amount. Credits and repeated observations remain separate; totals are identified by row_kind."
+      },
+      {
+        "column_name": "is_personnel_expense",
+        "column_type": "BOOLEAN",
+        "description": "True for transactions in PERSONNEL COMPENSATION or PERSONNEL BENEFITS."
+      },
+      {
+        "column_name": "has_inverted_service_period",
+        "column_type": "BOOLEAN",
+        "description": "True when both service dates exist and the end precedes the start."
       }
     ],
     "subject": "spending",
@@ -42100,7 +42145,7 @@
     "coverage": "Window. Native ledger observations from selected Senate reports covering April 2011 through March 2026. Earlier scanned ledgers and unread images within the selected reports remain unresolved.",
     "kind": "window",
     "measured_on": "2026-11-28",
-    "data_quality": "Exact decimal money and each repeated occurrence survive. Invalid dates remain null with raw cells and flags. Qualified source repairs retain independent evidence. A future service date can be a genuine source value; a flag does not authorize a repair. Office labels describe reporting accounts, not resolved people. Select transaction and payroll row kinds separately from printed subtotals before calculating payment totals.",
+    "data_quality": "Use `WHERE row_kind IN ('transaction', 'payroll')` before `SUM(amount)`. This excludes printed subtotals and unassigned amounts. Adding all lines yielded 2.87 times the payment total in the audited data. Check reversed dates before calculating service duration. Exact decimal money and each repeated occurrence survive. Invalid dates remain null with raw cells and flags. Qualified source repairs retain independent evidence. A future service date can be a genuine source value; a flag does not authorize a repair. Office labels describe reporting accounts, not resolved people. Select transaction and payroll row kinds separately from printed subtotals before calculating payment totals.",
     "columns": [
       {
         "column_name": "source_file_id",
@@ -42276,6 +42321,16 @@
         "column_name": "repairs_json",
         "column_type": "VARCHAR",
         "description": "Exact source-qualified changes with original cells, corrected values and independent witnesses."
+      },
+      {
+        "column_name": "has_inverted_service_period",
+        "column_type": "BOOLEAN",
+        "description": "True when both service dates exist and the end precedes the start."
+      },
+      {
+        "column_name": "has_date_outside_report_period",
+        "column_type": "BOOLEAN",
+        "description": "True when a posted or service date falls outside the inclusive reporting interval. This can reflect legitimate advance service or delayed payment."
       }
     ],
     "subject": "spending",
@@ -47749,12 +47804,12 @@
     "coverage": "Sampled. Complete published CSV vintages from the pinned US-CBO/cbo-data commit only; fiscal-year and calendar-year distributions remain distinguished by `file_type`.",
     "kind": "sampled",
     "measured_on": "2026-11-27",
-    "data_quality": "Do not run `SUM(value)` across all rows: this table mixes overlapping projection vintages (`vintage`), fiscal-year and calendar-year series (`file_type`, including separate `source_file` tables sharing `annual_cy`), `actual` and `projected` rows (`estimate_type`), varying `unit` scales, and summary totals alongside component/subtotal lines (`variable`). Filter to one `vintage`, `file_type`, `source_file`, `unit`, and mutually exclusive `variable` set before summing.",
+    "data_quality": "Do not run `SUM(value)` across all rows: this table mixes overlapping projection vintages (`vintage`), fiscal-year and calendar-year series (`file_type`, including `annual_cy` and `annual_cy_iit`), `actual` and `projected` rows (`estimate_type`), varying `unit` scales, and summary totals alongside component/subtotal lines (`variable`). Filter to one `vintage`, `file_type`, `source_file`, `unit`, and mutually exclusive `variable` set before summing.",
     "columns": [
       {
         "column_name": "source_record_id",
         "column_type": "VARCHAR",
-        "description": "Row identifier (`dataset:vintage:file_type:source_row_index`). Pair with `source_file` because the standard and individual income tax files share `annual_cy` and restart row numbering."
+        "description": "Unique row identifier (`dataset:vintage:file_type:source_row_index`). Older releases used the same type for both calendar-year files. Include `source_file` when reading those releases."
       },
       {
         "column_name": "commit_sha",
@@ -47774,7 +47829,7 @@
       {
         "column_name": "file_type",
         "column_type": "VARCHAR",
-        "description": "Distribution series type (`annual_fy`, `annual_cy`)."
+        "description": "Distribution series type (`annual_fy`, `annual_cy`, or `annual_cy_iit` for individual income tax)."
       },
       {
         "column_name": "date",
@@ -48631,7 +48686,7 @@
       {
         "column_name": "file_type",
         "column_type": "VARCHAR",
-        "description": "Distribution series or domain type."
+        "description": "Distribution series or domain type. Revenue detail distinguishes `annual_cy_iit` from `annual_cy` by filename."
       },
       {
         "column_name": "commit_sha",

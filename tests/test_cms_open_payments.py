@@ -12,7 +12,8 @@ import pytest
 
 from spicy_docs.sources.cms_open_payments import CATALOG_URL, TITLES, iter_summary, page_url, select_summary
 from spicy_docs.transport.captured import CapturedBodyResponse
-from spicy_regs.pipelines.cms_open_payments import build
+from spicy_regs.generations import verify_generation
+from spicy_regs.pipelines import cms_open_payments as pipeline
 from spicy_regs.transforms.build_cms_open_payments import (
     TABLE,
     build_cms_open_payments,
@@ -30,11 +31,13 @@ def captured(url, data):
     return CapturedBodyResponse(url, url, 200, "application/json", NOW, json.dumps(data).encode())
 
 
-def cohort(level):
+def cohort(level, *, count=1):
     selected = select_summary(captured(CATALOG_URL, DATA["catalog"]), aggregation_level=level, program_year=2024)
     data = copy.deepcopy(DATA["examples"][level]["page"])
-    # Explicit synthetic complete one-row population; raw fields are original excerpts.
-    data["count"] = 1
+    # Repeat the excerpt with distinct source occurrences for sharded generations.
+    data["count"] = count
+    if count > 1:
+        data["results"] = [dict(data["results"][0], record_number=str(i + 1)) for i in range(count)]
     c = captured(page_url(selected), data)
     return selected, c, list(iter_summary(selected, [c]))
 
@@ -128,6 +131,24 @@ def test_repeated_provider_associations_are_not_deduplicated_by_npi(tmp_path):
     assert data[0]["native_id"] != data[1]["native_id"]
 
 
+def test_open_payments_parts_are_bounded_and_ordered(tmp_path):
+    import hashlib
+
+    _, _, rows = cohort("recipients")
+    records = []
+    for i in range(400):
+        row = copy.deepcopy(rows[0])
+        row["source_locator"]["source_record_id"] = hashlib.sha256(str(i).encode()).hexdigest()
+        records.append(row)
+    limit = 24 * 1024
+    path = build_cms_open_payments(records, tmp_path, year=2024, release=RELEASE, max_shard_bytes=limit)
+    parts = sorted((path / "program_year=2024").glob("part-*.parquet"))
+    assert len(parts) > 1 and all(part.stat().st_size <= limit for part in parts)
+    assert pq.read_table(parts, partitioning=None, columns=["observation_id"])["observation_id"].to_pylist() == [
+        row["source_locator"]["source_record_id"] for row in records
+    ]
+
+
 def test_provider_batches_keep_the_final_partial_group(tmp_path):
     _, _, rows = cohort("recipients")
     last = copy.deepcopy(rows[0])
@@ -155,8 +176,7 @@ def test_source_failure_does_not_replace_existing_table(tmp_path):
     assert table.read_bytes() == before
 
 
-def test_ordinary_generation_and_consumer_refuse_mismatched_scope(tmp_path, monkeypatch):
-    from spicy_regs.generations import verify_generation
+def _summary_manifest(tmp_path, monkeypatch, *, recipients=1):
     from spicy_docs.storage.raw_archive import CentralRawArchiveStore
 
     monkeypatch.setenv("SPICYGOV_RAW_ROOT", str(tmp_path / "raw"))
@@ -179,12 +199,35 @@ def test_ordinary_generation_and_consumer_refuse_mismatched_scope(tmp_path, monk
         "final_catalog": save(catalog),
         "families": {},
     }
+    expected_ids = []
     for level in TITLES:
-        selected, c, _ = cohort(level)
-        manifest["families"][level] = {"selection": selected.as_dict(), "pages": [save(c)], "count": 1}
+        selected, c, rows = cohort(level, count=recipients if level == "recipients" else 1)
+        manifest["families"][level] = {"selection": selected.as_dict(), "pages": [save(c)], "count": len(rows)}
+        expected_ids.extend(row["source_locator"]["source_record_id"] for row in rows)
     path = tmp_path / "manifest.json"
     path.write_text(json.dumps(manifest))
-    artifact, evidence = build(path, tmp_path / "candidate")
+    return path, expected_ids
+
+
+def test_open_payments_shards_round_trip_through_generation(tmp_path, monkeypatch):
+    path, expected_ids = _summary_manifest(tmp_path, monkeypatch, recipients=400)
+    limit = 32 * 1024
+
+    def small_shards(*args, **kwargs):
+        return build_cms_open_payments(*args, **kwargs, max_shard_bytes=limit)
+
+    monkeypatch.setattr(pipeline, "build_cms_open_payments", small_shards)
+    artifact, _ = pipeline.build(path, tmp_path / "candidate")
+    generation = tmp_path / "candidate/generation"
+    verify_generation(generation, expected_pin=artifact.pin)
+    parts = sorted((generation / TABLE / "program_year=2024").glob("part-*.parquet"))
+    assert len(parts) > 1 and all(part.stat().st_size <= limit for part in parts)
+    assert pq.read_table(parts, partitioning=None, columns=["observation_id"])["observation_id"].to_pylist() == expected_ids
+
+
+def test_ordinary_generation_and_consumer_refuse_mismatched_scope(tmp_path, monkeypatch):
+    path, _ = _summary_manifest(tmp_path, monkeypatch)
+    artifact, evidence = pipeline.build(path, tmp_path / "candidate")
     verified = verify_generation(tmp_path / "candidate/generation", expected_pin=artifact.pin)
     assert verified.pin == artifact.pin
     con = duckdb.connect(config={"threads": 1})
@@ -201,10 +244,11 @@ def test_ordinary_generation_and_consumer_refuse_mismatched_scope(tmp_path, monk
         compare_payments(con, level="states", year=2024, release=RELEASE, category="Research")
     with pytest.raises(ValueError, match="unavailable"):
         compare_payments(con, level="hospitals", year=2024, release=RELEASE, category="Investment")
+    manifest = json.loads(path.read_text())
     manifest["families"].pop("recipients")
     path.write_text(json.dumps(manifest))
     with pytest.raises(ValueError, match="all declared complete"):
-        build(path, tmp_path / "refused")
+        pipeline.build(path, tmp_path / "refused")
 
 
 def test_supported_csv_suffix_and_resume_avoid_repeated_data_requests(tmp_path, monkeypatch):
@@ -255,7 +299,7 @@ def test_supported_csv_suffix_and_resume_avoid_repeated_data_requests(tmp_path, 
     assert saved["families"]["recipients"]["count"] == 502
     assert len(saved["families"]["recipients"]["pages"]) == 1
     assert len(saved["families"]["recipients"]["csv_chunks"]) == 2
-    artifact, _ = build(manifest, tmp_path / "candidate")
+    artifact, _ = pipeline.build(manifest, tmp_path / "candidate")
     table = pq.read_table(tmp_path / "candidate/generation" / f"{TABLE}.parquet")
     assert table.num_rows == 506
     data = [row for row in table.to_pylist() if row["aggregation_level"] == "recipients"]

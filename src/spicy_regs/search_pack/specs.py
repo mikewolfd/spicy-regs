@@ -528,7 +528,6 @@ _DERIVED_COLLECTIONS: dict[str, str] = {
     "political_irs527": "Section 527 Political Organizations",
     "lobbying_and_cms_directories": "Lobbyist & Medicare Provider Directories",
     "court_parentheticals": "Court Parentheticals",
-    "congress_disbursements": "Congressional Disbursements",
     "spicy_entities": "People & Organizations",
     "lobbying": "Lobbying Activities",
     "bill_sections": "Bill Sections",
@@ -552,7 +551,6 @@ _RECOMMENDED_SHARDS: dict[str, int] = {
     "lobbying_and_cms_directories": 4,  # 12.8M
     "court_opinions": 4,  # 10.9M
     "court_parentheticals": 2,  # 6.6M
-    "congress_disbursements": 2,  # 6.2M
 }
 
 #: Tables the bridge leaves out, as ``(collection, search_views manifest, key columns, key encoding)``.
@@ -576,7 +574,6 @@ _BINDING_OVERRIDES: dict[str, dict[str, Any]] = {
         mapping.source_id: {"row_filters": search_views.FEC_RECEIPTS_VIEW_FILTERS}
         for mapping in ddk_bridge.SEARCH_SOURCES_BY_COLLECTION["fec_campaign_finance"]
     },
-    "house_disbursements": {"row_filters": search_views.HOUSE_DISBURSEMENTS_VIEW_FILTERS},
     # The map's title falls through to the section's text; an opinion id is no title.
     "bill_sections": {"title_columns": ("heading", "section_number", "bill_id")},
     "court_parentheticals": {"title_columns": ("text",)},
@@ -618,7 +615,6 @@ _FACET_COLUMNS: dict[str, re.Pattern[str]] = {
         "issue_code": "general_issue_code",
         "issue_codes": "general_issue_code",
         "label_kind": "label_kind",
-        "offices": "office|organization",
         "org_kind": "org_kind",
         "report_years": (
             r"(?!date_dob|observed_|birth_|candidate_)"

@@ -12,6 +12,8 @@ Total payments that drug and medical device companies reported making to doctors
 
 **Coverage.** Windowed by design; one declared program year and publication across native reporting-entity, practitioner, hospital, state and supplied national summaries. This schema statement does not measure current public coverage. Complete local source verification, coordinator integration and public publication are separate evidence. Detailed payment records, deletion history and NPPES enrichment are outside this summary product. *(measured 2026-11-13)*
 
+**Data quality.** For general payments to teaching hospitals within one program year and release, use `WHERE aggregation_level = 'states' AND payment_category = 'General' AND recipient_type = 'Covered Recipient Teaching Hospital' AND NULLIF(TRIM(state), '') IS NOT NULL` before `SUM(category_amount_usd)`. This excludes country totals with blank states. The audited national rows omit teaching hospitals. Missing national amounts are unknown. Never add state and national rows together or combine them with hospital, practitioner or company totals. Associated research is separate.
+
 - **Parquet file:** `cms_open_payments_summaries.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
 - **Publication status:** Not established by this schema page or its measurement date.

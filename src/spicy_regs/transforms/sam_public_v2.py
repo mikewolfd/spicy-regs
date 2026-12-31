@@ -84,6 +84,7 @@ _COL_DBA_NAME = 12  # col 13: DBA NAME
 _COL_CITY = 17  # col 18: PHYSICAL ADDRESS CITY
 _COL_STATE = 18  # col 19: PHYSICAL ADDRESS PROVINCE OR STATE
 _COL_ZIP = 19  # col 20: PHYSICAL ADDRESS ZIP/POSTAL CODE
+_COL_COUNTRY = 21  # col 22: PHYSICAL ADDRESS COUNTRY CODE
 _COL_CONGRESSIONAL_DISTRICT = 22  # col 23: ENTITY CONGRESSIONAL DISTRICT
 _COL_ENTITY_URL = 26  # col 27: ENTITY URL
 _COL_ENTITY_STRUCTURE = 27  # col 28: ENTITY STRUCTURE (2-char code)
@@ -436,6 +437,7 @@ def _parse_record_line(line: str, *, expected_columns: int | None) -> tuple[dict
                 "city": _blank_to_none(fields[_COL_CITY]),
                 "stateOrProvinceCode": _blank_to_none(fields[_COL_STATE]),
                 "zipCode": _blank_to_none(fields[_COL_ZIP]),
+                "countryCode": _blank_to_none(fields[_COL_COUNTRY]),
             },
             "congressionalDistrict": _blank_to_none(fields[_COL_CONGRESSIONAL_DISTRICT]),
             "generalInformation": {

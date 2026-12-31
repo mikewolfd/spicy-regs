@@ -20,6 +20,10 @@ Partial input cannot establish deletion. The result is an observed complete
 count-matching cohort, not a publisher-frozen snapshot. The pipeline does not
 select shared publication state.
 
+Outputs above 180 MiB split into ordered Parquet parts by `program_year`.
+Read every part for the selected year. Public search uses structured fields
+and excludes `raw_row_json`.
+
 Amounts use exact `DECIMAL(38,2)` US dollars. Native counts use integers. Null
 and empty cells remain distinct in `value_statuses_json` and `raw_row_json`.
 No correction is inferred. The original fields remain available for authoritative
@@ -44,9 +48,21 @@ ORDER BY general_amount_usd DESC, native_id
 LIMIT 10;
 ```
 
-For state comparisons, filter `aggregation_level = 'states'`,
-`payment_category = 'General'` and exactly one `recipient_type`; use
-`category_amount_usd`. Never add state, national, entity and recipient levels.
+The audited national rows omit teaching hospitals. To total their general payments
+by state, exclude country totals with blank states and select one release.
+
+```sql
+SELECT state, SUM(category_amount_usd)
+FROM cms_open_payments_summaries
+WHERE program_year = 2024 AND release = 'P06302026_06032026'
+  AND aggregation_level = 'states'
+  AND NULLIF(TRIM(state), '') IS NOT NULL
+  AND payment_category = 'General'
+  AND recipient_type = 'Covered Recipient Teaching Hospital'
+GROUP BY state
+```
+
+Never add state, national, entity and recipient levels.
 The maintained `compare_payments` consumer requires the exact year/release,
 category and, for state/national summaries, recipient type. An unavailable
 category refuses rather than producing an apparent zero.

@@ -1869,7 +1869,7 @@ def accept_pending_policy_columns(index: dict, base_url: str, descriptions: dict
     list: the family root states the policy the table was written under (or, for a ``receipts_retired`` generation with
     nested struct additions or a source pointer addition, its root table columns must match a declared
     earlier policy in ``receipt_policies``; so may ``member_vote_terms`` lack ``congress``). Bill, lobbying, CRS and
-    USAspending producers also admit their exact earlier native columns if the selected family's immutable root
+    spending producers also admit their exact earlier native columns if the selected family's immutable root
     confirms them.
     A column both policies hold that the file lacks, an unrelated type drift, and an unrecognized root remain errors.
     """
@@ -1889,6 +1889,17 @@ def accept_pending_policy_columns(index: dict, base_url: str, descriptions: dict
     # Each table's owning family and the exact trailing columns its selected generation may predate.
     trailing_columns = {
         **dict.fromkeys(BILL_SOURCE_POINTERS, ("bill-family", (BILL_SOURCE_POINTER.name,))),
+        "house_disbursements": ("house-disbursements", ("is_personnel_expense", "has_inverted_service_period")),
+        "senate_disbursements": (
+            "senate-disbursements",
+            ("has_inverted_service_period", "has_date_outside_report_period"),
+        ),
+        "grants_opportunity_observations": (
+            "grants-opportunities",
+            ("has_extreme_funding", "has_distant_close_date", "has_inverted_award_range"),
+        ),
+        "gsa_iolp_properties": ("gsa-iolp", ("has_negative_rentable_area", "available_exceeds_rentable")),
+        "gsa_iolp_leases": ("gsa-iolp", ("has_negative_rentable_area", "available_exceeds_rentable")),
         "usaspending_transactions": ("usaspending-awards", ("transaction_number",)),
         "usaspending_awards": ("usaspending-awards", ("award_type_code", "obligation_transaction_key")),
         **{table: ("crs-reports" if table == "crs_reports" else "lobbying-filings", (schema.names[-1],))

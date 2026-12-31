@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pyarrow as pa
 
-from spicy_regs.parquet_rows import write_rows
+from spicy_regs.parquet_rows import write_annual_table
+from spicy_regs.sources.publication import TARGET_PARTITION_SHARD_MAX_BYTES
 from spicy_regs.transforms.build_cms_provider import scrub_cms_raw_row
 
 TABLE = "cms_open_payments_summaries"
@@ -215,10 +216,10 @@ def observation(item):
     return result
 
 
-def build_cms_open_payments(summaries, output_dir: Path, *, year, release):
+def build_cms_open_payments(
+    summaries, output_dir: Path, *, year, release, max_shard_bytes=TARGET_PARTITION_SHARD_MAX_BYTES
+):
     """Write only after each selected complete family has passed its owning reader."""
-    output_dir = Path(output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
 
     def rows():
         for item in summaries:
@@ -228,7 +229,16 @@ def build_cms_open_payments(summaries, output_dir: Path, *, year, release):
             yield observation(item)
 
     # Batches bound Python memory; write_rows coalesces them into coarse groups up to the writer's row/byte caps.
-    return write_rows(rows(), output_dir / (TABLE + ".parquet"), SCHEMA, batch_size=8_000)
+    return write_annual_table(
+        rows(),
+        Path(output_dir),
+        TABLE,
+        SCHEMA,
+        year_column="program_year",
+        year=year,
+        max_shard_bytes=max_shard_bytes,
+        batch_size=8_000,
+    )
 
 
 def compare_payments(connection, *, level, year, release, category, recipient_type=None, limit=10):

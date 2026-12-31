@@ -67,8 +67,6 @@ def test_all_eight_live_clusters_declared_and_exported_without_dead_stubs():
         "federal_register_cfr_references.title+part -> cfr_sections.title+part",
         # Cluster 5: Federal footprint & congressional district geography
         "gsa_iolp_leases.congressional_district -> census_acs_congressional_district_observations.district_geoid",
-        "gsa_iolp_leases.state+congressional_district -> sam_entities.state+congressional_district",
-        "gsa_iolp_leases.zip_code -> sam_entities.zip_code",
         "gsa_iolp_leases.state+congressional_district -> members.current_term_state+current_term_district",
         "gsa_iolp_leases.state+congressional_district -> fec_election_results.state+district",
         # Cluster 6: Lobbying & foreign influence
@@ -90,6 +88,13 @@ def test_all_eight_live_clusters_declared_and_exported_without_dead_stubs():
         "usaspending_awards.awarding_agency_code -> cbo_spending_detail.tin",
     }
     assert required_cluster_bridges <= set(declared)
+    unsafe = {
+        "gsa_iolp_leases.state+congressional_district -> sam_entities.state+congressional_district",
+        "gsa_iolp_leases.zip_code -> sam_entities.zip_code",
+        "senate_financial_summary_pages.package_id -> senate_disbursement_pages.package_id",
+    }
+    assert unsafe <= table_joins.REMOVED_JOINS.keys()
+    assert unsafe.isdisjoint(exported_names)
 
     # Guardrail #4 (and post-ss-e95i): none of the 4 retired dead pilot families appear in JOINS.
     dead_stub_tables = {

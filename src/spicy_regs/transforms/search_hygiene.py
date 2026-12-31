@@ -15,7 +15,8 @@ import json
 import re
 from typing import Any
 
-from spicy_regs.transforms.html_text import html_text, strip_html_xml
+from spicy_regs.transforms.engine_citation_fields import TEXT_FIELDS
+from spicy_regs.transforms.html_text import decode_nested_at_signs, html_text, strip_html_xml
 from spicy_regs.transforms.public_contacts import clean_public_text, redact_phones
 from spicy_regs.transforms.native_publication_fields import (
     FIELD_DATES,
@@ -232,6 +233,20 @@ def clean_entity_prose(value: str | None) -> str | None:
     return strip_html_xml(value)
 
 
+# Raw contact-bearing evidence is never a searchable value, even for older releases.
+PRIVATE_SOURCE_FIELDS = {
+    "cms_medicare_provider": {"raw_row_json"},
+    "cms_open_payments_summaries": {"raw_row_json"},
+    "grants_opportunity_observations": {"raw_fields_json"},
+}
+
+
+def clean_grants_text(value: str | None) -> str | None:
+    # Older releases can still contain consumer addresses, including HTML-encoded ones.
+    text = clean_entity_prose(value)
+    return clean_public_text(decode_nested_at_signs(text)) if text else text
+
+
 def clean_comment_body(comment_text: str | None, comment_html: str | None = None) -> str | None:
     """Return decoded plain-text comment body, falling back to ``html_text(comment_html)`` when NULL."""
     if comment_text is not None:
@@ -256,6 +271,10 @@ def _opportunity_text(value: str | None) -> str | None:
 REFERENCE_TEXT_CLEANERS = {
     ("executive_order_observations", "body_text"): _public_contact_text,
     ("sam_opportunity_observations", "description_raw"): _opportunity_text,
+    **{
+        ("grants_opportunity_observations", column): clean_grants_text
+        for column in TEXT_FIELDS["grants_opportunity_observations"].split()
+    },
 }
 
 TABLE_FIELD_CLEANERS: dict[tuple[str, str], Callable[[str | None], str | None]] = {
@@ -274,15 +293,15 @@ TABLE_FIELD_CLEANERS: dict[tuple[str, str], Callable[[str | None], str | None]] 
     ("court_opinion_clusters", "headmatter"): clean_court_cluster_html,
     ("court_opinion_texts", "markdown"): clean_court_opinion_markdown,
     ("congress_bills", "constitutional_authority_statement_text"): clean_congress_constitutional_authority,
-    ("grants_opportunity_observations", "description"): clean_entity_prose,
-    ("grants_opportunity_observations", "eligibility_text"): clean_entity_prose,
-    ("grants_opportunity_observations", "close_date_explanation"): clean_entity_prose,
+    ("grants_opportunity_observations", "agency_name"): clean_grants_text,
     ("gao_reports", "abstract"): clean_entity_prose,
 }
 
 
 def clean_table_field(table: str, field: str, value: str | None) -> str | None:
     """Apply the registered Lane B hygiene cleaner for ``(table, field)`` when present."""
+    if field.casefold() in PRIVATE_SOURCE_FIELDS.get(table, ()):
+        return None
     cleaner = TABLE_FIELD_CLEANERS.get((table, field))
     if cleaner is None:
         return value

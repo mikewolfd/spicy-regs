@@ -12,6 +12,8 @@ Leases held by the General Services Administration, the government's landlord, w
 
 **Coverage.** Not a range. Complete caller-selected dated GSA IOLP workbook pair. A replacement selects a new complete snapshot; earlier immutable generations and originals remain retained. A missing row does not establish disposal, lease termination or source deletion. Coverage is GSA inventory, not government-wide FRPP. *(measured 2026-11-13)*
 
+**Data quality.** Check negative rentable area and available area greater than rentable area before comparing buildings. Use `WHERE has_negative_rentable_area = FALSE AND available_exceeds_rentable = FALSE` to require both checks to pass. Building area can repeat across leases. Count it once per location and snapshot.
+
 - **Parquet file:** `gsa_iolp_leases.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
 - **Publication status:** Not established by this schema page or its measurement date.
@@ -28,7 +30,7 @@ Leases held by the General Services Administration, the government's landlord, w
 | `street_address` | `VARCHAR` | Source building street address; not standardized, geocoded or independently verified. |
 | `city` | `VARCHAR` | Literal source building city; a missing value remains null. |
 | `state` | `VARCHAR` | Literal source building state or territory code; no geographic correction is inferred. |
-| `zip_code` | `VARCHAR` | Literal source ZIP code including leading zeros, hyphens and ZIP+4 where supplied. |
+| `zip_code` | `VARCHAR` | ZIP code with a dangling hyphen after five digits removed. Leading zeros and full ZIP+4 codes remain intact. See raw_fields_json for the original. |
 | `latitude_raw` | `VARCHAR` | Literal source latitude in decimal degrees; retain digits and inspect location_status before mapping. |
 | `longitude_raw` | `VARCHAR` | Literal source longitude in decimal degrees; retain digits and inspect location_status before mapping. |
 | `rentable_square_feet_raw` | `VARCHAR` | Literal Building Rentable Square Feet; building-level area can repeat across leases. Do not sum lease rows as independent building areas. |
@@ -56,3 +58,5 @@ Leases held by the General Services Administration, the government's landlord, w
 | `lease_number` | `VARCHAR` | Literal native GSA Lease Number, including leading letters and zeros; unique within the selected lease snapshot. |
 | `lease_effective_date` | `DATE` | Parsed calendar date from source lease effective text; null for missing, empty or unparsed values, whose state and literal text remain. |
 | `lease_expiration_date` | `DATE` | Parsed calendar date from source lease expiration text; does not by itself prove termination or active lease status. |
+| `has_negative_rentable_area` | `BOOLEAN` | True for a negative building rentable area. Null if the value is unavailable or invalid. |
+| `available_exceeds_rentable` | `BOOLEAN` | True when available area exceeds rentable area. Null if either area is unavailable or invalid. |

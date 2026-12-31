@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import html
 import json
 import re
 from datetime import date
@@ -12,6 +11,8 @@ from pathlib import Path
 import pyarrow as pa
 
 from spicy_regs.parquet_rows import write_rows
+from spicy_regs.transforms.html_text import _decode_charrefs_once, decode_nested_at_signs
+from spicy_regs.transforms.public_contacts import clean_public_text, redact_consumer_emails
 
 TABLE = "grants_opportunity_observations"
 OUTPUT = TABLE + ".parquet"
@@ -71,6 +72,9 @@ SCHEMA = pa.schema(
         ("source_locator_json", pa.string()),
         ("raw_fields_json", pa.string()),
         ("vocabulary_source_sha256", pa.string()),
+        ("has_extreme_funding", pa.bool_()),
+        ("has_distant_close_date", pa.bool_()),
+        ("has_inverted_award_range", pa.bool_()),
     ]
 )
 
@@ -89,16 +93,27 @@ HTML_ENTITY_TEXT_FIELDS = frozenset(
         "estimated_synopsis_close_date_explanation",
     }
 )
-_HTML_ENTITY_PATTERN = re.compile(r"&(?:#\d+|#x[0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]+);")
 _DISALLOWED_C0_PATTERN = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 
-def _unescape_text(value: str | None) -> str | None:
-    """Decode semicolon-terminated HTML entities once, map NBSP to space, and strip C0 controls."""
-    if value is None:
-        return None
-    decoded = _HTML_ENTITY_PATTERN.sub(lambda m: html.unescape(m.group(0)), value)
+def _unescape_text(value: str) -> str:
+    """Decode complete entities once and expose nested at signs before masking contacts."""
+    decoded = decode_nested_at_signs(_decode_charrefs_once(value))
     return _DISALLOWED_C0_PATTERN.sub("", decoded.replace("\xa0", " "))
+
+
+def _public_field(value):
+    """Keep literal XML values unless decoding reveals a consumer mailbox."""
+    if isinstance(value, str) and ("@" in value or "&" in value or "%40" in value):
+        literal = redact_consumer_emails(value)
+        decoded = _unescape_text(literal)
+        cleaned = clean_public_text(decoded)
+        return cleaned if cleaned != decoded else literal
+    if isinstance(value, dict):
+        return {key: _public_field(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_public_field(item) for item in value]
+    return value
 
 
 def _date(raw):
@@ -164,6 +179,12 @@ def _rows(readers):
                     raise ValueError(f"Grants scalar field occurs more than once: {name}")
                 return values[0] if values else None
 
+            def text(key, field):
+                value = one(field)
+                if value and key in HTML_ENTITY_TEXT_FIELDS:
+                    return clean_public_text(_unescape_text(value))
+                return _public_field(value)
+
             if one("OpportunityID") != opportunity_id or one("Version") != record["version"]:
                 raise ValueError("Grants identity/version differs from its literal fields")
             locator = record["source_locator"]
@@ -174,16 +195,16 @@ def _rows(readers):
                 raise ValueError("Grants record differs from its selected source archive")
             typed = {key: _date(one(field)) for key, field in DATE_FIELDS.items()}
             typed.update({key: _amount(one(field)) for key, field in AMOUNT_FIELDS.items()})
+            funding = typed["estimated_total_program_funding"][0]
+            close = typed["close_date"][0]
+            ceiling, floor = typed["award_ceiling"][0], typed["award_floor"][0]
             yield {
                 "snapshot_date": snapshot_date,
                 "notice_type": kind,
                 "opportunity_id": opportunity_id,
-                "version": record["version"],
-                **{
-                    key: _unescape_text(one(field)) if key in HTML_ENTITY_TEXT_FIELDS else one(field)
-                    for key, field in TEXT_FIELDS.items()
-                },
-                **{key: _json(fields.get(field, [])) for key, field in LIST_FIELDS.items()},
+                "version": _public_field(record["version"]),
+                **{key: text(key, field) for key, field in TEXT_FIELDS.items()},
+                **{key: _json(_public_field(fields.get(field, []))) for key, field in LIST_FIELDS.items()},
                 "eligibility_labels_json": _json(
                     [REFERENCE["eligibilities"].get(code) for code in fields.get("EligibleApplicants", [])]
                 ),
@@ -199,7 +220,10 @@ def _rows(readers):
                 "source_release_digest": reader.pin.artifact_digest,
                 "source_ordinal": record["ordinal"],
                 "source_locator_json": _json(locator),
-                "raw_fields_json": _json(record["fields"]),
+                "raw_fields_json": _json(_public_field(record["fields"])),
+                "has_extreme_funding": funding is not None and funding >= 10_000_000_000,
+                "has_distant_close_date": close is not None and close.year > 2035,
+                "has_inverted_award_range": ceiling is not None and floor is not None and ceiling < floor,
                 "vocabulary_source_sha256": REFERENCE["source_sha256"],
             }
             count += 1

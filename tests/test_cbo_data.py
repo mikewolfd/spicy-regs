@@ -99,11 +99,8 @@ def test_acquire_build_publish_replay_and_query_all_13_datasets(tmp_path, monkey
         assert metadata["tables"][name]["sourceStatus"] == "documented"
         assert metadata["tables"][name]["metadataStatus"] == "documented"
 
-    # Both annual calendar-year files start at row zero with the same legacy ID.
-    files = {
-        "data/budget/revenue_detail/annual_cy_2026-02.csv",
-        "data/budget/revenue_detail/annual_cy_iit_2026-02.csv",
-    }
+    # Both calendar-year files restart at row zero. Both tables must distinguish them.
+    files = {f"data/budget/revenue_detail/{series}_2026-02.csv": series for series in ("annual_cy", "annual_cy_iit")}
     revenue = pq.read_table(output / "generation" / "cbo_revenue_detail.parquet").to_pylist()
     for name, rows, key in (
         ("cbo_revenue_detail", revenue, ["source_record_id", "source_file"]),
@@ -111,14 +108,9 @@ def test_acquire_build_publish_replay_and_query_all_13_datasets(tmp_path, monkey
     ):
         assert metadata["tables"][name]["recordIdentity"]["columns"] == key
         assert len({tuple(row[field] for field in key) for row in rows}) == len(rows)
-    assert {
-        row["source_file"] for row in revenue
-        if row["source_record_id"] == "revenue_detail:2026-02:annual_cy:0"
-    } == files
-    assert {
-        row["source_file"] for row in snapshots
-        if row["dataset"] == "revenue_detail" and row["vintage"] == "2026-02" and row["file_type"] == "annual_cy"
-    } == files
+    assert len({row["source_record_id"] for row in revenue}) == len(revenue)
+    for rows in (snapshots, revenue):
+        assert {r["source_file"]: r["file_type"] for r in rows if r["source_file"] in files} == files
 
     # Verify DuckDB / MCP queries across fiscal, economic, revenue_detail, spending_detail, and demographic tables
     monkeypatch.setattr(mcp_server, "DATA_DIR", output / "generation")
@@ -187,6 +179,30 @@ def test_acquire_build_publish_replay_and_query_all_13_datasets(tmp_path, monkey
         prior_index=index,
         evidence_directories=(replay_evidence,),
     )
+
+
+def test_calendar_revenue_files_have_unique_row_ids():
+    from spicy_docs.sources.cbo_data import parse_dataset_schema, parse_distribution_csv
+    from spicy_regs.transforms.build_cbo_data import shape_row
+
+    directory = FIXTURES / "data/budget/revenue_detail"
+    schema = parse_dataset_schema((directory / "schema.json").read_bytes(), dataset="revenue_detail")
+    ids = []
+    for name in ("annual_cy_2024-06.csv", "annual_cy_iit_2024-06.csv"):
+        # Replay the bounded fixture rows under the two colliding distribution names.
+        rows = parse_distribution_csv(
+            (directory / name.replace("2024-06", "2026-02")).read_bytes(),
+            dataset="revenue_detail",
+            publication_id=schema.publication_id,
+            vintage="2024-06",
+            file_type="annual_cy",
+            source_file=name,
+            schema=schema,
+        )
+        shaped = [shape_row(row, commit_sha=PINNED_COMMIT, schema=schema) for row in rows]
+        assert shaped[0]["file_type"] == name.removesuffix("_2024-06.csv")
+        ids.extend(row["source_record_id"] for row in shaped)
+    assert len(set(ids)) == len(ids)
 
 
 def test_wrong_pin_refuses_without_a_generation(tmp_path):

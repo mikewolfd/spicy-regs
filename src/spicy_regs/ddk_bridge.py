@@ -42,6 +42,7 @@ import pyarrow.parquet as pq
 
 from spicy_regs import key_index, odcs_contracts, publisher_terms, table_joins
 from spicy_regs.sources import cloudflare, publication as pub, r2
+from spicy_regs.transforms.search_hygiene import PRIVATE_SOURCE_FIELDS
 
 BRIDGE_PREFIX = "ddk-catalogs/spicy-regs"
 BRIDGE_POINTER_KEY = f"{BRIDGE_PREFIX}/current.json"
@@ -634,6 +635,75 @@ _SEARCH_KEY_ENCODINGS = frozenset({"colon", "at", "hex", "raw"})
 _COMPOUND_KEY_ENCODINGS = frozenset({"colon", "at"})
 
 _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
+    "sam_entities": {
+        "limitations": "A shared ZIP code or district cannot establish that an entity holds a federal lease.",
+        "usage": "Count distinct uei values for entities. Use uei and entity_eft_indicator together for registrations.",
+    },
+    "senate_financial_summary_pages": {
+        "limitations": "Joining summary pages to disbursement pages on package_id multiplies pages.",
+        "usage": "Locate a printed summary by source_file_id and source_page. A package can contain many pages.",
+    },
+    "senate_financial_summary_rows": {
+        "limitations": "Identical labels can appear in different accounts on the same report.",
+        "usage": "Choose one report period and summary kind. Check row_kind to separate totals from components.",
+    },
+    "senate_financial_summary_values": {
+        "limitations": "A single printed row can contain several figures for different periods.",
+        "usage": "Compare the same metric and unit within one period. Keep blank cells separate from reported zeros.",
+    },
+    "house_disbursements": {
+        "limitations": "Organization totals and subtotals repeat the underlying payments.",
+        "usage": "Use WHERE row_kind = 'transaction' before SUM(amount). This includes pay and benefits.",
+    },
+    "senate_disbursements": {
+        "limitations": "Printed subtotals repeat payments. Unassigned amounts need separate review.",
+        "usage": "Use WHERE row_kind IN ('transaction', 'payroll') before SUM(amount) to include staff pay.",
+    },
+    "cms_open_payments_summaries": {
+        "limitations": "The national rows in the audited release omit teaching hospitals.",
+        "usage": (
+            "For general payments to teaching hospitals across states, use SUM(category_amount_usd) "
+            "WHERE aggregation_level = 'states' AND payment_category = 'General' "
+            "AND recipient_type = 'Covered Recipient Teaching Hospital' AND NULLIF(TRIM(state), '') IS NOT NULL "
+            "within one release and year."
+        ),
+    },
+    "cms_part_b_drug_use_information": {
+        "limitations": "A billing code alone cannot identify the manufacturer.",
+        "usage": "Compare billing codes within one benefit year. A code can cover several products.",
+    },
+    "cms_part_b_manufacturer_associations": {
+        "limitations": "An association does not allocate spending to a manufacturer.",
+        "usage": "Use these rows to look up brands. Joining on a billing code can repeat its spending for each brand.",
+    },
+    "hospital_cost_reports": {
+        "limitations": "Hospitals can submit multiple reports covering the same period.",
+        "usage": "Select one reporting period and check for revisions before counting hospitals.",
+    },
+    "hospital_cost_report_cells": {
+        "limitations": "Cell coordinates only have meaning within the relevant worksheet.",
+        "usage": "Select a worksheet, line and column within one report. Printed totals can include other cells.",
+    },
+    "hospital_cost_report_measures": {
+        "limitations": "Different measures can cover the same costs.",
+        "usage": "Compare the same measure across reports with matching periods and units.",
+    },
+    "cbo_data_snapshots": {
+        "limitations": "Different vintages can project the same fiscal year.",
+        "usage": "Use each file to check one projection vintage and series.",
+    },
+    "foreign_assistance_snapshots": {
+        "limitations": "File counts alone cannot establish aid totals.",
+        "usage": "Use file counts to check coverage. Count assistance in the detail rows.",
+    },
+    "gsa_iolp_snapshots": {
+        "limitations": "A missing property does not establish disposal.",
+        "usage": "Check lease and property counts within the same workbook pair.",
+    },
+    "usaspending_archive_members": {
+        "limitations": "One award can appear in several archive members.",
+        "usage": "Check the files in each archive before counting awards or transactions.",
+    },
     "fec_reported_financial_summaries": {
         "usage": (
             "Check a candidate's total against the row for their main campaign committee, and use the "
@@ -727,8 +797,8 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
     },
     "cms_part_d_drug_spending": {
         "usage": (
-            "Pick one benefit_year before you add, because each drug has a row for every year. Use either "
-            "the all_manufacturers rows or the manufacturer rows, never both."
+            "For 2024 totals, use SUM(total_spending_usd) WHERE benefit_year = 2024 "
+            "AND aggregation_level = 'all_manufacturers'."
         ),
         "limitations": (
             "Covers 2020 to 2024. Spending is before rebates, so it is more than Medicare finally paid. "
@@ -746,8 +816,8 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
     },
     "cms_medicaid_drug_spending": {
         "usage": (
-            "Pick one benefit_year before you add, because each drug has a row for every year. Use either "
-            "the all_manufacturers rows or the manufacturer rows, never both."
+            "For 2024 totals, use SUM(total_spending_usd) WHERE benefit_year = 2024 "
+            "AND aggregation_level = 'all_manufacturers'."
         ),
         "limitations": (
             "Covers 2020 to 2024. Spending is before rebates, so it is more than Medicaid finally paid. "
@@ -1086,7 +1156,7 @@ _DATASET_ID_PREFIX = "urn:spicy-regs:dataset:"
 
 @cache
 def _table_data_quality() -> dict[str, str]:
-    """Load table limitations and data quality warnings from the generated dictionary."""
+    """Keep table warnings and reviewed redistribution holds together in catalog limitations."""
     meta, _ = odcs_contracts.load_table_metadata()
     result: dict[str, str] = {}
     for table_name, entry in meta.items():
@@ -1096,6 +1166,20 @@ def _table_data_quality() -> dict[str, str]:
             text = entry.get(note)
             if isinstance(text, str) and text.strip():
                 result[table_name] = _append_section(result.get(table_name), text)
+    # spicygov.discovery.json records unresolved redistribution clearance as an unknown.
+    # Read the pinned review so a missing exception cannot silently become permission.
+    for record in publisher_terms._review()["records"]:
+        target = record["target"]
+        name = target["definition"]["object"]
+        if target["datasetId"] != _DATASET_ID_PREFIX + _normalize_dataset_alias(name):
+            raise ValueError(f"Discovery target differs from table {name}")
+        if "discoveryHold" in record:
+            raise ValueError(f"Review the new discoveryHold format for {name}")
+        for unknown in record.get("unknowns", ()):
+            reason = unknown["reason"].strip()
+            if not reason or unknown["fact"] != "Redistribution clearance":
+                raise ValueError(f"Unrecognized discovery restriction for {name}")
+            result[name] = _append_section(result.get(name), f"Redistribution clearance is unresolved. {reason}")
     return result
 
 
@@ -1538,6 +1622,12 @@ def _normalize_dataset_alias(table_name: str) -> str:
 # Keep personal records and free-text disclosures out of public search,
 # including keys, aliases and optional shard receipts.
 PUBLIC_SEARCH_EXCLUSIONS = frozenset({
+    # Payment rows and the underlying PDF text can both identify staff and their compensation.
+    "house_disbursements",
+    "house_disbursement_pdf_pages",
+    "house_disbursement_pdf_rows",
+    "senate_disbursements",
+    "senate_disbursement_pages",
     "irs990_officers",
     "irs990_grants",
     "ofac_entity_observations",
@@ -1586,6 +1676,7 @@ PUBLIC_SEARCH_EXCLUSIONS = frozenset({
     "fcc_filings",
 })
 PRIVATE_SEARCH_FIELDS = {
+    **PRIVATE_SOURCE_FIELDS,
     "court_people": {"dob_city", "dob_state"},
     "lobbying_registrants": {"address_1", "address_2", "address_3", "address_4", "contact_telephone"},
     "lobbying_foreign_entities": {"address"},
@@ -1721,7 +1812,9 @@ class SearchSourceMapping:
             fields = {*self.key_fields, self.source_url_field}
             for columns in (*frozen_snippets.values(), *frozen_derived.values()):
                 fields.update(columns)
-            if PRIVATE_SEARCH_FIELDS[table].intersection(fields):
+            if PRIVATE_SEARCH_FIELDS[table].intersection(field.casefold() for field in fields if field):
+                if table in PRIVATE_SOURCE_FIELDS:
+                    raise ValueError(f"Raw source fields are excluded from public search for {table}")
                 label = "Judge birth locations" if table == "court_people" else "Lobbying contact details"
                 raise ValueError(f"{label} are excluded from public search")
 
@@ -2400,87 +2493,6 @@ CORE_SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
             "issue_codes": ("general_issue_code",),
             "filing_year": ("filing_uuid",),
             "filing_years": ("filing_uuid",),
-        },
-    ),
-    # --- congress_disbursements ---
-    SearchSourceMapping(
-        source_id="house_disbursements",
-        table_name="house_disbursements",
-        search_collection="congress_disbursements",
-        key_fields=("source_sha256", "source_record_number"),
-        key_encoding="at",
-        source_url_field="source_url",
-        snippet_source_fields={
-            "title": ("vendor_name", "organization"),
-            "summary": ("organization", "program", "description"),
-            "body": ("description", "organization", "program", "vendor_name"),
-        },
-        derived_field_sources={
-            "document_date": ("transaction_date", "report_period_start"),
-            "identifiers": ("document", "vendor_id", "organization_code", "source_file_id"),
-            "chambers": ("source_file_id",),
-            "offices": ("organization",),
-            "report_years": ("report_year",),
-        },
-    ),
-    SearchSourceMapping(
-        source_id="senate_disbursements",
-        table_name="senate_disbursements",
-        search_collection="congress_disbursements",
-        key_fields=("source_sha256", "source_page", "source_line"),
-        key_encoding="at",
-        source_url_field="source_url",
-        snippet_source_fields={
-            "title": ("payee", "office"),
-            "summary": ("office", "appropriation_title", "description"),
-            "body": ("description", "group_notes", "office", "payee"),
-        },
-        derived_field_sources={
-            "document_date": ("date_posted", "report_period_start"),
-            "identifiers": ("document", "package_id", "source_file_id"),
-            "chambers": ("source_file_id",),
-            "offices": ("office",),
-            "report_years": ("report_year",),
-        },
-    ),
-    SearchSourceMapping(
-        source_id="house_disbursement_pdf_pages",
-        table_name="house_disbursement_pdf_pages",
-        search_collection="congress_disbursements",
-        key_fields=("source_sha256", "source_page"),
-        key_encoding="at",
-        source_url_field="source_url",
-        snippet_source_fields={
-            "title": ("source_file_id", "printed_page"),
-            "summary": ("native_text",),
-            "body": ("native_text",),
-        },
-        derived_field_sources={
-            "document_date": ("report_period_start",),
-            "identifiers": ("package_id", "source_file_id", "printed_page"),
-            "chambers": ("source_file_id",),
-            "offices": ("source_file_id",),
-            "report_years": ("report_year",),
-        },
-    ),
-    SearchSourceMapping(
-        source_id="senate_disbursement_pages",
-        table_name="senate_disbursement_pages",
-        search_collection="congress_disbursements",
-        key_fields=("source_sha256", "source_page"),
-        key_encoding="at",
-        source_url_field="source_url",
-        snippet_source_fields={
-            "title": ("office", "appropriation_title", "printed_page"),
-            "summary": ("native_text",),
-            "body": ("native_text",),
-        },
-        derived_field_sources={
-            "document_date": ("report_period_start",),
-            "identifiers": ("package_id", "source_file_id", "printed_page"),
-            "chambers": ("source_file_id",),
-            "offices": ("office",),
-            "report_years": ("report_year",),
         },
     ),
     # --- bill_sections ---

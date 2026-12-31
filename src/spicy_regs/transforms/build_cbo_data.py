@@ -204,9 +204,18 @@ def _variable_metadata_json(var_meta: Any) -> str:
     return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
+def _file_type(dataset: str, vintage: str, file_type: str, source_file: str) -> str:
+    # CBO labels both calendar-year distributions annual_cy and restarts the row index in each.
+    if dataset == "revenue_detail" and file_type == "annual_cy":
+        if Path(source_file).name == f"annual_cy_iit_{vintage}.csv":
+            return "annual_cy_iit"
+    return file_type
+
+
 def shape_row(row: CboCsvRow, *, commit_sha: str, schema: CboDatasetSchema) -> dict[str, Any]:
     """Map one validated ``CboCsvRow`` onto its target Arrow table row."""
-    record_id = f"{row.dataset}:{row.vintage}:{row.file_type}:{row.source_row_index}"
+    file_type = _file_type(row.dataset, row.vintage, row.file_type, row.source_file)
+    record_id = f"{row.dataset}:{row.vintage}:{file_type}:{row.source_row_index}"
     cells = row.cells
     base = {
         "source_record_id": record_id,
@@ -221,7 +230,7 @@ def shape_row(row: CboCsvRow, *, commit_sha: str, schema: CboDatasetSchema) -> d
     if row.dataset == "spending_detail":
         return {
             **base,
-            "file_type": row.file_type,
+            "file_type": file_type,
             "date": cells["date"],
             "tin": cells["tin"],
             "title": cells["title"],
@@ -260,7 +269,7 @@ def shape_row(row: CboCsvRow, *, commit_sha: str, schema: CboDatasetSchema) -> d
     var_meta = schema.variables[var_name]
     shaped: dict[str, Any] = {
         **base,
-        "file_type": row.file_type,
+        "file_type": file_type,
         "date": cells["date"],
         "variable": var_name,
         "value": cells["value_num"],
@@ -307,17 +316,29 @@ def build_cbo_data_streaming(
         schema = schemas[dataset]
 
         def _dataset_rows() -> Iterable[dict[str, Any]]:
+            series = set()
             for dist in entry.distributions:
+                file_type = _file_type(dataset, dist.vintage, dist.file_type, dist.download_url)
+                if (dist.vintage, file_type) in series:
+                    raise ValueError(f"Duplicate CBO distribution identity: {dataset}:{dist.vintage}:{file_type}")
+                series.add((dist.vintage, file_type))
                 rows_iter, source_sha256, observed_at = iter_distribution_rows(dist.download_url)
                 row_count = 0
                 for row in rows_iter:
+                    if dataset == "revenue_detail" and (
+                        row.source_file != dist.download_url
+                        or row.source_row_index != row_count
+                        or row.vintage != dist.vintage
+                        or row.file_type != dist.file_type
+                    ):
+                        raise ValueError("CBO revenue row differs from its distribution or row position")
                     row_count += 1
                     yield shape_row(row, commit_sha=commit, schema=schema)
                 snapshot_rows.append(
                     {
                         "dataset": dataset,
                         "vintage": dist.vintage,
-                        "file_type": dist.file_type,
+                        "file_type": file_type,
                         "commit_sha": commit,
                         "publication_id": entry.publication_id,
                         "title": schema.title,

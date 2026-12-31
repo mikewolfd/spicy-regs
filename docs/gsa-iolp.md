@@ -22,16 +22,19 @@ The `gsa_iolp_property_leases` view links them by exact `snapshot_id` and
 `location_code`, retaining unmatched leases. No name or address matching occurs.
 The snapshot table records the observed populations and unmatched location count.
 
-Addresses describe the source building. They are not geocoded or standardized.
-ZIP codes, regions and congressional district codes remain text with leading
-zeros. Source district vintage and coordinate datum are unstated. Coordinates
+Addresses describe the source building. ZIP codes, regions and congressional
+district codes remain text with leading zeros. The builder removes a dangling
+hyphen after a five-digit ZIP code and keeps the original in `raw_fields_json`.
+Source district vintage and coordinate datum are unstated. Coordinates
 remain literal decimal degrees. `location_status` separates missing fields,
 invalid coordinates, bounded reviewed conflicts and present but unvalidated
 locations. A null `location_issue` does not establish geographic correctness.
 
-Area fields retain exact source text in square feet. Available space nulls stay
-unknown; a source zero stays zero. Building area on lease rows can repeat across
-leases and must not be added as independent leased area. Construction dates stay
+Area fields retain exact source text in square feet. For comparisons that
+require valid measurements, use `WHERE has_negative_rentable_area = FALSE AND
+available_exceeds_rentable = FALSE`. Missing or unparseable measurements leave
+the corresponding check unknown. A source zero stays zero. A building’s area
+can appear on several leases. Count it once per location and snapshot. Construction dates stay
 literal years. Parsed lease dates retain their source text and parsing status;
 they do not establish current occupancy or active/terminated status. Source
 `N/A` stays text. `raw_cells_json` and `value_states_json` distinguish omitted

@@ -24,10 +24,8 @@ from spicy_regs.transforms.search_hygiene import (
 )
 from spicy_regs.transforms.search_views import (
     FEC_RECEIPTS_VIEW_FILTERS,
-    HOUSE_DISBURSEMENTS_VIEW_FILTERS,
     build_collection_manifest,
     build_federal_register_bodies_manifest,
-    build_house_disbursements_manifest,
     build_spicy_entities_manifest,
     compile_view_filters_sql,
     validate_dataset_manifest,
@@ -224,9 +222,9 @@ def test_lane_b_iterators_hygiene_digests_roles_and_raw_retention(tmp_path: Path
                 "agency_name": "CDC",
                 "opportunity_category": "Discretionary",
                 "notice_type": "posted",
-                "description": _GRANTS_ENTITY_TEXT,
+                "description": _GRANTS_ENTITY_TEXT + " Contact fixture&amp;#64;gmail.com",
                 "eligibility_text": "States&#160;&amp;&#160;tribes under 42 U.S.C. § 247b.",
-                "close_date_explanation": None,
+                "close_date_explanation": "mailto:alice%40gmail.com or desk%40agency.gov",
                 "post_date": date(2025, 3, 1),
                 "last_updated_date": date(2025, 3, 2),
                 "source_record_id": "rec-1",
@@ -325,6 +323,8 @@ def test_lane_b_iterators_hygiene_digests_roles_and_raw_retention(tmp_path: Path
     assert all(o["source_field_path"] == "eligibility_text" for o in grants_body_occs)
 
     assert "CDC's collaboration initiative" in by_source["grants_opportunities"]["summary"]
+    assert by_source["grants_opportunities"]["summary"].endswith("Contact [redacted]")
+    assert by_source["grants_opportunities"]["body"].endswith("mailto:[redacted] or desk%40agency.gov")
     assert "DOD's oversight" in by_source["gao_reports"]["summary"]
     assert "usc_section:42-7411" in by_source["unified_agenda"]["cited_reference"]
     assert "usc_section:5-552" in by_source["bill_publisher_summaries"]["cited_reference"]
@@ -515,11 +515,8 @@ def test_view_filter_3vl_fec_and_house_disbursements_duckdb() -> None:
     fec_where = compile_view_filters_sql(list(FEC_RECEIPTS_VIEW_FILTERS))
     assert fec_where == "\"correction_operation\" IS DISTINCT FROM 'deletion'"
 
-    house_manifest = build_house_disbursements_manifest()
-    assert house_manifest["view_filters"] == list(HOUSE_DISBURSEMENTS_VIEW_FILTERS)
-    assert house_manifest["view_filters"] == [{"column": "row_kind", "op": "=", "value": "transaction"}]
-    house_where = compile_view_filters_sql(house_manifest["view_filters"])
-    assert house_where == "\"row_kind\" = 'transaction'"
+    with pytest.raises(ValueError, match="Unknown search view"):
+        build_collection_manifest("house_disbursements")
 
     with duckdb.connect() as con:
         # FEC 3VL fixture: NULL, 'none', 'insertion', 'other_correction' kept; ONLY 'deletion' excluded!
@@ -541,22 +538,13 @@ def test_view_filter_3vl_fec_and_house_disbursements_duckdb() -> None:
         ]
         assert kept_fec == ["r1", "r2", "r3", "r4"]
 
-        # House disbursements fixture: 'transaction' kept; 'subtotal', 'total', NULL excluded.
-        con.execute(
-            """
-            CREATE TABLE house_fixture AS SELECT * FROM (VALUES
-                ('h1', 'transaction', 'OFFICE SUPPLIES'),
-                ('h2', 'subtotal', 'SUPPLIES AND MATERIALS TOTALS:'),
-                ('h3', 'total', 'GRAND TOTAL:'),
-                ('h4', NULL::VARCHAR, 'UNKNOWN')
-            ) t(id, row_kind, description)
-            """
-        )
-        kept_house = [
-            row[0]
-            for row in con.execute(f"SELECT id FROM house_fixture WHERE {house_where} ORDER BY id").fetchall()
-        ]
-        assert kept_house == ["h1"]
+
+def test_cms_raw_json_is_unavailable_to_search_cleaners():
+    from spicy_regs.transforms.search_hygiene import clean_table_field
+
+    for table in ("cms_medicare_provider", "cms_open_payments_summaries"):
+        assert clean_table_field(table, "raw_row_json", "unindexed") is None
+        assert clean_table_field(table, "state", "MD") == "MD"
 
 
 def test_search_views_canary_manifests_storage_tiers_and_fail_closed_validation() -> None:
@@ -778,8 +766,17 @@ def test_all_lane_a_manifests_validate_against_sibling_spicyengine_live_schemas(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Validate EVERY Lane A manifest against sibling spicyengine dataset.manifest() & prepared_fields.from_schema()."""
-    sibling = Path(__file__).resolve().parents[2] / "spicyengine"
-    spicyengine_src = Path(os.environ.get("SPICYENGINE_CHECKOUT", sibling)) / "src"
+    import subprocess
+
+    repo = Path(__file__).resolve().parents[1]
+    if "SPICYENGINE_CHECKOUT" in os.environ:
+        spicyengine_src = Path(os.environ["SPICYENGINE_CHECKOUT"]) / "src"
+    else:
+        spicyengine_src = repo.parent / "spicyengine" / "src"
+        if not spicyengine_src.is_dir() and (repo / ".git").is_file():
+            # A linked worktree may have its sibling alongside the main checkout.
+            common = subprocess.check_output(["git", "rev-parse", "--git-common-dir"], cwd=repo, text=True)
+            spicyengine_src = (repo / common.strip()).resolve().parents[1] / "spicyengine" / "src"
     if not spicyengine_src.is_dir():
         pytest.skip("Sibling spicyengine checkout not present")
 
@@ -805,7 +802,7 @@ def test_all_lane_a_manifests_validate_against_sibling_spicyengine_live_schemas(
     se_dataset = importlib.import_module("spicyengine.indexing.dataset")
     se_prepared_fields = importlib.import_module("spicyengine.prepared_fields")
 
-    table_meta_path = Path(__file__).resolve().parents[1] / "src" / "spicy_regs" / "table_metadata.json"
+    table_meta_path = repo / "src" / "spicy_regs" / "table_metadata.json"
     table_meta = json.loads(table_meta_path.read_text(encoding="utf-8"))
 
     def live_cols(table_name: str) -> dict[str, str]:
@@ -872,7 +869,6 @@ def test_all_lane_a_manifests_validate_against_sibling_spicyengine_live_schemas(
                 "source_role": "VARCHAR",
             },
         ),
-        ("house_disbursements", build_house_disbursements_manifest(), live_cols("house_disbursements")),
         (
             "federal_register_document_bodies",
             build_federal_register_bodies_manifest(),
@@ -937,6 +933,41 @@ def test_all_lane_a_manifests_validate_against_sibling_spicyengine_live_schemas(
             input_options=manifest_obj.get("input_options"),
         )
         assert "FROM read_parquet(" in sql, f"Unexpected SQL for {name}: {sql}"
+
+
+@pytest.mark.parametrize(
+    "original, expected",
+    [
+        (
+            "fixture" + "@gmail.com or alice&amp;#64;gmail.com via desk@example.gov",
+            "[redacted] or [redacted] via desk@example.gov",
+        ),
+        (
+            "Contact alice%40gmail.com or desk%40agency.gov. Fee %40 EPA",
+            "Contact [redacted] or desk%40agency.gov. Fee %40 EPA",
+        ),
+        (
+            "mailto:alice%40gmail.com https://example.gov/apply?email=alice%40gmail.com "
+            "https://grants.gov/search-results-detail/338482?x=a%40b",
+            "mailto:[redacted] https://example.gov/apply?email=[redacted] "
+            "https://grants.gov/search-results-detail/338482?x=a%40b",
+        ),
+    ],
+)
+def test_native_grants_citations_mask_contacts_in_older_releases(tmp_path, original, expected):
+    table = "grants_opportunity_observations"
+    fields = (
+        "close_date_explanation", "description", "eligibility_text",
+        "estimated_synopsis_close_date_explanation", "title",
+    )
+    original = f"<p>{original}</p>"
+    key = {"source_release_digest": "sha256:" + "a" * 64, "source_ordinal": 1, "opportunity_id": "001"}
+    path = _write_table(tmp_path / "grants.parquet", [{**key, **dict.fromkeys(fields, original)}])
+    cells = list(iter_cells(table, path))
+    assert {cell.field_path for cell in cells} == set(fields)
+    assert all(cell.text == expected for cell in cells)
+    assert not any(cell.exact_native_text for cell in cells)
+    assert pq.read_table(path)["title"][0].as_py() == original
 
 
 @pytest.mark.parametrize("table, key, field, original, expected", [

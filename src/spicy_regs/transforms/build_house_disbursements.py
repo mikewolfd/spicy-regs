@@ -78,6 +78,14 @@ def _rows(source: dict, entry: dict, receipt: dict, csv_path: Path, audit_path: 
             if matched:
                 assert audit_line is not None
                 audit_json = audit_line.rstrip("\n")
+            values = {name: _typed(row[name], dtype) for name, dtype in fields}
+            if source["kind"] == "detail":
+                start, end = values["service_start_date"], values["service_end_date"]
+                values["has_inverted_service_period"] = start is not None and end is not None and end < start
+                values["is_personnel_expense"] = (
+                    row["row_kind"] == "transaction"
+                    and row["cost_category"].strip().upper() in {"PERSONNEL COMPENSATION", "PERSONNEL BENEFITS"}
+                )
             yield {
                 "source_file_id": source["id"],
                 "source_url": source["url"],
@@ -104,7 +112,7 @@ def _rows(source: dict, entry: dict, receipt: dict, csv_path: Path, audit_path: 
                 "normalization_version": receipt["normalization_version"],
                 "normalization_receipt_sha256": entry["receipt_sha256"],
                 "audit_json": audit_json,
-                **{name: _typed(row[name], dtype) for name, dtype in fields},
+                **values,
             }
             count += 1
             if matched:
