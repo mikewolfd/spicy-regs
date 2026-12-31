@@ -9,9 +9,26 @@ key matches ``RecordType.name`` so staging paths and merge logic stay stable.
 from json import dumps as json_dumps
 
 import polars as pl
+from spicy_docs_citations import DASH_SPELLINGS
 
 from spicy_regs.schemas.base import RecordType
 from spicy_regs.schemas.regulations_original import SOURCE_SHA256, detail_sha256
+
+_FR_DOC_DASH_TRANSLATION = str.maketrans(dict.fromkeys(DASH_SPELLINGS, "-"))
+
+
+def _normalize_fr_doc_num(value: object) -> object:
+    """Fold Unicode dash spellings in ``frDocNum`` to ASCII ``-`` and strip edges.
+
+    Preserves literal zero-padding and internal spaces because Federal Register
+    ``document_number`` itself varies by era (e.g. ``06-04731``, ``2011-1234``,
+    ``2013-00123``); cross-era padding comparison belongs to
+    ``unpadded_federal_register_document_number`` / ``fr_doc_num_unpadded``.
+    """
+    if not isinstance(value, str):
+        return value
+    cleaned = value.translate(_FR_DOC_DASH_TRANSLATION).strip()
+    return cleaned or None
 
 
 def _extract_comment(d: dict) -> dict:
@@ -60,7 +77,7 @@ def _extract_document(d: dict, *, attachment_relationship=None) -> dict:
         "file_url": attachments[0]["url"] if attachments else None,
         "attachments_json": json_dumps(attachments) if attachments else None,
         "attachment_records_json": related,
-        "fr_doc_num": attrs.get("frDocNum"),
+        "fr_doc_num": _normalize_fr_doc_num(attrs.get("frDocNum")),
         "withdrawn": attrs.get("withdrawn"),
         "reason_withdrawn": attrs.get("reasonWithdrawn"),
         "additional_rins": (json_dumps(rins) if (rins := attrs.get("additionalRins")) else None),

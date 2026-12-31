@@ -56,3 +56,34 @@ def test_retained_fr_candidates_and_document_number_collision():
     assert [normalize_docket_references(value) for value in references]==[('OPM-2025-0004',),('OPM-2023-0027',)]
     assert unpadded_federal_register_document_number('94-0190')=='94-190'
     assert unpadded_federal_register_document_number('94-190')=='94-190'
+
+
+def test_fr_docket_links_coalesces_coarse_row_groups_with_page_index_and_drops_blank_stated(tmp_path):
+    """BufferedParquetWriter replaces 2,000-row micro-RGs and blank stated ids emit no phantom row."""
+    from spicy_regs.transforms.regulations_shape import subject_schema
+
+    schema = subject_schema("federal_register")
+    base = dict.fromkeys(schema.names)
+    rows = [
+        base
+        | {
+            "document_number": f"2026-{i:05d}",
+            "publication_date": "2026-08-25",
+            "docket_ids": ["   \t\n  ", f"EPA-HQ-OAR-2026-{i:05d}"] if i == 2 else [f"EPA-HQ-OAR-2026-{i:05d}"],
+            "regulations_dot_gov_docket_id": "" if i == 0 else "   " if i == 1 else "   \t\n  " if i == 2 else None,
+        }
+        for i in range(6_000)
+    ]
+    pq.write_table(pa.Table.from_pylist(rows, schema=schema), tmp_path / "federal_register.parquet")
+    out = build_fr_docket_links(tmp_path)
+    with pq.ParquetFile(out) as file:
+        assert file.metadata.num_rows == 6_000
+        # Prior writer emitted ceil(6000 / 2000) = 3 micro-RGs; coalesced writer emits 1 coarse group.
+        assert file.num_row_groups == 1
+        rg = file.metadata.row_group(0)
+        cols = {rg.column(i).path_in_schema: rg.column(i) for i in range(rg.num_columns)}
+        assert cols["docket_id"].has_offset_index
+        assert cols["docket_id"].has_column_index
+        assert cols["docket_id"].is_stats_set
+        assert all(c.has_offset_index for c in cols.values())
+        assert "regulations_dot_gov_info" not in set(file.read(["link_source"])["link_source"].to_pylist())

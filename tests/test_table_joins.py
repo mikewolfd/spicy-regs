@@ -496,3 +496,65 @@ def test_a_detailed_reply_points_to_long_measurement_fields_instead_of_repeating
         for key in ("sql", "child_urls"):
             assert reply[key]["status"] == "too_long_for_reply" and reply[key]["held_in"] == whole["receipt"]
         assert (Path(__file__).resolve().parents[1] / whole["receipt"]).is_file()
+
+
+def test_fr_doc_num_unpadded_join_matches_across_padding_and_dashes_without_hiding_placeholders(tmp_path):
+    from spicy_docs_citations.identifier_shapes import unpadded_federal_register_document_number
+
+    join = _only_join("documents", "federal_register")
+    assert (join.child_transforms, join.parent_transforms) == (("fr_doc_num_unpadded",), ("fr_doc_num_unpadded",))
+    expr = table_joins.key_expression('"fr_doc_num"', "fr_doc_num_unpadded")
+
+    valid_pairs = [
+        ("2024-00123", "2024-123"),
+        ("2024-123", "2024-00123"),
+        ("2011-01234", "2011-1234"),
+        ("2018\u201328359", "2018-28359"),
+        ("e8\u201400123", "E8-123"),
+        ("E-7-3043", "E7-3043"),
+        ("99 20888", "99-20888"),
+        ("06-04731", "06-4731"),
+        ("C1-2024-00123", "C1-2024-123"),
+        ("R1-2024-0001", "R1-2024-1"),
+        ("X1-2024-0001", "X1-2024-1"),
+        ("E12-0001", "E12-1"),
+        ("E12-000001", "E12-1"),
+        ("2024\xa000123", "2024-123"),
+        ("2024-001234", "2024-1234"),
+        ("2024-0000001", "2024-1"),
+        ("99-001234", "99-1234"),
+        ("2024-00000", "2024-0"),
+    ]
+    placeholders = ["91 FR 13845", "none", "2024-123456", "2024-1234567", "99-1234567", "-2024-00123"]
+    with duckdb.connect() as con:
+        def eval_key(value: str | None) -> str | None:
+            row = con.execute(f"SELECT {expr} FROM (SELECT ?::VARCHAR AS fr_doc_num)", [value]).fetchone()
+            assert row is not None
+            return row[0]
+
+        for child_val, parent_val in valid_pairs:
+            child_sql = eval_key(child_val)
+            parent_sql = eval_key(parent_val)
+            assert child_sql == parent_sql == unpadded_federal_register_document_number(child_val)
+        for bad in placeholders:
+            sql_val = eval_key(bad)
+            assert sql_val is not None and unpadded_federal_register_document_number(bad) is None
+        for blank in (None, "", "   ", "\xa0", "  \t\n "):
+            assert eval_key(blank) is None
+
+    child = tmp_path / "documents.parquet"
+    parent = tmp_path / "federal_register.parquet"
+    pq.write_table(
+        pa.table({"fr_doc_num": [c for c, _ in valid_pairs] + placeholders + [None, "  "]}),
+        child,
+    )
+    pq.write_table(pa.table({"document_number": [p for _, p in valid_pairs]}), parent)
+    expected_keys = len({unpadded_federal_register_document_number(c) for c, _ in valid_pairs}) + len(placeholders)
+    measured = live.measure(
+        duckdb.connect(),
+        dataclasses.replace(join, baseline_keys=expected_keys, baseline_missing=len(placeholders)),
+        {"documents": [str(child)], "federal_register": [str(parent)]}.__getitem__,
+    )
+    assert measured["keys"] == expected_keys
+    assert measured["missing"] == len(placeholders)
+    assert measured["status"] == "OK"

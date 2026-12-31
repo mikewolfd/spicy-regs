@@ -162,6 +162,49 @@ def test_monthly_excludes_year_zero_and_records_every_omitted_parent_row(tmp_pat
         "missing_dates": "1",
         "invalid_dates": "2",
         "year_zero_dates": "1",
+        "pre_1900_dates": "0",
         "removed_postings": "0",
     }
     assert pq.read_table(source)["posted_date"].to_pylist() == dates
+
+
+def test_monthly_excludes_1753_and_pre_1900_sentinels_while_preserving_modern_dates(tmp_path):
+    dates = [
+        "1753-01-01",
+        "1753-01-01T00:00:00Z",
+        "1899-12-31",
+        "1900-01-01",
+        "1988-01-01",
+        "2026-09-01",
+        "0000-12-30T00:00:00Z",
+    ]
+    source = tmp_path / "documents.parquet"
+    pq.write_table(
+        pa.Table.from_pylist(
+            [{"agency_code": "EPA", "document_type": "Notice", "posted_date": value} for value in dates]
+        ),
+        source,
+    )
+
+    output = build_agency_monthly_volume(tmp_path)
+
+    assert pq.read_table(output).to_pylist() == [
+        {"agency_code": "EPA", "year": 1900, "month": 1, "document_type": "Notice", "document_count": 1},
+        {"agency_code": "EPA", "year": 1988, "month": 1, "document_type": "Notice", "document_count": 1},
+        {"agency_code": "EPA", "year": 2026, "month": 9, "document_type": "Notice", "document_count": 1},
+    ]
+    metadata = pq.read_schema(output).metadata
+    assert metadata is not None
+    assert {
+        key.decode().split(".")[-1]: value.decode()
+        for key, value in metadata.items()
+        if b"agency_monthly_volume" in key
+    } == {
+        "included_rows": "3",
+        "omitted_rows": "4",
+        "missing_dates": "0",
+        "invalid_dates": "0",
+        "year_zero_dates": "1",
+        "pre_1900_dates": "3",
+        "removed_postings": "0",
+    }

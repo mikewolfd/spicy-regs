@@ -907,3 +907,270 @@ def test_legal_deadlines_parent_and_child_rins_native_arrow_types_and_refusals()
     # Non-string element in child_rins_json must refuse.
     with pytest.raises(RegulationsShapeError):
         shape_record("unified_agenda", base | {"child_rins_json": json.dumps([123])})
+
+
+def test_build_unified_agenda_short_circuits_unchanged_when_editions_match_prior(tmp_path, monkeypatch):
+    import sys
+
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    import spicy_regs.transforms.build_unified_agenda  # noqa: F401
+    from spicy_regs.pipelines.rollups.base import Unchanged
+
+    module = sys.modules["spicy_regs.transforms.build_unified_agenda"]
+    digest = "a" * 64
+    events: list[tuple[str, dict]] = []
+
+    class FakeEvidence:
+        def event(self, name: str, **payload):
+            events.append((name, payload))
+
+    def make_reader(edition_sha: str, record_count: int):
+        class Reader:
+            def __init__(self, *, editions, on_source=None, evidence=None):
+                self.editions = editions
+                self.on_source = on_source
+
+            def iter_records(self):
+                for stem in self.editions:
+                    edition = "201210" if stem == "2012" else stem
+                    rows = [
+                        {
+                            "rin": f"{i:04d}-AA00",
+                            "agenda_edition": edition,
+                            "timetable": [],
+                            "related_rins": [],
+                            "legal_deadlines": [],
+                            "source_sha256": f"sha256:{edition_sha}",
+                        }
+                        for i in range(record_count)
+                    ]
+                    if self.on_source is not None:
+                        self.on_source(
+                            {
+                                "edition": edition,
+                                "file_stem": stem,
+                                "input_sha256": edition_sha,
+                                "input_bytes": 123,
+                                "records": len(rows),
+                                "repair": None,
+                            }
+                        )
+                    yield from rows
+
+        return Reader
+
+    prior_rows = [
+        {
+            **dict.fromkeys(COLUMNS),
+            "rin": "0000-AA00",
+            "agenda_edition": "201210" if stem == "2012" else stem,
+            "related_rins_json": "[]",
+            "legal_deadlines_json": "[]",
+            "source_sha256": f"sha256:{digest}",
+        }
+        for stem in module.edition_series("202510")
+    ]
+    prior_path = tmp_path / "seed_prior.parquet"
+    pq.write_table(pa.Table.from_pylist(prior_rows, schema=module._SCHEMA), prior_path)
+    monkeypatch.setattr(module, "newest_edition", lambda: "202510")
+
+    def copy_prior(_key, dest):
+        dest.write_bytes(prior_path.read_bytes())
+        return True
+
+    # 1. Identical digest, count, and non-null source_sha256 -> raises Unchanged and cleans scratch files
+    #    without emitting a subset unified-agenda-editions event that would break _compare_evidence.
+    monkeypatch.setattr(module, "UnifiedAgendaReader", make_reader(digest, 1))
+    with pytest.raises(Unchanged, match="202510"):
+        module.build_unified_agenda(
+            tmp_path,
+            download_prior=copy_prior,
+            evidence=FakeEvidence(),
+            skip_if_unchanged=True,
+        )
+    assert events == []
+    assert not (tmp_path / "_ua_prior.parquet").exists()
+    assert not (tmp_path / "_ua_new.parquet").exists()
+    assert not (tmp_path / "unified_agenda.parquet").exists()
+
+    # 2. Negative control: changed XML digest rebuilds normally.
+    monkeypatch.setattr(module, "UnifiedAgendaReader", make_reader("b" * 64, 1))
+    rebuilt = module.build_unified_agenda(tmp_path, download_prior=copy_prior, skip_if_unchanged=True)
+    assert pq.read_table(rebuilt).num_rows == 60
+    rebuilt.unlink()
+
+    # 3. Negative control: changed record count rebuilds normally.
+    monkeypatch.setattr(module, "UnifiedAgendaReader", make_reader(digest, 2))
+    rebuilt = module.build_unified_agenda(tmp_path, download_prior=copy_prior, skip_if_unchanged=True)
+    assert pq.read_table(rebuilt).num_rows == 61
+    rebuilt.unlink()
+
+    # 4. Negative control: new edition (202604) not held in prior rebuilds normally.
+    monkeypatch.setattr(module, "newest_edition", lambda: "202604")
+    monkeypatch.setattr(module, "UnifiedAgendaReader", make_reader(digest, 1))
+    rebuilt = module.build_unified_agenda(tmp_path, download_prior=copy_prior, skip_if_unchanged=True)
+    assert pq.read_table(rebuilt).num_rows == 61
+    rebuilt.unlink()
+
+    # 5. Negative control: prior lacking source_sha256 rebuilds normally.
+    monkeypatch.setattr(module, "newest_edition", lambda: "202510")
+    no_sha_schema = module._SCHEMA.remove(module._SCHEMA.get_field_index("source_sha256"))
+    pq.write_table(pq.read_table(prior_path).drop(["source_sha256"]).cast(no_sha_schema), prior_path)
+    rebuilt = module.build_unified_agenda(tmp_path, download_prior=copy_prior, skip_if_unchanged=True)
+    assert pq.read_table(rebuilt).num_rows == 60
+    rebuilt.unlink()
+
+    # 6. Negative control: mixed expected_sha + NULL source_sha256 in the same edition must rebuild
+    #    (SQL COUNT(DISTINCT source_sha256) ignores NULLs and would otherwise report 1).
+    mixed_rows = list(prior_rows)
+    mixed_rows.append(
+        {
+            **dict.fromkeys(COLUMNS),
+            "rin": "9999-AA00",
+            "agenda_edition": "202510",
+            "related_rins_json": "null",
+            "legal_deadlines_json": "null",
+            "source_sha256": None,
+        }
+    )
+    pq.write_table(pa.Table.from_pylist(mixed_rows, schema=module._SCHEMA), prior_path)
+    monkeypatch.setattr(module, "UnifiedAgendaReader", make_reader(digest, 2))
+    rebuilt = module.build_unified_agenda(tmp_path, download_prior=copy_prior, skip_if_unchanged=True)
+    assert pq.read_table(rebuilt).num_rows == 62
+
+
+def test_unified_agenda_rollup_round_trips_null_lists_and_skips_unchanged_publish(tmp_path, monkeypatch):
+    """End-to-end Run 1 -> mapped_table -> Store -> Run 2 published_as_source -> Unchanged with 0 new writes."""
+    import sys
+    from hashlib import sha256
+    from pathlib import Path
+
+    import pyarrow.parquet as pq
+
+    import spicy_regs.transforms.build_unified_agenda  # noqa: F401
+    from spicy_regs.pipelines.rollups.unified_agenda import UnifiedAgendaRollup
+    from spicy_regs.sources import publication as pub, r2
+    from spicy_regs.transforms import table_merge
+    from tests.generation_fakes import Store
+
+    module = sys.modules["spicy_regs.transforms.build_unified_agenda"]
+    store = Store()
+    base_url = "https://example.test"
+    monkeypatch.setenv("R2_PUBLIC_URL", base_url)
+    monkeypatch.setenv("R2_ACCESS_KEY_ID", "fake")
+    monkeypatch.setenv("R2_SECRET_ACCESS_KEY", "fake")
+    monkeypatch.setenv("R2_BUCKET_NAME", "spicy-regs")
+    monkeypatch.setattr(r2, "get_r2_client", lambda: store)
+    monkeypatch.setattr(r2, "verified_target_client", lambda: (store, "spicy-regs"))
+
+    def _bounded_get(url: str, *, allow_missing: bool = True, **_kwargs):
+        key = url.removeprefix(base_url + "/")
+        if key not in store.objects:
+            if allow_missing:
+                return None
+            raise pub.PublicationError(f"Missing remote object: {key}")
+        return store.objects[key]
+
+    def _fetch_member(_url: str, member, dest: Path, label: str = ""):
+        key = member.path
+        if key not in store.objects:
+            return None
+        raw = store.objects[key]
+        digest = "sha256:" + sha256(raw).hexdigest()
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(raw)
+        from spicy_regs.local_data import file_state_from_stat
+
+        return pub.DownloadedMember(sha256=digest, byte_size=len(raw), state=file_state_from_stat(dest.lstat()))
+
+    monkeypatch.setattr(pub, "_bounded_get", _bounded_get)
+    monkeypatch.setattr(pub, "fetch_member", _fetch_member)
+    monkeypatch.setattr(
+        table_merge,
+        "published_prior",
+        lambda key, target: (
+            False
+            if pub.INDEX_V2_KEY not in store.objects
+            else (
+                target.write_bytes(
+                    store.objects[
+                        pub.parse_index(store.objects[pub.INDEX_V2_KEY])["families"]["unified-agenda"]["prefix"]
+                        + "/"
+                        + key
+                    ]
+                )
+                >= 0
+            )
+        ),
+    )
+
+    series = tuple("201210" if stem == "2012" else stem for stem in module.edition_series("202510"))
+    xml_by_edition = {
+        ed: (
+            "<REGINFO_RIN_DATA>"
+            f"<RIN_INFO><RIN>0000-AA01</RIN><PUBLICATION><PUBLICATION_ID>{ed}</PUBLICATION_ID></PUBLICATION>"
+            "<RELATED_RIN_LIST><RELATED_RIN><RIN>0000-AA02</RIN><RIN_RELATION>Related</RIN_RELATION></RELATED_RIN></RELATED_RIN_LIST>"
+            "<LEGAL_DLINE_LIST><LEGAL_DLINE_INFO><DLINE_TYPE>Statutory</DLINE_TYPE></LEGAL_DLINE_INFO></LEGAL_DLINE_LIST>"
+            "</RIN_INFO>"
+            f"<RIN_INFO><RIN>0000-AA02</RIN><PUBLICATION><PUBLICATION_ID>{ed}</PUBLICATION_ID></PUBLICATION>"
+            "</RIN_INFO>"
+            "</REGINFO_RIN_DATA>"
+        ).encode()
+        for ed in series
+    }
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        stem = request.url.params["f"].removeprefix("REGINFO_RIN_DATA_").removesuffix(".xml")
+        ed = "201210" if stem == "2012" else stem
+        return httpx.Response(
+            200,
+            stream=httpx.ByteStream(xml_by_edition[ed]),
+            headers={"content-type": "application/xml"},
+        )
+
+    real_reader = module.UnifiedAgendaReader
+    monkeypatch.setattr(
+        module,
+        "UnifiedAgendaReader",
+        lambda *, editions, on_source=None, evidence=None: real_reader(
+            editions=editions,
+            on_source=on_source,
+            evidence=evidence,
+            transport=httpx.MockTransport(respond),
+        ),
+    )
+    monkeypatch.setattr(module, "newest_edition", lambda: "202510")
+
+    # Run 1 publishes all 60 editions, each containing one row with related_rins=None & legal_deadlines=None.
+    UnifiedAgendaRollup(output_dir=tmp_path / "run1", skip_upload=False).run()
+    index_after_run1 = pub.parse_index(store.objects[pub.INDEX_V2_KEY])
+    prefix1 = index_after_run1["families"]["unified-agenda"]["prefix"]
+    pq1 = tmp_path / "run1_published.parquet"
+    pq1.write_bytes(store.objects[f"{prefix1}/unified_agenda.parquet"])
+    tbl1 = pq.read_table(pq1)
+    assert tbl1.num_rows == 120
+    assert any(r["related_rins"] is None and r["legal_deadlines"] is None for r in tbl1.to_pylist())
+
+    # Snapshot Store state after Run 1.
+    objects_before = dict(store.objects)
+    sent_before = dict(store.sent)
+    copies_before = list(store.copies)
+
+    # Run 2 reads the exact same XML bytes and must short-circuit as Unchanged with 0 new Store writes.
+    UnifiedAgendaRollup(output_dir=tmp_path / "run2", skip_upload=False).run()
+    assert store.objects == objects_before
+    assert store.sent == sent_before
+    assert store.copies == copies_before
+
+
+def test_unified_agenda_workflow_is_weekly_and_short_circuits():
+    from pathlib import Path
+
+    from spicy_regs.pipelines.rollups.unified_agenda import UnifiedAgendaRollup
+
+    wf = (Path(__file__).resolve().parents[1] / ".github/workflows/rollup-unified-agenda.yml").read_text()
+    assert "cron: '0 20 * * 1'" in wf
+    assert "cron: '0 20 * * *'" not in wf
+    assert UnifiedAgendaRollup.retain_source_evidence is True

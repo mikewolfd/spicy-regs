@@ -5,9 +5,10 @@ materialized by its own decoupled rollup pipeline. Produces
 ``agency_monthly_volume.parquet`` — per-agency monthly document counts typed by
 ``document_type``, serving both the directory activity sparkline and the profile
 activity panel.
-Unusable dates, including year zero, are omitted from calendar buckets, and so
-is a posting Regulations.gov removed. The Parquet metadata retains both counts
-and the exact parent-file digest.
+Unusable dates, including year zero and pre-1900 sentinel values (such as SQL
+Server's ``1753-01-01``), are omitted from calendar buckets, and so is a
+posting Regulations.gov removed. The Parquet metadata retains both counts and
+the exact parent-file digest.
 """
 
 from hashlib import file_digest
@@ -19,6 +20,11 @@ from loguru import logger
 
 from spicy_regs.parquet_layout import write_query, write_table
 from spicy_regs.transforms.removed_postings import counted_documents
+
+# Reject SQL Server DATETIME sentinels (1753-01-01) and other impossible
+# pre-1900 rulemaking dates while retaining legitimate historical records (e.g.
+# 1988-01-01); matches MIN_TIMETABLE_YEAR in build_unified_agenda.
+MIN_POSTED_YEAR = 1900
 
 
 def build_agency_monthly_volume(output_dir: Path) -> Path:
@@ -52,18 +58,22 @@ def build_agency_monthly_volume(output_dir: Path) -> Path:
             f"SELECT agency_code, posted_date, document_type FROM {counted_documents(documents_file)}"
         )
         counts = con.execute(
-            """
+            f"""
             SELECT COUNT(*),
                 COUNT(*) FILTER (WHERE posted_date IS NULL),
                 COUNT(*) FILTER (WHERE posted_date IS NOT NULL AND TRY_CAST(posted_date AS DATE) IS NULL),
-                COUNT(*) FILTER (WHERE EXTRACT(YEAR FROM TRY_CAST(posted_date AS DATE)) = 0)
+                COUNT(*) FILTER (WHERE EXTRACT(YEAR FROM TRY_CAST(posted_date AS DATE)) = 0),
+                COUNT(*) FILTER (
+                    WHERE EXTRACT(YEAR FROM TRY_CAST(posted_date AS DATE)) <> 0
+                      AND EXTRACT(YEAR FROM TRY_CAST(posted_date AS DATE)) < {MIN_POSTED_YEAR}
+                )
             FROM _vol_docs
             """
         ).fetchone()
         assert counts is not None
-        counted_rows, missing_dates, invalid_dates, year_zero_dates = counts
+        counted_rows, missing_dates, invalid_dates, year_zero_dates, pre_1900_dates = counts
         input_rows = pq.read_metadata(documents_file).num_rows
-        omitted = missing_dates + invalid_dates + year_zero_dates
+        omitted = missing_dates + invalid_dates + year_zero_dates + pre_1900_dates
         with documents_file.open("rb") as source:
             parent_digest = file_digest(source, "sha256").hexdigest()
         metadata = {
@@ -75,9 +85,10 @@ def build_agency_monthly_volume(output_dir: Path) -> Path:
             "spicy_regs.agency_monthly_volume.missing_dates": str(missing_dates),
             "spicy_regs.agency_monthly_volume.invalid_dates": str(invalid_dates),
             "spicy_regs.agency_monthly_volume.year_zero_dates": str(year_zero_dates),
+            "spicy_regs.agency_monthly_volume.pre_1900_dates": str(pre_1900_dates),
         }
 
-        volume_query = """
+        volume_query = f"""
             SELECT
                 agency_code,
                 EXTRACT(YEAR FROM TRY_CAST(posted_date AS DATE)) AS year,
@@ -87,7 +98,7 @@ def build_agency_monthly_volume(output_dir: Path) -> Path:
             FROM _vol_docs
             WHERE posted_date IS NOT NULL
               AND TRY_CAST(posted_date AS DATE) IS NOT NULL
-              AND EXTRACT(YEAR FROM TRY_CAST(posted_date AS DATE)) <> 0
+              AND EXTRACT(YEAR FROM TRY_CAST(posted_date AS DATE)) >= {MIN_POSTED_YEAR}
             GROUP BY agency_code, year, month, document_type
             ORDER BY agency_code, year, month
         """

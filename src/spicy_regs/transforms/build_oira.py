@@ -78,10 +78,21 @@ _MEETING_SCHEMA = MEETING_SCHEMA
 
 UNDER_REVIEW = "Under Review"
 CONCLUDED = "Concluded"
+_PLACEHOLDER_RINS = frozenset({"unknown", "none", "n/a"})
 
 _MEETING_URL_TEMPLATE = "https://www.reginfo.gov/public/do/viewEO12866Meeting?viewRule=true&rin={rin}&meetingId={meeting_id}"
 
 AgencyLookup = Mapping[str, Any]
+
+
+def _normalize_oira_rin(value: object) -> str | None:
+    """Turn literal OIRA RIN placeholders (``Unknown``, ``None``, ``N/A``) and blanks into ``None``."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text or text.casefold() in _PLACEHOLDER_RINS:
+        return None
+    return text
 
 
 def _days_between(start: str | None, end: str | None) -> int | None:
@@ -156,7 +167,7 @@ def _shape_review(doc: Mapping[str, Any], agencies: AgencyLookup) -> dict[str, A
     # Keep top-level review_extended separate from flags_json to match the declared schema.
     flags.pop("review_extended", None)
     return {
-        "rin": doc.get("rin"),
+        "rin": _normalize_oira_rin(doc.get("rin")),
         "agency_code": agency_code,
         "agency_name": agency_name,
         "title": doc.get("title"),
@@ -180,7 +191,7 @@ def _shape_review(doc: Mapping[str, Any], agencies: AgencyLookup) -> dict[str, A
 def _shape_meeting(doc: Mapping[str, Any], agencies: AgencyLookup) -> dict[str, Any]:
     """Map one ``spicy_docs.sources.oira`` meeting dict onto published ``oira_meetings`` columns."""
     agency_code, agency_name = _agency(agencies, doc.get("agency_number"), doc.get("agency_acronym"))
-    rin, meeting_id = doc.get("rin"), doc.get("meeting_id")
+    rin, meeting_id = _normalize_oira_rin(doc.get("rin")), doc.get("meeting_id")
     return {
         "meeting_id": meeting_id,
         "rin": rin,

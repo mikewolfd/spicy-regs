@@ -220,6 +220,45 @@ def editions_to_fetch(held: set[str], latest: str = DEFAULT_EDITION) -> tuple[st
     return (latest, *missing[:BACKFILL_EDITIONS_PER_RUN])
 
 
+def _editions_unchanged(
+    con,
+    prior_file: Path,
+    prior_names: set[str],
+    held: set[str],
+    editions: tuple[str, ...],
+    source_receipts: list[dict],
+) -> bool:
+    """Return True only when every requested edition is already held with identical XML digest and row count."""
+    from spicy_docs.sources.unified_agenda import LEGACY_FILE_STEMS
+
+    if not editions or not source_receipts or "source_sha256" not in prior_names:
+        return False
+    requested_ids = {LEGACY_FILE_STEMS.get(stem, stem) for stem in editions}
+    if not requested_ids <= held:
+        return False
+    receipts_by_edition = {item["edition"]: item for item in source_receipts if item.get("edition") and item.get("input_sha256")}
+    if len(source_receipts) != len(requested_ids) or set(receipts_by_edition) != requested_ids:
+        return False
+    for edition_id, receipt in receipts_by_edition.items():
+        row = con.execute(
+            f"SELECT COUNT(*), COUNT(source_sha256), COUNT(DISTINCT source_sha256), MIN(source_sha256) "
+            f"FROM read_parquet('{prior_file}') WHERE agenda_edition = ?",
+            [edition_id],
+        ).fetchone()
+        if row is None:
+            return False
+        prior_count, nonnull_sha_count, distinct_sha, min_sha = row
+        expected_sha = f"sha256:{receipt['input_sha256']}"
+        if (
+            prior_count != receipt.get("records")
+            or nonnull_sha_count != prior_count
+            or distinct_sha != 1
+            or min_sha != expected_sha
+        ):
+            return False
+    return True
+
+
 def build_unified_agenda(
     output_dir: Path,
     *,
@@ -229,6 +268,7 @@ def build_unified_agenda(
     source_only: bool = False,
     source_receipts: list[dict] | None = None,
     evidence=None,
+    skip_if_unchanged: bool = False,
 ) -> Path:
     """Build incremental editions, or replay explicit offline editions without a prior.
 
@@ -258,6 +298,18 @@ def build_unified_agenda(
 
     # 2. Fetch + shape the requested edition(s) into a "new rows" parquet: the
     # current edition plus a bounded backfill of editions the prior table lacks.
+    held: set[str] = set()
+    prior_names: set[str] = set()
+    if have_prior:
+        prior_names = set(pq.read_schema(prior_file).names)
+        if {"related_rins_json", "legal_deadlines_json"} <= prior_names:
+            held = {
+                row[0]
+                for row in duckdb.sql(
+                    f"SELECT agenda_edition FROM read_parquet('{prior_file}') "
+                    "GROUP BY 1 HAVING count(related_rins_json) > 0 AND count(legal_deadlines_json) > 0"
+                ).fetchall()
+            }
     if editions is None:
         # An edition is held once any of its rows was read under regulations-native-v3
         # (related_rins + legal_deadlines/parent_rin/child_rins + 1900..2100 timetable-date
@@ -269,15 +321,6 @@ def build_unified_agenda(
         # from a v2 prior and holds every edition thereafter. One read row suffices: a re-read
         # that drops a prior row leaves that row NULL, and requiring every row would re-fetch
         # the edition every day (ss-cdaa, ss-eyhu, ss-zas1).
-        held = set()
-        if have_prior and {"related_rins_json", "legal_deadlines_json"} <= set(pq.read_schema(prior_file).names):
-            held = {
-                row[0]
-                for row in duckdb.sql(
-                    f"SELECT agenda_edition FROM read_parquet('{prior_file}') "
-                    "GROUP BY 1 HAVING count(related_rins_json) > 0 AND count(legal_deadlines_json) > 0"
-                ).fetchall()
-            }
         editions = editions_to_fetch(held, newest_edition())
     logger.info("Unified Agenda: fetching editions {}", ", ".join(editions))
     # One reader per edition: each acquisition carries its own request budget.
@@ -304,6 +347,21 @@ def build_unified_agenda(
             total_new += len(rows)
     logger.info("Unified Agenda: fetched {:,} entries this run", total_new)
 
+    if skip_if_unchanged and have_prior and not source_only:
+        with duckdb.connect() as check_con:
+            unchanged = _editions_unchanged(check_con, prior_file, prior_names, held, editions, source_receipts)
+        if unchanged:
+            # Skip emitting a subset unified-agenda-editions summary event: the retained
+            # per-edition capture events already match the prior generation verbatim so
+            # RollupPipeline._compare_evidence(early=True) suppresses publication cleanly.
+            for scratch in (prior_file, new_file):
+                scratch.unlink(missing_ok=True)
+            from spicy_regs.pipelines.rollups.base import Unchanged
+
+            raise Unchanged(
+                f"Unified Agenda editions already published unchanged ({', '.join(sorted(editions))})"
+            )
+
     # 3. Merge prior + new, dedup on (rin, agenda_edition) preferring the new row.
     spill_dir = output_dir / ".duckdb_tmp"
     spill_dir.mkdir(exist_ok=True)
@@ -326,7 +384,6 @@ def build_unified_agenda(
             raise ValueError("Source-only Unified Agenda rebuild requires unique non-null native identities")
     if have_prior:
         # A prior written before a column existed (a 17-column table) merges with that column NULL.
-        prior_names = set(pq.read_schema(prior_file).names)
         prior_cols = ", ".join(c if c in prior_names else f"NULL AS {c}" for c in COLUMNS)
         union = (
             f"SELECT {prior_cols}, 0 AS _src FROM read_parquet('{prior_file}') "

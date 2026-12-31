@@ -226,6 +226,38 @@ KEY_TRANSFORMS: dict[str, str] = {
         "ELSE NULL END"
     ),
     "tin_agency3": f"NULLIF(TRIM(split_part(TRIM(CAST({{col}} AS VARCHAR), {_WS}), '-', 1), {_WS}), '')",
+    "fr_doc_num_unpadded": (
+        # Matches spicy_docs_citations.unpadded_federal_register_document_number (stdlib-only copy of DASH_SPELLINGS
+        # plus NBSP chr(160), _FR_COLUMN_LETTER_FORMS, and unpadded-tail width bounds).
+        "CASE WHEN NULLIF(TRIM(CAST({col} AS VARCHAR), " + _WS + " || chr(160)), '') IS NULL THEN NULL "
+        "WHEN regexp_matches("
+        "regexp_replace(regexp_replace(UPPER(translate(TRIM(CAST({col} AS VARCHAR), " + _WS + " || chr(160)), "
+        "'\u2010\u2011\u2012\u2013\u2014\u2015\u2212' || chr(150) || chr(151) || chr(160), '--------- ')), "
+        "'[[:space:]-]+', '-', 'g'), '^([A-Z])-([0-9])', '\\1\\2'), '-[0-9]+$') "
+        "AND regexp_matches("
+        "regexp_replace("
+        "regexp_replace(regexp_replace(UPPER(translate(TRIM(CAST({col} AS VARCHAR), " + _WS + " || chr(160)), "
+        "'\u2010\u2011\u2012\u2013\u2014\u2015\u2212' || chr(150) || chr(151) || chr(160), '--------- ')), "
+        "'[[:space:]-]+', '-', 'g'), '^([A-Z])-([0-9])', '\\1\\2'), '-([0-9]+)$', '-') "
+        "|| COALESCE(NULLIF(LTRIM(regexp_extract("
+        "regexp_replace(regexp_replace(UPPER(translate(TRIM(CAST({col} AS VARCHAR), " + _WS + " || chr(160)), "
+        "'\u2010\u2011\u2012\u2013\u2014\u2015\u2212' || chr(150) || chr(151) || chr(160), '--------- ')), "
+        "'[[:space:]-]+', '-', 'g'), '^([A-Z])-([0-9])', '\\1\\2'), '-([0-9]+)$', 1), '0'), ''), '0'), "
+        "'^(?:[0-9]{{4}}-[0-9]{{1,5}}|[0-9]{{2}}-[0-9]{{1,6}}|[A-Z][0-9]-[0-9]{{1,5}}"
+        "|[A-Z][0-9]{{2}}-[0-9]{{1,6}}|[A-Z][0-9]-[0-9]{{4}}-[0-9]{{1,5}})$') "
+        "THEN regexp_replace("
+        "regexp_replace(regexp_replace(UPPER(translate(TRIM(CAST({col} AS VARCHAR), " + _WS + " || chr(160)), "
+        "'\u2010\u2011\u2012\u2013\u2014\u2015\u2212' || chr(150) || chr(151) || chr(160), '--------- ')), "
+        "'[[:space:]-]+', '-', 'g'), '^([A-Z])-([0-9])', '\\1\\2'), '-([0-9]+)$', '-') "
+        "|| COALESCE(NULLIF(LTRIM(regexp_extract("
+        "regexp_replace(regexp_replace(UPPER(translate(TRIM(CAST({col} AS VARCHAR), " + _WS + " || chr(160)), "
+        "'\u2010\u2011\u2012\u2013\u2014\u2015\u2212' || chr(150) || chr(151) || chr(160), '--------- ')), "
+        "'[[:space:]-]+', '-', 'g'), '^([A-Z])-([0-9])', '\\1\\2'), '-([0-9]+)$', 1), '0'), ''), '0') "
+        "ELSE NULLIF("
+        "regexp_replace(regexp_replace(UPPER(translate(TRIM(CAST({col} AS VARCHAR), " + _WS + " || chr(160)), "
+        "'\u2010\u2011\u2012\u2013\u2014\u2015\u2212' || chr(150) || chr(151) || chr(160), '--------- ')), "
+        "'[[:space:]-]+', '-', 'g'), '^([A-Z])-([0-9])', '\\1\\2'), '') END"
+    ),
 }
 
 
@@ -607,11 +639,12 @@ JOINS: tuple[Join, ...] = (
     _join("documents", "fr_doc_num", "federal_register", "document_number", 454_231, 64_761, "design",
           "fr_doc_num is Regulations.gov's spelling, which zero-pads where the Register did not (every "
           "2010-2012 number: 2011-01234 is the Register's 2011-1234) and carries errata prefixes, en dashes "
-          "and citations. Compared on spicy-docs' unpadded_federal_register_document_number key, 447,929 of "
-          "the 454,231 values resolve (98.6%); the rest are citations and placeholders ('91 FR 13845', "
-          "'none'), pre-1994 numbers the table does not reach and malformed values. The resolved link is "
-          "interpretation and belongs in a typed layer over both tables, not here. Receipt "
-          "join-map-2026-09-26/fr-link-classify.txt."),
+          "and citations. Normalized via fr_doc_num_unpadded (matching spicy-docs' "
+          "unpadded_federal_register_document_number key), 447,929 of the 454,231 values resolve (98.6%; "
+          "raw baseline retained above until next live --record refresh); the rest are citations and "
+          "placeholders ('91 FR 13845', 'none'), pre-1994 numbers the table does not reach and malformed "
+          "values. Receipt join-map-2026-09-26/fr-link-classify.txt.",
+          child_transforms="fr_doc_num_unpadded", parent_transforms="fr_doc_num_unpadded"),
     _join("dockets", "rin", "unified_agenda", "rin", 14_531, 1_018, "scope",
           "unified_agenda holds every readable edition, Fall 1995 to the newest (not Spring 1995 or Spring 2012, "
           "never published, nor the two 2004 editions SpicyDocs refuses). Of the 994 RINs no edition lists, 536 "
