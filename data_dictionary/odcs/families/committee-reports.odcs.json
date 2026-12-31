@@ -2166,7 +2166,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "One row per dated revision of a captured GovInfo hearing transcript. bill_id is always NULL: a hearing can concern several bills, represented in hearing_bill_links."
+          "value": "A hearing can concern several bills. Join `hearing_bill_links` on `package_id` and `last_modified` to find the bills on the cover."
         },
         {
           "vendor": "ddk",
@@ -2481,7 +2481,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "cec76c60a18dff182925d3043c867c9d1957ed591a12c9c1ecef079037a0b554"
+      "value": "a9dbeec1970c611bb31d0fe469416e81082ace620a4e585265bfb0a45df77469"
     },
     {
       "vendor": "spicy-regs",

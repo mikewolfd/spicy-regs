@@ -31,7 +31,7 @@ def mapped(version, form, fields):
     )[0]
 
 
-def test_combined_donor_names_and_two_address_roles_survive():
+def test_early_schedule_keeps_donor_name_and_committee_address_but_withholds_personal_street():
     row = mapped(
         "1.02",
         "SA11A1",
@@ -47,7 +47,7 @@ def test_combined_donor_names_and_two_address_roles_survive():
         },
     )
     assert row["contributor_name"] == "SMITH, JANE" and "contributor_last_name" not in row
-    assert row["contributor_street1"] == "1 MAIN ST"
+    assert row["contributor_street1"] is None
     assert row["donor_committee_street1"] == "2 SECOND ST" and row["donor_committee_id"] == "C00000002"
     assert row["amount"] == Decimal("125.25") and row["reported_aggregate_amount"] == 7500
     assert row["transaction_date"] == date(2000, 2, 29)

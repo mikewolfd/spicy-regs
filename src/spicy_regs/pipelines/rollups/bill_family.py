@@ -2,9 +2,9 @@
 
 Like the other ingesting rollups it reads no base table from R2, so ``inputs``
 is empty and the incremental merge with each prior published table happens
-inside the transform. ``bill_sections`` is published one file per Congress
+inside the transform. ``bill_sections`` is published in bounded parts per Congress
 (``partitioned``, from the transform's ``PARTITIONED``), so a nightly rewrites
-the sitting Congress's file and publication copies the rest. It declares ``outputs`` rather than ``output`` because one
+the sitting Congress's parts and carries forward the rest. It declares ``outputs`` rather than ``output`` because one
 expensive pass — the BILLSTATUS archives, the GovInfo printings and the model
 calls — fills them all; one rollup per table would repeat that pass once per
 table. The published ``bill_vote_references`` table gives the votes rollup the

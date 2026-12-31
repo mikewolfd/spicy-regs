@@ -12,7 +12,9 @@ from spicy_regs.generations import build_generation
 from spicy_regs.native_types import described_schema
 from spicy_regs.pipelines.raw_releases import inherit_read_index, open_raw, raw_original
 from spicy_regs.source_evidence import CaptureEvidence
-from spicy_regs.transforms.build_irs_527 import SCHEMAS, build_irs_527
+from spicy_regs.sources.publication import TARGET_PARTITION_SHARD_MAX_BYTES
+from spicy_regs.transforms.build_irs_527 import CONTRIBUTIONS, SCHEMAS, build_irs_527
+from spicy_regs.transforms.campaign_finance_partitions import PARTITION_KEYS, stage_campaign_table
 
 FAMILY = "irs-527"
 
@@ -140,10 +142,18 @@ def build(
                 by_record_type=malformed_doc["by_record_type"],
                 source_sha256=archive["sha256"],
             )
+        files = []
+        partitioned = {}
+        for path in tables:
+            if path.stem == CONTRIBUTIONS and path.stat().st_size > TARGET_PARTITION_SHARD_MAX_BYTES:
+                partitioned[path.name] = [PARTITION_KEYS[CONTRIBUTIONS]]
+                path = stage_campaign_table(path, max_shard_bytes=TARGET_PARTITION_SHARD_MAX_BYTES)
+            files.append(path)
         artifact = build_generation(
             output_dir / "generation",
             family=FAMILY,
-            files=tables,
+            files=files,
+            partitioned=partitioned,
             expected_keys=[f"{name}.parquet" for name in SCHEMAS],
             schemas={name: described_schema(schema) for name, schema in SCHEMAS.items()},
             inputs=evidence.inputs(),

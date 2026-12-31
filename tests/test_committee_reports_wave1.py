@@ -706,21 +706,22 @@ def test_retained_bundle_merges_withdrawn_hearings_onto_prior_crpt_generation_of
     assert len(reports[CRPT_758]["estimate_absence_reason"]) == 422
     assert {row["package_id"] for row in tables["committee_report_cbo_letters"]} == {CRPT_830, CRPT_139}
 
-    # Prior CHRG + all 8 withdrawn historical revisions coexist cleanly.
+    # All eight captures are journaled below. Three repeat content and metadata.
     hearings = tables["hearing_transcripts"]
-    assert len(hearings) == 1 + 8
+    assert len(hearings) == 1 + 5
     by_pkg: dict[str, list[dict]] = {}
     for row in hearings:
         by_pkg.setdefault(row["package_id"], []).append(row)
     assert len(by_pkg[CHRG_ID]) == 1
-    assert len(by_pkg[WITHDRAWN_64154]) == 2
-    assert len(by_pkg[WITHDRAWN_64598]) == 3
-    assert len(by_pkg[WITHDRAWN_64599]) == 3
+    assert [r["last_modified"] for r in by_pkg[WITHDRAWN_64154]] == ["2026-10-08T20:29:52Z"]
+    assert sorted(r["last_modified"] for r in by_pkg[WITHDRAWN_64598]) == [
+        "2026-10-07T12:20:10Z", "2026-10-08T14:17:49Z",
+    ]
 
     # Verify blank early title history on 64599 and empty associatedMeeting / native congress 118.
     revs_64599 = sorted(by_pkg[WITHDRAWN_64599], key=lambda r: r["last_modified"])
+    assert revs_64599[0]["last_modified"] == "2026-10-07T12:17:45Z"
     assert [row["title"] for row in revs_64599] == [
-        None,
         None,
         "[ERRATA] THE ROLE OF SELF-REGULATORY ORGANIZATIONS",
     ]
@@ -797,7 +798,7 @@ def test_committee_reports_rollup_runs_offline_retained_bundle_end_to_end(tmp_pa
     gen_dirs = [p for p in (out_dir / "generations").iterdir() if p.is_dir()]
     assert len(gen_dirs) == 1
     rows = pq.read_table(gen_dirs[0] / "hearing_transcripts.parquet").to_pylist()
-    assert len(rows) == 8
+    assert len(rows) == 5
     assert {row["package_id"] for row in rows} == {WITHDRAWN_64154, WITHDRAWN_64598, WITHDRAWN_64599}
 
 
@@ -905,7 +906,7 @@ def test_ss_xzy2_real_withdrawn_bundle_merges_onto_ss_uep5_prior_and_passes_wave
     gen_dir = tmp_path / "generation"
     _admit_plain_generation(outputs, tmp_path / "native", gen_dir, generation_id="test-ss-xzy2-real-merge")
 
-    # Step 4: Run exact arch_wave1.md §7.4 SQL oracles for BOTH ss-uep5 and ss-xzy2.
+    # Count distinct published revisions after collapsing repeated detail captures.
     with duckdb.connect() as db:
         for table in ("committee_reports", "committee_report_cbo_letters", "hearing_transcripts", "hearing_bill_links"):
             db.read_parquet(str(gen_dir / f"{table}.parquet")).create_view(table)
@@ -919,9 +920,9 @@ def test_ss_xzy2_real_withdrawn_bundle_merges_onto_ss_uep5_prior_and_passes_wave
             """
         ).fetchall()
         assert xzy2_rows == [
-            (WITHDRAWN_64154, 2, 118482, 118482),
-            (WITHDRAWN_64598, 3, 1618, 1618),
-            (WITHDRAWN_64599, 3, 1634, 1634),
+            (WITHDRAWN_64154, 1, 118482, 118482),
+            (WITHDRAWN_64598, 2, 1618, 1618),
+            (WITHDRAWN_64599, 2, 1634, 1634),
         ]
 
         titles_64599 = db.sql(
@@ -932,8 +933,8 @@ def test_ss_xzy2_real_withdrawn_bundle_merges_onto_ss_uep5_prior_and_passes_wave
             ORDER BY last_modified
             """
         ).fetchall()
-        assert [row[1] for row in titles_64599[:2]] == [None, None]
-        assert titles_64599[2][1].startswith("[ERRATA] THE ROLE OF SELF-REGULATORY")
+        assert titles_64599[0][:2] == ("2026-10-07T12:17:45Z", None)
+        assert titles_64599[1][1].startswith("[ERRATA] THE ROLE OF SELF-REGULATORY")
         assert all(row[2] is None and row[3] == "missing" and row[4] == "not-stated" for row in titles_64599)
 
         current_withdrawn = db.sql(

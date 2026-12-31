@@ -7,6 +7,7 @@ from datetime import date
 import gzip
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import tomllib
 from typing import Any, cast
@@ -31,7 +32,7 @@ from spicy_regs.relationship_views.uscode import USCODE_VIEWS
 from spicy_regs.transforms import build_engine_citations as mod
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SPICYENGINE_SRC = Path("/Users/mikewolfd/Work/spicy-stack-worktrees/ss-1typ/spicyengine/src")
+SPICYENGINE_SRC = Path(os.environ.get("SPICYENGINE_CHECKOUT", REPO_ROOT.parent / "spicyengine")) / "src"
 
 
 def test_real_fr_summary_and_body_keep_three_occurrences_of_one_reference(tmp_path):
@@ -468,6 +469,22 @@ def _write_fixture_corpora(root: Path) -> Path:
     )
 
     return root
+
+
+def test_citation_inputs_find_partitioned_reports_sections_and_publisher_summaries(tmp_path):
+    for dataset, row in {
+        "committee_reports": {"package_id": "CRPT-119hrpt1", "title": "Report title"},
+        "report_sections": {"package_id": "CRPT-119hrpt1", "body": "Report body"},
+        "bill_publisher_summaries": {"bill_id": "119-hr-1", "summary_html": "<p>CRS summary</p>"},
+    }.items():
+        part = tmp_path / dataset / "congress=119" / "part-000000.parquet"
+        part.parent.mkdir(parents=True)
+        pq.write_table(pa.Table.from_pylist([row]), part)
+
+    docs = {doc.source_id: doc for doc in mod.iter_selected_corpora(input_dir=tmp_path)}
+    assert docs["committee_reports"].title == "Report title"
+    assert docs["committee_reports"].body == "Report body"
+    assert docs["bill_publisher_summaries"].summary == "CRS summary"
 
 
 def test_pyproject_registers_build_engine_citations_script() -> None:

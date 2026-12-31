@@ -1253,12 +1253,12 @@ def _table_contract_for_ddk(table: CollectedTable) -> dict[str, Any]:
             desc["limitations"] = updated_limits
     alias = _normalize_dataset_alias(table.table_name)
     for notice in _statutory_usage_notices().get(alias, ()):
-        if alias in _CONGRESSIONAL_DISCLOSURES:
-            desc["limitations"] = _append_section(desc.get("limitations"), notice)
+        desc["limitations"] = _append_section(desc.get("limitations"), notice)
         updated_usage = _append_section(desc.get("usage"), notice)
         if updated_usage:
             desc["usage"] = updated_usage
     if table.table_name in _IRS_527_DISCLOSURE_TABLES:
+        desc["limitations"] = _append_section(desc.get("limitations"), _IRS_527_PUBLIC_INSPECTION_NOTICE)
         updated_usage = _append_section(desc.get("usage"), _IRS_527_PUBLIC_INSPECTION_NOTICE)
         if updated_usage:
             desc["usage"] = updated_usage
@@ -1632,6 +1632,24 @@ PUBLIC_SEARCH_EXCLUSIONS = frozenset({
     "irs990_grants",
     "ofac_entity_observations",
     *(alias.replace("-", "_") for alias in _CONGRESSIONAL_DISCLOSURES),
+    # Donor, guarantor and personal contact records, including raw filing narratives.
+    "fec_bundled_contributions",
+    "fec_committee_observations",
+    "fec_contribution_aggregates",
+    "fec_contribution_decisions",
+    "fec_filing_text_observations",
+    "fec_inaugural_donations",
+    "fec_loan_guarantors",
+    "fec_loan_terms",
+    "fec_loans",
+    "fec_postgres_committee_history_observations",
+    "fec_receipts",
+    "fec_registration_statements",
+    "irs527_contributions",
+    "irs527_directors",
+    "irs527_expenditures",
+    "irs527_form8871",
+    "irs527_form8872",
     "scorecard_members",
     "scorecard_member_ratings",
     "scorecard_member_item_results",

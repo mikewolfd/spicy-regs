@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date
 import hashlib
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +25,6 @@ from spicy_regs.transforms.search_hygiene import (
 from spicy_regs.transforms.search_views import (
     FEC_RECEIPTS_VIEW_FILTERS,
     build_collection_manifest,
-    build_fec_receipts_manifest,
     build_federal_register_bodies_manifest,
     build_spicy_entities_manifest,
     compile_view_filters_sql,
@@ -506,14 +506,13 @@ def test_ofac_primary_names_extraction_ignores_xml_ast_blobs() -> None:
     assert extract_ofac_primary_names(xml_ast) == ()
 
 
-def test_fec_receipts_filter_and_payroll_exclusion() -> None:
-    """Keep current receipts and refuse the old payroll-bearing view."""
-    fec_manifest = build_fec_receipts_manifest()
-    assert fec_manifest["view_filters"] == list(FEC_RECEIPTS_VIEW_FILTERS)
-    assert fec_manifest["view_filters"] == [
-        {"column": "correction_operation", "op": "is_distinct_from", "value": "deletion"}
-    ]
-    fec_where = compile_view_filters_sql(fec_manifest["view_filters"])
+def test_fec_receipts_cannot_be_indexed_via_a_direct_manifest() -> None:
+    with pytest.raises(ValueError, match="Unknown search view"):
+        build_collection_manifest("fec_receipts")
+
+
+def test_view_filter_3vl_fec_and_house_disbursements_duckdb() -> None:
+    fec_where = compile_view_filters_sql(list(FEC_RECEIPTS_VIEW_FILTERS))
     assert fec_where == "\"correction_operation\" IS DISTINCT FROM 'deletion'"
 
     with pytest.raises(ValueError, match="Unknown search view"):
@@ -770,11 +769,14 @@ def test_all_lane_a_manifests_validate_against_sibling_spicyengine_live_schemas(
     import subprocess
 
     repo = Path(__file__).resolve().parents[1]
-    spicyengine_src = repo.parent / "spicyengine" / "src"
-    if not spicyengine_src.is_dir() and (repo / ".git").is_file():
-        # A linked worktree may have its sibling alongside the main checkout.
-        common = subprocess.check_output(["git", "rev-parse", "--git-common-dir"], cwd=repo, text=True)
-        spicyengine_src = (repo / common.strip()).resolve().parents[1] / "spicyengine" / "src"
+    if "SPICYENGINE_CHECKOUT" in os.environ:
+        spicyengine_src = Path(os.environ["SPICYENGINE_CHECKOUT"]) / "src"
+    else:
+        spicyengine_src = repo.parent / "spicyengine" / "src"
+        if not spicyengine_src.is_dir() and (repo / ".git").is_file():
+            # A linked worktree may have its sibling alongside the main checkout.
+            common = subprocess.check_output(["git", "rev-parse", "--git-common-dir"], cwd=repo, text=True)
+            spicyengine_src = (repo / common.strip()).resolve().parents[1] / "spicyengine" / "src"
     if not spicyengine_src.is_dir():
         pytest.skip("Sibling spicyengine checkout not present")
 
@@ -867,7 +869,6 @@ def test_all_lane_a_manifests_validate_against_sibling_spicyengine_live_schemas(
                 "source_role": "VARCHAR",
             },
         ),
-        ("fec_receipts", build_fec_receipts_manifest(), live_cols("fec_receipts")),
         (
             "federal_register_document_bodies",
             build_federal_register_bodies_manifest(),

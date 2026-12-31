@@ -870,6 +870,34 @@ def test_an_untouched_partition_of_several_parts_keeps_every_part(tmp_path):
     assert {key: members[key] for key in held} == held
 
 
+def test_oversized_carried_and_fresh_parts_are_bounded_and_repeatable(tmp_path):
+    import random
+
+    rng = random.Random(42)
+
+    def rows(congress):
+        return [_row(f"{congress}-hr-1", str(i), rng.randbytes(2000).hex()) for i in range(16)]
+
+    stale, fresh = rows("118"), rows("119")
+    legacy = _member(tmp_path / "p", "118", stale)
+    tail = _member(tmp_path / "p", "118", [_row("118-hr-2", "1", "last")], part=1)
+    original = [legacy.read_bytes(), tail.read_bytes()]
+    cap = 16_000
+    assert legacy.stat().st_size > cap
+    out = _merge_split(tmp_path, fresh, [tail, legacy], max_shard_bytes=cap)
+    first = _members(out)
+    assert max(map(len, first.values())) <= cap
+    for congress in ("118", "119"):
+        parts = sorted((out / f"congress={congress}").glob("*.parquet"))
+        assert len(parts) > 1
+        assert [p.name for p in parts] == [f"part-{i:06d}.parquet" for i in range(len(parts))]
+    assert [legacy.read_bytes(), tail.read_bytes()] == original
+    assert original[1] in first.values()
+    assert _split_rows(out) == sorted(stale + fresh + [_row("118-hr-2", "1", "last")],
+                                      key=lambda r: (r["bill_id"], r["seq"]))
+    assert _members(_merge_split(tmp_path, fresh, [legacy, tail], max_shard_bytes=cap)) == first
+
+
 def test_a_fresh_row_lands_in_the_partition_its_identity_names_whatever_it_states(tmp_path):
     """The partition column is the builder's to write, from the identity; a stale or missing statement cannot move a row."""
     stale = {**_row("119-hr-5", "0", "x"), "congress": "118"}

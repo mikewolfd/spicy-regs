@@ -130,6 +130,8 @@ def test_supported_schema_declaration_matches_exact_bytes_and_parquet_types(tmp_
     document, declared = schemas()
     assert document["format_version"] == 2
     assert set(declared) == set(dd.FEC_TYPED_TABLES)
+    for path, digest in document["producer_code"].items():
+        assert "sha256:" + hashlib.sha256((dd.REPO_ROOT / path).read_bytes()).hexdigest() == digest, path
     for field in ("baseline_union_receipt_sha256", "source_generation_pin"):
         assert document[field].startswith("sha256:") and len(document[field]) == 71
     with duckdb.connect() as con:

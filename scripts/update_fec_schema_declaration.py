@@ -22,7 +22,6 @@ RESOURCE = ROOT / "data_dictionary/fec_typed_schemas.json"
 def refresh():
     document = json.loads(RESOURCE.read_text())
     schemas = {}
-    producers = {}
     for module_name in (
         "fec_agency",
         "fec_original_tables",
@@ -33,14 +32,15 @@ def refresh():
     ):
         module = importlib.import_module("spicy_regs.transforms." + module_name)
         schemas.update(module.SCHEMAS)
-        source = ROOT / "src/spicy_regs/transforms" / (module_name + ".py")
-        producers[str(source.relative_to(ROOT))] = "sha256:" + hashlib.sha256(source.read_bytes()).hexdigest()
     from spicy_regs.transforms import fec_filing_forms as forms, fec_committee_history_observations as history
     from spicy_regs.transforms.fec_query import SOURCE_TEXT
+    from spicy_regs.transforms.fec_summaries import SUMMARY_SCHEMA
     from spicy_docs.schemas.fec_committee_history import FEC_COMMITTEE_HISTORY
 
     schemas.update(
-        fec_filing_report_observations=forms.FILING_REPORT_SCHEMA, fec_filing_text_observations=forms.FILING_TEXT_SCHEMA
+        fec_reported_financial_summaries=SUMMARY_SCHEMA,
+        fec_filing_report_observations=forms.FILING_REPORT_SCHEMA,
+        fec_filing_text_observations=forms.FILING_TEXT_SCHEMA,
     )
     for table in (history.MASTER, history.POSTGRES):
         entry = document["tables"][table]
@@ -74,18 +74,11 @@ def refresh():
     )
     if "union_receipt_sha256" in document:
         document["baseline_union_receipt_sha256"] = document.pop("union_receipt_sha256")
-    document["producer_code"].update(producers)
-    for name in (
-        "fec_query",
-        "fec_filing_forms",
-        "fec_committee_history_observations",
-        "fec_identity_shape",
-        "fec_context_shape",
-    ):
-        source = ROOT / "src/spicy_regs/transforms" / (name + ".py")
-        document["producer_code"][str(source.relative_to(ROOT))] = (
-            "sha256:" + hashlib.sha256(source.read_bytes()).hexdigest()
-        )
+    # Use the declared producer list so every mapper fingerprint is refreshed,
+    # including mappers that contribute fields to a shared table schema.
+    for relative in document["producer_code"]:
+        source = ROOT / relative
+        document["producer_code"][relative] = "sha256:" + hashlib.sha256(source.read_bytes()).hexdigest()
     RESOURCE.write_text(json.dumps(document, indent=2) + "\n")
 
 

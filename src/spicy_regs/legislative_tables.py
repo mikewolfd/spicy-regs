@@ -219,6 +219,7 @@ def _write_mapped_member(
     seen: set[tuple[Any, ...]],
     ordinal_start: int = 0,
     checkpoint_path: Path | None = None,
+    introductions: Mapping[str, str] | None = None,
 ) -> int:
     import pyarrow as pa
     from spicy_regs.processing_checkpoints import column_schema, sidecar_path
@@ -231,6 +232,10 @@ def _write_mapped_member(
     batch_rows: list[dict[str, Any]] = []
     checkpoint_rows: list[dict[str, Any]] = []
     columns = _bill_checkpoint_columns(dataset)
+    if dataset == "bill_versions":
+        # The public date may be corrected or suppressed. Retain the original
+        # value alongside the printing's source, digest and URL in its sidecar.
+        columns += ("version_date",)
     checkpoint_schema = column_schema(columns, [schema.field(name) for name in identity_fields])
     cp_target = (sidecar_path(destination) if checkpoint_path is None else checkpoint_path) if columns else None
     cp_staged = cp_target.with_name(f".{cp_target.name}.partial") if cp_target is not None else None
@@ -266,7 +271,10 @@ def _write_mapped_member(
                 writer.add_key_value_metadata(metadata)
             for raw in _source_rows(source):
                 try:
-                    mapped = map_subject(dataset, raw)
+                    if introductions is not None:
+                        mapped = map_subject(dataset, raw, introduced_date=introductions.get(raw["bill_id"]))
+                    else:
+                        mapped = map_subject(dataset, raw)
                 except (LegislativeShapeError, ValueError, TypeError, OverflowError, pa.ArrowException) as error:
                     raise ValueError(
                         f"{dataset}: the mapping refuses source row {ordinal} ({type(error).__name__}: {error}); "
@@ -313,7 +321,7 @@ def _write_mapped_member(
     return ordinal
 
 
-def to_public(dataset: str, source: Path, destination: Path) -> list[str]:
+def to_public(dataset: str, source: Path, destination: Path, *, bills: Path | None = None) -> list[str]:
     """Write ``dataset``'s public Parquet table (or partitioned directory) from ``source``, preserving KV metadata.
 
     Enforces ``legislative_documents.map_subject`` and non-null unique identity across every member.
@@ -326,6 +334,17 @@ def to_public(dataset: str, source: Path, destination: Path) -> list[str]:
     schema = subject_schema(dataset)
     identity_fields = tuple(spec["identity_fields"])
     seen: set[tuple[Any, ...]] = set()
+    introductions = None
+    if dataset == "bill_versions" and bills is not None:
+        import duckdb
+
+        # Only the small set of early dates needs the parent for comparison.
+        with duckdb.connect(config={"threads": 2}) as con:
+            introductions = dict(con.execute("""
+                SELECT DISTINCT bill_id, introduced_date FROM read_parquet(?) b
+                JOIN read_parquet(?, hive_partitioning=false) v USING (bill_id)
+                WHERE try_cast(v.version_date AS DATE) < try_cast(b.introduced_date AS DATE)
+            """, [str(bills), str(source / "**/*.parquet" if source.is_dir() else source)]).fetchall())
     if source.is_dir():
         from spicy_regs.processing_checkpoints import CHECKPOINT_DIR
 
@@ -354,6 +373,7 @@ def to_public(dataset: str, source: Path, destination: Path) -> list[str]:
                     seen=seen,
                     ordinal_start=ordinal,
                     checkpoint_path=cp_target,
+                    introductions=introductions,
                 )
                 written.append(member_key)
             if staged_cp_dir is not None:
@@ -377,6 +397,7 @@ def to_public(dataset: str, source: Path, destination: Path) -> list[str]:
         schema=schema,
         identity_fields=identity_fields,
         seen=seen,
+        introductions=introductions,
     )
     return [destination.name]
 
@@ -424,6 +445,13 @@ def write_read_outcomes(dataset: str, source: Path, destination: Path, *, genera
     return destination
 
 
+def native_member(stage: Path, path: Path) -> dict[str, Any]:
+    import pyarrow.parquet as pq
+
+    return {"relative_path": path.relative_to(stage).as_posix(), "sha256": _sha(path),
+            "byte_size": path.stat().st_size, "row_count": pq.read_metadata(path).num_rows}
+
+
 def write_file_outcomes(
     table_name: str,
     source_outputs: Sequence[tuple[str, Path]],
@@ -439,6 +467,7 @@ def write_file_outcomes(
     import pyarrow as pa
     import pyarrow.parquet as pq
     from spicy_regs.etl_receipts import exact_json
+    from spicy_regs.legislative_shards import PARTITION_COLUMNS, cap_sections
     from spicy_regs.navigation_read_outcomes import FILE_POLICIES, READ_TABLES
     from spicy_regs.processing_checkpoints import file_checkpoint_path
     from spicy_regs.parquet_layout import ParquetWriter
@@ -482,8 +511,15 @@ def write_file_outcomes(
             if Path(relative).is_absolute() or ".." in Path(relative).parts:
                 raise ValueError(f"{table_name}: producer member mapping requires a relative path: {relative}")
             expected = f"{native_dataset}/{relative}" if output.is_dir() else f"{native_dataset}.parquet"
-            if mapped_members and (mapped_members.count(expected) != 1 or ordinal >= len(mapped_members)):
+            sharded = not output.is_dir() and native_dataset in PARTITION_COLUMNS and (stage / native_dataset).is_dir()
+            if sharded:
+                parts = sorted((stage / native_dataset).rglob("*.parquet"))
+                if [p.relative_to(stage).as_posix() for p in parts] != mapped_members:
+                    raise ValueError(f"{table_name}: native shards differ from mapping for {native_dataset}")
+            elif mapped_members and (mapped_members.count(expected) != 1 or ordinal >= len(mapped_members)):
                 raise ValueError(f"{table_name}: missing or duplicate native member mapping for {expected}")
+            else:
+                parts = [stage / expected] if mapped_members else []
             with pq.ParquetFile(member) as source:
                 row_count = source.metadata.num_rows
                 source_schema = [
@@ -499,19 +535,11 @@ def write_file_outcomes(
                     # source_schema already records the fields. Replay reads only custom keys.
                     if k != b"ARROW:schema"
                 ]
-            native_path = stage / expected
-            if mapped_members:
-                if pq.read_metadata(native_path).num_rows != row_count:
+            matched = [native_member(stage, part) for part in parts]
+            if matched:
+                if sum(part["row_count"] for part in matched) != row_count:
                     raise ValueError(f"{table_name}: native member row count differs from original for {expected}")
-                matched = [{
-                    "relative_path": expected,
-                    "sha256": _sha(native_path),
-                    "byte_size": native_path.stat().st_size,
-                    "row_count": row_count,
-                }]
-                accounted.setdefault(native_dataset, set()).add(expected)
-            else:
-                matched = []
+                accounted.setdefault(native_dataset, set()).update(part["relative_path"] for part in matched)
             rows.append({
                 "generation_id": generation_id,
                 "source_dataset": dataset,
@@ -533,6 +561,8 @@ def write_file_outcomes(
     for dataset, entry in carried.items():
         # Untouched public members and their original source witnesses travel together.
         rows.extend(_carry_file_outcomes(dataset, entry, stage, generation_id, rows))
+    if table_name == "bill_family_document_file_outcomes":
+        cap_sections(stage, rows)
     destination.parent.mkdir(parents=True, exist_ok=True)
     staged = destination.with_name(f".{destination.name}.partial")
     staged_checkpoints: list[tuple[Path, Path]] = []
@@ -563,27 +593,35 @@ def pinned_partition_outcomes(dataset, outcomes, member_pins):
     from spicy_regs.navigation_read_outcomes import FILE_POLICIES
 
     held = {}
+    originals = set()
     for path in outcomes:
         if not pq.read_schema(path).equals(FILE_POLICIES["bill_family_document_file_outcomes"].subject_schema):
             raise ValueError(f"{dataset}: selected file outcomes have an unexpected schema")
         for row in _source_rows(path):
             if row["source_dataset"] == dataset:
-                if row["relative_path"] in held:
+                if row["relative_path"] in originals:
                     raise ValueError(f"{dataset}: duplicate prior file outcome for {row['relative_path']}")
-                held[row["relative_path"]] = row
+                originals.add(row["relative_path"])
+                if sum(p["row_count"] for p in row["native_members"]) != row["row_count"]:
+                    raise ValueError(f"{dataset}: selected member differs from its prior file outcome")
+                for part in row["native_members"]:
+                    if part["relative_path"] in held or Path(part["relative_path"]).parent != Path(dataset, row["relative_path"]).parent:
+                        raise ValueError(f"{dataset}: conflicting prior file outcome")
+                    held[part["relative_path"]] = (row, part)
     matched = {}
     for member, pin in member_pins.items():
         relative = member.relative_to(member.parent.parent).as_posix()
         path = f"{dataset}/{relative}"
-        old = held.get(relative)
-        if old is None or len(old["native_members"]) != 1:
+        if path not in held:
             raise ValueError(f"{dataset}: missing or conflicting prior file outcome for {relative}")
-        native = old["native_members"][0]
+        old, native = held.pop(path)
         if (native["relative_path"], native["sha256"], native["byte_size"], native["row_count"]) != (
             path, pin["sha256"], pin["byteSize"], pq.read_metadata(member).num_rows
-        ) or native["row_count"] != old["row_count"]:
+        ):
             raise ValueError(f"{dataset}: selected member differs from its prior file outcome")
         matched[member] = old
+    if held:
+        raise ValueError(f"{dataset}: selected generation lacks a recorded native member")
     return matched
 
 
@@ -591,26 +629,28 @@ def _carry_file_outcomes(dataset, entry, stage, generation_id, rows):
     import pyarrow.parquet as pq
     from spicy_regs.bill_source_pointers import DESCRIPTIONS, POINTER, write_pointers
 
-    transferred = []
+    transferred = {}
     active = {row["relative_path"] for row in rows if row["source_dataset"] == dataset}
-    for member, old in entry["members"].items():
+    for member, old in sorted(entry["members"].items()):
         if old["relative_path"] in active:
             raise ValueError(f"{dataset}: rebuilt output overlaps carried member {old['relative_path']}")
-        destination = stage / old["native_members"][0]["relative_path"]
+        destination = stage / dataset / member.parent.name / member.name
+        if destination.exists():
+            raise ValueError(f"{dataset}: rebuilt output overlaps carried member {member.name}")
         destination.parent.mkdir(parents=True, exist_ok=True)
+        outcome = transferred.setdefault(old["relative_path"], {**old, "generation_id": generation_id, "native_members": []})
         if dataset in DESCRIPTIONS and POINTER.name not in pq.read_schema(member).names:
             write_pointers(dataset, member, destination)
-            native = old["native_members"][0]
-            updated = {**native, "sha256": _sha(destination), "byte_size": destination.stat().st_size}
-            transferred.append({**old, "generation_id": generation_id, "native_members": [updated]})
+            outcome["native_members"].append(native_member(stage, destination))
         else:
             shutil.copyfile(member, destination)
-            transferred.append({**old, "generation_id": generation_id})
+            relative = destination.relative_to(stage).as_posix()
+            outcome["native_members"].append(next(n for n in old["native_members"] if n["relative_path"] == relative))
     for ordinal, row in enumerate(sorted(
-        [row for row in rows if row["source_dataset"] == dataset] + transferred, key=lambda row: row["relative_path"]
+        [row for row in rows if row["source_dataset"] == dataset] + list(transferred.values()), key=lambda row: row["relative_path"]
     )):
         row["member_ordinal"] = ordinal
-    return transferred
+    return list(transferred.values())
 
 
 def carry_unchanged_outcomes(candidate: Path, prior: Path) -> None:
@@ -903,7 +943,7 @@ def as_builder_input(
     import pyarrow as pa
     import pyarrow.parquet as pq
     from spicy_regs.bill_source_pointers import DESCRIPTIONS, published_schema_matches
-    from spicy_regs.processing_checkpoints import PREFIX, SOURCE_COLUMNS_KEY, restore_columns
+    from spicy_regs.processing_checkpoints import PREFIX, SOURCE_COLUMNS_KEY, open_checkpoint_file, restore_columns
     from spicy_regs.parquet_layout import BufferedParquetWriter
 
     if dataset not in READABLE:
@@ -937,9 +977,15 @@ def as_builder_input(
                     with pq.ParquetFile(table_path) as reader:
                         rows = (row for batch in reader.iter_batches(batch_size=_BATCH) for row in batch.to_pylist())
                         keys = tuple(reader.schema_arrow.field(name) for name in spec["identity_fields"])
+                        saved = bill_columns
+                        if dataset == "bill_versions":
+                            # Previous generations only have the public date.
+                            with open_checkpoint_file(reader, source_path=table_path, checkpoint_path=cp_path) as cp:
+                                if "version_date" in cp.schema_arrow.names:
+                                    saved += ("version_date",)
                         restored = restore_columns(
                             reader,
-                            bill_columns,
+                            saved,
                             keys,
                             rows,
                             lambda row: _source_row(dataset, row),

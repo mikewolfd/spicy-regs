@@ -51,11 +51,11 @@ Past details of political committees, copied from a database file the Federal El
 | `treasurer_name_1` | `VARCHAR` | Source-reported first name component for the committee treasurer in this observation; preserve source spelling and do not infer person identity. |
 | `treasurer_name_2` | `VARCHAR` | Source-reported second name component for the committee treasurer in this observation; preserve source spelling and do not infer person identity. |
 | `treasurer_name_middle` | `VARCHAR` | Source-reported middle name component for the committee treasurer in this observation; preserve source spelling and do not infer person identity. |
-| `treasurer_phone` | `VARCHAR` | Source-reported phone number for the committee treasurer in this observation; preserve source spelling and do not infer person identity. |
+| `treasurer_phone` | `VARCHAR` | Personal phone number withheld from public rows. |
 | `treasurer_name_prefix` | `VARCHAR` | Source-reported name prefix for the committee treasurer in this observation; preserve source spelling and do not infer person identity. |
 | `treasurer_state` | `VARCHAR` | Source-reported state for the committee treasurer in this observation; preserve source spelling and do not infer person identity. |
-| `treasurer_street_1` | `VARCHAR` | Source-reported first street-address line for the committee treasurer in this observation; preserve source spelling and do not infer person identity. |
-| `treasurer_street_2` | `VARCHAR` | Source-reported second street-address line for the committee treasurer in this observation; preserve source spelling and do not infer person identity. |
+| `treasurer_street_1` | `VARCHAR` | Personal street line 1 withheld from public rows. |
+| `treasurer_street_2` | `VARCHAR` | Personal street line 2 withheld from public rows. |
 | `treasurer_name_suffix` | `VARCHAR` | Source-reported name suffix for the committee treasurer in this observation; preserve source spelling and do not infer person identity. |
 | `treasurer_name_title` | `VARCHAR` | Source-reported title for the committee treasurer in this observation; preserve source spelling and do not infer person identity. |
 | `treasurer_zip` | `VARCHAR` | Source-reported postal code for the committee treasurer in this observation; preserve source spelling and do not infer person identity. |
@@ -64,15 +64,15 @@ Past details of political committees, copied from a database file the Federal El
 | `custodian_name_2` | `VARCHAR` | Source-reported second name component for the committee custodian in this observation; preserve source spelling and do not infer person identity. |
 | `custodian_name_middle` | `VARCHAR` | Source-reported middle name component for the committee custodian in this observation; preserve source spelling and do not infer person identity. |
 | `custodian_name_full` | `VARCHAR` | Source-reported full name for the committee custodian in this observation; preserve source spelling and do not infer person identity. |
-| `custodian_phone` | `VARCHAR` | Source-reported phone number for the committee custodian in this observation; preserve source spelling and do not infer person identity. |
+| `custodian_phone` | `VARCHAR` | Personal phone number withheld from public rows. |
 | `custodian_name_prefix` | `VARCHAR` | Source-reported name prefix for the committee custodian in this observation; preserve source spelling and do not infer person identity. |
 | `custodian_state` | `VARCHAR` | Source-reported state for the committee custodian in this observation; preserve source spelling and do not infer person identity. |
-| `custodian_street_1` | `VARCHAR` | Source-reported first street-address line for the committee custodian in this observation; preserve source spelling and do not infer person identity. |
-| `custodian_street_2` | `VARCHAR` | Source-reported second street-address line for the committee custodian in this observation; preserve source spelling and do not infer person identity. |
+| `custodian_street_1` | `VARCHAR` | Personal street line 1 withheld from public rows. |
+| `custodian_street_2` | `VARCHAR` | Personal street line 2 withheld from public rows. |
 | `custodian_name_suffix` | `VARCHAR` | Source-reported name suffix for the committee custodian in this observation; preserve source spelling and do not infer person identity. |
 | `custodian_name_title` | `VARCHAR` | Source-reported title for the committee custodian in this observation; preserve source spelling and do not infer person identity. |
 | `custodian_zip` | `VARCHAR` | Source-reported postal code for the committee custodian in this observation; preserve source spelling and do not infer person identity. |
-| `email` | `VARCHAR` | Public contact email stated in this source observation; not verified current contact information. |
+| `email` | `VARCHAR` | Reported contact email with consumer mailboxes masked. Institutional domains remain visible. |
 | `fax` | `VARCHAR` | Public fax number stated in this source observation, preserved as text. |
 | `website` | `VARCHAR` | Source-reported website URL; no successful retrieval or present-day affiliation is asserted. |
 | `form_type` | `VARCHAR` | Literal filing form or record-type code from the source layout; does not prove submission conformance. |

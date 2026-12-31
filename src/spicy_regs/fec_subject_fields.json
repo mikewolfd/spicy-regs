@@ -2222,6 +2222,7 @@
       "source_cycle",
       "period_start",
       "period_end",
+      "has_inverted_coverage_period",
       "identity_version",
       "mapping_version",
       "mapping_status",

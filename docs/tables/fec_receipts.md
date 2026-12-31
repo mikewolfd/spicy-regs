@@ -92,8 +92,8 @@ Contributions and other money that campaigns, parties and PACs reported to the F
 | `contributor_middle_name` | `VARCHAR` | The contributor's reported middle name. |
 | `contributor_prefix` | `VARCHAR` | The contributor's reported name prefix. |
 | `contributor_suffix` | `VARCHAR` | The contributor's reported name suffix. |
-| `contributor_street1` | `VARCHAR` | The contributor's first reported street-address line. |
-| `contributor_street2` | `VARCHAR` | The contributor's second reported street-address line. |
+| `contributor_street1` | `VARCHAR` | Street line 1 for an explicitly identified organization. Withheld for individuals and unknown entity types. |
+| `contributor_street2` | `VARCHAR` | Street line 2 for an explicitly identified organization. Withheld for individuals and unknown entity types. |
 | `election_code` | `VARCHAR` | Source-stated election designation for this record, preserved without inferring a calendar date. |
 | `election_other_description` | `VARCHAR` | Literal explanation for an election designation outside the standard source categories. |
 | `purpose` | `VARCHAR` | Source-reported purpose of the payment, event, debt or other financial record. |

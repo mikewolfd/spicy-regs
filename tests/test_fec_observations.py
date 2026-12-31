@@ -335,8 +335,10 @@ def test_rollup_defaults_to_local_generation_and_publishes_complete_family(tmp_p
     # The second run retains its own observation receipt; table bytes remain identical.
     assert local_generation.is_dir()
     for key in index["families"]["fec-observations"]["tables"]:
-        remote_key = publication.single_member(index, key).path
-        assert store.objects[remote_key] == (local_generation / key).read_bytes()
+        for member in publication.table_members(index, key, fetch_manifest=lambda path, _: store.objects[path]):
+            relative = member.path.removeprefix(family["prefix"]).lstrip("/")
+            assert store.objects[member.path] == (local_generation / relative).read_bytes()
+    assert family["tables"]["fec_source_records.parquet"]["partitionColumns"] == ["profile"]
 
 
 def test_selected_external_header_names_fields_and_emits_reported_bulk_relationship(tmp_path):
