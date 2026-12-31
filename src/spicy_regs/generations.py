@@ -399,13 +399,17 @@ def _partition_proven_by_footer_stats(path: Path, partition: Mapping[str, str]) 
 
 def _check_partition(path: Path, partition: Mapping[str, str]) -> None:
     """Every row of a split member holds the partition values its key names, compared as text."""
-    if _partition_proven_by_footer_stats(path, partition):
+    from spicy_regs.sources.publication import HIVE_DEFAULT_PARTITION
+
+    # The Hive default directory represents a physical NULL, never the literal directory name.
+    expected = tuple(None if v == HIVE_DEFAULT_PARTITION else v for v in partition.values())
+    if None not in expected and _partition_proven_by_footer_stats(path, partition):
         return
     selected = ", ".join('CAST("' + column.replace('"', '""') + '" AS VARCHAR)' for column in partition)
     with duckdb.connect() as con:
         found = con.execute(f"SELECT DISTINCT {selected} FROM read_parquet(?, hive_partitioning = false)",
                             [str(path)]).fetchall()
-    if any(row != tuple(partition.values()) for row in found):
+    if any(row != expected for row in found):
         raise ValueError(f"Split member rows differ from the partition in {path}")
 
 

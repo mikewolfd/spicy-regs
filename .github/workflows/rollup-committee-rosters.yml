@@ -14,6 +14,11 @@ on:
         required: false
         default: false
         type: boolean
+      directory_reread:
+        description: 'Congressional Directory editions to reread (e.g. 113,114,115,116,117). Blank keeps incremental reads.'
+        required: false
+        default: ''
+        type: string
       senate_paid_ladder:
         description: 'Opt in to the paid Senate roster ladder (Zyte/Firecrawl; requires owner approval, never on schedule)'
         required: false
@@ -29,6 +34,7 @@ jobs:
     secrets: inherit
     with:
       command: run-rollup-committee-rosters
+      committee_rosters_directory_reread: ${{ github.event_name == 'workflow_dispatch' && inputs.directory_reread || '' }}
       skip_upload: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_upload || false }}
       senate_paid_ladder: ${{ github.event_name == 'workflow_dispatch' && inputs.senate_paid_ladder || false }}
       timeout_minutes: 30

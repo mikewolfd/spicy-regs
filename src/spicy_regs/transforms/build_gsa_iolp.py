@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -56,11 +57,18 @@ COMMON = [
     ("raw_fields_json", pa.string()),
     ("raw_cells_json", pa.string()),
 ]
+AREA_CHECKS = [
+    ("has_negative_rentable_area", pa.bool_()),
+    ("available_exceeds_rentable", pa.bool_()),
+]
 SCHEMAS = {
-    PROPERTIES: pa.schema(COMMON + [("construction_year_raw", pa.string()), ("building_status", pa.string())]),
+    PROPERTIES: pa.schema(
+        COMMON + [("construction_year_raw", pa.string()), ("building_status", pa.string())] + AREA_CHECKS
+    ),
     LEASES: pa.schema(
         COMMON
         + [("lease_number", pa.string()), ("lease_effective_date", pa.date32()), ("lease_expiration_date", pa.date32())]
+        + AREA_CHECKS
     ),
     SNAPSHOTS: pa.schema(
         [
@@ -137,8 +145,18 @@ def _location(fields, issue):
     return "present_unvalidated"
 
 
+def _area(value):
+    if value in (None, ""):
+        return None
+    try:
+        number = Decimal(value)
+    except InvalidOperation:
+        return None
+    return number if number.is_finite() else None
+
+
 def mapped_rows(inventory, capture, snapshot_id, snapshot_date):
-    """Preserve literal quantities and null/empty/absent states; interpret only ownership and lease dates."""
+    """Keep literal workbook values alongside normalized ZIPs and area checks."""
     for row in inventory.rows:
         fields = row["fields"]
         ownership_raw = fields["Owned or Leased" if inventory.kind == "buildings" else "Federal Leased Code"]
@@ -162,10 +180,18 @@ def mapped_rows(inventory, capture, snapshot_id, snapshot_date):
             "sheet": inventory.sheet,
             "row": row["row_number"],
         }
+        rentable = _area(fields["Building Rentable Square Feet"])
+        available = _area(fields["Available Square Feet"])
+        zipcode = fields["Zip Code"]
         mapped = {
             "snapshot_id": snapshot_id,
             "snapshot_date": date.fromisoformat(snapshot_date),
             **{key: fields[name] for key, name in TEXT_FIELDS.items()},
+            "zip_code": zipcode[:-1] if zipcode and re.fullmatch(r"[0-9]{5}-", zipcode) else zipcode,
+            "has_negative_rentable_area": rentable < 0 if rentable is not None else None,
+            "available_exceeds_rentable": (
+                available > rentable if available is not None and rentable is not None else None
+            ),
             "ownership_raw": ownership_raw,
             "ownership": ownership,
             "asset_type": fields[

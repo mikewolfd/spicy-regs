@@ -59,8 +59,10 @@ from spicy_regs.dictionary_resources import INPUTS as DICTIONARY_INPUTS
 from spicy_regs.fec_financial_rules import IDENTITY_VERSION, LEGACY_IDENTITY_VERSION
 from spicy_regs.fec_receipt_adapter import processing_declarations
 from spicy_regs.generations import admit_generation_for_publication, build_generation
+from spicy_regs.sources.publication import TARGET_PARTITION_SHARD_MAX_BYTES
 from spicy_regs.transforms import fec_original_tables as original_tables
 from spicy_regs.transforms.assemble_fec_query import _sha
+from spicy_regs.transforms.campaign_finance_partitions import remove_staged_output, stage_record_evidence
 from spicy_regs.transforms.fec_agency import (
     SCHEMAS as AGENCY_SCHEMAS,
     AgencySelection,
@@ -83,6 +85,7 @@ from spicy_regs.transforms.fec_bulk_financial import (
     INDEPENDENT_EXPENDITURES,
     INTERCOMMITTEE,
     BulkMapping,
+    flag_duplicate_expenditures,
     map_bulk_financial,
     operating_expense,
 )
@@ -362,6 +365,10 @@ class TableCheckpoint:
     identity_version: str = IDENTITY_VERSION
 
 
+# Older checkpoints and pre-mapped schedules may contain unredacted contacts.
+_PUBLIC_OUTPUT_VERSION = 3
+
+
 def _checkpoint_path(checkpoints_dir: Path, table: str) -> Path:
     return checkpoints_dir / f"{table}.checkpoint.json"
 
@@ -380,7 +387,8 @@ def load_verified_checkpoint(
         return None
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
     if (
-        meta.get("table") != table
+        meta.get("public_output_version") != _PUBLIC_OUTPUT_VERSION
+        or meta.get("table") != table
         or meta.get("source_generation_pin") != source_generation_pin
         or meta.get("identity_version") != IDENTITY_VERSION
         or meta.get("schema_sha256") != _schema_sha256(schema)
@@ -469,11 +477,7 @@ class StreamingTableWriter:
     def __enter__(self) -> StreamingTableWriter:
         self.tables_dir.mkdir(parents=True, exist_ok=True)
         self.checkpoints_dir.mkdir(parents=True, exist_ok=True)
-        if self._staging.exists():
-            if self._staging.is_dir():
-                shutil.rmtree(self._staging)
-            else:
-                self._staging.unlink()
+        remove_staged_output(self._staging)
         if self.partitioned:
             self._staging.mkdir(parents=True)
         return self
@@ -564,13 +568,21 @@ class StreamingTableWriter:
                 self._written_files = [self._staging]
                 write_table(pa.Table.from_pylist([], schema=self.schema), self._staging, compression="zstd")
 
-        final_path = (self.tables_dir / self.table) if actual_partitioned else (self.tables_dir / f"{self.table}.parquet")
-        if final_path.exists():
-            if final_path.is_dir():
-                shutil.rmtree(final_path)
-            else:
-                final_path.unlink()
-        self._staging.rename(final_path)
+        # All evidence points into the containing generation. Split that single
+        # logical partition before hashing members so resume verifies every part.
+        split_evidence = (
+            self.table == "fec_record_evidence" and self._staging.stat().st_size > TARGET_PARTITION_SHARD_MAX_BYTES
+        )
+        actual_partitioned |= split_evidence
+        flat = self.tables_dir / f"{self.table}.parquet"
+        directory = self.tables_dir / self.table
+        final_path, obsolete = (directory, flat) if actual_partitioned else (flat, directory)
+        remove_staged_output(final_path)
+        if split_evidence:
+            stage_record_evidence(self._staging, final_path, max_shard_bytes=TARGET_PARTITION_SHARD_MAX_BYTES)
+        else:
+            self._staging.rename(final_path)
+        remove_staged_output(obsolete)
 
         final_members = sorted(final_path.rglob("*.parquet")) if actual_partitioned else [final_path]
         member_records: list[dict[str, Any]] = []
@@ -598,6 +610,7 @@ class StreamingTableWriter:
             json.dumps(
                 {
                     "table": checkpoint.table,
+                    "public_output_version": _PUBLIC_OUTPUT_VERSION,
                     "rows": checkpoint.rows,
                     "partitioned": checkpoint.partitioned,
                     "members": list(checkpoint.members),
@@ -1559,6 +1572,8 @@ def build_fec_query_from_inputs(
         if not pre_manifest_path.is_file():
             return False
         manifest = json.loads(pre_manifest_path.read_text(encoding="utf-8"))
+        if manifest.get("public_output_version") != _PUBLIC_OUTPUT_VERSION:
+            return False
         if manifest.get("source_generation_pin") != inputs.source_generation_pin:
             return False
         for rel, expected_sha in (manifest.get("files") or {}).items():
@@ -1667,6 +1682,7 @@ def build_fec_query_from_inputs(
                 json.dumps(
                     {
                         "source_generation_pin": inputs.source_generation_pin,
+                        "public_output_version": _PUBLIC_OUTPUT_VERSION,
                         "files": {path.name: _sha(path) for path in staged_files.values()},
                     },
                     indent=2,
@@ -1833,6 +1849,8 @@ def build_fec_query_from_inputs(
                     namespace_evidence=inputs.namespace_evidence,
                     check_resources=check_resources,
                 )
+                if table == "fec_independent_expenditures":
+                    associated_rem = flag_duplicate_expenditures(associated_rem)
                 _write_rows_table(table, associated_rem)
                 peak_disk = max(peak_disk, _dir_bytes(output_dir))
             stage_metas["3d_remaining_schedules"] = rec.commit()
@@ -1914,7 +1932,7 @@ def build_fec_query_from_inputs(
     refuse_c1_controls(output_paths, check_resources=check_resources, threads=c1_threads)
 
     partitioned_spec = {
-        f"{name}.parquet": ["source_namespace"]
+        f"{name}.parquet": ["target_generation_scope" if name == "fec_record_evidence" else "source_namespace"]
         for name in sorted(schemas)
         if completed[name].partitioned
     }
@@ -2362,10 +2380,15 @@ def build_fec_query_generation(
     observations_dir = Path(observations_dir).resolve()
     collections_path = observations_dir / "fec_collections.parquet"
     records_path = Path(full_source_records_path).resolve() if full_source_records_path else (observations_dir / "fec_source_records.parquet")
-    if not collections_path.is_file() or not records_path.is_file():
+    if not full_source_records_path and not records_path.exists():
+        records_path = observations_dir / "fec_source_records"
+    members = sorted(records_path.glob("profile=*/part-*.parquet")) if records_path.is_dir() else [records_path]
+    if not collections_path.is_file() or not members or not all(path.is_file() for path in members):
         raise ValueError("observations_dir must contain fec_collections.parquet and fec_source_records.parquet")
 
-    records_schema = pq.read_schema(records_path)
+    records_schema = pq.read_schema(members[0])
+    if records_path.is_dir():
+        records_path = records_path / "profile=*/part-*.parquet"
     if "metadata_json" not in records_schema.names:
         raise ValueError(
             "Full fec-query derivation requires metadata_json in fec_source_records.parquet "

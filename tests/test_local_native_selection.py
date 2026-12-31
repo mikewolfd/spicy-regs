@@ -348,6 +348,7 @@ def test_receipt_free_partitioned_legislative_rollup_carries_its_local_generatio
                 prior=prior,
             )
 
+    assert key not in PartitionedLaws.optional_partitions
     PartitionedLaws(output_dir=root, skip_upload=True).run()
     (generation,) = (root / "generations").iterdir()
     expected = [f"laws/congress={congress}/part-000000.parquet" for congress in (118, 119)]

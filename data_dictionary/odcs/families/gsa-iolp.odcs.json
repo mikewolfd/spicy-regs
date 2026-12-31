@@ -192,7 +192,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Literal source ZIP code including leading zeros, hyphens and ZIP+4 where supplied."
+          "description": "ZIP code with a dangling hyphen after five digits removed. Leading zeros and full ZIP+4 codes remain intact. See raw_fields_json for the original."
         },
         {
           "name": "latitude_raw",
@@ -555,6 +555,32 @@
             }
           ],
           "description": "Parsed calendar date from source lease expiration text; does not by itself prove termination or active lease status."
+        },
+        {
+          "name": "has_negative_rentable_area",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True for a negative building rentable area. Null if the value is unavailable or invalid."
+        },
+        {
+          "name": "available_exceeds_rentable",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True when available area exceeds rentable area. Null if either area is unavailable or invalid."
         }
       ],
       "dataGranularityDescription": "One lease in one saved copy of the list.",
@@ -807,61 +833,6 @@
               "value": "Each GSA IOLP lease belongs to its captured dataset snapshot. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
             }
           ]
-        },
-        {
-          "id": "fk-gsa_iolp_leases-zip_code-to-sam_entities-zip_code",
-          "type": "foreignKey",
-          "from": "gsa_iolp_leases.zip_code",
-          "to": "sam_entities.zip_code",
-          "customProperties": [
-            {
-              "vendor": "spicy-regs",
-              "property": "joinKind",
-              "value": "scope"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "expectedCardinality",
-              "value": "many"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "baselineKeys",
-              "value": 3197
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "baselineMissing",
-              "value": 8
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "floorPct",
-              "value": 99.7497
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "targetFamily",
-              "value": "sam-entities"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "keyNormalization",
-              "value": {
-                "child_transforms": [
-                  "zip5"
-                ],
-                "parent_transforms": [
-                  "zip5"
-                ]
-              }
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "reason",
-              "value": "GSA IOLP lease 5-digit ZIP prefixes matched to active SAM entity ZIP codes (3,189 of 3,197 = 99.75%). zip5 strips ZIP+4 suffixes on both sides without mutating literal columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
-            }
-          ]
         }
       ],
       "customProperties": [
@@ -873,7 +844,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "97cebbc0cd813297a58ac7af0ebe3a1bffc4b28de72387965444395fd60db7df"
+          "value": "33e952ab2fe3ba9269fbb6a1a3a7ceb0d6f985037af5e28261299c6fd5be497a"
         },
         {
           "vendor": "spicy-regs",
@@ -1072,7 +1043,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Literal source ZIP code including leading zeros, hyphens and ZIP+4 where supplied."
+          "description": "ZIP code with a dangling hyphen after five digits removed. Leading zeros and full ZIP+4 codes remain intact. See raw_fields_json for the original."
         },
         {
           "name": "latitude_raw",
@@ -1414,6 +1385,32 @@
             }
           ],
           "description": "Literal source Building Status; no current occupancy or disposal conclusion is inferred."
+        },
+        {
+          "name": "has_negative_rentable_area",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True for a negative building rentable area. Null if the value is unavailable or invalid."
+        },
+        {
+          "name": "available_exceeds_rentable",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True when available area exceeds rentable area. Null if either area is unavailable or invalid."
         }
       ],
       "dataGranularityDescription": "One building in one saved copy of the list.",
@@ -1628,7 +1625,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "514610b65ac19fe4e18120bf9dcb8228ea2d348825839a155c64a1c995a1170d"
+          "value": "b7f633b1ceed657b20066045d251a51d7b24a670094eafa8b317ba3acb06622b"
         },
         {
           "vendor": "spicy-regs",
@@ -1914,12 +1911,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "e3a40c1b7a266f423c8270fe505e1b9310c4dff0181709d72f4d4b8f964d9dae"
+      "value": "e383ec2f1c03492c680847f51bf25d90f508467e9c8911e2dc675ffdb85aed4e"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "5b60e38f03710d54d2b50f62f04877031fdcfd9128a5957000cec1624c058982"
+      "value": "14d2d69275983a8c6517b5da8551d6159c69fe22df801f19d88db8ef0933df3b"
     }
   ]
 }

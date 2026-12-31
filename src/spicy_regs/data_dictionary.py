@@ -1235,6 +1235,29 @@ def contract_column_prose(table: str) -> dict[str, str]:
                 "for a directory row, the edition's dateIssued. Empty on a current Senate subcommittee seat, whose own "
                 "list states no date.",
         })
+    if table == "congress_bills":
+        descriptions["action_count"] = (
+            "Number of bill_actions rows for this bill after duplicate removal on rebuilt tables. "
+            "NULL when the action list is unknown."
+        )
+    if table == "bill_actions":
+        descriptions["action_index"] = (
+            "Zero-based position in the source action list, newest first. Positions can have gaps after duplicate removal."
+        )
+    if table == "bill_versions":
+        descriptions["version_date"] = (
+            "Action date from the Congress textVersions list. Use publication_dates for publication evidence. "
+            "NULL for missing or empty dates. Rebuilt tables also suppress dates before the modern Congress began, "
+            "dates at least 365 days before introduction and years after 2098."
+        )
+    if table == "bill_cosponsors":
+        descriptions["sponsorship_date"] = (
+            "Date the member signed on, as filed. Original cosponsors can sign on before introduction."
+        )
+        descriptions["sponsorship_withdrawn_date"] = (
+            "Date the member withdrew. Missing and empty dates appear as NULL. Rebuilt tables also show NULL "
+            "when the reported withdrawal precedes sponsorship. The processing checkpoint retains the source XML."
+        )
     if table == "bill_summaries":
         # This repository also fills the table from CRS text, which no model framed or length-checked.
         descriptions.update({
@@ -1846,7 +1869,7 @@ def accept_pending_policy_columns(index: dict, base_url: str, descriptions: dict
     list: the family root states the policy the table was written under (or, for a ``receipts_retired`` generation with
     nested struct additions or a source pointer addition, its root table columns must match a declared
     earlier policy in ``receipt_policies``; so may ``member_vote_terms`` lack ``congress``). Bill, lobbying, CRS and
-    USAspending producers also admit their exact earlier native columns if the selected family's immutable root
+    spending producers also admit their exact earlier native columns if the selected family's immutable root
     confirms them.
     A column both policies hold that the file lacks, an unrelated type drift, and an unrecognized root remain errors.
     """
@@ -1866,6 +1889,17 @@ def accept_pending_policy_columns(index: dict, base_url: str, descriptions: dict
     # Each table's owning family and the exact trailing columns its selected generation may predate.
     trailing_columns = {
         **dict.fromkeys(BILL_SOURCE_POINTERS, ("bill-family", (BILL_SOURCE_POINTER.name,))),
+        "house_disbursements": ("house-disbursements", ("is_personnel_expense", "has_inverted_service_period")),
+        "senate_disbursements": (
+            "senate-disbursements",
+            ("has_inverted_service_period", "has_date_outside_report_period"),
+        ),
+        "grants_opportunity_observations": (
+            "grants-opportunities",
+            ("has_extreme_funding", "has_distant_close_date", "has_inverted_award_range"),
+        ),
+        "gsa_iolp_properties": ("gsa-iolp", ("has_negative_rentable_area", "available_exceeds_rentable")),
+        "gsa_iolp_leases": ("gsa-iolp", ("has_negative_rentable_area", "available_exceeds_rentable")),
         "usaspending_transactions": ("usaspending-awards", ("transaction_number",)),
         "usaspending_awards": ("usaspending-awards", ("award_type_code", "obligation_transaction_key")),
         **{table: ("crs-reports" if table == "crs_reports" else "lobbying-filings", (schema.names[-1],))

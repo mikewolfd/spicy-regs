@@ -1263,6 +1263,23 @@ def _reread(first: Path, status: bytes) -> dict[str, Path]:
                 _priors(first))
 
 
+def test_a_shorter_status_retires_trailing_positions_and_duplicate_votes(tmp_path, scoped):
+    first = tmp_path / "first"
+    raw = _voted_status()
+    _run(first, StubBulkAcquirer(status=_shifted_status(raw, votes=True)))
+    # The replacement list repeats just the first vote. No action from
+    # the longer prior survives at position 2, even if its text differs.
+    prefix, actions = raw.split(b"<actions>", 1)
+    items, suffix = actions.split(b"</actions>", 1)
+    first_item = items.split(b"</item>", 1)[0] + b"</item>"
+    paths = _reread(first, prefix + b"<actions>" + first_item * 2 + b"</actions>" + suffix)
+    # The reader links latestAction to the last matching source occurrence.
+    kept = pq.read_table(paths["bill_actions"])
+    assert kept["action_index"].to_pylist() == ["1"] and kept["is_latest_action"].to_pylist() == ["true"]
+    assert pq.read_table(paths["congress_bills"])["action_count"].to_pylist() == ["1"]
+    assert pq.read_table(paths[VOTE_REFERENCES_TABLE])["action_index"].to_pylist() == ["1"]
+
+
 def test_a_re_read_bill_replaces_its_recorded_vote_references(tmp_path, scoped):
     """The publisher's action list is newest-first, so a position moves with every action added; a read status is
     the complete statement of its recorded votes, and the positions an earlier capture stated go with it. The votes
@@ -1925,7 +1942,7 @@ def test_a_printing_with_no_govinfo_suffix_is_a_row_not_a_dead_run():
     """`Private Law` resolves as a slug and has no GovInfo package; that is one printing's problem.
 
     Measured on the first cold-start walk of the 119th
-    (`~/Work/corpora/supply-2026-09-02/receipts/d1-measured-run-2026-09-19/`,
+    (`supply-2026-09-02/receipts/d1-measured-run-2026-09-19`,
     attempt 1): `bill_version_package_id` raised `VersionCodeError` for
     `private-law` from outside any refusal boundary, and all seventeen outputs
     were lost to it after 532 seconds and 1,802 requests. The wheel answers the

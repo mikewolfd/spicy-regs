@@ -21,7 +21,7 @@ A maintenance log of the Congressional Budget Office files used in this catalog,
 | --- | --- | --- |
 | `dataset` | `VARCHAR` | CBO Open Data dataset identifier. |
 | `vintage` | `VARCHAR` | Publication vintage (`YYYY-MM`). |
-| `file_type` | `VARCHAR` | Distribution series or domain type. |
+| `file_type` | `VARCHAR` | Distribution series or domain type. Revenue detail distinguishes `annual_cy_iit` from `annual_cy` by filename. |
 | `commit_sha` | `VARCHAR` | Pinned 40-character Git commit SHA in US-CBO/cbo-data. |
 | `publication_id` | `VARCHAR` | CBO publication identifier. |
 | `title` | `VARCHAR` | Dataset title from `schema.json`. |

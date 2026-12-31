@@ -20,7 +20,7 @@ from tests.generation_fakes import Store, download_generation
 ROOT_URL = "https://www.house.gov/sites/default/files/"
 
 
-def normalized(tmp_path):
+def normalized(tmp_path, *, personnel=False):
     root_url = ROOT_URL
     detail = (
         "ORGANIZATION,PROGRAM,SORT SUBTOTAL DESCRIPTION,SORT SEQUENCE,TRANSACTION DATE,DATA SOURCE,DOCUMENT,"
@@ -28,6 +28,10 @@ def normalized(tmp_path):
         "Office,Program,Travel,DETAIL,2-Jan-20,AP,00031,Payee,32-Jan-20,3-Jan-20,Travel,-999999999999.91\r\n"
         "Office,Program,Travel,DETAIL,2-Jan-20,AP,00031,Payee,32-Jan-20,3-Jan-20,Travel,-999999999999.91\r\n"
     ).encode()
+    if personnel:
+        detail = detail.replace(b"Travel,DETAIL", b" Personnel Compensation ,DETAIL", 1)
+        detail = detail.replace(b"Travel,DETAIL", b"PERSONNEL BENEFITS,DETAIL").replace(b"32-Jan", b"04-Jan")
+        detail += b"Office,Program,PERSONNEL BENEFITS,SUBTOTAL,,,,,,,Benefits,-999999999999.91\r\n"
     summary = b"ORGANIZATION,PROGRAM,DESCRIPTION,YTD AMOUNT,QTD AMOUNT\r\nOffice,Program,Travel,-1999999999999.82,-1999999999999.82\r\n"
     bodies = {root_url + "detail.csv": detail, root_url + "summary.csv": summary}
     selection = tmp_path / "selection.json"
@@ -96,6 +100,17 @@ def test_typed_tables_preserve_duplicates_exact_money_and_invalid_date_evidence(
         assert connection.execute("SELECT qtd_amount FROM house_disbursements_summary").fetchall() == [
             (Decimal("-1999999999999.82"),)
         ]
+
+
+def test_personnel_and_reversed_service_dates_do_not_reclassify_totals(tmp_path, monkeypatch):
+    monkeypatch.setenv("SPICYGOV_RAW_ROOT", str(tmp_path / "raw"))
+    build(normalized(tmp_path, personnel=True), tmp_path / "tables")
+    path = next((tmp_path / "tables/generation/house_disbursements").rglob("*.parquet"))
+    rows = pq.ParquetFile(path).read().to_pylist()
+    assert [r["row_kind"] for r in rows] == ["transaction", "transaction", "subtotal"]
+    assert [r["is_personnel_expense"] for r in rows] == [True, True, False]
+    assert [r["has_inverted_service_period"] for r in rows] == [True, True, False]
+    assert rows[0]["service_start_date"] > rows[0]["service_end_date"]
 
 
 def test_incomplete_or_tampered_normalization_never_becomes_a_generation(tmp_path):

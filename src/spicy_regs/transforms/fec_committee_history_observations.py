@@ -10,11 +10,13 @@ import json
 import re
 
 import pyarrow as pa
+
 from spicy_docs.schemas.fec_committee_history import FEC_COMMITTEE_HISTORY, project_committee_master_row
 from spicy_docs.sources.fec.committee_master import COMMITTEE_MASTER_FIELDS, HEADER_URL, committee_master_url
 from spicy_docs.sources.fec.postgres_profile import FEC_POSTGRES_ROWS_PROFILE
 from spicy_docs.sources.fec.row_profile import FEC_POSITIONAL_ROWS_PROFILE
 
+from .public_contacts import clean_public_narrative
 from .fec_identity_shape import array_values, typed_columns, typed_values
 from .fec_query import CollectionSelection, SOURCE_TEXT, _json, subject_observation_fields, record_evidence
 
@@ -216,6 +218,14 @@ def map_history(row, prepared: HistorySelection):
             raise ValueError("PostgreSQL history row differs from its qualified native values/derivation")
         values, problems = _history_values(native["named_fields"])
         result.update(values)
+        for role in ("treasurer", "custodian"):
+            for suffix in ("phone", "street_1", "street_2"):
+                name = f"{role}_{suffix}"
+                if name in result:
+                    result[name] = None
+        email = result.get("email")
+        if isinstance(email, str) and email:
+            result["email"] = clean_public_narrative(email)
     else:
         raise ValueError("Unsupported prepared committee history table")
     result.update(

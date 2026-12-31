@@ -184,6 +184,35 @@ def test_shape_maps_nested_fields():
     assert row["entity_url"] == "www.lawimperial.com"
 
 
+@pytest.mark.parametrize(
+    "country, zipcode, expected",
+    [
+        ("USA", "2110", "02110"),
+        (" usa ", " 2110 ", "02110"),
+        ("USA", "02110", "02110"),
+        ("USA", "A123", "A123"),
+        ("AUS", "2110", "2110"),
+        (840, "2110", "2110"),
+        (None, "2110", "2110"),
+        ("USA", None, None),
+    ],
+)
+def test_zip_padding_requires_four_digits_and_us_country(country, zipcode, expected):
+    address = {"zipCode": zipcode, "countryCode": country}
+    doc = {**_RAW_ENTITY, "coreData": {"physicalAddress": address}}
+    assert _shape(doc)["zip_code"] == expected
+    assert address["zipCode"] == zipcode
+
+
+def test_public_v2_keeps_country_for_zip_normalization():
+    from spicy_regs.transforms import sam_public_v2 as public
+
+    fields = [""] * public._MIN_COLUMNS
+    fields[0], fields[5], fields[19], fields[21] = "PUBV2TEST001", "A", "2110", "USA"
+    doc, _ = public._parse_record_line("|".join(fields) + "|!end", expected_columns=None)
+    assert _shape(doc)["zip_code"] == "02110"
+
+
 def test_shape_handles_missing_nested_objects():
     # A registration with no coreData / assertions still yields a UEI-keyed row.
     row = _shape({"entityRegistration": {"ueiSAM": "ABC123456789"}})

@@ -66,6 +66,27 @@ def test_nulls_zero_source_units_and_lease_dates_are_not_conflated():
     assert states["City"] == "absent" and row["location_status"].startswith("missing:")
 
 
+@pytest.mark.parametrize("kind", ["buildings", "leases"])
+@pytest.mark.parametrize(
+    "rentable, available, negative, exceeds",
+    [
+        ("-1", "0", True, True),
+        ("1", "2", False, True),
+        ("2", "2", False, False),
+        ("NaN", "3", None, None),
+        ("2", None, False, None),
+    ],
+)
+def test_area_checks_and_zip_cleanup_preserve_source(kind, rentable, available, negative, exceeds):
+    source = {"Zip Code": "20001-", "Building Rentable Square Feet": rentable, "Available Square Feet": available}
+    row = next(mapped_rows(inventory(kind, **source), CAPTURE, "snapshot", "2026-11-06"))
+    assert row["zip_code"] == "20001"
+    assert row["has_negative_rentable_area"] is negative
+    assert row["available_exceeds_rentable"] is exceeds
+    assert json.loads(row["raw_fields_json"]).items() >= source.items()
+    assert json.loads(row["raw_cells_json"])["Zip Code"]["value"] == "20001-"
+
+
 def test_conflicting_source_location_keeps_original_values_and_unresolved_issue():
     sha, key = next(iter(LOCATION_FINDING))
     row = next(

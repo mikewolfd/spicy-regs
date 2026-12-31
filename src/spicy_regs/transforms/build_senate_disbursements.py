@@ -30,15 +30,23 @@ def _rows(source, entry, table):
             yield {**common, **page_columns(page)}
             continue
         for row in page["records"]:
+            dates = {
+                field: date.fromisoformat(row[field]) if row[field] else None
+                for field in ("date_posted", "service_start", "service_end")
+            }
+            start, end = dates["service_start"], dates["service_end"]
             yield {
                 **common,
                 "source_line": row["line"],
                 "row_kind": row["row_kind"],
                 **{field: row[field] for field in ("document", "payee", "description")},
-                **{
-                    field: date.fromisoformat(row[field]) if row[field] else None
-                    for field in ("date_posted", "service_start", "service_end")
-                },
+                **dates,
+                "has_inverted_service_period": start is not None and end is not None and end < start,
+                "has_date_outside_report_period": any(
+                    not common["report_period_start"] <= value <= common["report_period_end"]
+                    for value in dates.values()
+                    if value is not None
+                ),
                 "amount": money(row["amount"]),
                 "group_notes": row.get("group_notes"),
                 "group_origin_json": json_value(row["group_origin"]),

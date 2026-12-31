@@ -1,9 +1,9 @@
-"""Mask consumer mailboxes and formatted phone numbers in public text."""
+"""Mask personal contact details and Social Security numbers in public text."""
 
 import re
 
 _CONSUMER_DOMAIN = (
-    r"@(?:(?:gmail|googlemail|yahoo|hotmail|outlook|live|msn|icloud|me|mac|"
+    r"(?:@|%40)(?:(?:gmail|googlemail|yahoo|hotmail|outlook|live|msn|icloud|me|mac|"
     r"aol|protonmail|fastmail|ymail|mail|rr|juno|gmx|zoho|rocketmail)\.com|proton\.me|"
     r"(?:comcast|att|verizon|cox|sbcglobal|earthlink|bellsouth|charter|optonline|gmx)\.net)\b(?![.-]\w)"
 )
@@ -18,11 +18,27 @@ _PHONE = re.compile(
 
 
 def redact_consumer_emails(value: str, replacement: str = "[redacted]") -> str:
-    return _CONSUMER_EMAIL.sub(replacement, value) if "@" in value and _MAIL_DOMAIN.search(value) else value
+    if ("@" in value or "%40" in value) and _MAIL_DOMAIN.search(value):
+        return _CONSUMER_EMAIL.sub(replacement, value)
+    return value
 
 
 _CONTROLS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
-_SSN = re.compile(r"(?<![\w-])\d{3}[- ]\d{2}[- ]\d{4}(?![\w-])")
+_FORMATTED_SSN = r"\d{3}[- .]\d{2}[- .]\d{4}"
+# Keep the label, even when it touches the digits. Explicit SSNs need no validity check.
+_SSN = re.compile(
+    r"(?:(?P<label>\b(?:ssn|ss\s*#|social\s+security|soc\.?\s*sec\.?)"
+    r"(?:\s*(?:number|no\.?))?[^\w]*+)"
+    rf"(?:{_FORMATTED_SSN}|\d{{9}})|(?<![\w-]){_FORMATTED_SSN})(?![\w-])",
+    re.I,
+)
+# Bare numbers are ambiguous. In prose, spare labeled public IDs and exclude
+# impossible SSA area, group and serial numbers. Keep embedded docket IDs intact.
+_BARE_SSN = re.compile(
+    r"(?:(?P<public_id>\b(?:f?ein|tin|filing|form|id|no|fec)\b(?:\s+number)?[^\w]*+)|(?<![\w-]))"
+    r"(?!000|666|9)\d{3}(?!00)\d{2}(?!0000)\d{4}(?![\w-])",
+    re.I,
+)
 # Bound every token and separator. Never scan arbitrary prose looking for a suffix.
 _STREET = re.compile(
     r"(?<![\w.-])\d{1,6}(?:-\d{1,5})?[a-z]?"
@@ -70,11 +86,21 @@ def redact_phones(value: str, *, preserve_agency_lines: bool = False) -> str:
     return _PHONE.sub(replace, value)
 
 
-def clean_state_comment(value: str) -> str:
+def clean_public_tokens(value: str) -> str:
+    """Remove personal identifiers even in fields where an office street is public."""
+    return _SSN.sub(r"\g<label>[redacted]", redact_phones(clean_public_text(value)))
+
+
+def clean_public_narrative(value: str) -> str:
     """Mask residential lines and personal contact tokens, preserving labeled agency addresses."""
-    value = _SSN.sub("[redacted]", redact_phones(clean_public_text(value)))
+    value = clean_public_tokens(value)
+    value = _BARE_SSN.sub(lambda m: m.group() if m["public_id"] else "[redacted]", value)
     if not _STREET.search(value):
         return value
     # Collect labeled address offsets once, even in a long list of addresses.
     official = {label.end() for label in _AGENCY.finditer(value)}
     return _STREET.sub(lambda m: m.group() if m.start() in official else "[redacted]", value)
+
+
+# Public comments and campaign filing narratives share the same token rules.
+clean_state_comment = clean_public_narrative

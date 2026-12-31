@@ -106,6 +106,7 @@ from spicy_regs.transforms.search_hygiene import (
     clean_court_cluster_html,
     clean_court_opinion_markdown,
     clean_entity_prose,
+    clean_grants_text,
     clean_unified_agenda_abstract,
     partition_citation_roles,
 )
@@ -1893,10 +1894,10 @@ def iter_grants_opportunities(
         opp_id = _clean_short(row.get("opportunity_id")) or _clean_short(row.get("opportunity_number"))
         if not opp_id:
             continue
-        title = clean_entity_prose(_clean_text(row.get("title"))) or None
-        description = clean_entity_prose(_clean_text(row.get("description"))) or None
-        eligibility = clean_entity_prose(_clean_text(row.get("eligibility_text"))) or None
-        close_expl = clean_entity_prose(_clean_text(row.get("close_date_explanation"))) or None
+        title = clean_grants_text(_clean_text(row.get("title"))) or None
+        description = clean_grants_text(_clean_text(row.get("description"))) or None
+        eligibility = clean_grants_text(_clean_text(row.get("eligibility_text"))) or None
+        close_expl = clean_grants_text(_clean_text(row.get("close_date_explanation"))) or None
         body_parts = [part for part in (eligibility, close_expl) if part]
         body = "\n\n".join(body_parts) if body_parts else None
         summary = description or title
@@ -3896,12 +3897,12 @@ def iter_selected_corpora(
             crs_reports_path=rp, crs_report_files_path=fp, limit=max_rows_per_corpus, coverage=coverage
         )
 
-    hearings_p = _existing(hearing_transcripts_path, input_dir, "hearing_transcripts.parquet")
+    hearings_p = _existing(hearing_transcripts_path, input_dir, "hearing_transcripts.parquet", "hearing_transcripts")
     if hearings_p is not None:
         builders["hearing_transcripts"] = lambda p=hearings_p: iter_hearing_transcripts(p, limit=max_rows_per_corpus, coverage=coverage)
 
-    cr_p = _existing(committee_reports_path, input_dir, "committee_reports.parquet")
-    rs_p = _existing(report_sections_path, input_dir, "report_sections.parquet")
+    cr_p = _existing(committee_reports_path, input_dir, "committee_reports.parquet", "committee_reports")
+    rs_p = _existing(report_sections_path, input_dir, "report_sections.parquet", "report_sections")
     if cr_p is not None or rs_p is not None:
         builders["committee_reports"] = lambda cp=cr_p, sp=rs_p: iter_committee_reports(
             committee_reports_path=cp, report_sections_path=sp, limit=max_rows_per_corpus, coverage=coverage
@@ -3913,7 +3914,9 @@ def iter_selected_corpora(
             p, limit=max_rows_per_corpus, coverage=coverage
         )
 
-    bps_p = _existing(bill_publisher_summaries_path, input_dir, "bill_publisher_summaries.parquet")
+    bps_p = _existing(
+        bill_publisher_summaries_path, input_dir, "bill_publisher_summaries.parquet", "bill_publisher_summaries"
+    )
     if bps_p is not None:
         builders["bill_publisher_summaries"] = lambda p=bps_p: iter_bill_publisher_summaries(
             p, limit=max_rows_per_corpus, coverage=coverage

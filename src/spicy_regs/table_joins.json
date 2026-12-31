@@ -9111,62 +9111,6 @@
         "state",
         "congressional_district"
       ],
-      "parent": "sam_entities",
-      "parent_columns": [
-        "state",
-        "congressional_district"
-      ],
-      "kind": "complete",
-      "reason": "GSA IOLP lease congressional districts matched to SAM active entity districts (439 of 439 = 100%). geoid_district2 extracts the trailing 2-digit district from GSA 4-digit GEOIDs to match SAM 2-digit congressional_district without mutating raw columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
-      "measured_via": null,
-      "baseline_keys": 439,
-      "baseline_missing": 0,
-      "floor_pct": 100.0,
-      "expected_cardinality": "many",
-      "measurement": null,
-      "normalization": {
-        "child_transforms": [
-          "upper",
-          "geoid_district2"
-        ],
-        "parent_transforms": [
-          "upper",
-          "nonempty"
-        ]
-      }
-    },
-    {
-      "child": "gsa_iolp_leases",
-      "child_columns": [
-        "zip_code"
-      ],
-      "parent": "sam_entities",
-      "parent_columns": [
-        "zip_code"
-      ],
-      "kind": "scope",
-      "reason": "GSA IOLP lease 5-digit ZIP prefixes matched to active SAM entity ZIP codes (3,189 of 3,197 = 99.75%). zip5 strips ZIP+4 suffixes on both sides without mutating literal columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
-      "measured_via": null,
-      "baseline_keys": 3197,
-      "baseline_missing": 8,
-      "floor_pct": 99.7497,
-      "expected_cardinality": "many",
-      "measurement": null,
-      "normalization": {
-        "child_transforms": [
-          "zip5"
-        ],
-        "parent_transforms": [
-          "zip5"
-        ]
-      }
-    },
-    {
-      "child": "gsa_iolp_leases",
-      "child_columns": [
-        "state",
-        "congressional_district"
-      ],
       "parent": "fec_election_results",
       "parent_columns": [
         "state",
@@ -10931,24 +10875,6 @@
       "reason": "Captured CRS report file observations resolve 100% to crs_reports on report_id (1 of 1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
       "measured_via": null,
       "baseline_keys": 1,
-      "baseline_missing": 0,
-      "floor_pct": 100.0,
-      "expected_cardinality": "many",
-      "measurement": null
-    },
-    {
-      "child": "senate_financial_summary_pages",
-      "child_columns": [
-        "package_id"
-      ],
-      "parent": "senate_disbursement_pages",
-      "parent_columns": [
-        "package_id"
-      ],
-      "kind": "complete",
-      "reason": "Every Senate financial summary package resolves 100% to senate_disbursement_pages (30 of 30). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
-      "measured_via": null,
-      "baseline_keys": 30,
       "baseline_missing": 0,
       "floor_pct": 100.0,
       "expected_cardinality": "many",
@@ -23330,26 +23256,6 @@
           "state",
           "congressional_district"
         ],
-        "parent_table": "sam_entities",
-        "parent_columns": [
-          "state",
-          "congressional_district"
-        ]
-      },
-      {
-        "child_columns": [
-          "zip_code"
-        ],
-        "parent_table": "sam_entities",
-        "parent_columns": [
-          "zip_code"
-        ]
-      },
-      {
-        "child_columns": [
-          "state",
-          "congressional_district"
-        ],
         "parent_table": "fec_election_results",
         "parent_columns": [
           "state",
@@ -24019,17 +23925,6 @@
         "parent_table": "crs_reports",
         "parent_columns": [
           "report_id"
-        ]
-      }
-    ],
-    "senate_financial_summary_pages": [
-      {
-        "child_columns": [
-          "package_id"
-        ],
-        "parent_table": "senate_disbursement_pages",
-        "parent_columns": [
-          "package_id"
         ]
       }
     ],

@@ -108,6 +108,11 @@ def _decode_charrefs_once(value: str) -> str:
     return _CHARREF_RE.sub(lambda match: html.unescape(match.group(0)), value)
 
 
+def decode_nested_at_signs(value: str) -> str:
+    """Expose double-escaped mailbox separators after one decode, leaving other literal entities intact."""
+    return re.sub(r"&(?:#0*64|#[xX]0*40|commat);", "@", value) if "&" in value else value
+
+
 def strip_html_xml(value: str | None, *, unescape_literal_newlines: bool = False) -> str | None:
     """Normalize HTML/XML fragments, full HTML documents, or entity-encoded Markdown into clean searchable text.
 

@@ -54,8 +54,8 @@ Donations and refunds that inaugural committees reported to the Federal Election
 | `contributor_middle_name` | `VARCHAR` | The contributor's reported middle name. |
 | `contributor_prefix` | `VARCHAR` | The contributor's reported name prefix. |
 | `contributor_suffix` | `VARCHAR` | The contributor's reported name suffix. |
-| `contributor_street1` | `VARCHAR` | The contributor's first reported street-address line. |
-| `contributor_street2` | `VARCHAR` | The contributor's second reported street-address line. |
+| `contributor_street1` | `VARCHAR` | Street line 1 for an explicitly identified organization. Withheld for individuals and unknown entity types. |
+| `contributor_street2` | `VARCHAR` | Street line 2 for an explicitly identified organization. Withheld for individuals and unknown entity types. |
 | `contributor_city` | `VARCHAR` | The contributor's reported city. |
 | `contributor_state` | `VARCHAR` | The contributor's reported state value. |
 | `contributor_zip` | `VARCHAR` | The contributor's reported postal code, preserving leading zeroes. |

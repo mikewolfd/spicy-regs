@@ -12,7 +12,7 @@ Pay, travel, supplies and other spending by Senate offices, from Senate reports 
 
 **Coverage.** Window. Native ledger observations from selected Senate reports covering April 2011 through March 2026. Earlier scanned ledgers and unread images within the selected reports remain unresolved. *(measured 2026-11-28)*
 
-**Data quality.** Exact decimal money and each repeated occurrence survive. Invalid dates remain null with raw cells and flags. Qualified source repairs retain independent evidence. A future service date can be a genuine source value; a flag does not authorize a repair. Office labels describe reporting accounts, not resolved people. Select transaction and payroll row kinds separately from printed subtotals before calculating payment totals.
+**Data quality.** Use `WHERE row_kind IN ('transaction', 'payroll')` before `SUM(amount)`. This excludes printed subtotals and unassigned amounts. Adding all lines yielded 2.87 times the payment total in the audited data. Check reversed dates before calculating service duration. Exact decimal money and each repeated occurrence survive. Invalid dates remain null with raw cells and flags. Qualified source repairs retain independent evidence. A future service date can be a genuine source value; a flag does not authorize a repair. Office labels describe reporting accounts, not resolved people. Select transaction and payroll row kinds separately from printed subtotals before calculating payment totals.
 
 - **Parquet file:** `senate_disbursements.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -56,3 +56,5 @@ Pay, travel, supplies and other spending by Senate offices, from Senate reports 
 | `word_indices` | `BIGINT[]` | Original page-word indices for this monetary line in the retained reading stream. |
 | `issue_codes` | `VARCHAR[]` | Page and row review flags; source facts and unresolved interpretation remain distinguishable. |
 | `repairs_json` | `VARCHAR` | Exact source-qualified changes with original cells, corrected values and independent witnesses. |
+| `has_inverted_service_period` | `BOOLEAN` | True when both service dates exist and the end precedes the start. |
+| `has_date_outside_report_period` | `BOOLEAN` | True when a posted or service date falls outside the inclusive reporting interval. This can reflect legitimate advance service or delayed payment. |

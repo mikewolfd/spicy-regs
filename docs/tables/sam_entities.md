@@ -33,7 +33,7 @@ Organizations with an active, public registration in SAM.gov, the federal regist
 | `profit_structure_desc` | `VARCHAR` | Profit-structure description (e.g. `For Profit Organization`, `Non-Profit Organization`). |
 | `state` | `VARCHAR` | State or province code of the physical address (`coreData.physicalAddress.stateOrProvinceCode`). Null for many non-US registrants. |
 | `city` | `VARCHAR` | City of the physical address. |
-| `zip_code` | `VARCHAR` | ZIP / postal code of the physical address. |
+| `zip_code` | `VARCHAR` | Physical address postal code. For USA records only, four digits receive a leading zero. Other countries and records without a country retain the supplied value. |
 | `congressional_district` | `VARCHAR` | U.S. congressional district of the physical address (`coreData.congressionalDistrict`). Null for non-US registrants. |
 | `primary_naics` | `VARCHAR` | Primary NAICS industry code the entity asserted (`assertions.goodsAndServices.primaryNaics`). Often null. |
 | `registration_status` | `VARCHAR` | Always `Active` here: the ingest asks SAM for active registrations (`registrationStatus=A`) and replaces a year's rows only when it re-reads that year, so a row is active as of its year's last read, not today; compare `registration_expiration_date` with the query date. |

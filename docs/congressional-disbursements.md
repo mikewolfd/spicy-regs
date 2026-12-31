@@ -194,3 +194,24 @@ not sufficient evidence of an error.
 
 The builder creates a local candidate and retained evidence. Public publication
 and reader activation use the maintained release workflow separately.
+
+## Private extracts and public search
+
+Public search excludes both chambers’ payment ledgers and the underlying ledger pages and rows.
+The source records remain available for analysis. Before using `SUM(amount)`,
+select a single report period and apply the filter for the chamber.
+
+- [House](tables/house_disbursements.md) payments use `WHERE row_kind = 'transaction'`.
+  To exclude compensation and benefits, add `AND NOT is_personnel_expense`.
+- [Senate](tables/senate_disbursements.md) payments use `WHERE row_kind IN ('transaction', 'payroll')`.
+  Review unassigned amounts separately.
+
+Both ledgers flag reversed service dates in `has_inverted_service_period`.
+The Senate also flags dates outside the report period. A later payment can
+legitimately cover earlier service.
+
+Follow-up for the private Ring 1 store covers these ledgers, Medicare providers and Open Payments.
+SBA and FMCSA have source field lists for private extracts. USAspending and IRS Form 990
+have private schemas and explicit writer inputs. The two chambers and CMS still need approved
+field lists, row keys and private schemas before connecting `EnclaveParquetWriter`.
+Keep private files outside public output directories and retain only hashes in public source evidence.

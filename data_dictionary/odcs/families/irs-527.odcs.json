@@ -126,7 +126,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Contributor street address line 1."
+          "description": "Contributor street line 1 withheld from public rows."
         },
         {
           "name": "contributor_address_2",
@@ -139,7 +139,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Contributor street address line 2."
+          "description": "Contributor street line 2 withheld from public rows."
         },
         {
           "name": "contributor_address_city",
@@ -757,7 +757,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Street address line 1."
+          "description": "Personal street line 1 withheld from public rows."
         },
         {
           "name": "entity_address_2",
@@ -770,7 +770,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Street address line 2."
+          "description": "Personal street line 2 withheld from public rows."
         },
         {
           "name": "entity_address_city",
@@ -1982,7 +1982,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Organization email address."
+          "description": "Reported contact email with consumer mailboxes masked. Institutional domains remain visible."
         },
         {
           "name": "established_date_raw",
@@ -2050,7 +2050,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Custodian street address line 1."
+          "description": "Custodian street line 1 withheld from public rows."
         },
         {
           "name": "custodian_address_2",
@@ -2063,7 +2063,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Custodian street address line 2."
+          "description": "Custodian street line 2 withheld from public rows."
         },
         {
           "name": "custodian_address_city",
@@ -2141,7 +2141,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Contact person street address line 1."
+          "description": "Contact street line 1 withheld from public rows."
         },
         {
           "name": "contact_address_2",
@@ -2154,7 +2154,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Contact person street address line 2."
+          "description": "Contact street line 2 withheld from public rows."
         },
         {
           "name": "contact_address_city",
@@ -2369,7 +2369,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Stated purpose of the political organization."
+          "description": "Stated purpose with personal contact details and formatted Social Security numbers masked."
         },
         {
           "name": "material_change_date_raw",
@@ -3112,7 +3112,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Organization email address."
+          "description": "Reported contact email with consumer mailboxes masked. Institutional domains remain visible."
         },
         {
           "name": "org_formation_date_raw",
@@ -3180,7 +3180,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Custodian street address line 1."
+          "description": "Custodian street line 1 withheld from public rows."
         },
         {
           "name": "custodian_address_2",
@@ -3193,7 +3193,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Custodian street address line 2."
+          "description": "Custodian street line 2 withheld from public rows."
         },
         {
           "name": "custodian_address_city",
@@ -3271,7 +3271,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Contact person street address line 1."
+          "description": "Contact street line 1 withheld from public rows."
         },
         {
           "name": "contact_address_2",
@@ -3284,7 +3284,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Contact person street address line 2."
+          "description": "Contact street line 2 withheld from public rows."
         },
         {
           "name": "contact_address_city",
@@ -4516,12 +4516,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "e3a40c1b7a266f423c8270fe505e1b9310c4dff0181709d72f4d4b8f964d9dae"
+      "value": "e383ec2f1c03492c680847f51bf25d90f508467e9c8911e2dc675ffdb85aed4e"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "5b60e38f03710d54d2b50f62f04877031fdcfd9128a5957000cec1624c058982"
+      "value": "14d2d69275983a8c6517b5da8551d6159c69fe22df801f19d88db8ef0933df3b"
     }
   ]
 }

@@ -7026,7 +7026,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The bundler's first reported street-address line."
+          "description": "Street line 1 for an explicitly identified organization. Withheld for individuals and unknown entity types."
         },
         {
           "name": "bundler_street2",
@@ -7039,7 +7039,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The bundler's second reported street-address line."
+          "description": "Street line 2 for an explicitly identified organization. Withheld for individuals and unknown entity types."
         },
         {
           "name": "bundler_city",
@@ -10227,7 +10227,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Committee-designated agent phone number, exactly as stated by the source."
+          "description": "Personal phone number withheld from public rows."
         },
         {
           "name": "designated_agent_prefix",
@@ -10299,7 +10299,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Committee-designated agent street1, exactly as stated by the source."
+          "description": "Personal street line 1 withheld from public rows."
         },
         {
           "name": "designated_agent_street2",
@@ -10312,7 +10312,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Committee-designated agent street2, exactly as stated by the source."
+          "description": "Personal street line 2 withheld from public rows."
         },
         {
           "name": "designated_agent_suffix",
@@ -22993,7 +22993,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The contributor's first reported street-address line."
+          "description": "Street line 1 for an explicitly identified organization. Withheld for individuals and unknown entity types."
         },
         {
           "name": "contributor_street2",
@@ -23006,7 +23006,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The contributor's second reported street-address line."
+          "description": "Street line 2 for an explicitly identified organization. Withheld for individuals and unknown entity types."
         },
         {
           "name": "contributor_city",
@@ -24778,7 +24778,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Declared limitation on adding this observation to other records; requires the relevant named financial policy before totals."
+          "description": "For a screened subtotal use `WHERE aggregation_status = 'screened'`. Excludes single payments with absolute value at least $100 million (`excluded-outlier`), subsequent identical lines in the same filing (`excluded-duplicate`), unavailable amounts (`unparsed-amount`) and overlapping observations (`overlap-unqualified`). A screened row can still appear in another filing or source."
         }
       ],
       "dataGranularityDescription": "One payment, as reported in one filing or file.",
@@ -24905,7 +24905,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "One source-reported independent-expenditure record version. Separates spender, payee, candidate target, expenditure date, dissemination date and report metadata. Generic spender_name, payee_name, candidate_name and expenditure_date apply only to layouts that supply those fields. Original-filing Schedule E rows instead retain payee organization/person-name fields, candidate name components, and separate dissemination_date, disbursement_date and signed_date. For an original-filing row, the filing's cover is the fec_filing_report_observations row with the same collection_id and `report_record_role` `reported-form`; its form_type ends N for a new filing and A for an amendment (`F24N`, `F24A`), with source_amendment_date. The header association view (fec_independent_expenditures_filing_associations) finds no filing for any row, original-filing or bulk. These native fields are valid without synthesizing generic names or choosing one date. Target expansion must not multiply the record's full amount; current/net totals need a qualified selection and financial rule. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. For original-filing rows, definition_set_id joins fec_filing_definitions.record_id and its fec_filing_definition_evidence context witnesses; filing_header_record_id and filing_header_locator_json identify the separate actual header witness. Other source layouts retain their own dictionary evidence. Every row has the amount status `exact`."
+          "value": "One source-reported independent-expenditure record version. Separates spender, payee, candidate target, expenditure date, dissemination date and report metadata. Generic spender_name, payee_name, candidate_name and expenditure_date apply only to layouts that supply those fields. Original-filing Schedule E rows instead retain payee organization/person-name fields, candidate name components, and separate dissemination_date, disbursement_date and signed_date. For an original-filing row, the filing's cover is the fec_filing_report_observations row with the same collection_id and `report_record_role` `reported-form`; its form_type ends N for a new filing and A for an amendment (`F24N`, `F24A`), with source_amendment_date. The header association view (fec_independent_expenditures_filing_associations) finds no filing for any row, original-filing or bulk. These native fields are valid without synthesizing generic names or choosing one date. Target expansion must not multiply the record's full amount; current/net totals need a qualified selection and financial rule. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. For original-filing rows, definition_set_id joins fec_filing_definitions.record_id and its fec_filing_definition_evidence context witnesses; filing_header_record_id and filing_header_locator_json identify the separate actual header witness. Other source layouts retain their own dictionary evidence. The amount status describes decimal parsing. The aggregation status separately flags unusually large payments and repeated lines without changing the amount as filed."
         },
         {
           "vendor": "ddk",
@@ -28841,7 +28841,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The loan guarantor's first reported street-address line."
+          "description": "Guarantor street line 1. Public rows include it only when the filing identifies an organization."
         },
         {
           "name": "guarantor_street2",
@@ -28854,7 +28854,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The loan guarantor's second reported street-address line."
+          "description": "Guarantor street line 2. Public rows include it only when the filing identifies an organization."
         },
         {
           "name": "guarantor_city",
@@ -29119,7 +29119,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "One source guarantor record associated with a reported loan state. Keeps each guarantor's name, address and guaranteed amount separate from loan principal. Unresolved back-references remain explicit; multiple guarantors do not duplicate borrowing activity. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. For original-filing rows, definition_set_id joins fec_filing_definitions.record_id and its fec_filing_definition_evidence context witnesses; filing_header_record_id and filing_header_locator_json identify the separate actual header witness. Other source layouts retain their own dictionary evidence. Every row comes from `fec-electronic-filing-schedule`."
+          "value": "One source guarantor record associated with a reported loan state. Keeps each guarantor's name, location and guaranteed amount separate from loan principal. Unresolved back-references remain explicit; multiple guarantors do not duplicate borrowing activity. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. For original-filing rows, definition_set_id joins fec_filing_definitions.record_id and its fec_filing_definition_evidence context witnesses; filing_header_record_id and filing_header_locator_json identify the separate actual header witness. Other source layouts retain their own dictionary evidence. Every row comes from `fec-electronic-filing-schedule`."
         },
         {
           "vendor": "ddk",
@@ -31569,7 +31569,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The lender's first reported street-address line."
+          "description": "Lender street line 1. Public rows include it only when the filing identifies an organization."
         },
         {
           "name": "lender_street2",
@@ -31582,7 +31582,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The lender's second reported street-address line."
+          "description": "Lender street line 2. Public rows include it only when the filing identifies an organization."
         },
         {
           "name": "election_code",
@@ -33299,7 +33299,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Source-reported phone number for the committee treasurer in this observation; preserve source spelling and do not infer person identity."
+          "description": "Personal phone number withheld from public rows."
         },
         {
           "name": "treasurer_name_prefix",
@@ -33338,7 +33338,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Source-reported first street-address line for the committee treasurer in this observation; preserve source spelling and do not infer person identity."
+          "description": "Personal street line 1 withheld from public rows."
         },
         {
           "name": "treasurer_street_2",
@@ -33351,7 +33351,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Source-reported second street-address line for the committee treasurer in this observation; preserve source spelling and do not infer person identity."
+          "description": "Personal street line 2 withheld from public rows."
         },
         {
           "name": "treasurer_name_suffix",
@@ -33468,7 +33468,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Source-reported phone number for the committee custodian in this observation; preserve source spelling and do not infer person identity."
+          "description": "Personal phone number withheld from public rows."
         },
         {
           "name": "custodian_name_prefix",
@@ -33507,7 +33507,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Source-reported first street-address line for the committee custodian in this observation; preserve source spelling and do not infer person identity."
+          "description": "Personal street line 1 withheld from public rows."
         },
         {
           "name": "custodian_street_2",
@@ -33520,7 +33520,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Source-reported second street-address line for the committee custodian in this observation; preserve source spelling and do not infer person identity."
+          "description": "Personal street line 2 withheld from public rows."
         },
         {
           "name": "custodian_name_suffix",
@@ -33572,7 +33572,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Public contact email stated in this source observation; not verified current contact information."
+          "description": "Reported contact email with consumer mailboxes masked. Institutional domains remain visible."
         },
         {
           "name": "fax",
@@ -35897,7 +35897,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The contributor's first reported street-address line."
+          "description": "Street line 1 for an explicitly identified organization. Withheld for individuals and unknown entity types."
         },
         {
           "name": "contributor_street2",
@@ -35910,7 +35910,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The contributor's second reported street-address line."
+          "description": "Street line 2 for an explicitly identified organization. Withheld for individuals and unknown entity types."
         },
         {
           "name": "election_code",
@@ -38345,7 +38345,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Committee email address reported in the retained registration source."
+          "description": "Reported contact email with consumer mailboxes masked. Institutional domains remain visible."
         },
         {
           "name": "committee_web_url",
@@ -39932,6 +39932,19 @@
             }
           ],
           "description": "Source-specific monetary measures as a list of structs: native_field, raw_value, exact DECIMAL value, value_status and unit. Unnest with record_id; never add parent summaries to their itemized details."
+        },
+        {
+          "name": "has_inverted_coverage_period",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True when period_start is after period_end, false for ordered or equal dates and null when either date is unavailable. Both reported dates remain unchanged."
         }
       ],
       "dataGranularityDescription": "One set of totals for one candidate or committee and period.",
@@ -40036,7 +40049,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "f77494751b6a265a16fb2f7fb521f288470e88ef54029aea85a44c25c3de223f"
+          "value": "53d3ccd69e70a85b3dad1d2b2fb9c5082aed91b4654a558ea88de908095fc65f"
         },
         {
           "vendor": "spicy-regs",
@@ -40337,12 +40350,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "e3a40c1b7a266f423c8270fe505e1b9310c4dff0181709d72f4d4b8f964d9dae"
+      "value": "e383ec2f1c03492c680847f51bf25d90f508467e9c8911e2dc675ffdb85aed4e"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "5b60e38f03710d54d2b50f62f04877031fdcfd9128a5957000cec1624c058982"
+      "value": "14d2d69275983a8c6517b5da8551d6159c69fe22df801f19d88db8ef0933df3b"
     }
   ]
 }

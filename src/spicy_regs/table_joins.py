@@ -43,23 +43,21 @@ BASELINE_RECEIPTS = (
     "docs/evidence/explorer-joins-2026-10-03.json",
     "docs/evidence/scorecard-navigation-2026-10-03.json",
     "docs/evidence/scorecard-source-joins-2026-10-04.json",
-    "~/Work/corpora/fork-execution-2026-09-21/join-map-2026-09-26/results.json",
-    "~/Work/corpora/fork-execution-2026-09-21/join-map-2026-09-26/rule-targets-baseline.json",
-    "~/Work/corpora/fork-execution-2026-09-21/join-map-2026-09-26/unified-agenda-rin-after-backfill.json",
-    "~/Work/corpora/fork-execution-2026-09-21/join-map-2026-09-26/dockets-after-gap-fill.json",
-    "~/Work/corpora/fork-execution-2026-09-21/join-map-2026-09-26/sam-entities-after-backfill.json",
-    "~/Work/corpora/fork-execution-2026-09-21/join-map-2026-09-26/live-check-after-fixes.json",
-    "~/Work/corpora/fork-execution-2026-09-21/committee-fixes-2026-09-26/3-rosters-118/runs.json",
-    "~/Work/corpora/fork-execution-2026-09-21/rulemaking-exposure-2026-09-27/proposed-joins.json",
-    "~/Work/corpora/fork-execution-2026-09-21/join-map-2026-09-26/rulemaking-exposure-independent.json",
-    "~/Work/corpora/fork-execution-2026-09-21/join-map-2026-09-26/rulemaking-exposure-independent-2.json",
-    "~/.codex/artifacts/spicy-regs-mcp-repair-20260927/01-fr-composite-baseline.json",
 )
 
 #: Links removed on purpose, by ``Join.name``, each with its reason. The public DDK federation keeps every link it
 #: has published until its removal is reviewed; this list is that review. Removing or renaming a declared join
 #: without an entry fails the changed-joins check, which would otherwise surface only as a stalled refresh.
 REMOVED_JOINS = {
+    "gsa_iolp_leases.state+congressional_district -> sam_entities.state+congressional_district": (
+        "A district links every lease to every registered entity there. Compare separate district totals."
+    ),
+    "gsa_iolp_leases.zip_code -> sam_entities.zip_code": (
+        "A shared ZIP does not identify a lease counterparty. Aggregate each table by ZIP before comparing."
+    ),
+    "senate_financial_summary_pages.package_id -> senate_disbursement_pages.package_id": (
+        "A package identifies a report, so each summary page matches every ledger page. Compare report totals."
+    ),
     "irs990_grants.recipient_ein -> irs990_filings.ein":
         "Each grant matched every filing year for its recipient (23.83 million pairs). Use irs_eo_bmf for "
         "recipient identity and match filing_id plus ein for the grant's own filing.",
@@ -106,8 +104,6 @@ NOT_IN_CATALOG = {
     "sam_exclusion_observations.npi -> cms_open_payments_summaries.npi":
         "On 2026-12-31 exact equality produced 731,545,637 pairs, including matches between blank NPIs. "
         "The checked join excludes blank identifiers and matched 263 rows.",
-    "gsa_iolp_leases.state+congressional_district -> sam_entities.state+congressional_district":
-        "Matched 0 of 439 districts: leases write DC 1198 where the other table writes DC 98.",
     "gsa_iolp_leases.state+congressional_district -> fec_election_results.state+district":
         "Matched 0 of 433 districts: leases write AK 0200 where the other table writes AK 00.",
     "gsa_iolp_leases.state+congressional_district -> members.current_term_state+current_term_district":
@@ -1811,18 +1807,6 @@ JOINS += (
           "GSA IOLP properties match Census ACS congressional districts directly on 4-digit district_geoid "
           f"(435 of 439 = 99.09%; 4 island territories outside the 52-jurisdiction ACS baseline). {_SS1Z3L}",
           expected_cardinality="many"),
-    _join("gsa_iolp_leases", ("state", "congressional_district"), "sam_entities", ("state", "congressional_district"),
-          439, 0, "complete",
-          "GSA IOLP lease congressional districts matched to SAM active entity districts (439 of 439 = 100%). "
-          "geoid_district2 extracts the trailing 2-digit district from GSA 4-digit GEOIDs to match SAM 2-digit "
-          f"congressional_district without mutating raw columns. {_SS1Z3L}",
-          expected_cardinality="many",
-          child_transforms=("upper", "geoid_district2"), parent_transforms=("upper", "nonempty")),
-    _join("gsa_iolp_leases", "zip_code", "sam_entities", "zip_code",
-          3_197, 8, "scope",
-          "GSA IOLP lease 5-digit ZIP prefixes matched to active SAM entity ZIP codes (3,189 of 3,197 = 99.75%). "
-          f"zip5 strips ZIP+4 suffixes on both sides without mutating literal columns. {_SS1Z3L}",
-          expected_cardinality="many", child_transforms="zip5", parent_transforms="zip5"),
     _join("gsa_iolp_leases", ("state", "congressional_district"), "fec_election_results", ("state", "district"),
           439, 6, "scope",
           "GSA IOLP lease districts matched to FEC federal election results on (state, 2-digit district) "
@@ -2136,10 +2120,6 @@ JOINS += (
     _join("crs_report_files", "report_id", "crs_reports", "report_id",
           1, 0, "complete",
           f"Captured CRS report file observations resolve 100% to crs_reports on report_id (1 of 1). {_SS1Z3L}",
-          expected_cardinality="many"),
-    _join("senate_financial_summary_pages", "package_id", "senate_disbursement_pages", "package_id",
-          30, 0, "complete",
-          f"Every Senate financial summary package resolves 100% to senate_disbursement_pages (30 of 30). {_SS1Z3L}",
           expected_cardinality="many"),
     _join("house_financial_summary_pages", "source_file_id", "house_disbursement_pdf_pages", "source_file_id",
           68, 42, "scope",

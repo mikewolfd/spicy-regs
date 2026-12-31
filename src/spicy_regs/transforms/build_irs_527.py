@@ -2,8 +2,8 @@
 
 Streams ``PolOrgsFullData.zip`` via ``spicy_docs.sources.irs_527.iter_archive_records``
 without loading the full archive or decoded text into memory, preserving literal
-date strings, amount strings, and ISO-8859-1 (latin-1) text verbatim alongside
-parsed typed columns.
+date strings, amount strings, and parsed typed columns. Public rows
+withhold personal contact details.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from typing import BinaryIO
 import pyarrow as pa
 
 from spicy_regs.parquet_layout import ParquetWriter
+from spicy_regs.transforms.public_contacts import clean_public_narrative, clean_public_tokens
 
 TRANSMISSIONS = "irs527_transmissions"
 FORM8871 = "irs527_form8871"
@@ -324,11 +325,58 @@ def _parse_amount(raw: str) -> tuple[Decimal | None, str]:
     return value, "parsed"
 
 
+_PERSONAL_STREETS = frozenset(
+    {
+        "custodian_address_1",
+        "custodian_address_2",
+        "contact_address_1",
+        "contact_address_2",
+        "contributor_address_1",
+        "contributor_address_2",
+    }
+)
+_NARRATIVES = frozenset(
+    {
+        "purpose",
+        "organization_name",
+        "org_name",
+        "contact_person_name",
+        "custodian_name",
+        "email_address",
+        "contributor_name",
+        "contributor_occupation",
+        "contributor_employer",
+        "entity_name",
+        "entity_title",
+        "entity_relationship",
+        "recipient_name",
+        "recipient_employer",
+        "recipient_occupation",
+        "expenditure_purpose",
+    }
+)
+
+
+def _public_fields(fields: dict[str, str], excluded: set[str]) -> dict[str, str | None]:
+    """Keep organization addresses and literal identifiers separate from personal contacts."""
+    result = {}
+    for name, value in fields.items():
+        if name in excluded:
+            continue
+        if name in _PERSONAL_STREETS:
+            result[name] = None
+        elif name in _NARRATIVES:
+            result[name] = clean_public_narrative(value)
+        else:
+            result[name] = clean_public_tokens(value) if "@" in value or "_address_" in name else value
+    return result
+
+
 def _row_for_1(fields: dict[str, str], provenance: dict) -> dict:
     est, est_status = _parse_date(fields["established_date"])
     mat, mat_status = _parse_date(fields["material_change_date"])
     return {
-        **{k: v for k, v in fields.items() if k not in {"record_type", "established_date", "material_change_date", "insert_datetime"}},
+        **_public_fields(fields, {"record_type", "established_date", "material_change_date", "insert_datetime"}),
         "established_date_raw": fields["established_date"],
         "established_date": est,
         "established_date_status": est_status,
@@ -358,7 +406,7 @@ def _row_for_2(fields: dict[str, str], provenance: dict) -> dict:
         "insert_datetime",
     }
     return {
-        **{k: v for k, v in fields.items() if k not in excluded},
+        **_public_fields(fields, excluded),
         "period_begin_date_raw": fields["period_begin_date"],
         "period_begin_date": p_begin,
         "period_begin_date_status": p_begin_status,
@@ -388,7 +436,7 @@ def _row_for_a(fields: dict[str, str], provenance: dict) -> dict:
     dt, dt_status = _parse_date(fields["contribution_date"])
     excluded = {"record_type", "contribution_amount", "agg_contribution_ytd", "contribution_date"}
     return {
-        **{k: v for k, v in fields.items() if k not in excluded},
+        **_public_fields(fields, excluded),
         "contribution_amount_raw": fields["contribution_amount"],
         "contribution_amount": amt,
         "contribution_amount_status": amt_status,
@@ -407,7 +455,7 @@ def _row_for_b(fields: dict[str, str], provenance: dict) -> dict:
     dt, dt_status = _parse_date(fields["expenditure_date"])
     excluded = {"record_type", "expenditure_amount", "expenditure_date"}
     return {
-        **{k: v for k, v in fields.items() if k not in excluded},
+        **_public_fields(fields, excluded),
         "expenditure_amount_raw": fields["expenditure_amount"],
         "expenditure_amount": amt,
         "expenditure_amount_status": amt_status,
@@ -419,13 +467,23 @@ def _row_for_b(fields: dict[str, str], provenance: dict) -> dict:
 
 
 def _row_plain(fields: dict[str, str], provenance: dict) -> dict:
-    return {**{k: v for k, v in fields.items() if k != "record_type"}, **provenance}
+    return {**_public_fields(fields, {"record_type"}), **provenance}
+
+
+def _row_for_d(fields: dict[str, str], provenance: dict) -> dict:
+    # Related organizations use the same field names for their office streets.
+    return {
+        **_public_fields(fields, {"record_type", "entity_address_1", "entity_address_2"}),
+        "entity_address_1": None,
+        "entity_address_2": None,
+        **provenance,
+    }
 
 
 _TABLE_DISPATCH = {
     "1": (FORM8871, _row_for_1),
     "2": (FORM8872, _row_for_2),
-    "D": (DIRECTORS, _row_plain),
+    "D": (DIRECTORS, _row_for_d),
     "R": (RELATED_ENTITIES, _row_plain),
     "E": (EAINS, _row_plain),
     "A": (CONTRIBUTIONS, _row_for_a),

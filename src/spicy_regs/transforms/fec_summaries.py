@@ -37,6 +37,7 @@ SUMMARY_SCHEMA = pa.schema(
         ("period_start", pa.date32()),
         ("period_end", pa.date32()),
         ("measures", pa.list_(MEASURE_TYPE)),
+        ("has_inverted_coverage_period", pa.bool_()),
     ]
 )
 
@@ -232,6 +233,8 @@ def map_summary(row, selection: CollectionSelection, mapping: SummaryMapping):
         result[target], result[target + "_raw"], result[target + "_status"] = value, raw, status
         if status not in {"exact", "exact_with_year_bounds", "source_null", "source_empty", "not_supplied"}:
             refusals[target] = status
+    start, end = result["period_start"], result["period_end"]
+    result["has_inverted_coverage_period"] = start > end if start is not None and end is not None else None
     result["mapping_status"] = "partial" if refusals else "mapped"
     result["mapping_reason_json"] = _json(
         dict(

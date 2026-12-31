@@ -1,4 +1,4 @@
-"""The 20-collection pack registry, its row filters, and archives that share one set of corpus statistics."""
+"""The 19-collection pack registry, its row filters, and archives that share one set of corpus statistics."""
 
 from __future__ import annotations
 
@@ -60,28 +60,27 @@ FACET_COLUMNS: dict[str, str] = {
     "issue_code": "general_issue_code",
     "issue_codes": "general_issue_code",
     "label_kind": "label_kind",
-    "offices": "office organization",
     "org_kind": "org_kind",
     "report_years": (
         "action_date approved_date benefit_year commission_date communication_date confirmation_date "
-        "congressional_record_date contribution_date current_through_date cycle cycles date date_closed "
+        "congressional_record_date current_through_date cycle cycles date date_closed "
         "date_confirmation date_created date_decision date_issued date_nominated date_nprm "
         "date_start disbursement_date dissemination_date document_date document_date_raw dt_updated "
-        "edition_year effective_date established_date event_date event_date_raw expenditure_date "
-        "fiscal_period fiscal_year fiscal_year_raw funding_year incurred_date "
-        "insert_datetime_raw last_file_date last_modified latest_action_date lease_effective_date "
-        "letter_date material_change_date meeting_date modify_date nomination_date "
-        "period_begin_date period_end period_end_date period_start posted_date program_year pub_date "
+        "edition_year effective_date event_date event_date_raw expenditure_date "
+        "fiscal_period fiscal_year fiscal_year_raw funding_year "
+        "last_file_date last_modified latest_action_date lease_effective_date "
+        "letter_date meeting_date modify_date nomination_date "
+        "period_end period_start posted_date program_year pub_date "
         "public_disbursement_date publication_date receipt_date received_date referral_date "
         "registration_date report_year reported_cycle short_form_date signed_date "
-        "snapshot_date source_cycle stamped_date status_date_raw term transaction_date "
+        "snapshot_date stamped_date status_date_raw term transaction_date "
         "update_date vote_date vote_day"
     ),
     "states": (
-        "beneficiary_candidate_state bundler_state business_address_state candidate_state contributor_address_state "
-        "contributor_state counterparty_state creditor_debtor_state dod_state donor_candidate_state "
-        "entity_address_state exempt_state guarantor_state lender_candidate_state lender_state location_state "
-        "mailing_address_state office_state payee_state ppb_state pre_or_post_elect_state recipient_address_state "
+        "beneficiary_candidate_state candidate_state "
+        "counterparty_state creditor_debtor_state dod_state "
+        "entity_address_state location_state "
+        "office_state payee_state ppb_state "
         "source_candidate_state state state_issued"
     ),
     "tax_years": "tax_year",
@@ -92,7 +91,7 @@ FACET_COLUMNS: dict[str, str] = {
 NOT_FACETS = {
     *("document_date", "identifiers", "source_url", "docket_id", "rin", "agency_code"),
     *("cited_amending", "cited_defining", "cited_guard", "cited_reference", "cited_value", "citation_roles"),
-    *("chambers", "corpus", "countries", "courts", "directories", "domains", "filing_year", "filing_years"),
+    *("corpus", "countries", "courts", "directories", "domains", "filing_year", "filing_years"),
 }
 
 
@@ -121,10 +120,10 @@ def _docs(result: CollectionBuildResult) -> list[dict[str, Any]]:
 # --------------------------------------------------------------------------- #
 
 
-def test_registry_covers_all_20_collections_and_every_mapped_source() -> None:
+def test_registry_covers_all_19_collections_and_every_mapped_source() -> None:
     specs = build_all_collection_specs()
     assert tuple(specs) == ALL_COLLECTION_NAMES
-    assert len(specs) == 20
+    assert len(specs) == 19
     assert ALL_COLLECTION_NAMES[:5] == CORE_COLLECTION_NAMES
 
     packed = Counter(source.source_id for spec in specs.values() for source in spec.sources)
@@ -139,7 +138,6 @@ def test_registry_covers_all_20_collections_and_every_mapped_source() -> None:
         "political_irs527": 6,
         "lobbying_and_cms_directories": 4,
         "court_parentheticals": 2,
-        "congress_disbursements": 2,
     }
 
     plan = build_all_pack_plan(release_id="r1")["collections"]
@@ -153,10 +151,8 @@ def test_registry_covers_all_20_collections_and_every_mapped_source() -> None:
     assert stated == {
         name: ("FSBM0003", False) if spec.recommended_shards > 1 else ("FSBM0002", True) for name, spec in specs.items()
     }
-    assert Counter(stated.values()) == {("FSBM0002", True): 11, ("FSBM0003", False): 9}
-    assert plan["congress_disbursements"]["rowFilters"] == {
-        "house_disbursements": [{"column": "row_kind", "op": "=", "value": "transaction"}]
-    }
+    assert Counter(stated.values()) == {("FSBM0002", True): 11, ("FSBM0003", False): 8}
+    assert "congress_disbursements" not in plan
     with pytest.raises(ValueError, match="Unknown search collection"):
         get_collection_spec("nope")
 
@@ -228,36 +224,48 @@ def test_record_keys_stay_out_of_the_vocabulary() -> None:
 # Extraction
 # --------------------------------------------------------------------------- #
 
-RECEIPTS = {
+DISBURSEMENTS = {
     "record_id": ["r1", "r2", "r3", "r4"],
     "correction_operation": [None, "none", "deletion", "insertion"],
-    "contributor_name": ["SMITH, JOHN", None, "WITHDRAWN, DONOR", "ADDED, LATE"],
-    "contributor_organization": [None, "GREEN FUND", None, None],
-    "contributor_first_name": ["JOHN", None, "DONOR", "LATE"],
-    "contributor_last_name": ["SMITH", None, "WITHDRAWN", "ADDED"],
+    "payee_name": ["SAMPLE VENDOR", None, "WITHDRAWN, DONOR", "ADDED, LATE"],
+    "payee_organization": [None, "GREEN FUND", None, None],
+    "payee_first_name": ["SAMPLE", None, "DONOR", "LATE"],
+    "payee_last_name": ["VENDOR", None, "WITHDRAWN", "ADDED"],
     "reporting_committee_id": ["C00000001"] * 4,
     "amount": pa.array([Decimal("250.000000000")] * 4, pa.decimal128(38, 9)),
-    "employer": ["ACME WIDGETS", None, "HIDDEN CO", None],
-    "contributor_state": ["CA", None, "TX", "NY"],
-    "donor_candidate_state": ["NV", None, None, None],
+    "memo_text": ["ACME WIDGETS", None, "HIDDEN CO", None],
+    "payee_state": ["CA", None, "TX", "NY"],
+    "beneficiary_candidate_state": ["NV", None, None, None],
     "report_year": ["2023", None, "2023", "2023"],
     "transaction_date": pa.array([date(2022, 12, 30)] * 4),
     "source_cycle": [2024] * 4,
 }
 
 
+def test_cms_pack_indexes_structured_values_only(tmp_path):
+    inputs = {
+        "cms_medicare_provider": {"observation_id": ["a"], "specialty": ["Pediatrics"]},
+        "cms_open_payments_summaries": {"observation_id": ["b"], "name": ["Hospital"]},
+    }
+    for columns in inputs.values():
+        columns["raw_row_json"] = ['{"hidden":"unindexedtoken"}']
+    result = _build(tmp_path, "lobbying_and_cms_directories", inputs, shard_count=1)
+    assert {doc["title"] for doc in _docs(result)} == {"Pediatrics", "Hospital"}
+    assert "unindexedtoken" not in result.global_stats.df
+
+
 def test_document_reads_a_row_by_its_column_types(tmp_path: Path) -> None:
-    result = _build(tmp_path, "fec_campaign_finance", {"fec_receipts": RECEIPTS}, shard_count=1)
-    smith, fund, _ = _docs(result)
+    result = _build(tmp_path, "fec_campaign_finance", {"fec_disbursements": DISBURSEMENTS}, shard_count=1)
+    vendor, fund, _ = _docs(result)
     # The first and last names add no word to the full one, and amounts and dates are not text.
-    assert smith["title"] == "SMITH, JOHN C00000001"
-    assert smith["text"].split("\n") == ["SMITH, JOHN", "JOHN", "SMITH", "CA", "ACME WIDGETS"]
-    assert smith["identifiers"] == ["C00000001"]
-    assert smith["date_value"] == "2022-12-30"
-    assert smith["states"] == ["CA", "NV"]
+    assert vendor["title"] == "SAMPLE VENDOR C00000001"
+    assert vendor["text"].split("\n") == ["SAMPLE VENDOR", "SAMPLE", "VENDOR", "CA", "ACME WIDGETS"]
+    assert vendor["identifiers"] == ["C00000001"]
+    assert vendor["date_value"] == "2022-12-30"
+    assert vendor["states"] == ["CA", "NV"]
     # A year comes from the first column that states one; the others are fallbacks, not more values.
-    assert (smith["report_years"], fund["report_years"]) == (["2023"], ["2022"])
-    assert smith["election_cycles"] == ["2024"]
+    assert (vendor["report_years"], fund["report_years"]) == (["2023"], ["2022"])
+    assert vendor["election_cycles"] == ["2024"]
     assert fund["title"] == "GREEN FUND C00000001"
     assert not {"250", "c00000001", "2022"} & set(result.global_stats.df)
 
@@ -381,7 +389,6 @@ def test_joined_title_stops_before_it_becomes_the_text(tmp_path: Path) -> None:
 # --------------------------------------------------------------------------- #
 
 FILTERED = [
-    ("fec_campaign_finance", "fec_receipts", RECEIPTS, {"r1", "r2", "r4"}, "withdrawn"),
     (
         "fec_campaign_finance",
         "fec_disbursements",
@@ -392,18 +399,6 @@ FILTERED = [
         },
         {"d2"},
         "voided",
-    ),
-    (
-        "congress_disbursements",
-        "house_disbursements",
-        {
-            "source_sha256": ["s"] * 5,
-            "source_record_number": [1, 2, 3, 4, 5],
-            "row_kind": ["transaction", "subtotal", "organization_total", "summary", None],
-            "vendor_name": ["STAPLES", "TOTALLED", "TOTALLED", "TOTALLED", "TOTALLED"],
-        },
-        {"s@1"},
-        "totalled",
     ),
     (
         "spicy_entities",
@@ -459,8 +454,6 @@ def test_filters_match_the_live_views_and_cover_every_fec_table() -> None:
     specs = build_all_collection_specs()
     for source in specs["fec_campaign_finance"].sources:
         assert source.row_filters == search_views.FEC_RECEIPTS_VIEW_FILTERS, source.source_id
-    house = next(s for s in specs["congress_disbursements"].sources if s.source_id == "house_disbursements")
-    assert house.row_filters == search_views.HOUSE_DISBURSEMENTS_VIEW_FILTERS
 
 
 def test_labels_without_an_audience_column_lose_only_the_match_tokens(tmp_path: Path) -> None:
@@ -475,9 +468,9 @@ def test_labels_without_an_audience_column_lose_only_the_match_tokens(tmp_path: 
 
 
 def test_a_file_without_the_filter_column_is_refused(tmp_path: Path) -> None:
-    unfiltered = {name: column for name, column in RECEIPTS.items() if name != "correction_operation"}
+    unfiltered = {name: column for name, column in DISBURSEMENTS.items() if name != "correction_operation"}
     with pytest.raises(ValueError, match=r"missing key or filter columns \['correction_operation'\]"):
-        _build(tmp_path, "fec_campaign_finance", {"fec_receipts": unfiltered})
+        _build(tmp_path, "fec_campaign_finance", {"fec_disbursements": unfiltered})
 
 
 # --------------------------------------------------------------------------- #
@@ -496,8 +489,10 @@ def test_strict_keys_keep_a_percent_and_refuse_an_at_sign() -> None:
 
 def test_one_key_in_two_sources_stays_two_documents(tmp_path: Path) -> None:
     entries = {"source_sha256": ["F1", "F1"], "line_number": [1, 2]}
-    sources = {name: {**entries, "organization_name": ["Food Bank", "Shelter"]}
-               for name in ("irs527_form8871", "irs527_form8872")}
+    sources = {
+        "irs527_eains": {**entries, "election_authority_id_number": ["A1", "A2"]},
+        "irs527_related_entities": {**entries, "entity_name": ["Food Bank", "Shelter"]},
+    }
     result = _build(tmp_path, "political_irs527", sources)
     rows = _docs(result)
     assert sorted(row["member_key"] for row in rows) == ["F1@1", "F1@1", "F1@2", "F1@2"]

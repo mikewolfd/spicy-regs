@@ -571,6 +571,32 @@
             }
           ],
           "description": "Exact signed U.S. dollar amount. Credits and repeated observations remain separate; totals are identified by row_kind."
+        },
+        {
+          "name": "is_personnel_expense",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True for transactions in PERSONNEL COMPENSATION or PERSONNEL BENEFITS."
+        },
+        {
+          "name": "has_inverted_service_period",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True when both service dates exist and the end precedes the start."
         }
       ],
       "dataGranularityDescription": "One payment or one total, as printed.",
@@ -640,7 +666,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "c8f8dbcaa7947bae761e3d32a194b912c8b23bfbb88d06983caba966b53899a0"
+          "value": "3ed713a99b2c288474a4844ff65627fd922ce0968975818b84f23403ea35f7b3"
         },
         {
           "vendor": "spicy-regs",
@@ -1107,12 +1133,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "e3a40c1b7a266f423c8270fe505e1b9310c4dff0181709d72f4d4b8f964d9dae"
+      "value": "e383ec2f1c03492c680847f51bf25d90f508467e9c8911e2dc675ffdb85aed4e"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "5b60e38f03710d54d2b50f62f04877031fdcfd9128a5957000cec1624c058982"
+      "value": "14d2d69275983a8c6517b5da8551d6159c69fe22df801f19d88db8ef0933df3b"
     }
   ]
 }

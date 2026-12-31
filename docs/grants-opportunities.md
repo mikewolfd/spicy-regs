@@ -20,8 +20,10 @@ records through the existing atomic Parquet writer. It refuses an incomplete
 or rejected source population and publishes no generation on failure.
 
 The table retains every direct XML field occurrence, in order, with its
-expanded name, decoded text, attributes and XPath. XML decoding occurs once;
-embedded HTML is not unescaped again. Repeated eligibility codes, funding
+expanded name, decoded text, attributes and XPath. Public columns and
+`raw_fields_json` mask consumer email addresses, including encoded addresses.
+Agency and institutional email addresses remain available. The prose columns
+decode embedded HTML entities. Repeated eligibility codes, funding
 categories, instruments and Assistance Listing references remain ordered JSON
 arrays. Assistance Listing numbers remain strings, including zeros.
 
@@ -44,6 +46,12 @@ The literal `none`, blanks, missing values and unrecognized text remain
 distinct. A value outside this decimal range or scale remains raw with
 `unrepresentable` status. `amount_unit` is null because the selected XML controls
 do not establish a unit for every amount; no USD assumption is added.
+
+Before totaling funding, select one snapshot and review `has_extreme_funding`.
+It flags estimates of at least 10 billion in the reported units, including
+opportunity 338482. Check `has_distant_close_date` for dates after 2035 and
+`has_inverted_award_range` for ceilings below the floor. These checks preserve
+the original amounts and dates.
 
 ## Local build and query
 

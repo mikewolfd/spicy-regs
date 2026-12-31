@@ -5,6 +5,7 @@ import json
 from decimal import Decimal
 from pathlib import Path
 
+import pyarrow as pa
 import pyarrow.parquet as pq
 
 from spicy_regs.contract_types import described_schema
@@ -19,12 +20,17 @@ FIXTURES = Path(__file__).parent / "fixtures/house_disbursement_reader"
 
 def test_house_witness_is_discoverable_and_queryable_after_managed_download(tmp_path, monkeypatch):
     provenance = json.loads((FIXTURES / "provenance.json").read_text())
+    # This hash-pinned download predates both detail flags. Verify the exact earlier layout.
+    schemas = dict(SCHEMAS)
+    detail = schemas[TABLES["detail"]]
+    assert detail.names[-2:] == ["is_personnel_expense", "has_inverted_service_period"]
+    schemas[TABLES["detail"]] = pa.schema(list(detail)[:-2])
     inputs = tmp_path / "tables"
     for source in provenance["files"]:
         fixture = FIXTURES / source["fixture"]
         assert "sha256:" + hashlib.sha256(fixture.read_bytes()).hexdigest() == source["fixture_sha256"]
         table = fixture.stem
-        assert pq.ParquetFile(fixture).schema_arrow == SCHEMAS[table]
+        assert pq.ParquetFile(fixture).schema_arrow == schemas[table]
         target = inputs / table / "report_year=2022/report_quarter=2/part-000000.parquet"
         target.parent.mkdir(parents=True)
         target.write_bytes(fixture.read_bytes())
@@ -32,7 +38,7 @@ def test_house_witness_is_discoverable_and_queryable_after_managed_download(tmp_
     artifact = build_generation(
         generation, family=FAMILY, files=[inputs / table for table in TABLES.values()],
         expected_keys=[table + ".parquet" for table in TABLES.values()],
-        schemas={name: described_schema(schema) for name, schema in SCHEMAS.items()},
+        schemas={name: described_schema(schema) for name, schema in schemas.items()},
         partitioned={table + ".parquet": PARTITION_COLUMNS for table in TABLES.values()},
     )
     selected = download_generation(monkeypatch, generation, None, tmp_path / "selected", TABLES.values())

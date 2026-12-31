@@ -54,8 +54,8 @@ Money that lobbyists and lobbying groups gathered from other people for a campai
 | `bundler_middle_name` | `VARCHAR` | The bundler's reported middle name. |
 | `bundler_prefix` | `VARCHAR` | The bundler's reported name prefix. |
 | `bundler_suffix` | `VARCHAR` | The bundler's reported name suffix. |
-| `bundler_street1` | `VARCHAR` | The bundler's first reported street-address line. |
-| `bundler_street2` | `VARCHAR` | The bundler's second reported street-address line. |
+| `bundler_street1` | `VARCHAR` | Street line 1 for an explicitly identified organization. Withheld for individuals and unknown entity types. |
+| `bundler_street2` | `VARCHAR` | Street line 2 for an explicitly identified organization. Withheld for individuals and unknown entity types. |
 | `bundler_city` | `VARCHAR` | The bundler's reported city. |
 | `bundler_state` | `VARCHAR` | The bundler's reported state value. |
 | `bundler_zip` | `VARCHAR` | The bundler's reported postal code, preserving leading zeroes. |

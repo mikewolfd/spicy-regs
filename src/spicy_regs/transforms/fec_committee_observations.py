@@ -182,6 +182,8 @@ def map_committee_api(row, selection: CollectionSelection | CommitteeSelection):
             problems["sponsor_candidate_list"] = "source_value_is_not_an_array"
         for name in ("affiliated_committee_name", "organization_type", *AGENT_FIELDS):
             result[name] = _scalar(doc.get(name))
+        for name in ("designated_agent_phone_number", "designated_agent_street1", "designated_agent_street2"):
+            result[name] = None
         values, invalid = typed_values(doc, TYPED)
         result.update(values)
         problems.update(invalid)

@@ -12,7 +12,7 @@ Pay, travel, supplies and other spending by House offices, from the House's quar
 
 **Coverage.** Window. Explicitly selected official quarterly House CSVs, available from 2016 onward. Each admitted generation requires every file in its selected detail and summary scope. Earlier PDF reports are outside this CSV table population. *(measured 2026-11-06)*
 
-**Data quality.** Original bytes and original row positions remain available. Qualified repairs retain original values and evidence in the row audit. Unresolved dates remain flagged, and valid service periods can precede or follow the reporting quarter. Repeated source rows and signed credits remain separate observations. Organization labels identify reporting accounts and do not establish an elected member's identity.
+**Data quality.** Use `WHERE row_kind = 'transaction'` before `SUM(amount)`. Adding the printed subtotals and organization totals as well counted spending four times in the audited data. Transactions include personnel compensation and benefits. To exclude both, add `AND NOT is_personnel_expense`. Check reversed dates before calculating service duration. Original bytes and original row positions remain available. Qualified repairs retain original values and evidence in the row audit. Unresolved dates remain flagged, and valid service periods can precede or follow the reporting quarter. Repeated source rows and signed credits remain separate observations. Organization labels identify reporting accounts and do not establish an elected member's identity.
 
 - **Parquet file:** `house_disbursements.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -58,3 +58,5 @@ Pay, travel, supplies and other spending by House offices, from the House's quar
 | `description` | `VARCHAR` | Publisher expense or subtotal description. |
 | `budget_object_code` | `VARCHAR` | Publisher budget object code where supplied. |
 | `amount` | `DECIMAL(38,2)` | Exact signed U.S. dollar amount. Credits and repeated observations remain separate; totals are identified by row_kind. |
+| `is_personnel_expense` | `BOOLEAN` | True for transactions in PERSONNEL COMPENSATION or PERSONNEL BENEFITS. |
+| `has_inverted_service_period` | `BOOLEAN` | True when both service dates exist and the end precedes the start. |

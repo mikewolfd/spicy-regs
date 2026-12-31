@@ -31,7 +31,7 @@ How much outside groups spent for or against each candidate in an election cycle
 | `amount_basis` | `VARCHAR` | Declared publisher or selected-report measure basis. Alternative representations are not added. |
 | `policy_version` | `VARCHAR` | Version of the named interpretation and selection rules. |
 | `coverage_note` | `VARCHAR` | Explicit population, timing, attribution and financial limits of this named output. |
-| `total` | `VARCHAR` | Exact USD decimal text for the named publisher group or total. |
+| `total` | `DECIMAL(38,9)` | Exact USD decimal for the official total. Missing or unparseable values remain null and unverified. |
 | `reported_event_dates` | `VARCHAR` | The aggregate supplies cycle scope, not observed transaction date extrema. |
 | `source_cycle` | `INTEGER` | Selected two-year FEC cycle or completed result edition. |
 | `reported_spender_count` | `INTEGER` | Distinct supported source filer IDs; not transaction or unique-person count. |

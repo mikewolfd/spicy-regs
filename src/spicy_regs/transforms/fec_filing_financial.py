@@ -12,8 +12,15 @@ import re
 
 import pyarrow as pa
 
-from .fec_bulk_financial import BulkMapping, financial_date
-from .fec_query import CollectionSelection, _text, exact_amount, observation_fields, record_evidence
+from .fec_bulk_financial import BulkMapping, financial_date, screen_expenditure
+from .fec_query import (
+    CollectionSelection,
+    _text,
+    exact_amount,
+    observation_fields,
+    protect_financial_contacts,
+    record_evidence,
+)
 
 WORKBOOK = "sha256:c667016493df28c186445201cf8a2bcff43563bccc41b75b2bcc06366b69132b"
 EXTRA_TEXT = (
@@ -180,6 +187,7 @@ INDEPENDENT_EXPENDITURES = _mapping(
     "signed_date memo_indicator memo_text",
     "amount reported_aggregate_amount",
     "dissemination_date disbursement_date signed_date",
+    (("aggregation_status", "screened"),),
 )
 COORDINATED_EXPENDITURES = _mapping(
     "Sch F",
@@ -369,6 +377,9 @@ def map_filing_financial(row, selection: CollectionSelection, mapping: FilingMap
     )
     result["mapping_status"] = "partial" if any(reasons[k] for k in reasons if k != "width") else "mapped"
     result["mapping_reason_json"] = _json(reasons)
+    protect_financial_contacts(spec.table, result)
+    if spec.table == "fec_independent_expenditures":
+        screen_expenditure(result)
     evidence = record_evidence(spec.table, result["record_id"], row, selection.source_generation_pin)
     header_evidence = record_evidence(spec.table, result["record_id"], header_row, selection.source_generation_pin)
     evidence += [{**e, "role": "filing_header"} for e in header_evidence]

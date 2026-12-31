@@ -14,6 +14,10 @@ The source reader yields rows as it reads; callers must exhaust them into an
 atomic destination. A failed final hash or count invalidates the entire candidate.
 The raw-reader path does not claim an admitted SpicyDocs source release.
 
+Outputs above 180 MiB split into ordered Parquet parts by `benefit_year`.
+Read every part for the selected year. Public search uses structured fields
+and excludes `raw_row_json`.
+
 CMS's [dictionary](https://data.cms.gov/resources/medicare-physician-other-practitioners-by-provider-data-dictionary)
 and [methodology](https://data.cms.gov/resources/medicare-physician-other-practitioners-methodology)
 define the measures. Submitted charges, Medicare allowed amounts, actual Medicare
