@@ -1235,6 +1235,29 @@ def contract_column_prose(table: str) -> dict[str, str]:
                 "for a directory row, the edition's dateIssued. Empty on a current Senate subcommittee seat, whose own "
                 "list states no date.",
         })
+    if table == "congress_bills":
+        descriptions["action_count"] = (
+            "Number of bill_actions rows for this bill after duplicate removal on rebuilt tables. "
+            "NULL when the action list is unknown."
+        )
+    if table == "bill_actions":
+        descriptions["action_index"] = (
+            "Zero-based position in the source action list, newest first. Positions can have gaps after duplicate removal."
+        )
+    if table == "bill_versions":
+        descriptions["version_date"] = (
+            "Action date from the Congress textVersions list. Use publication_dates for publication evidence. "
+            "NULL for missing or empty dates. Rebuilt tables also suppress dates before the modern Congress began, "
+            "dates at least 365 days before introduction and years after 2098."
+        )
+    if table == "bill_cosponsors":
+        descriptions["sponsorship_date"] = (
+            "Date the member signed on, as filed. Original cosponsors can sign on before introduction."
+        )
+        descriptions["sponsorship_withdrawn_date"] = (
+            "Date the member withdrew. Missing and empty dates appear as NULL. Rebuilt tables also show NULL "
+            "when the reported withdrawal precedes sponsorship. The processing checkpoint retains the source XML."
+        )
     if table == "bill_summaries":
         # This repository also fills the table from CRS text, which no model framed or length-checked.
         descriptions.update({

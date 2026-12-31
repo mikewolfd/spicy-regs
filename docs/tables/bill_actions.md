@@ -8,7 +8,7 @@ What happened to each bill, in the order the publisher lists it. Covers bills fr
 
 **One row.** One step in one bill's history.
 
-**Technical notes.** One row per entry of the bill's own action list, in publisher order. Committee, calendar and roll call references appear under the action that states them. Amendment actions have a separate scope. API rows carry the exact page digest, observation time and zero-based page position. Each row also carries the stage the action text implies.
+**Technical notes.** Rebuilt tables keep one copy of an identical action from the same source. The publisher's positions can have gaps. Distinct source systems, API page positions, committee references, calendar entries and votes remain separate. Committee, calendar and roll call references appear under the action that states them. Amendment actions have a separate scope. API rows carry the exact page digest, observation time and zero-based page position. Each row also carries the stage the action text implies.
 
 **Coverage.** Sampled. GovInfo BILLSTATUS from the 108th Congress onward, with explicitly selected Congress.gov action lists for bills in the 82nd–107th Congresses. *(measured 2026-09-28)*
 
@@ -22,7 +22,7 @@ What happened to each bill, in the order the publisher lists it. Covers bills fr
 | Column | Type | Description |
 | --- | --- | --- |
 | `bill_id` | `VARCHAR` | The bill this action belongs to. |
-| `action_index` | `BIGINT` | Zero-based position in the publisher's own action list, which runs newest first: 0 is the bill's latest action. Part of the identity. |
+| `action_index` | `BIGINT` | Zero-based position in the source action list, newest first. Positions can have gaps after duplicate removal. |
 | `action_date` | `VARCHAR` | The publisher's actionDate for this action. |
 | `action_time` | `VARCHAR` | The publisher's actionTime, where the source system states one. |
 | `action_text` | `VARCHAR` | The action text exactly as written, whitespace included; NULL when the publisher stated none. |

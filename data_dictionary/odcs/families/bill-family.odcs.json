@@ -82,7 +82,7 @@
           ],
           "primaryKey": true,
           "primaryKeyPosition": 2,
-          "description": "Zero-based position in the publisher's own action list, which runs newest first: 0 is the bill's latest action. Part of the identity."
+          "description": "Zero-based position in the source action list, newest first. Positions can have gaps after duplicate removal."
         },
         {
           "name": "action_date",
@@ -573,7 +573,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "One row per entry of the bill's own action list, in publisher order. Committee, calendar and roll call references appear under the action that states them. Amendment actions have a separate scope. API rows carry the exact page digest, observation time and zero-based page position. Each row also carries the stage the action text implies."
+          "value": "Rebuilt tables keep one copy of an identical action from the same source. The publisher's positions can have gaps. Distinct source systems, API page positions, committee references, calendar entries and votes remain separate. Committee, calendar and roll call references appear under the action that states them. Amendment actions have a separate scope. API rows carry the exact page digest, observation time and zero-based page position. Each row also carries the stage the action text implies."
         },
         {
           "vendor": "ddk",
@@ -1419,7 +1419,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Normalized sponsorshipDate; NULL when absent or present empty (see sponsorship_date_status and source_xml)."
+          "description": "Date the member signed on, as filed. Original cosponsors can sign on before introduction."
         },
         {
           "name": "is_original",
@@ -1445,7 +1445,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Normalized sponsorshipWithdrawnDate; NULL when absent or present empty (see sponsorship_withdrawn_date_status and source_xml); retained BILLSTATUS source observations include positive dates."
+          "description": "Date the member withdrew. Missing and empty dates appear as NULL. Rebuilt tables also show NULL when the reported withdrawal precedes sponsorship. The processing checkpoint retains the source XML."
         },
         {
           "name": "party",
@@ -1645,7 +1645,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "One cosponsor occurrence in one retained BILLSTATUS observation, keyed by the bill, the input digest and the list ordinal. A member listed twice keeps two rows; a successfully read absent or empty list replaces the bill's prior rows."
+          "value": "Rebuilt tables keep the first of identical active entries in one BILLSTATUS list. Different sponsorship dates and withdrawal histories stay separate. The list positions can have gaps. A successful read of an absent or empty list replaces the bill's prior rows."
         },
         {
           "vendor": "ddk",
@@ -2948,7 +2948,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Congress textVersions action-associated date for this printing, not its online publication time; the merge prefers the larger value. NULL when absent or when the publisher states an empty `<date/>` (as on enrolled printings, whose dc:date is also empty): order printings with printing_order."
+          "description": "Action date from the Congress textVersions list. Use publication_dates for publication evidence. NULL for missing or empty dates. Rebuilt tables also suppress dates before the modern Congress began, dates at least 365 days before introduction and years after 2098."
         },
         {
           "name": "package_id",
@@ -5406,7 +5406,7 @@
               "value": "BIGINT"
             }
           ],
-          "description": "How many action entries this document carries; the bill_actions row count for this bill."
+          "description": "Number of bill_actions rows for this bill after duplicate removal on rebuilt tables. NULL when the action list is unknown."
         },
         {
           "name": "committee_count",
@@ -6070,7 +6070,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "One bill or resolution. Full BILLSTATUS records, older API details and retained archive-list rows provide different amounts of detail. An explicitly selected 82nd–107th Congress bill may have a completed API action list and publisher summaries. The `child_routes` inventory separates the detail's advertised links and counts from child observations and their page pins. A detail's `cosponsor_count` is a declaration. Its acquired cosponsor population requires a separate read. Main identifiers support navigation. Source method and processing evidence are inspected separately."
+          "value": "One bill or resolution. Full BILLSTATUS records, older API details and retained archive-list rows provide different amounts of detail. An explicitly selected 82nd–107th Congress bill may have a completed API action list and publisher summaries. The `child_routes` inventory separates the detail's advertised links and counts from child observations and their page pins. A detail's `cosponsor_count` is a declaration. Its acquired cosponsor population requires a separate read. On rebuilt tables, `action_count` counts the rows in `bill_actions` after removing exact repeats. A bill with no action list can have a NULL count. Main identifiers support navigation. Source method and processing evidence are inspected separately."
         },
         {
           "vendor": "ddk",
@@ -8075,7 +8075,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "2137563a6bf0d1d7ce3a96072c3e395229c7f6cac2d2b2e94c0f6f2d4e2dec2c"
+      "value": "5a7ef251311cf5f872c105180b91efad02d49248b2bca2651103a11836ef8a60"
     },
     {
       "vendor": "spicy-regs",

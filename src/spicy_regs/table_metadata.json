@@ -1528,7 +1528,7 @@
     "label": "Bills and resolutions in Congress",
     "summary": "Bills and resolutions introduced in Congress, with their titles, sponsors and latest actions. The list reaches back to the earliest Congresses, but older bills carry much less detail than those from 2003 onward.",
     "grain": "One bill or resolution.",
-    "technical_notes": "One bill or resolution. Full BILLSTATUS records, older API details and retained archive-list rows provide different amounts of detail. An explicitly selected 82nd–107th Congress bill may have a completed API action list and publisher summaries. The `child_routes` inventory separates the detail's advertised links and counts from child observations and their page pins. A detail's `cosponsor_count` is a declaration. Its acquired cosponsor population requires a separate read. Main identifiers support navigation. Source method and processing evidence are inspected separately.",
+    "technical_notes": "One bill or resolution. Full BILLSTATUS records, older API details and retained archive-list rows provide different amounts of detail. An explicitly selected 82nd–107th Congress bill may have a completed API action list and publisher summaries. The `child_routes` inventory separates the detail's advertised links and counts from child observations and their page pins. A detail's `cosponsor_count` is a declaration. Its acquired cosponsor population requires a separate read. On rebuilt tables, `action_count` counts the rows in `bill_actions` after removing exact repeats. A bill with no action list can have a NULL count. Main identifiers support navigation. Source method and processing evidence are inspected separately.",
     "coverage": "True range on the archive index, mixed on enrichment. The index reaches the earliest Congresses, with latest actions from 1799-12-16. Scoped bill-family runs enrich the 108th Congress onward from GovInfo BILLSTATUS and the 82nd–107th from Congress.gov details. Older list-only rows can remain where enrichment has not run. Missing child records or CBO estimates do not prove source absence.",
     "kind": "true_range",
     "measured_on": "2026-09-29",
@@ -1632,7 +1632,7 @@
       {
         "column_name": "action_count",
         "column_type": "BIGINT",
-        "description": "How many action entries this document carries; the bill_actions row count for this bill."
+        "description": "Number of bill_actions rows for this bill after duplicate removal on rebuilt tables. NULL when the action list is unknown."
       },
       {
         "column_name": "committee_count",
@@ -51500,7 +51500,7 @@
     "label": "Steps taken on bills",
     "summary": "What happened to each bill, in the order the publisher lists it. Covers bills from the 108th Congress (2003) onward and selected earlier ones. The stage shown is worked out from the wording of each step.",
     "grain": "One step in one bill's history.",
-    "technical_notes": "One row per entry of the bill's own action list, in publisher order. Committee, calendar and roll call references appear under the action that states them. Amendment actions have a separate scope. API rows carry the exact page digest, observation time and zero-based page position. Each row also carries the stage the action text implies.",
+    "technical_notes": "Rebuilt tables keep one copy of an identical action from the same source. The publisher's positions can have gaps. Distinct source systems, API page positions, committee references, calendar entries and votes remain separate. Committee, calendar and roll call references appear under the action that states them. Amendment actions have a separate scope. API rows carry the exact page digest, observation time and zero-based page position. Each row also carries the stage the action text implies.",
     "coverage": "Sampled. GovInfo BILLSTATUS from the 108th Congress onward, with explicitly selected Congress.gov action lists for bills in the 82nd–107th Congresses.",
     "kind": "sampled",
     "measured_on": "2026-09-28",
@@ -51514,7 +51514,7 @@
       {
         "column_name": "action_index",
         "column_type": "BIGINT",
-        "description": "Zero-based position in the publisher's own action list, which runs newest first: 0 is the bill's latest action. Part of the identity."
+        "description": "Zero-based position in the source action list, newest first. Positions can have gaps after duplicate removal."
       },
       {
         "column_name": "action_date",
@@ -52009,11 +52009,11 @@
     "label": "Cosponsors of bills",
     "summary": "Members who signed on to each bill, including those who later withdrew. Some Congresses haven't been added yet, so a bill missing here may still have cosponsors.",
     "grain": "One cosponsor on one bill.",
-    "technical_notes": "One cosponsor occurrence in one retained BILLSTATUS observation, keyed by the bill, the input digest and the list ordinal. A member listed twice keeps two rows; a successfully read absent or empty list replaces the bill's prior rows.",
-    "coverage": "Sampled: cosponsors from the BILLSTATUS archives replayed for the held bill edition; some Congresses are not yet replayed, and a bill outside a replay has no rows here. Every native field reconciles, including positive withdrawal dates.",
+    "technical_notes": "Rebuilt tables keep the first of identical active entries in one BILLSTATUS list. Different sponsorship dates and withdrawal histories stay separate. The list positions can have gaps. A successful read of an absent or empty list replaces the bill's prior rows.",
+    "coverage": "Sampled: cosponsors from the BILLSTATUS archives replayed for the held bill edition; some Congresses are not yet replayed, and a bill outside a replay has no rows here.",
     "kind": "sampled",
     "measured_on": "2026-09-28",
-    "data_quality": null,
+    "data_quality": "Original cosponsors can sign on before introduction. The table keeps those dates as filed. Rebuilt tables show a withdrawal date earlier than sponsorship as NULL and retain the original XML and its location. A missing withdrawal date alone cannot establish active status.",
     "columns": [
       {
         "column_name": "bill_id",
@@ -52038,7 +52038,7 @@
       {
         "column_name": "sponsorship_date",
         "column_type": "VARCHAR",
-        "description": "Normalized sponsorshipDate; NULL when absent or present empty (see sponsorship_date_status and source_xml)."
+        "description": "Date the member signed on, as filed. Original cosponsors can sign on before introduction."
       },
       {
         "column_name": "is_original",
@@ -52048,7 +52048,7 @@
       {
         "column_name": "sponsorship_withdrawn_date",
         "column_type": "VARCHAR",
-        "description": "Normalized sponsorshipWithdrawnDate; NULL when absent or present empty (see sponsorship_withdrawn_date_status and source_xml); retained BILLSTATUS source observations include positive dates."
+        "description": "Date the member withdrew. Missing and empty dates appear as NULL. Rebuilt tables also show NULL when the reported withdrawal precedes sponsorship. The processing checkpoint retains the source XML."
       },
       {
         "column_name": "party",
@@ -52164,7 +52164,7 @@
     "coverage": "Sampled: bills the bill family has read from GovInfo BILLSTATUS, Congress by Congress from the 108th on; group by the Congress in bill_id to see which Congresses are filled. source is govinfo for a printing whose body was acquired; other rows are printings the publisher lists without an acquired body.",
     "kind": "sampled",
     "measured_on": "2026-09-28",
-    "data_quality": "A numbered reprint is its own printing since spicy-docs 0.37.0: the publisher types it exactly like the printing it follows, so its `version_code` is its own package suffix (`eas2`, `rfs2`) rather than the stage's slug. Public/private laws are distinct publisher listings, not enrolled BILLS printings. Unsupported law bodies remain unacquired: their offered URLs, labels and dates are retained, with no acquired body or section claims. The `publication_dates` array carries publisher date observations with source locators and digests. See docs/bill-source-detail.md for printing evidence and historical archive access.",
+    "data_quality": "A numbered reprint is its own printing since spicy-docs 0.37.0: the publisher types it exactly like the printing it follows, so its `version_code` is its own package suffix (`eas2`, `rfs2`) rather than the stage's slug. Public/private laws are distinct publisher listings, not enrolled BILLS printings. Unsupported law bodies remain unacquired: their offered URLs, labels and dates are retained, with no acquired body or section claims. The `publication_dates` array carries publisher date observations with source locators and digests. See docs/bill-source-detail.md for printing evidence and historical archive access. Rebuilt tables suppress a `version_date` before the start of the modern Congress or at least 365 days before introduction. Shorter leads within the term can reflect advance printing. The processing checkpoint preserves the original value with the printing's source and locator.",
     "columns": [
       {
         "column_name": "bill_id",
@@ -52189,7 +52189,7 @@
       {
         "column_name": "version_date",
         "column_type": "VARCHAR",
-        "description": "Congress textVersions action-associated date for this printing, not its online publication time; the merge prefers the larger value. NULL when absent or when the publisher states an empty `<date/>` (as on enrolled printings, whose dc:date is also empty): order printings with printing_order."
+        "description": "Action date from the Congress textVersions list. Use publication_dates for publication evidence. NULL for missing or empty dates. Rebuilt tables also suppress dates before the modern Congress began, dates at least 365 days before introduction and years after 2098."
       },
       {
         "column_name": "package_id",
@@ -54076,11 +54076,11 @@
     "label": "Hearing transcripts",
     "summary": "Published records of selected congressional hearings from GovInfo. This isn't every hearing, and the text isn't split by speaker.",
     "grain": "One version of one hearing's transcript.",
-    "technical_notes": "One row per dated revision of a captured GovInfo hearing transcript. bill_id is always NULL: a hearing can concern several bills, represented in hearing_bill_links.",
+    "technical_notes": "A hearing can concern several bills. Join `hearing_bill_links` on `package_id` and `last_modified` to find the bills on the cover.",
     "coverage": "Sampled. Selected hearing packages from GovInfo, each with its native event identifiers checked: package and body metadata, not speaker turns or complete hearing history.",
     "kind": "sampled",
     "measured_on": "2026-09-28",
-    "data_quality": "last_modified is the publisher package addition/update time, including metadata-only updates. Dated revisions remain in this table; date_issued and held_date do not replace that coordinate. A latest-package query selects one revision before current-document joins (see govinfo-revisions.md). Same-date rereads replace that revision explicitly; retained receipts and original captures keep prior evidence. Cover bills come from the package's MODS and cost no extra requests. BODY mentions do not become hearing links. On policy /4 rows, event_id requires agreement between the independently dated Congress.gov detail and this revision's retained MODS. Earlier rows retain their original receipt policy. detail_state and detail_relationship distinguish missing, refused and uncorroborated detail; detail_observed_at keeps its separate capture time. A later response cannot retract a retained qualified join. NULL event_id means the available evidence does not qualify a join. It does not mean no meeting exists: a meeting can list the transcript's jacket in `committee_meetings.hearing_jackets` without the hearing record naming it. That jacket route is the publisher's many-to-many listing, not a declared join: on committee-meetings generation 31e62420… (2026-10-03) 1,021 meetings list two or more distinct jackets and 1,075 (congress, jacket) values sit on two or more meetings. The declared event_id join reads `complete` because every event_id names a meeting row; that does not check the pairing: CHRG-118hhrg63377 names meeting 116369, an Oversight and Investigations hearing the same day, while its MODS and docs.house.gov place it at 116330. body_completeness says what the read text states about itself: a publisher_placeholder body is the publisher's notice that the document is only in the PDF. When the package offers that PDF it is read instead (pdf_extracted, with text_derivation naming the extraction); when it offers none, the notice is published as it stands. NULL on rows not re-read since the column was added. body_text contains the exact rendition's extracted text, with text_sha256 and text_derivation identifying that read; it is NULL for legacy rows and publisher placeholders. mods_event_ids keeps every native ID, including repeated or conflicting statements. Agreement between publisher records does not establish that the pairing is correct.",
+    "data_quality": "last_modified is the publisher package addition/update time, including metadata-only updates. Rebuilt tables keep the newest equivalent revision when only capture times or the detail response digest change. A package with text replaces its missing-text placeholders. Distinct facts and cover links keep their dated revisions. date_issued and held_date do not replace that coordinate. A latest-package query selects one revision before current-document joins (see govinfo-revisions.md). Same-date rereads replace that revision explicitly; retained receipts and original captures keep prior evidence. Cover bills come from the package's MODS and cost no extra requests. BODY mentions do not become hearing links. On policy /4 rows, event_id requires agreement between the independently dated Congress.gov detail and this revision's retained MODS. Earlier rows retain their original receipt policy. detail_state and detail_relationship distinguish missing, refused and uncorroborated detail; detail_observed_at keeps its separate capture time. A later response cannot retract a retained qualified join. NULL event_id means the available evidence does not qualify a join. It does not mean no meeting exists: a meeting can list the transcript's jacket in `committee_meetings.hearing_jackets` without the hearing record naming it. That jacket route is the publisher's many-to-many listing, not a declared join: on committee-meetings generation 31e62420… (2026-10-03) 1,021 meetings list two or more distinct jackets and 1,075 (congress, jacket) values sit on two or more meetings. The declared event_id join reads `complete` because every event_id names a meeting row; that does not check the pairing: CHRG-118hhrg63377 names meeting 116369, an Oversight and Investigations hearing the same day, while its MODS and docs.house.gov place it at 116330. body_completeness says what the read text states about itself: a publisher_placeholder body is the publisher's notice that the document is only in the PDF. When the package offers that PDF it is read instead (pdf_extracted, with text_derivation naming the extraction); when it offers none, the notice is published as it stands. NULL on rows not re-read since the column was added. body_text contains the exact rendition's extracted text, with text_sha256 and text_derivation identifying that read; it is NULL for legacy rows and publisher placeholders. mods_event_ids keeps every native ID, including repeated or conflicting statements. Agreement between publisher records does not establish that the pairing is correct.",
     "columns": [
       {
         "column_name": "package_id",
