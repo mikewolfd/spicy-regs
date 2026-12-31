@@ -131,6 +131,7 @@ def test_complete_generation_candidate_uses_prior_pin_without_publication(tmp_pa
     publication.publish_evidence(store, 'test', evidence_dir, admitted)
     events = [json.loads(line) for line in (evidence_dir/'journal.jsonl').read_text().splitlines()]
     assert not any(key.startswith("source-evidence/blobs/") for key in store.objects)
+    assert_private_originals(evidence_dir)
     if page is not None:
         page_event = next(event for event in events if event.get('stage') == 'gao-retained-product-page')
         assert page_event['evidence_policy'] == 'hash_only' and page_event['body_retained'] is False
@@ -138,7 +139,6 @@ def test_complete_generation_candidate_uses_prior_pin_without_publication(tmp_pa
         assert page_event['byte_size'] == len(page) and 'blob_member' not in page_event
         assert not any(page == body for body in store.objects.values())
     else:
-        assert_private_originals(evidence_dir)
         assert {e["stage"]: e["sha256"] for e in events if e["event"] == "capture"} == {
             "gao-explicit-target-index": retained().sha256,
             "gao-explicit-target-retained-pdf": pdf.sha256,

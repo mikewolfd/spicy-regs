@@ -210,14 +210,18 @@ def prepare_target_generation(output_dir: Path, *, prior_file: Path, prior_index
             # beside the page id in capitals; every value read under /1 or /2 reads the same).
             index=product_page_metadata(page,page_product)
             digest='sha256:'+hashlib.sha256(page).hexdigest()
-            page_evidence.retain_bytes(page,stage="gao-retained-product-page",
-                product_id=page_product,source_url=index.product_url,origin_requests=0)
+            page_evidence.retain_bytes(
+                page, stage="gao-retained-product-page", raw_source=True,
+                product_id=page_product, source_url=index.product_url, origin_requests=0,
+            )
+            evidence.require_custody(digest, len(page))
             evidence.event('retained-product-page-replay',product_id=page_product,sha256=digest,
                 byte_size=len(page),source_url=index.product_url,origin_requests=0,
                 heading=index.title,published_date=index.published_date,rule=PRODUCT_PAGE_METADATA_RULE)
             indexes.append(index)
         if product_id is not None:
-            index,_=target_index(product_id,retained=retained_index,transport=transport,evidence=evidence)
+            index, capture = target_index(product_id, retained=retained_index, transport=transport, evidence=evidence)
+            evidence.require_custody(capture.sha256, capture.byte_size)
             indexes.append(index)
         if retained_pdf is not None:
             if retained_pdf.byte_size>32*1024*1024 or retained_pdf.status_code!=200:
