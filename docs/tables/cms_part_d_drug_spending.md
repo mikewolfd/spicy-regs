@@ -12,6 +12,8 @@ What Medicare's prescription drug plans spent on each drug in each year from 202
 
 **Coverage.** Sampled by design; source coverage is not measured by this schema. The date records this design statement, not a source measurement. The mapper requires one complete admitted Part D release and selects its newest benefit year; earlier years come from the same source rows, and a drug with no figures in a year has no row for it. This does not establish current prices, net spending, all Medicare coverage or all historical releases. Local and public qualification are separate. *(measured 2026-10-20)*
 
+**Data quality.** For 2024, use `WHERE benefit_year = 2024 AND aggregation_level = 'all_manufacturers'` before `SUM(total_spending_usd)`. Substitute the year you need. Adding named manufacturers to the overall rows counts the same spending twice. For a manufacturer breakdown, select `aggregation_level = 'manufacturer'` instead.
+
 - **Parquet file:** `cms_part_d_drug_spending.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
 - **Publication status:** Not established by this schema page or its measurement date.

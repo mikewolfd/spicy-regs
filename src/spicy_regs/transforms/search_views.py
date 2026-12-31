@@ -46,17 +46,10 @@ DEFAULT_FEDERAL_REGISTER_BODIES_URI = (
 )
 DEFAULT_SPICY_ENTITIES_PREFIX = f"r2://{DEFAULT_R2_BUCKET}/spicyentities/releases/current"
 DEFAULT_FEC_RECEIPTS_URI = f"r2://{DEFAULT_R2_BUCKET}/generations/fec-receipts/current/fec_receipts.parquet"
-DEFAULT_HOUSE_DISBURSEMENTS_URI = (
-    f"r2://{DEFAULT_R2_BUCKET}/generations/house-disbursements/current/house_disbursements.parquet"
-)
 
 #: Mandatory SQL-3VL-safe view filter for ``fec_receipts`` (retains NULL, excludes 'deletion').
 FEC_RECEIPTS_VIEW_FILTERS: tuple[dict[str, Any], ...] = (
     {"column": "correction_operation", "op": "is_distinct_from", "value": "deletion"},
-)
-#: Mandatory subtotal exclusion filter for ``house_disbursements``.
-HOUSE_DISBURSEMENTS_VIEW_FILTERS: tuple[dict[str, Any], ...] = (
-    {"column": "row_kind", "op": "=", "value": "transaction"},
 )
 
 _ALLOWED_MANIFEST_KEYS: frozenset[str] = frozenset({
@@ -496,42 +489,6 @@ def build_fec_receipts_manifest(
     )
 
 
-def build_house_disbursements_manifest(
-    location: str | Path = DEFAULT_HOUSE_DISBURSEMENTS_URI,
-    *,
-    release_id: str | None = None,
-    label: str = "House Disbursements",
-    text_storage: str = DEFAULT_LONG_BODY_TEXT_STORAGE,
-    tablespace: str | None = None,
-    row_group_size: int | None = None,
-) -> dict[str, Any]:
-    """Build the Lane A direct-R2 manifest for ``house_disbursements`` filtering to transaction rows only."""
-    storage = validate_text_storage(text_storage)
-    date_col = source_date_column("house_disbursements", "transaction_date")
-    manifest: dict[str, Any] = {
-        "input": {"parquet": str(location)},
-        "label": label,
-        "text_storage": storage,
-        "view_filters": [dict(item) for item in HOUSE_DISBURSEMENTS_VIEW_FILTERS],
-        "fields": {
-            "title": "vendor_name",
-            "url": "source_url",
-            "identifiers": "document",
-            "text": ["description", "organization", "program"],
-            **({"date_default": date_col} if date_col else {}),
-            "labels": {
-                "transaction_date": "Transaction date",
-            },
-        },
-    }
-    return _with_optional_manifest_knobs(
-        manifest,
-        release_id=release_id,
-        tablespace=tablespace,
-        row_group_size=row_group_size,
-    )
-
-
 def build_federal_register_bodies_manifest(
     location: str | Path = DEFAULT_FEDERAL_REGISTER_BODIES_URI,
     *,
@@ -612,7 +569,6 @@ COLLECTION_MANIFEST_BUILDERS: dict[str, Callable[..., dict[str, Any]]] = {
     "comments_search": build_comments_search_manifest,
     "comment_attachment_passages": build_comment_attachment_passages_manifest,
     "fec_receipts": build_fec_receipts_manifest,
-    "house_disbursements": build_house_disbursements_manifest,
     "federal_register_bodies": build_federal_register_bodies_manifest,
     "federal_register_document_bodies": build_federal_register_bodies_manifest,
     "spicy_entities": build_spicy_entities_manifest,

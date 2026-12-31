@@ -637,6 +637,9 @@ def _shape(doc: dict) -> dict:
     core = doc.get("coreData") or {}
     entity_info = core.get("entityInformation") or {}
     address = core.get("physicalAddress") or {}
+    zipcode = str_or_none(address.get("zipCode"))
+    if address.get("countryCode") == "USA" and zipcode and re.fullmatch(r"[0-9]{4}", zipcode):
+        zipcode = zipcode.zfill(5)
     general = core.get("generalInformation") or {}
     goods = (doc.get("assertions") or {}).get("goodsAndServices") or {}
     return {
@@ -650,7 +653,7 @@ def _shape(doc: dict) -> dict:
         "profit_structure_desc": general.get("profitStructureDesc"),
         "state": address.get("stateOrProvinceCode"),
         "city": address.get("city"),
-        "zip_code": address.get("zipCode"),
+        "zip_code": zipcode,
         "congressional_district": str_or_none(core.get("congressionalDistrict")),
         "primary_naics": str_or_none(goods.get("primaryNaics")),
         "registration_status": reg.get("registrationStatus"),

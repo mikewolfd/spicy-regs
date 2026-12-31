@@ -2859,8 +2859,7 @@
           "first_name",
           "last_or_organization_name",
           "specialty",
-          "entity_type",
-          "raw_row_json"
+          "entity_type"
         ],
         "summary": [
           "specialty",
@@ -2872,8 +2871,7 @@
           "benefit_year",
           "medicare_payment_usd",
           "beneficiaries",
-          "services",
-          "raw_row_json"
+          "services"
         ],
         "body": [
           "first_name",
@@ -2895,8 +2893,7 @@
           "submitted_charges_usd",
           "allowed_amount_usd",
           "medicare_payment_usd",
-          "standardized_payment_usd",
-          "raw_row_json"
+          "standardized_payment_usd"
         ]
       },
       "derivedFieldSources": {
@@ -2950,8 +2947,7 @@
           "investment_amount_usd",
           "interest_amount_usd",
           "associated_research_amount_usd",
-          "category_amount_usd",
-          "raw_row_json"
+          "category_amount_usd"
         ],
         "body": [
           "name",
@@ -2975,8 +2971,7 @@
           "interest_payment_count",
           "associated_research_payment_count",
           "category_payment_count",
-          "recipient_count",
-          "raw_row_json"
+          "recipient_count"
         ]
       },
       "derivedFieldSources": {

@@ -591,7 +591,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Every direct XML field occurrence in original order with expanded tag, exact decoded text, attributes and source XPath; unknown fields remain."
+          "description": "Every direct XML field occurrence in original order with expanded tag, decoded text, attributes and source XPath. Unknown fields remain. Consumer email addresses are masked."
         },
         {
           "name": "vocabulary_source_sha256",
@@ -605,6 +605,45 @@
             }
           ],
           "description": "Digest of the official Grants.gov code page parsed by the pinned RefSpec implementation."
+        },
+        {
+          "name": "has_extreme_funding",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True for estimated total program funding of at least 10 billion in reported units."
+        },
+        {
+          "name": "has_distant_close_date",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True for a parsed close date after 2035, including possible sentinel dates."
+        },
+        {
+          "name": "has_inverted_award_range",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True when the reported ceiling is below the floor, including a zero ceiling."
         }
       ],
       "dataGranularityDescription": "One grant notice or forecast.",
@@ -621,7 +660,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "4f2675de9ffc965466152c767025066a299e25ce95d80921d56c9960c3cca67f"
+          "value": "c6294f3bf7ce59f9cba69f74c79c5f1402815aa7c5ec3d8c064bbbf80184ef67"
         },
         {
           "vendor": "spicy-regs",
@@ -665,12 +704,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "2137563a6bf0d1d7ce3a96072c3e395229c7f6cac2d2b2e94c0f6f2d4e2dec2c"
+      "value": "cec76c60a18dff182925d3043c867c9d1957ed591a12c9c1ecef079037a0b554"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "7627ac71cb851123ac45d40d2d2c0426c5d629db37de65564744f259b3c5f060"
+      "value": "abe737e26d02c5bd82e58efb479b7d6889cbfab3064ab517886b2ba519d06c98"
     }
   ]
 }

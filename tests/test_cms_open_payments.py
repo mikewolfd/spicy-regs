@@ -128,6 +128,24 @@ def test_repeated_provider_associations_are_not_deduplicated_by_npi(tmp_path):
     assert data[0]["native_id"] != data[1]["native_id"]
 
 
+def test_open_payments_parts_are_bounded_and_ordered(tmp_path):
+    import hashlib
+
+    _, _, rows = cohort("recipients")
+    records = []
+    for i in range(400):
+        row = copy.deepcopy(rows[0])
+        row["source_locator"]["source_record_id"] = hashlib.sha256(str(i).encode()).hexdigest()
+        records.append(row)
+    limit = 24 * 1024
+    path = build_cms_open_payments(records, tmp_path, year=2024, release=RELEASE, max_shard_bytes=limit)
+    parts = sorted((path / "program_year=2024").glob("part-*.parquet"))
+    assert len(parts) > 1 and all(part.stat().st_size <= limit for part in parts)
+    assert pq.read_table(parts, partitioning=None, columns=["observation_id"])["observation_id"].to_pylist() == [
+        row["source_locator"]["source_record_id"] for row in records
+    ]
+
+
 def test_provider_batches_keep_the_final_partial_group(tmp_path):
     _, _, rows = cohort("recipients")
     last = copy.deepcopy(rows[0])

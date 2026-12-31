@@ -97,6 +97,34 @@ def test_pipeline_and_ordinary_query_preserve_source(tmp_path, monkeypatch):
     assert len(unmatched) == len(rows)
 
 
+def test_provider_shards_round_trip_through_generation(tmp_path, monkeypatch):
+    from spicy_regs.generations import verify_generation
+
+    monkeypatch.setenv("SPICYGOV_RAW_ROOT", str(tmp_path / "raw"))
+    rows = []
+    for i in range(400):
+        row = dict(F["rows"][0], Rndrng_NPI=f"{i:010d}")
+        row["Rndrng_Prvdr_City"] = hashlib.sha256(str(i).encode()).hexdigest()
+        rows.append(row)
+    scope, controls, body = inputs(rows)
+    original = tmp_path / "original.csv"
+    original.write_bytes(body)
+    limit = 32 * 1024
+
+    def small_shards(*args, **kwargs):
+        return module.build_cms_provider(*args, **kwargs, max_shard_bytes=limit)
+
+    monkeypatch.setattr(pipeline, "build_cms_provider", small_shards)
+    artifact, _ = pipeline.build(scope, controls, original, tmp_path / "result", year=2024)
+    generation = tmp_path / "result/generation"
+    verify_generation(generation, expected_pin=artifact.pin)
+    parts = sorted((generation / module.TABLE / "benefit_year=2024").glob("part-*.parquet"))
+    assert len(parts) > 1 and all(part.stat().st_size <= limit for part in parts)
+    assert pq.read_table(parts, partitioning=None, columns=["npi"])["npi"].to_pylist() == [
+        row["Rndrng_NPI"] for row in rows
+    ]
+
+
 def test_suppression_blank_null_and_revision():
     raw = deepcopy(F["rows"][0])
     raw.update(Drug_Sprsn_Ind="*", Med_Sprsn_Ind="#", Tot_Benes=None, Tot_Srvcs="")

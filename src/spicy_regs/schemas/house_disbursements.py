@@ -56,5 +56,13 @@ SUMMARY_FIELDS = (
     ("ytd_amount", MONEY),
     ("qtd_amount", MONEY),
 )
-FIELDS = {TABLES["detail"]: COMMON_FIELDS + DETAIL_FIELDS, TABLES["summary"]: COMMON_FIELDS + SUMMARY_FIELDS}
+FIELDS = {
+    TABLES["detail"]: COMMON_FIELDS
+    + DETAIL_FIELDS
+    + (
+        ("is_personnel_expense", pa.bool_()),
+        ("has_inverted_service_period", pa.bool_()),
+    ),
+    TABLES["summary"]: COMMON_FIELDS + SUMMARY_FIELDS,
+}
 SCHEMAS = {name: pa.schema([(key, dtype) for key, dtype in fields]) for name, fields in FIELDS.items()}

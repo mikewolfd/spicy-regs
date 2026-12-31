@@ -23,11 +23,9 @@ from spicy_regs.transforms.search_hygiene import (
 )
 from spicy_regs.transforms.search_views import (
     FEC_RECEIPTS_VIEW_FILTERS,
-    HOUSE_DISBURSEMENTS_VIEW_FILTERS,
     build_collection_manifest,
     build_fec_receipts_manifest,
     build_federal_register_bodies_manifest,
-    build_house_disbursements_manifest,
     build_spicy_entities_manifest,
     compile_view_filters_sql,
     validate_dataset_manifest,
@@ -506,8 +504,8 @@ def test_ofac_primary_names_extraction_ignores_xml_ast_blobs() -> None:
     assert extract_ofac_primary_names(xml_ast) == ()
 
 
-def test_view_filter_3vl_fec_receipts_and_house_disbursements_duckdb() -> None:
-    """Exit Gate #5: SQL 3VL verification of fec_receipts and house_disbursements view filters."""
+def test_fec_receipts_filter_and_payroll_exclusion() -> None:
+    """Keep current receipts and refuse the old payroll-bearing view."""
     fec_manifest = build_fec_receipts_manifest()
     assert fec_manifest["view_filters"] == list(FEC_RECEIPTS_VIEW_FILTERS)
     assert fec_manifest["view_filters"] == [
@@ -516,11 +514,8 @@ def test_view_filter_3vl_fec_receipts_and_house_disbursements_duckdb() -> None:
     fec_where = compile_view_filters_sql(fec_manifest["view_filters"])
     assert fec_where == "\"correction_operation\" IS DISTINCT FROM 'deletion'"
 
-    house_manifest = build_house_disbursements_manifest()
-    assert house_manifest["view_filters"] == list(HOUSE_DISBURSEMENTS_VIEW_FILTERS)
-    assert house_manifest["view_filters"] == [{"column": "row_kind", "op": "=", "value": "transaction"}]
-    house_where = compile_view_filters_sql(house_manifest["view_filters"])
-    assert house_where == "\"row_kind\" = 'transaction'"
+    with pytest.raises(ValueError, match="Unknown search view"):
+        build_collection_manifest("house_disbursements")
 
     with duckdb.connect() as con:
         # FEC 3VL fixture: NULL, 'none', 'insertion', 'other_correction' kept; ONLY 'deletion' excluded!
@@ -542,22 +537,13 @@ def test_view_filter_3vl_fec_receipts_and_house_disbursements_duckdb() -> None:
         ]
         assert kept_fec == ["r1", "r2", "r3", "r4"]
 
-        # House disbursements fixture: 'transaction' kept; 'subtotal', 'total', NULL excluded.
-        con.execute(
-            """
-            CREATE TABLE house_fixture AS SELECT * FROM (VALUES
-                ('h1', 'transaction', 'OFFICE SUPPLIES'),
-                ('h2', 'subtotal', 'SUPPLIES AND MATERIALS TOTALS:'),
-                ('h3', 'total', 'GRAND TOTAL:'),
-                ('h4', NULL::VARCHAR, 'UNKNOWN')
-            ) t(id, row_kind, description)
-            """
-        )
-        kept_house = [
-            row[0]
-            for row in con.execute(f"SELECT id FROM house_fixture WHERE {house_where} ORDER BY id").fetchall()
-        ]
-        assert kept_house == ["h1"]
+
+def test_cms_raw_json_is_unavailable_to_search_cleaners():
+    from spicy_regs.transforms.search_hygiene import clean_table_field
+
+    for table in ("cms_medicare_provider", "cms_open_payments_summaries"):
+        assert clean_table_field(table, "raw_row_json", "unindexed") is None
+        assert clean_table_field(table, "state", "MD") == "MD"
 
 
 def test_search_views_canary_manifests_storage_tiers_and_fail_closed_validation() -> None:
@@ -873,7 +859,6 @@ def test_all_lane_a_manifests_validate_against_sibling_spicyengine_live_schemas(
             },
         ),
         ("fec_receipts", build_fec_receipts_manifest(), live_cols("fec_receipts")),
-        ("house_disbursements", build_house_disbursements_manifest(), live_cols("house_disbursements")),
         (
             "federal_register_document_bodies",
             build_federal_register_bodies_manifest(),

@@ -1,4 +1,4 @@
-"""The 20-collection pack registry, its row filters, and archives that share one set of corpus statistics."""
+"""The 19-collection pack registry, its row filters, and archives that share one set of corpus statistics."""
 
 from __future__ import annotations
 
@@ -60,7 +60,6 @@ FACET_COLUMNS: dict[str, str] = {
     "issue_code": "general_issue_code",
     "issue_codes": "general_issue_code",
     "label_kind": "label_kind",
-    "offices": "office organization",
     "org_kind": "org_kind",
     "report_years": (
         "action_date approved_date benefit_year commission_date communication_date confirmation_date "
@@ -92,7 +91,7 @@ FACET_COLUMNS: dict[str, str] = {
 NOT_FACETS = {
     *("document_date", "identifiers", "source_url", "docket_id", "rin", "agency_code"),
     *("cited_amending", "cited_defining", "cited_guard", "cited_reference", "cited_value", "citation_roles"),
-    *("chambers", "corpus", "countries", "courts", "directories", "domains", "filing_year", "filing_years"),
+    *("corpus", "countries", "courts", "directories", "domains", "filing_year", "filing_years"),
 }
 
 
@@ -121,10 +120,10 @@ def _docs(result: CollectionBuildResult) -> list[dict[str, Any]]:
 # --------------------------------------------------------------------------- #
 
 
-def test_registry_covers_all_20_collections_and_every_mapped_source() -> None:
+def test_registry_covers_all_19_collections_and_every_mapped_source() -> None:
     specs = build_all_collection_specs()
     assert tuple(specs) == ALL_COLLECTION_NAMES
-    assert len(specs) == 20
+    assert len(specs) == 19
     assert ALL_COLLECTION_NAMES[:5] == CORE_COLLECTION_NAMES
 
     packed = Counter(source.source_id for spec in specs.values() for source in spec.sources)
@@ -139,7 +138,6 @@ def test_registry_covers_all_20_collections_and_every_mapped_source() -> None:
         "political_irs527": 6,
         "lobbying_and_cms_directories": 4,
         "court_parentheticals": 2,
-        "congress_disbursements": 2,
     }
 
     plan = build_all_pack_plan(release_id="r1")["collections"]
@@ -153,10 +151,8 @@ def test_registry_covers_all_20_collections_and_every_mapped_source() -> None:
     assert stated == {
         name: ("FSBM0003", False) if spec.recommended_shards > 1 else ("FSBM0002", True) for name, spec in specs.items()
     }
-    assert Counter(stated.values()) == {("FSBM0002", True): 11, ("FSBM0003", False): 9}
-    assert plan["congress_disbursements"]["rowFilters"] == {
-        "house_disbursements": [{"column": "row_kind", "op": "=", "value": "transaction"}]
-    }
+    assert Counter(stated.values()) == {("FSBM0002", True): 11, ("FSBM0003", False): 8}
+    assert "congress_disbursements" not in plan
     with pytest.raises(ValueError, match="Unknown search collection"):
         get_collection_spec("nope")
 
@@ -244,6 +240,18 @@ RECEIPTS = {
     "transaction_date": pa.array([date(2022, 12, 30)] * 4),
     "source_cycle": [2024] * 4,
 }
+
+
+def test_cms_pack_indexes_structured_values_only(tmp_path):
+    inputs = {
+        "cms_medicare_provider": {"observation_id": ["a"], "specialty": ["Pediatrics"]},
+        "cms_open_payments_summaries": {"observation_id": ["b"], "name": ["Hospital"]},
+    }
+    for columns in inputs.values():
+        columns["raw_row_json"] = ['{"hidden":"unindexedtoken"}']
+    result = _build(tmp_path, "lobbying_and_cms_directories", inputs, shard_count=1)
+    assert {doc["title"] for doc in _docs(result)} == {"Pediatrics", "Hospital"}
+    assert "unindexedtoken" not in result.global_stats.df
 
 
 def test_document_reads_a_row_by_its_column_types(tmp_path: Path) -> None:
@@ -376,18 +384,6 @@ FILTERED = [
         "voided",
     ),
     (
-        "congress_disbursements",
-        "house_disbursements",
-        {
-            "source_sha256": ["s"] * 5,
-            "source_record_number": [1, 2, 3, 4, 5],
-            "row_kind": ["transaction", "subtotal", "organization_total", "summary", None],
-            "vendor_name": ["STAPLES", "TOTALLED", "TOTALLED", "TOTALLED", "TOTALLED"],
-        },
-        {"s@1"},
-        "totalled",
-    ),
-    (
         "spicy_entities",
         "entity_labels",
         {
@@ -441,8 +437,6 @@ def test_filters_match_the_live_views_and_cover_every_fec_table() -> None:
     specs = build_all_collection_specs()
     for source in specs["fec_campaign_finance"].sources:
         assert source.row_filters == search_views.FEC_RECEIPTS_VIEW_FILTERS, source.source_id
-    house = next(s for s in specs["congress_disbursements"].sources if s.source_id == "house_disbursements")
-    assert house.row_filters == search_views.HOUSE_DISBURSEMENTS_VIEW_FILTERS
 
 
 def test_labels_without_an_audience_column_lose_only_the_match_tokens(tmp_path: Path) -> None:

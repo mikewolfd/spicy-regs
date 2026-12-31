@@ -159,6 +159,47 @@ def test_literals_multiplicity_typed_values_and_no_status_invention(tmp_path):
     assert pq.read_schema(path).equals(module.SCHEMA)
 
 
+def test_public_grants_mask_consumer_contacts_in_prose_and_raw_fields(tmp_path):
+    kind, fields = synopsis()
+    personal = "synthetic" + "@gmail.com"
+    official = "desk@example.gov"
+    institution = "office@example.edu"
+    fields.extend([("Contact", personal), ("Other", institution)])
+    fields = [
+        (k, f"&amp;amp; {official} {personal.replace('@', '&#64;')}" if k == "Description" else v) for k, v in fields
+    ]
+    reader = Reader([(kind, fields)])
+    reader.records[0]["record"]["fields"][0]["attributes"]["contact"] = personal
+    [row] = pq.read_table(module.build_grants_opportunities([reader], tmp_path)).to_pylist()
+    assert row["description"] == f"&amp; {official} [redacted]"
+    assert "gmail.com" not in str(row)
+    assert official in row["raw_fields_json"] and institution in row["raw_fields_json"]
+    assert reader.records[0]["record"]["fields"][0]["attributes"]["contact"] == personal
+
+
+@pytest.mark.parametrize(
+    "funding, close, flagged",
+    [("178000000000", "01012099", True), ("10000000000", "01012036", True), ("9999999999.99", "12312035", False)],
+)
+def test_grant_review_flags_keep_estimates_deadlines_and_zero_ceiling(tmp_path, funding, close, flagged):
+    kind, fields = synopsis(close=close)
+    changes = {
+        "OpportunityID": "338482",
+        "EstimatedTotalProgramFunding": funding,
+        "AwardCeiling": "0",
+        "AwardFloor": "325000",
+    }
+    reader = Reader([(kind, [(k, changes.get(k, v)) for k, v in fields]), forecast()])
+    row, missing = pq.read_table(module.build_grants_opportunities([reader], tmp_path)).to_pylist()
+    assert row["opportunity_id"] == "338482"
+    assert row["estimated_total_program_funding"] == Decimal(funding)
+    assert row["close_date"].year == int(close[-4:])
+    assert row["award_ceiling"] == 0 and row["award_floor"] == 325000
+    assert row["has_extreme_funding"] is flagged and row["has_distant_close_date"] is flagged
+    assert row["has_inverted_award_range"]
+    assert not missing["has_inverted_award_range"] and not missing["has_distant_close_date"]
+
+
 def test_changed_version_and_omission_keep_original_observations(tmp_path):
     first = Reader([synopsis(), forecast()])
     changed = Reader([synopsis(version="Synopsis 3", close="11302026")], snapshot="2026-10-21")

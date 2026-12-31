@@ -73,6 +73,38 @@ def str_or_none(value: object) -> str | None:
     return None if value is None else str(value)
 
 
+def write_annual_table(
+    records: Iterable[dict],
+    output_dir: Path,
+    table: str,
+    schema: pa.Schema,
+    *,
+    year_column: str,
+    year: int,
+    max_shard_bytes: int,
+    batch_size: int = 2_000,
+    layout: TableLayoutPolicy | None = None,
+) -> Path:
+    """Stage one validated year. Keep the single-file layout when it fits."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=output_dir) as scratch:
+        root = Path(scratch)
+        source = write_rows(records, root / f"{table}.parquet", schema, batch_size=batch_size, layout=layout)
+        staged = root / table
+        staged.mkdir()
+        parts = stage_partition(
+            source, staged / f"{year_column}={year}", max_shard_bytes=max_shard_bytes, layout=layout
+        )
+        # Leave prior outputs intact on failure. Generation callers always use a fresh candidate.
+        if (output_dir / table).exists():
+            raise ValueError(f"Use a fresh output directory for split table {table}")
+        if len(parts) == 1:
+            return parts[0].replace(output_dir / source.name)
+        if (output_dir / source.name).exists():
+            raise ValueError(f"Use a fresh output directory to split {table}")
+        return staged.rename(output_dir / table)
+
+
 def stage_partition(
     source: Path,
     directory: Path,

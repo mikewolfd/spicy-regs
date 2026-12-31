@@ -345,7 +345,7 @@
           ],
           "primaryKey": true,
           "primaryKeyPosition": 3,
-          "description": "Distribution series or domain type."
+          "description": "Distribution series or domain type. Revenue detail distinguishes `annual_cy_iit` from `annual_cy` by filename."
         },
         {
           "name": "commit_sha",
@@ -2555,7 +2555,7 @@
           ],
           "primaryKey": true,
           "primaryKeyPosition": 1,
-          "description": "Row identifier (`dataset:vintage:file_type:source_row_index`). Pair with `source_file` because the standard and individual income tax files share `annual_cy` and restart row numbering."
+          "description": "Unique row identifier (`dataset:vintage:file_type:source_row_index`). Older releases used the same type for both calendar-year files. Include `source_file` when reading those releases."
         },
         {
           "name": "commit_sha",
@@ -2607,7 +2607,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Distribution series type (`annual_fy`, `annual_cy`)."
+          "description": "Distribution series type (`annual_fy`, `annual_cy`, or `annual_cy_iit` for individual income tax)."
         },
         {
           "name": "date",
@@ -4118,12 +4118,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "2137563a6bf0d1d7ce3a96072c3e395229c7f6cac2d2b2e94c0f6f2d4e2dec2c"
+      "value": "cec76c60a18dff182925d3043c867c9d1957ed591a12c9c1ecef079037a0b554"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "7627ac71cb851123ac45d40d2d2c0426c5d629db37de65564744f259b3c5f060"
+      "value": "abe737e26d02c5bd82e58efb479b7d6889cbfab3064ab517886b2ba519d06c98"
     }
   ]
 }

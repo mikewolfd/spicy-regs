@@ -232,6 +232,20 @@ def clean_entity_prose(value: str | None) -> str | None:
     return strip_html_xml(value)
 
 
+# Raw contact-bearing evidence is never a searchable value, even for older releases.
+PRIVATE_SOURCE_FIELDS = {
+    "cms_medicare_provider": {"raw_row_json"},
+    "cms_open_payments_summaries": {"raw_row_json"},
+    "grants_opportunity_observations": {"raw_fields_json"},
+}
+
+
+def _clean_grants_text(value: str | None) -> str | None:
+    # Older releases can still contain consumer addresses, including HTML-encoded ones.
+    text = clean_entity_prose(value)
+    return clean_public_text(text) if text else text
+
+
 def clean_comment_body(comment_text: str | None, comment_html: str | None = None) -> str | None:
     """Return decoded plain-text comment body, falling back to ``html_text(comment_html)`` when NULL."""
     if comment_text is not None:
@@ -274,15 +288,25 @@ TABLE_FIELD_CLEANERS: dict[tuple[str, str], Callable[[str | None], str | None]] 
     ("court_opinion_clusters", "headmatter"): clean_court_cluster_html,
     ("court_opinion_texts", "markdown"): clean_court_opinion_markdown,
     ("congress_bills", "constitutional_authority_statement_text"): clean_congress_constitutional_authority,
-    ("grants_opportunity_observations", "description"): clean_entity_prose,
-    ("grants_opportunity_observations", "eligibility_text"): clean_entity_prose,
-    ("grants_opportunity_observations", "close_date_explanation"): clean_entity_prose,
+    **{
+        ("grants_opportunity_observations", column): _clean_grants_text
+        for column in (
+            "title",
+            "agency_name",
+            "description",
+            "eligibility_text",
+            "close_date_explanation",
+            "estimated_synopsis_close_date_explanation",
+        )
+    },
     ("gao_reports", "abstract"): clean_entity_prose,
 }
 
 
 def clean_table_field(table: str, field: str, value: str | None) -> str | None:
     """Apply the registered Lane B hygiene cleaner for ``(table, field)`` when present."""
+    if field.casefold() in PRIVATE_SOURCE_FIELDS.get(table, ()):
+        return None
     cleaner = TABLE_FIELD_CLEANERS.get((table, field))
     if cleaner is None:
         return value

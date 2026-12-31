@@ -1020,6 +1020,32 @@
             }
           ],
           "description": "Exact source-qualified changes with original cells, corrected values and independent witnesses."
+        },
+        {
+          "name": "has_inverted_service_period",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True when both service dates exist and the end precedes the start."
+        },
+        {
+          "name": "has_date_outside_report_period",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True when a posted or service date falls outside the inclusive reporting interval. This can reflect legitimate advance service or delayed payment."
         }
       ],
       "dataGranularityDescription": "One payment or one total, as printed.",
@@ -1036,7 +1062,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "ebb0f36e45ee7d5b051003c077ef58d8b5ab3326c50ee0202c775b877939d950"
+          "value": "b453b319c0959daca725748391815ffc13e5b3cc5f6c417b1940832a3fc8d77d"
         },
         {
           "vendor": "spicy-regs",
@@ -1091,12 +1117,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "2137563a6bf0d1d7ce3a96072c3e395229c7f6cac2d2b2e94c0f6f2d4e2dec2c"
+      "value": "cec76c60a18dff182925d3043c867c9d1957ed591a12c9c1ecef079037a0b554"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "7627ac71cb851123ac45d40d2d2c0426c5d629db37de65564744f259b3c5f060"
+      "value": "abe737e26d02c5bd82e58efb479b7d6889cbfab3064ab517886b2ba519d06c98"
     }
   ]
 }

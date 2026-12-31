@@ -34,6 +34,8 @@ RECORD_FIELDS = (
     ("word_indices", pa.list_(pa.int64())),
     ("issue_codes", pa.list_(pa.string())),
     ("repairs_json", pa.string()),
+    ("has_inverted_service_period", pa.bool_()),
+    ("has_date_outside_report_period", pa.bool_()),
 )
 FIELDS = {TABLES[0]: COMMON_FIELDS + RECORD_FIELDS, TABLES[1]: COMMON_FIELDS + PAGE_FIELDS}
 SCHEMAS = {name: pa.schema(fields) for name, fields in FIELDS.items()}

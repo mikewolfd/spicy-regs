@@ -34,6 +34,35 @@ def reading(tmp_path):
     )
 
 
+def test_senate_inverted_services_keep_both_dates_and_payroll(monkeypatch):
+    from spicy_regs.transforms import build_senate_disbursements as senate
+
+    row = {
+        "line": 1,
+        "row_kind": "payroll",
+        "amount": "20.00",
+        "date_posted": None,
+        "service_start": "2024-02-01",
+        "service_end": "2024-01-31",
+        "document": None,
+        "payee": None,
+        "description": None,
+        "raw_fields": {},
+        "group_origin": None,
+        "word_indices": [],
+        "issues": [],
+        "repairs": [],
+    }
+    context = dict.fromkeys(("office", "account_label", "funding_year", "funding_year_end", "appropriation_title"))
+    page = {"context": context, "records": [row], "issues": [], "source_page": 1, "rule": "test"}
+    source = {"id": "test", "url": "", "source_sha256": "", "period_start": "2024-01-01", "period_end": "2024-03-31"}
+    monkeypatch.setattr(senate, "pages", lambda *_: [page])
+    [result] = senate._rows(source, {"output": {"sha256": ""}}, senate.TABLES[0])
+    assert result["row_kind"] == "payroll" and result["amount"] == 20
+    assert result["service_end"] < result["service_start"]
+    assert result["has_inverted_service_period"] and not result["has_date_outside_report_period"]
+
+
 def test_exact_occurrences_and_page_outcomes_survive_managed_download_and_query(tmp_path, monkeypatch):
     monkeypatch.setenv("SPICYGOV_RAW_ROOT", str(tmp_path / "raw"))
     manifest = reading(tmp_path)
@@ -48,6 +77,7 @@ def test_exact_occurrences_and_page_outcomes_survive_managed_download_and_query(
     assert all(
         row["service_start"] == date(2011, 2, 28) and row["service_end"] == date(2011, 3, 27) for row in continuation
     )
+    assert all(row["has_date_outside_report_period"] and not row["has_inverted_service_period"] for row in continuation)
     assert json.loads(continuation[1]["raw_fields_json"])["document"] == ""
     assert continuation[0]["group_origin_json"] == continuation[1]["group_origin_json"]
     assert all(row["amount"] is not None for row in details)
