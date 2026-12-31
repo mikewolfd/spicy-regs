@@ -25,6 +25,7 @@ from spicy_regs.transforms import fec_committee_history_observations as history
 from spicy_regs.transforms import fec_identity_observations as identity
 from spicy_regs.transforms import fec_outside_profiles as outside
 from spicy_regs.transforms import fec_query_builder as builder
+from spicy_regs.transforms import fec_repaired_builder as repaired
 from spicy_regs.transforms import fec_summaries as summaries
 from spicy_regs.transforms.campaign_finance_partitions import PARTITION_KEYS, stage_campaign_table
 from tests import test_fec_bulk_financial as bulk_fixture
@@ -121,6 +122,15 @@ def test_irs_form_contacts_and_free_text_keep_identifiers():
         assert (row["form_id_number"], row["ein"]) == ("123456789", "000000000")
 
 
+def test_irs_schedule_organization_names_mask_formatted_ssns():
+    name = "Test " + "-".join(("000", "00", "0000"))
+    contribution = irs._row_for_a(
+        dict(org_name=name, contribution_amount="", agg_contribution_ytd="", contribution_date=""), {}
+    )
+    expenditure = irs._row_for_b(dict(org_name=name, expenditure_amount="", expenditure_date=""), {})
+    assert contribution["org_name"] == expenditure["org_name"] == "Test [redacted]"
+
+
 @pytest.mark.parametrize("kind,visible", [("IND", False), ("", False), ("ORG", True), ("COM", True)])
 def test_schedule_a_keeps_geography_and_only_organization_streets(kind, visible):
     values = dict(
@@ -178,23 +188,37 @@ def test_committee_history_registration_and_agent_contacts():
     assert agent["designated_agent_state"] == "XX"
 
 
-def test_pre_redaction_receipts_checkpoint_cannot_resume(tmp_path):
-    args = dict(
-        table="fec_receipts",
-        schema=builder.load_fec_typed_schemas()["fec_receipts"],
-        tables_dir=tmp_path / "tables",
-        checkpoints_dir=tmp_path / "checkpoints",
-        source_generation_pin=bulk_fixture.SELECTION.source_generation_pin,
-    )
-    with builder.StreamingTableWriter(**args) as writer:
+def test_pre_redaction_receipts_checkpoint_cannot_resume(tmp_path: Path):
+    table = "fec_receipts"
+    schema: pa.Schema = builder.load_fec_typed_schemas()[table]
+    tables_dir: Path = tmp_path / "tables"
+    checkpoints_dir: Path = tmp_path / "checkpoints"
+    pin: str = bulk_fixture.SELECTION.source_generation_pin
+
+    def load_checkpoint() -> builder.TableCheckpoint | None:
+        return builder.load_verified_checkpoint(
+            table=table,
+            schema=schema,
+            tables_dir=tables_dir,
+            checkpoints_dir=checkpoints_dir,
+            source_generation_pin=pin,
+        )
+
+    with builder.StreamingTableWriter(
+        table=table,
+        schema=schema,
+        tables_dir=tables_dir,
+        checkpoints_dir=checkpoints_dir,
+        source_generation_pin=pin,
+    ) as writer:
         writer.append({"source_record_id": "1"})
         writer.finish()
-    assert builder.load_verified_checkpoint(**args) is not None
-    path = args["checkpoints_dir"] / "fec_receipts.checkpoint.json"
+    assert load_checkpoint() is not None
+    path = checkpoints_dir / f"{table}.checkpoint.json"
     checkpoint = json.loads(path.read_text())
     del checkpoint["public_output_version"]
     path.write_text(json.dumps(checkpoint))
-    assert builder.load_verified_checkpoint(**args) is None
+    assert load_checkpoint() is None
 
 
 def test_form_5_preserves_overlap_and_flags_large_single_payments():
@@ -203,6 +227,20 @@ def test_form_5_preserves_overlap_and_flags_large_single_payments():
     row, _ = forms.map_record("8.5", "F57", {"18": "100000000"})
     assert row["aggregation_status"] == "excluded-outlier"
     assert row["amount_raw"] == "100000000" and row["amount_status"] == "exact"
+
+
+def _with_large_locator(row, ordinal):
+    """Give each record enough distinct evidence to force sharding at the test size limit."""
+    row["source_record_id"] = str(ordinal)
+    row["source_locator_json"] = json.dumps(
+        dict(
+            collection_id=row["collection_id"],
+            source_record_id=str(ordinal),
+            ordinal=ordinal,
+            detail=hashlib.shake_256(bytes([ordinal])).hexdigest(1024),
+        )
+    )
+    return row
 
 
 def test_ie_screening_survives_batch_boundaries_and_evidence_shards(tmp_path, monkeypatch):
@@ -220,16 +258,7 @@ def test_ie_screening_survives_batch_boundaries_and_evidence_shards(tmp_path, mo
             exp_date="01-JAN-24",
             pay="vendor",
         )
-        row = bulk_fixture.source(native)
-        row["source_record_id"] = str(i)
-        row["source_locator_json"] = json.dumps(
-            dict(
-                collection_id="financial",
-                source_record_id=str(i),
-                ordinal=i,
-                detail=hashlib.shake_256(bytes([i])).hexdigest(1024),
-            )
-        )
+        row = _with_large_locator(bulk_fixture.source(native), i)
         rows.append((row, bulk_fixture.SELECTION, bulk.INDEPENDENT_EXPENDITURES))
     monkeypatch.setattr(builder, "TARGET_PARTITION_SHARD_MAX_BYTES", 12_000)
     inputs = builder.FecQueryBuildInputs(
@@ -258,22 +287,56 @@ def test_ie_screening_survives_batch_boundaries_and_evidence_shards(tmp_path, mo
         assert con.sql("SELECT count(*) FROM payments WHERE amount_status = 'exact'").fetchone() == (14,)
 
 
+def test_repaired_builder_replaces_stale_evidence_shards(tmp_path, monkeypatch):
+    monkeypatch.setattr(repaired, "TARGET_PARTITION_SHARD_MAX_BYTES", 12_000)
+    native = summary_fixture.fields(summaries.COMMITTEE_CSV)
+    rows = [
+        (_with_large_locator(summary_fixture.source(native), i), summary_fixture.SELECTED, summaries.COMMITTEE_CSV)
+        for i in range(16)
+    ]
+
+    def rebuild(count):
+        return repaired.build_repaired_fec_tables(
+            source_generation_pin=summary_fixture.PIN,
+            selection_evidence_sha256=summary_fixture.PIN,
+            summary_rows=rows[:count],
+            output_dir=tmp_path,
+        ).paths["fec_record_evidence"]
+
+    directory = rebuild(16)
+    assert directory.is_dir()
+    assert rebuild(12) == directory
+    parts = sorted(directory.rglob("*.parquet"))
+    assert len(parts) > 1
+    evidence = pq.read_table(parts, columns=["source_record_id"], partitioning=None)
+    assert evidence["source_record_id"].to_pylist() == [str(i) for i in range(12)]
+    assert rebuild(1).is_file()
+    assert not directory.exists()
+
+
 @pytest.mark.parametrize(
-    "spelling,expected",
+    "spender,official,expected",
     [
-        ("$1,234.50", Decimal("1234.50")),
-        ("bad", None),
-        ("12,34", None),
-        (None, None),
-        (False, None),
-        (Decimal("NaN"), None),
+        ("1234.50", "$1,234.50", Decimal("1234.50")),
+        ("$-1,234.50", "-$1,234.50", Decimal("-1234.50")),
+        ("-500", "-$500", Decimal("-500")),
+        ("$+1,234.50", "+$1,234.50", Decimal("1234.50")),
+        ("-$1,234.50", "$-1,234.50", Decimal("-1234.50")),
+        ("+$1,234.50", "$+1,234.50", Decimal("1234.50")),
+        ("1234.50", "-$-1,234.50", None),
+        ("1234.50", "+$12,34", None),
+        ("1234.50", "bad", None),
+        ("1234.50", "12,34", None),
+        ("1234.50", None, None),
+        ("1234.50", False, None),
+        ("1234.50", Decimal("NaN"), None),
     ],
 )
-def test_numeric_publisher_total_never_invents_reconciliation(spelling, expected):
+def test_numeric_publisher_total_never_invents_reconciliation(spender, official, expected):
     scope = dict(candidate_id="H00000001", cycle=2024, support_oppose_indicator="S")
     rows = outside.outside_profiles(
-        [dict(scope, total="1234.50", count=1)],
-        [dict(scope, total=spelling)],
+        [dict(scope, total=spender, count=1)],
+        [dict(scope, total=official)],
         candidate_id=scope["candidate_id"],
         cycle=2024,
         evidence=[],

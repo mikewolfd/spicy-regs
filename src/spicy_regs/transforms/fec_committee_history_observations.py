@@ -223,8 +223,9 @@ def map_history(row, prepared: HistorySelection):
                 name = f"{role}_{suffix}"
                 if name in result:
                     result[name] = None
-        if result.get("email"):
-            result["email"] = clean_public_narrative(result["email"])
+        email = result.get("email")
+        if isinstance(email, str) and email:
+            result["email"] = clean_public_narrative(email)
     else:
         raise ValueError("Unsupported prepared committee history table")
     result.update(

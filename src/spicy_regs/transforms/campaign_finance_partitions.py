@@ -33,7 +33,7 @@ def stage_campaign_table(source: Path, *, max_shard_bytes: int = TARGET_PARTITIO
                     writers[key] = stack.enter_context(
                         BufferedParquetWriter(directory / f"{key}.parquet", data.schema_arrow, compression="zstd")
                     )
-                writers[key].write_batch(batch.filter(pc.equal(keys, key)))
+                writers[key].write_batch(batch.filter(getattr(pc, "equal")(keys, key)))
     if not writers:
         stage_partition(source, directory / f"{column}=empty", max_shard_bytes=max_shard_bytes)
     else:

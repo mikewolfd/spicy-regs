@@ -42,7 +42,8 @@ def _profile_total(value):
     if isinstance(value, bool) or not isinstance(value, (str, int, Decimal)):
         return None
     if isinstance(value, str):
-        value = value.strip().removeprefix("$").strip()
+        # Keep the sign on either side of the dollar symbol for exact_amount to validate.
+        value = re.sub(r"^([+-]?)\$\s*", r"\1", value.strip())
         if "," in value and not re.fullmatch(r"[+-]?[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?", value):
             return None
         return exact_amount(value.replace(",", ""))[0]

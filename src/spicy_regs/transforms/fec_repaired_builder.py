@@ -23,6 +23,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 import json
 from pathlib import Path
+import shutil
 from typing import Any
 
 import pyarrow as pa
@@ -389,8 +390,15 @@ def build_repaired_fec_tables(
         for name in sorted(build.schemas):
             path = out / f"{name}.parquet"
             write_table(build.arrow_table(name), path, compression="zstd")
-            if name == "fec_record_evidence" and path.stat().st_size > TARGET_PARTITION_SHARD_MAX_BYTES:
-                path = stage_record_evidence(path, out / name, max_shard_bytes=TARGET_PARTITION_SHARD_MAX_BYTES)
+            if name == "fec_record_evidence":
+                # A smaller rebuild can also switch from sharded evidence back to one file.
+                directory = out / name
+                if directory.is_symlink() or directory.is_file():
+                    directory.unlink()
+                elif directory.is_dir():
+                    shutil.rmtree(directory)
+                if path.stat().st_size > TARGET_PARTITION_SHARD_MAX_BYTES:
+                    path = stage_record_evidence(path, directory, max_shard_bytes=TARGET_PARTITION_SHARD_MAX_BYTES)
             build.paths[name] = path
 
     return build

@@ -477,8 +477,10 @@ def test_strict_keys_keep_a_percent_and_refuse_an_at_sign() -> None:
 
 def test_one_key_in_two_sources_stays_two_documents(tmp_path: Path) -> None:
     entries = {"source_sha256": ["F1", "F1"], "line_number": [1, 2]}
-    sources = {name: {**entries, "organization_name": ["Food Bank", "Shelter"]}
-               for name in ("irs527_form8871", "irs527_form8872")}
+    sources = {
+        "irs527_eains": {**entries, "election_authority_id_number": ["A1", "A2"]},
+        "irs527_related_entities": {**entries, "entity_name": ["Food Bank", "Shelter"]},
+    }
     result = _build(tmp_path, "political_irs527", sources)
     rows = _docs(result)
     assert sorted(row["member_key"] for row in rows) == ["F1@1", "F1@1", "F1@2", "F1@2"]

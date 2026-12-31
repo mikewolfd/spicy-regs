@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date
 import hashlib
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -777,7 +778,8 @@ def test_all_lane_a_manifests_validate_against_sibling_spicyengine_live_schemas(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Validate EVERY Lane A manifest against sibling spicyengine dataset.manifest() & prepared_fields.from_schema()."""
-    spicyengine_src = Path("/Users/mikewolfd/Work/spicy-stack/spicyengine/src")
+    sibling = Path(__file__).resolve().parents[2] / "spicyengine"
+    spicyengine_src = Path(os.environ.get("SPICYENGINE_CHECKOUT", sibling)) / "src"
     if not spicyengine_src.is_dir():
         pytest.skip("Sibling spicyengine checkout not present")
 
