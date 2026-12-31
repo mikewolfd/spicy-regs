@@ -132,18 +132,30 @@ def read_lists(pages_zip: Path, *, observed_at: str) -> list[dict]:
             origin = {"source_sha256": hashlib.sha256(body).hexdigest(), "source_url": url, "observed_at": observed_at}
             rows += [{"kind": LISTS[name], **row, **origin} for row in found]
     counts = Counter(row["kind"] for row in rows)
-    distinct = Counter(kind for kind, _ in {(row["kind"], row["release_url"]) for row in rows})
+    # Validate publisher totals against the pages before collapsing exact
+    # litigation repeats. Different dates, links or related documents matter.
+    unique = []
+    seen = set()
+    for row in rows:
+        if row["kind"] == "litigation_release":
+            key = tuple(v for k, v in row.items() if k not in {"source_url", "source_sha256", "observed_at"})
+            if key in seen:
+                continue
+            seen.add(key)
+        unique.append(row)
+    retained = Counter(row["kind"] for row in unique)
+    distinct = Counter(kind for kind, _ in {(row["kind"], row["release_url"]) for row in unique})
     for name, kind in LISTS.items():
         if not counts[kind]:
             raise ValueError(f"SEC list {name} is empty")
-        if totals[name] != {counts[kind]} or distinct[kind] != counts[kind]:
+        if totals[name] != {counts[kind]} or distinct[kind] != retained[kind]:
             raise ValueError(
                 f"SEC list {name}: read {counts[kind]} rows, {distinct[kind]} different; the SEC says {sorted(totals[name])}"
             )
     newest = max(row["release_date"] for row in rows)
     if newest > date.fromisoformat(observed_at[:10]).isoformat():
         raise ValueError(f"SEC list has a release dated {newest}, after it was read")
-    return rows
+    return unique
 
 
 def build_table(pages_zip: Path, output_dir: Path, *, observed_at: str) -> tuple[Path, dict[str, int]]:

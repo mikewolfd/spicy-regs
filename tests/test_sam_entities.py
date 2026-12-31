@@ -538,7 +538,7 @@ def test_build_sam_entities_merge_scrubs_prior_entity_url_emails(tmp_path, monke
         {
             **{c: None for c in COLUMNS},
             "uei": uei,
-            "registration_date": "2020-01-01",
+            "registration_date": "1949-01-01" if uei == "EMAIL0000001" else "2020-01-01",
             "entity_url": url,
         }
         for uei, url in (
@@ -557,6 +557,8 @@ def test_build_sam_entities_merge_scrubs_prior_entity_url_emails(tmp_path, monke
     )
     out = build_sam_entities(tmp_path, since_year=2026, until_year=2026, max_records=None)
     got = {row["uei"]: row["entity_url"] for row in pq.read_table(out).to_pylist()}
+    dates = {row["uei"]: row["registration_date"] for row in pq.read_table(out).to_pylist()}
+    assert dates["EMAIL0000001"] is None and dates["VALID0000001"] == date(2020, 1, 1)
     assert got["EMAIL0000001"] is None
     assert got["MAILTO000001"] is None
     assert got["USERINFO0001"] is None
@@ -580,3 +582,14 @@ def test_sam_public_v2_parse_record_line_scrubs_entity_url_emails():
     assert entity_mailto["coreData"]["entityInformation"]["entityURL"] is None
     entity_valid, _ = _parse_record_line(make_line("https://www.acme.org"), expected_columns=None)
     assert entity_valid["coreData"]["entityInformation"]["entityURL"] == "https://www.acme.org"
+
+
+@pytest.mark.parametrize("day", ["1949-01-01", "1968-01-01", "1996-01-01"])
+def test_registration_history_floor_applies_to_dedup_and_output(day):
+    from spicy_regs.transforms.build_sam_entities import _version_rank
+
+    record = {"entityRegistration": {**_RAW_ENTITY["entityRegistration"], "registrationDate": day, "activationDate": day}}
+    expected = day if day.startswith("1996") else None
+    assert _shape(record)["registration_date"] == expected
+    assert _version_rank(record)[1] == (expected or "")
+    assert record["entityRegistration"]["registrationDate"] == day

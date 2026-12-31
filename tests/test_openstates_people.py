@@ -9,6 +9,7 @@ from pathlib import Path
 import pyarrow.parquet as pq
 import pytest
 
+from tests.private_evidence import assert_private_originals
 from spicy_regs.pipelines.openstates_people import build as build_openstates_pipeline
 from spicy_regs.transforms.build_openstates_people import (
     ORGS_TABLE,
@@ -114,7 +115,8 @@ def test_openstates_pipeline_builds_three_tables_without_personal_pii(
         )
 
     out_dir = tmp_path / "out"
-    artifact, _ = build_openstates_pipeline(zip_path, out_dir, source_url=SOURCE_URL, observed_at=OBSERVED_AT)
+    artifact, evidence_dir = build_openstates_pipeline(zip_path, out_dir, source_url=SOURCE_URL, observed_at=OBSERVED_AT)
+    assert_private_originals(evidence_dir)
     assert artifact.pin.artifact_digest
 
     people = pq.read_table(out_dir / "generation" / f"{PEOPLE_TABLE}.parquet").to_pylist()
@@ -279,3 +281,16 @@ def test_inactive_or_nonlegislative_people_keep_roles_without_contacts(tmp_path,
     assert (role["ocd_person_id"], role["party"], role["role_type"], role["district"]) == (
         person["ocd_person_id"], "Test", "lower", "D1",
     )
+
+
+def test_committee_can_precede_people_but_cannot_publish_an_orphan(tmp_path):
+    person = "ocd-person/00000000-0000-4000-8000-000000000001"
+    committee = {
+        "record_kind": "organization", "name": "Fixture",
+        "ocd_organization_id": "ocd-organization/00000000-0000-4000-8000-000000000003",
+        "memberships": [{"ocd_person_id": person}, {"ocd_person_id": person[:-1] + "2"}],
+    }
+    _, _, roles = build_openstates_people(
+        [committee, {"record_kind": "person", "name": "Fixture", "ocd_person_id": person}], tmp_path,
+    )
+    assert pq.read_table(roles)["ocd_person_id"].to_pylist() == [person]

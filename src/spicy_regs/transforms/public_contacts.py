@@ -48,9 +48,26 @@ def clean_public_text(value: str) -> str:
     return redact_consumer_emails(_CONTROLS.sub("", value))
 
 
-def redact_phones(value: str) -> str:
+_AGENCY_LINE = re.compile(
+    r"\b(?:agency|office|government|contracting office|help desk|switchboard)"
+    r"(?:[ \t]{1,4}(?:phone|telephone|desk|line|tel\.?|fax|number|poc)){0,2}[ \t:.-]{0,6}$", re.I,
+)
+
+
+def redact_phones(value: str, *, preserve_agency_lines: bool = False) -> str:
     """Mask formatted phone numbers while retaining unformatted filing IDs."""
-    return _PHONE.sub("[redacted]", value) if _PHONE_SUFFIX.search(value) else value
+    if not _PHONE_SUFFIX.search(value):
+        return value
+    if not preserve_agency_lines:
+        return _PHONE.sub("[redacted]", value)
+
+    def replace(match: re.Match[str]) -> str:
+        # Only a label directly attached to this number qualifies. A nearby
+        # agency email does not establish that a second phone is official.
+        prefix = value[max(0, match.start() - 64):match.start()]
+        return match.group() if _AGENCY_LINE.search(prefix) else "[redacted]"
+
+    return _PHONE.sub(replace, value)
 
 
 def clean_state_comment(value: str) -> str:

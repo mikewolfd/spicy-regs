@@ -14,6 +14,7 @@ from spicy_docs.sources.state_charters import (
     CT_PRINCIPALS_DATASET_ID,
     StateCharterCanaryGateError,
 )
+from tests.private_evidence import assert_private_originals
 from spicy_regs.pipelines.state_charters import (
     StateCharterInput,
     build as build_multi_state,
@@ -93,6 +94,7 @@ def test_ct_canary_pipeline_builds_partitioned_generation_and_dynamic_stoplist(
         principals_url=CT_PRINCIPALS_URL,
         visual_review_ref="evaluation/visual-reviews/ct-canary-2026-12-24.md",
     )
+    assert_private_originals(evidence_dir)
     assert artifact.pin.artifact_digest
     assert evidence_dir.is_dir()
     assert receipt["passed"] is True
@@ -168,7 +170,7 @@ def test_phase2_multi_state_requires_ct_canary_and_degrades_gracefully_on_captch
     ny_blocked_princ = tmp_path / "ny_principals_blocked.csv"
     ny_blocked_princ.write_text("<html><body>cf-turnstile verify you are human</body></html>", encoding="utf-8")
     out_multi = tmp_path / "multi-out"
-    artifact, _, summary = build_multi_state(
+    artifact, evidence_dir, summary = build_multi_state(
         [
             StateCharterInput("CT", ct_csv, CT_URL, OBSERVED_AT),
             StateCharterInput(
@@ -185,6 +187,7 @@ def test_phase2_multi_state_requires_ct_canary_and_degrades_gracefully_on_captch
         ct_canary_receipt=canary_receipt,
     )
     assert artifact.pin.artifact_digest
+    assert_private_originals(evidence_dir)
     gen = out_multi / "generation"
     assert (gen / CHARTERS_TABLE / "jurisdiction=US-CT" / "part-000000.parquet").is_file()
     assert (gen / CHARTERS_TABLE / "jurisdiction=US-NY" / "part-000000.parquet").is_file()
@@ -440,3 +443,16 @@ def test_charter_shards_are_bounded_sorted_and_repeatable(tmp_path):
         assert ids == [r["state_charter_id"] for r in rows]
         outputs.append([part.read_bytes() for part in parts])
     assert outputs[0] == outputs[1]
+
+
+def test_unit_markers_are_independent_of_agent_and_preserve_suites(tmp_path):
+    units = ["APT. 4", "Apartment 5", "Unit2", "#4B", "CONDO 3", "TRAILER 2", "LOT 5", "APT" + " " * 100000 + "2"]
+    offices = ["SUITE #8", "STE. #9", "OFFICE #7", "PO BOX #10", "ROOM #4", "UNITY PLAZA"]
+    rows = [
+        _charter(i, "CSC", "OTHER OFFICE", principal_address_norm=addr, mailing_address_norm=addr)
+        for i, addr in enumerate(units + offices)
+    ]
+    directory, _, _ = build_state_charters(rows, [], tmp_path)
+    records = pq.read_table(directory, partitioning=None).to_pylist()
+    for col in ("principal_address_norm", "mailing_address_norm"):
+        assert [row[col] for row in records] == [None] * len(units) + offices

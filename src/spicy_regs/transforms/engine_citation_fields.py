@@ -100,7 +100,6 @@ TEXT_FIELDS = {
     "house_mailing_summary_pages": "native_text",
     "irs527_expenditures": "expenditure_purpose",
     "irs527_form8871": "purpose",
-    "irs990_grants": "purpose",
     "law_code_sections": "action",
     "law_sections": "body heading hierarchy[].heading",
     "laws": "latest_action_text law_body_remainder statutes_at_large_cite title uslm_title",

@@ -96,7 +96,7 @@ def build_ct_canary(
             observed_at=observed_at,
         )
 
-    evidence = CaptureEvidence(output_dir, FAMILY)
+    evidence = CaptureEvidence(output_dir, FAMILY, policy="hash_only")
     try:
         ret_charters = evidence.retain_file(
             charters_path,
@@ -197,7 +197,7 @@ def build(
     parsed_scopes: list[dict[str, Any]] = []
     recorded_gaps: list[dict[str, Any]] = [dict(g) for g in unavailable_gaps]
 
-    evidence = CaptureEvidence(output_dir, FAMILY)
+    evidence = CaptureEvidence(output_dir, FAMILY, policy="hash_only")
     try:
         for inp, adapter in zip(state_inputs, adapters):
             official_url(adapter.state, inp.charters_url)

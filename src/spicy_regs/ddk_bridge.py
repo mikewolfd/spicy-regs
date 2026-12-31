@@ -1527,9 +1527,12 @@ def _normalize_dataset_alias(table_name: str) -> str:
     return cleaned
 
 
-# Keep docket parties, AO-10 disclosures (including addenda) and comment
-# text out of public search, including keys and optional shard receipts.
+# Keep personal records and free-text disclosures out of public search,
+# including keys, aliases and optional shard receipts.
 PUBLIC_SEARCH_EXCLUSIONS = frozenset({
+    "irs990_officers",
+    "irs990_grants",
+    "ofac_entity_observations",
     *(alias.replace("-", "_") for alias in _CONGRESSIONAL_DISCLOSURES),
     "scorecard_members",
     "scorecard_member_ratings",

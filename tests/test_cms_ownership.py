@@ -14,6 +14,7 @@ from pathlib import Path
 import pyarrow.parquet as pq
 import pytest
 
+from tests.private_evidence import assert_private_originals
 from spicy_regs.pipelines import cms_ownership as pipeline
 from spicy_regs.transforms import build_cms_ownership as transform
 
@@ -337,6 +338,7 @@ def test_full_cms_ownership_pipeline_privacy_zero_padding_and_quarantine(
         [ma_input],
         out_dir,
     )
+    assert_private_originals(evidence_dir)
     assert artifact.pin.artifact_digest and evidence_dir.exists()
     assert quarantine.as_dict() == {
         "enrollment_invalid_pac_id": 1,
@@ -732,3 +734,68 @@ def test_stream_3a_meta_fragment_matches_schemas() -> None:
             "baseline_missing",
         ):
             assert req_key in join
+
+
+def test_release_selection_matches_each_provider_and_separates_historical_events(tmp_path):
+    def item(provider, kind, day):
+        selection = {"provider_type": provider, "dataset_kind": kind, "release_date": day}
+        return pipeline.PecosDatasetInput({"selection": selection}, None, None, tmp_path / kind)
+
+    july, november = "2026-07-01", "2026-11-01"
+    current = item("hospital", "owner", november)
+    enrollment = item("hospital", "enrollment", november)
+    event = item("hospital", "chow", july)
+    older = item("hospital", "owner", july)
+    snf = item("snf", "enrollment", july)
+    snf_owner = item("snf", "owner", july)
+    inputs = [older, current, event, enrollment, item("hospital", "enrollment", july),
+              item("hospital", "chow_owner", july), snf_owner, snf, current]
+    expected = ([enrollment, snf], [current, snf_owner], [event])
+    assert pipeline._select_releases(inputs) == pipeline._select_releases(inputs[::-1]) == expected
+    with pytest.raises(ValueError, match="No matching"):
+        pipeline._select_releases([older, enrollment])
+
+
+def test_owner_guards_keep_source_shares_but_withhold_inconsistent_direct_totals(tmp_path):
+    def owner(i, share, role="34", enrollment="A"):
+        return {
+            "raw": {"ENROLLMENT ID": enrollment, "ASSOCIATE ID": "1", "ASSOCIATE ID - OWNER": str(i),
+                    "TYPE - OWNER": "O", "ROLE CODE - OWNER": role, "PERCENTAGE OWNERSHIP": share,
+                    "ASSOCIATION DATE - OWNER": "2099-12-31" if i == 1 else "2020-01-01"},
+            "selection": {"dataset_id": "example", "release_date": "2026-11-01"},
+            "dataset_kind": "owner", "provider_type": "snf", "source_locator": {"ordinal": i},
+        }
+
+    quarantine = transform.QuarantineStats()
+    records = [owner(1, "75"), owner(2, "26"), owner(3, "50", role="35"),
+               owner(4, "100", enrollment="B"), owner(5, "0.50", enrollment="B"), owner(6, "10", enrollment="C")]
+    lookup = {("snf", name): (None, None) for name in ("A", "B")}
+    path = transform.build_cms_owners(records, tmp_path, enrollment_lookup=lookup, quarantine=quarantine)
+    rows = pq.read_table(path).to_pylist()
+    assert [r["percentage_ownership"] for r in rows] == [None, None, 50, 100, Decimal("0.50")]
+    assert [json.loads(r["source_locator_json"])["raw_percentage_ownership"] for r in rows[:2]] == ["75", "26"]
+    assert rows[0]["association_date"] is None and rows[1]["association_date"] == date(2020, 1, 1)
+    assert json.loads(rows[0]["source_locator_json"])["raw_association_date"] == "2099-12-31"
+    assert quarantine.as_dict() == {
+        "owner_excess_direct_share_groups": 1, "owner_future_association_date": 1, "owner_missing_enrollment": 1,
+    }
+
+
+def test_same_party_changes_keep_distinct_events_and_flag_exact_repeats(tmp_path):
+    def change(i, day):
+        return {
+            "raw": {"ASSOCIATE ID - SELLER": "42", "ASSOCIATE ID - BUYER": "42",
+                    "ORGANIZATION NAME - SELLER": "Fixture", "ORGANIZATION NAME - BUYER": "Fixture",
+                    "EFFECTIVE DATE": day},
+            "selection": {"dataset_id": "fixture", "release_date": "2026-07-01"},
+            "provider_type": "hospital", "source_locator": {"ordinal": i},
+        }
+
+    stats = transform.QuarantineStats()
+    path = transform.build_cms_chows(
+        [change(1, "2025-01-01"), change(2, "2025-01-01"), change(3, "2025-01-02")], tmp_path, quarantine=stats,
+    )
+    rows = pq.read_table(path).to_pylist()
+    assert [row["effective_date"] for row in rows] == [date(2025, 1, 1), date(2025, 1, 2)]
+    assert all(json.loads(row["source_locator_json"])["same_party_pac_id"] for row in rows)
+    assert stats.as_dict() == {"chow_duplicate_same_party": 1, "chow_same_party_pac_id": 3}

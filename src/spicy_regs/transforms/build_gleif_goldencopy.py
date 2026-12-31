@@ -12,6 +12,7 @@ import json
 from collections.abc import Iterable, Mapping
 from datetime import date
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 import pyarrow as pa
@@ -236,8 +237,9 @@ def build_relationships(
     output_dir: Path,
     *,
     snapshot_date: date,
+    entities_path: Path,
 ) -> Path:
-    """Write ``gleif_relationships.parquet`` preserving separated RR-CDF period buckets."""
+    """Keep non-self relationships whose parent appears in the same entity snapshot."""
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -267,7 +269,19 @@ def build_relationships(
                 "source_locator_json": _json_str(rec["source_locator"]),
             }
 
-    return write_rows(rows(), output_dir / f"{TABLE_RELATIONSHIPS}.parquet", RELATIONSHIPS_SCHEMA)
+    import duckdb
+
+    from spicy_regs.transforms.government_source_shapes import write_duckdb_native
+
+    # A semi join checks membership without multiplying rows for a repeated LEI.
+    with TemporaryDirectory(dir=output_dir) as scratch, duckdb.connect() as con:
+        source = write_rows(rows(), Path(scratch) / "relationships.parquet", RELATIONSHIPS_SCHEMA)
+        con.read_parquet(str(source)).create_view("relationships")
+        con.read_parquet(str(entities_path)).create_view("entities")
+        return write_duckdb_native(con, """
+            SELECT r.* FROM relationships r SEMI JOIN entities e ON e.lei = r.parent_lei
+            WHERE r.child_lei <> r.parent_lei
+        """, output_dir / f"{TABLE_RELATIONSHIPS}.parquet", RELATIONSHIPS_SCHEMA)
 
 
 def build_reporting_exceptions(

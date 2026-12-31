@@ -593,6 +593,9 @@ def test_bulk_public_companies_keep_reports_only_and_sort_by_company(tmp_path, m
             {**row, "accessionNumber": f"{issuer}-24-{n:06d}", "form": form, "filingDate": filed}
             for n, (form, filed) in enumerate(filings)
         ]
+        for item in rows:
+            if item["form"] == "6-K":
+                item["reportDate"] = "2024-03-31"
         value["filings"] = {"recent": {key: [item[key] for item in rows] for key in columns}, "files": []}
         return json.dumps(value)
 
@@ -614,7 +617,9 @@ def test_bulk_public_companies_keep_reports_only_and_sort_by_company(tmp_path, m
     )
     out = tmp_path / "public"
     build_bulk(sub_zip, facts_zip, CONCEPTS, out, forms=REPORT_FORMS, **options)
-    rows = pq.read_table(out / "generation" / "sec_filings.parquet", columns=["cik", "form"]).to_pylist()
+    rows = pq.read_table(out / "generation" / "sec_filings.parquet").to_pylist()
+    # A 6-K can name a later report date. Filing windows must still use filing_date.
+    assert (rows[0]["filing_date"], rows[0]["report_date_raw"]) == ("2024-03-01", "2024-03-31")
     assert [(row["cik"], row["form"]) for row in rows] == [
         ("0000000002", "6-K"), ("0000000002", "10-K"), ("0000000009", "10-Q/A"), ("0000000009", "8-K"),
     ]

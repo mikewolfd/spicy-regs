@@ -938,3 +938,15 @@ def test_all_lane_a_manifests_validate_against_sibling_spicyengine_live_schemas(
             input_options=manifest_obj.get("input_options"),
         )
         assert "FROM read_parquet(" in sql, f"Unexpected SQL for {name}: {sql}"
+
+
+@pytest.mark.parametrize("table, key, field, original, expected", [
+    ("sam_opportunity_observations", {"snapshot_id": "s", "source_ordinal": 1}, "description_raw",
+     "fixture@gmail.com 202-555-0100 agency@example.gov", "[redacted] [redacted] agency@example.gov"),
+    ("executive_order_observations", {"source_record_id": "eo"}, "body_text", "First\x00 order", "First order"),
+])
+def test_reference_citation_cells_cannot_bypass_search_cleaners(tmp_path, table, key, field, original, expected):
+    path = _write_table(tmp_path / "reference.parquet", [{**key, field: original}])
+    [cell] = iter_cells(table, path)
+    assert cell.text == expected and not cell.exact_native_text
+    assert pq.read_table(path)[field][0].as_py() == original

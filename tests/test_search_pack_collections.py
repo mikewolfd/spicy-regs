@@ -38,7 +38,6 @@ from spicy_regs.search_pack import (
 )
 from spicy_regs.search_pack.specs import _manifest_mapping
 from spicy_regs.transforms import search_views
-from tests.test_ofac import Reader, module as ofac
 
 #: Tables the packs cover that ``ddk_bridge`` does not map, and that have no ODCS contract to check against.
 UNMAPPED = {"organizations", "entity_labels", "people"}
@@ -57,7 +56,7 @@ FACET_COLUMNS: dict[str, str] = {
     ),
     "election_cycles": "reported_cycle source_cycle",
     "entity_kind": "entity_kind",
-    "entity_types": "entity_type_desc entity_type_raw recipient_level",
+    "entity_types": "entity_type_desc recipient_level",
     "issue_code": "general_issue_code",
     "issue_codes": "general_issue_code",
     "label_kind": "label_kind",
@@ -306,7 +305,7 @@ def test_years_congresses_and_dates_are_read_out_of_publisher_text(tmp_path: Pat
         assert con.execute("SELECT count(date_value::DATE) FROM read_parquet(?)", [paths]).fetchone() == (2,)
 
 
-def test_markup_lists_and_sanctions_json_become_text(tmp_path: Path) -> None:
+def test_markup_and_lists_become_text(tmp_path: Path) -> None:
     reports = {
         "report_id": ["GAO-1"],
         "title": ["Defense Audit"],
@@ -322,16 +321,33 @@ def test_markup_lists_and_sanctions_json_become_text(tmp_path: Path) -> None:
     assert bill["title"] == "119-hr-1 Taxation Income tax; Tax credits"
     assert bill["text"] == "Taxation\nIncome tax; Tax credits"
 
-    # Reviewed OFAC excerpts through the real transform: names, aliases and programs, not tags or flags.
-    [entities, _] = ofac.build_ofac([Reader("sdn"), Reader("consolidated")], tmp_path / "ofac")
-    result = build_collection_pack(
-        get_collection_spec("sam_ofac_usaspending_dirs"), {"ofac_entity_observations": entities}, tmp_path / "c"
-    )
-    airline, person = _docs(result)
-    assert (airline["title"], person["title"]) == ("AEROCARIBBEAN AIRLINES", "ABU TEIR, Mohammed")
-    assert {"aero", "a", "k", "cuba", "havana"} <= set(tokenize_text(airline["text"]))
-    assert {"tayr", "palestinian", "reject"} <= set(tokenize_text(person["text"]))
-    assert not {"true", "false", "isprimary", "translations", "https", "attributes"} & set(result.global_stats.df)
+
+@pytest.mark.parametrize("table", ["irs990_grants", "irs990_officers", "ofac_entity_observations"])
+def test_private_reference_tables_cannot_be_rebound(table):
+    from spicy_regs.transforms.search_hygiene import TABLE_FIELD_CLEANERS
+
+    assert table not in {name for name, _ in TABLE_FIELD_CLEANERS}
+    source = get_collection_spec("nonprofit_irs990").sources[0]
+    with pytest.raises(ValueError, match="Excluded from public search"):
+        replace(source, table_name=table)
+    with pytest.raises(ValueError, match="Excluded from public search"):
+        replace(source, default_source_id=table.replace("_", "-"))
+    with pytest.raises(ValueError, match="Excluded from public search"):
+        replace(source, join_spec={"primaryTable": source.table_name, "joins": [{"table": table}]})
+
+
+def test_reference_search_cleans_text_before_tokenization(tmp_path):
+    notice = {
+        "snapshot_id": ["sample"], "source_ordinal": [1], "title_raw": ["Procurement"],
+        "description_raw": ["fixture+test@GMAIL.COM (202) 555-0100 ext 42\nPOC office@agency.gov team@agency.mil Agency phone: 202-555-0101"],
+    }
+    result = _build(tmp_path / "sam", "oversight_and_spending", {"sam_opportunity_observations": notice})
+    [row] = _docs(result)
+    assert row["text"] == "Procurement\n[redacted] [redacted]\nPOC office@agency.gov team@agency.mil Agency phone: 202-555-0101"
+    assert not {"gmail", "fixture", "0100"} & set(result.global_stats.df)
+    order = {"source_record_id": ["order"], "title": ["Order"], "body_text": ["a\x00b\nline"]}
+    [row] = _docs(_build(tmp_path / "eo", "rulemaking_dockets", {"executive_order_observations": order}))
+    assert row["text"] == "Order\nab\nline"
 
 
 def test_joined_title_stops_before_it_becomes_the_text(tmp_path: Path) -> None:
@@ -461,15 +477,14 @@ def test_strict_keys_keep_a_percent_and_refuse_an_at_sign() -> None:
 
 
 def test_one_key_in_two_sources_stays_two_documents(tmp_path: Path) -> None:
-    """A grant and an officer are both entry 1 of one filing; the key an archive publishes comes with its source."""
-    entries = {"filing_id": ["F1", "F1"], "entry_ordinal": [1, 2]}
-    grants = {**entries, "recipient_name": ["Food Bank", "Shelter"]}
-    officers = {**entries, "person_name": ["A. Chair", "B. Chair"]}
-    result = _build(tmp_path, "nonprofit_irs990", {"irs990_grants": grants, "irs990_officers": officers})
+    entries = {"source_sha256": ["F1", "F1"], "line_number": [1, 2]}
+    sources = {name: {**entries, "organization_name": ["Food Bank", "Shelter"]}
+               for name in ("irs527_form8871", "irs527_form8872")}
+    result = _build(tmp_path, "political_irs527", sources)
     rows = _docs(result)
     assert sorted(row["member_key"] for row in rows) == ["F1@1", "F1@1", "F1@2", "F1@2"]
     assert len({(row["source_id"], row["member_key"]) for row in rows}) == len({row["doc_id"] for row in rows}) == 4
-    assert result.duplicate_keys_by_source == {"irs990_grants": 0, "irs990_officers": 0}
+    assert result.duplicate_keys_by_source == dict.fromkeys(sources, 0)
 
 
 def test_an_overlong_key_is_published_as_its_digest_and_reported(tmp_path: Path) -> None:
@@ -639,17 +654,12 @@ def _filings(rows: int) -> dict[str, dict[str, Any]]:
         "organization_name": [f"{words[i % 4]} trust {words[i % 3]}" for i in range(rows)],
         "tax_year": [str(2020 + i % 3) for i in range(rows)],
     }
-    officers = {
-        "filing_id": [f"F{i:03d}" for i in range(rows)],
-        "entry_ordinal": [1] * rows,
-        "person_name": [f"officer {words[i % 4]}" for i in range(rows)],
-    }
-    return {"irs990_filings": filings, "irs990_officers": officers}
+    return {"irs990_filings": filings}
 
 
 def test_corpus_statistics_do_not_depend_on_the_shard_count(tmp_path: Path) -> None:
     builds = {
-        shards: _build(tmp_path / str(shards), "nonprofit_irs990", _filings(60), shard_count=shards)
+        shards: _build(tmp_path / str(shards), "nonprofit_irs990", _filings(120), shard_count=shards)
         for shards in (1, 4, 16)
     }
     single = builds[1]
@@ -676,7 +686,7 @@ def test_corpus_statistics_do_not_depend_on_the_shard_count(tmp_path: Path) -> N
 def test_a_split_pack_is_stated_in_fast_searchs_own_manifest(tmp_path: Path) -> None:
     """Every key of the ``fast-search/multi-shard-archive`` v1 document; the consumer tests pack it for real."""
     spec = get_collection_spec("nonprofit_irs990")
-    result = _build(tmp_path, spec.name, _filings(4), release_id="r9")
+    result = _build(tmp_path, spec.name, _filings(8), release_id="r9")
     held = {shard.shard_id: shard.doc_count for shard in result.shards}
     # Without ``shard_count`` the collection's own recommendation decides, and a shard of no documents is not one.
     assert list(held) == [f"shard-{i:04d}-of-0010" for i in range(10)]
@@ -712,7 +722,7 @@ def test_a_pack_tells_the_tool_how_to_pack_it(
     tmp_path: Path, shard_count: int, lexical_mode: str, shard_by: str | None, stated: tuple[str, bool]
 ) -> None:
     """The tool's own default is ``fshi1``, whose shards score by themselves."""
-    result = _build(tmp_path, "nonprofit_irs990", _filings(40), shard_count=shard_count)
+    result = _build(tmp_path, "nonprofit_irs990", _filings(80), shard_count=shard_count)
     assert (result.multi_shard_manifest_path is None) == (shard_count == 1)
     bm25 = json.loads(result.manifest_path.read_text())["bm25"]
     assert (bm25["format"], bm25["singleArchive"]) == stated  # Whatever the collection's own recommendation is.
@@ -732,7 +742,7 @@ def test_a_pack_tells_the_tool_how_to_pack_it(
 
 
 def test_shard_statistics_add_up_to_the_ones_the_pack_names(tmp_path: Path) -> None:
-    result = _build(tmp_path, "nonprofit_irs990", _filings(40))
+    result = _build(tmp_path, "nonprofit_irs990", _filings(80))
     stated_path = result.output_dir / json.loads(result.dataset_manifest_path.read_text())["corpus_stats_path"]
     plan = json.loads(result.manifest_path.read_text())
     assert (stated_path.name, plan["bm25"]["statsFile"]) == ("fsbm3_corpus_stats.json", "fsbm3_corpus_stats.json")
@@ -757,8 +767,8 @@ def test_shard_statistics_add_up_to_the_ones_the_pack_names(tmp_path: Path) -> N
 
 def test_a_document_without_text_counts_the_words_of_its_title(tmp_path: Path) -> None:
     """A packer indexes the title of such a document, so statistics that count nothing for it are refused."""
-    grants = {"filing_id": ["F1"], "entry_ordinal": [1], "recipient_name": pa.array([None], pa.string())}
-    result = _build(tmp_path, "nonprofit_irs990", {"irs990_grants": grants}, shard_count=1)
+    filings = {"filing_id": ["1"], "ein": ["F1"], "organization_name": pa.array([None], pa.string())}
+    result = _build(tmp_path, "nonprofit_irs990", {"irs990_filings": filings}, shard_count=1)
     [row] = _docs(result)
     assert (row["title"], row["text"]) == ("F1", "")
     assert (row["doc_len"], row["term_count_unique"]) == (1, 1)
@@ -820,8 +830,13 @@ def test_duplicate_keys_are_found_across_shards(tmp_path: Path) -> None:
 
 def test_document_cap_spans_sources_and_shards(tmp_path: Path) -> None:
     for shards in (1, 4):
-        result = _build(tmp_path / str(shards), "nonprofit_irs990", _filings(10), shard_count=shards, max_docs=12)
-        assert Counter(row["source_id"] for row in _docs(result)) == {"irs990_filings": 10, "irs990_officers": 2}
+        sources = {name: {"record_id": list(map(str, range(10))), "payee_name": ["Fixture"] * 10,
+                          "correction_operation": ["none"] * 10}
+                   for name in ("fec_allocated_disbursements", "fec_disbursements")}
+        result = _build(tmp_path / str(shards), "fec_campaign_finance", sources, shard_count=shards, max_docs=12)
+        assert Counter(row["source_id"] for row in _docs(result)) == {
+            "fec_allocated_disbursements": 10, "fec_disbursements": 2,
+        }
 
 
 @pytest.mark.parametrize("shard_count", [0, -1, True, 1.5, "2"])

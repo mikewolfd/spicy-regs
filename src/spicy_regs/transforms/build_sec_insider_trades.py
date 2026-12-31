@@ -237,6 +237,13 @@ def build_table(
                 [str(published), whole],
             )
             count = _count(con, "SELECT count(*) FROM rows")
+        # Preserve the trade and its accession, but do not use suspect values
+        # to match corrections or calculate transaction amounts. Include carried days.
+        con.execute("""
+            UPDATE rows SET shares = nullif(shares, 0),
+                price_per_share = CASE WHEN price_per_share > 1000000 THEN NULL ELSE price_per_share END
+            WHERE shares = 0 OR price_per_share > 1000000
+        """)
         con.execute(f"CREATE TABLE trades AS {_RESTATED}")
         names = ", ".join(SCHEMA.names)
         reader = con.execute(f"SELECT {names} FROM trades ORDER BY {SORT_KEY}").to_arrow_reader(50_000)

@@ -35,7 +35,7 @@ def build(archive_path: Path, output_dir: Path, *, source_url: str, observed_at:
         }
     )
 
-    evidence = CaptureEvidence(output_dir, FAMILY)
+    evidence = CaptureEvidence(output_dir, FAMILY, policy="hash_only")
     try:
         retained = evidence.retain_file(
             archive_path,

@@ -116,6 +116,40 @@ def _iter_ma_items(items: Sequence[MaPlanInput]) -> Iterator[dict[str, Any]]:
             yield from ma_plan_records(stream, scope=item.scope)
 
 
+def _select_releases(
+    items: Sequence[PecosDatasetInput],
+) -> tuple[list[PecosDatasetInput], list[PecosDatasetInput], list[PecosDatasetInput]]:
+    """Pair current enrollments with one owner snapshot. CHOW events have their own cadence."""
+    releases: dict[str, dict[str, dict[str, PecosDatasetInput]]] = {}
+    for item in items:
+        selection = item.scope["selection"]
+        kind, day = selection["dataset_kind"], selection["release_date"]
+        if kind not in {"enrollment", "owner", "chow_owner", "chow"}:
+            raise ValueError(f"Unsupported CMS ownership dataset_kind: {kind!r}")
+        by_date = releases.setdefault(selection["provider_type"], {}).setdefault(kind, {})
+        if day in by_date and by_date[day].scope != item.scope:
+            raise ValueError(f"Conflicting CMS {kind} releases for {selection['provider_type']} on {day}")
+        by_date[day] = item
+
+    enrollments, owners, chows = [], [], []
+    for provider, series in sorted(releases.items()):
+        enrollment = series.get("enrollment", {})
+        # Historical CHOW owners can repeat current owners. Never combine the two populations.
+        owner = series.get("owner") or series.get("chow_owner")
+        if owner:
+            common = enrollment.keys() & owner.keys()
+            if not common:
+                raise ValueError(f"No matching CMS enrollment and ownership release for {provider}")
+            day = max(common)
+            enrollments.append(enrollment[day])
+            owners.append(owner[day])
+        elif enrollment:
+            enrollments.append(enrollment[max(enrollment)])
+        if events := series.get("chow"):
+            chows.append(events[max(events)])
+    return enrollments, owners, chows
+
+
 def build(
     pecos_inputs: Sequence[PecosDatasetInput],
     ma_inputs: Sequence[MaPlanInput],
@@ -130,26 +164,13 @@ def build(
     if not pecos_inputs and not ma_inputs:
         raise ValueError("CMS ownership build requires at least one pinned PECOS or MA plan input")
 
-    enrollment_items: list[PecosDatasetInput] = []
-    owner_items: list[PecosDatasetInput] = []
-    chow_items: list[PecosDatasetInput] = []
-    for item in pecos_inputs:
-        kind = item.scope["selection"]["dataset_kind"]
-        if kind == "enrollment":
-            enrollment_items.append(item)
-        elif kind in {"owner", "chow_owner"}:
-            owner_items.append(item)
-        elif kind == "chow":
-            chow_items.append(item)
-        else:
-            raise ValueError(f"Unsupported CMS ownership dataset_kind: {kind!r}")
-
-    evidence = CaptureEvidence(output_dir, FAMILY)
+    evidence = CaptureEvidence(output_dir, FAMILY, policy="hash_only")
     quarantine = QuarantineStats()
     seen_controls: set[tuple[str, str]] = set()
     try:
         for item in pecos_inputs:
             _verify_and_retain_pecos(item, evidence, seen_controls=seen_controls)
+        enrollment_items, owner_items, chow_items = _select_releases(pecos_inputs)
         for ma_item in ma_inputs:
             validate_ma_plan_scope(ma_item.scope)
             retained = evidence.retain_file(
@@ -190,6 +211,9 @@ def build(
         evidence.event(
             "cms-ownership-selection",
             pecos_scopes=[item.scope for item in pecos_inputs],
+            selected_pecos_datasets=[
+                item.scope["selection"]["dataset_id"] for item in (*enrollment_items, *owner_items, *chow_items)
+            ],
             ma_scopes=[item.scope for item in ma_inputs],
         )
         evidence.event("cms-ownership-quarantine", counts=quarantine.as_dict())

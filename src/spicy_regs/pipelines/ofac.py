@@ -49,7 +49,7 @@ def build(readers, output_dir: Path, *, archives, read_index: Path | None = None
     if (output_dir / "generation").exists():
         raise ValueError("Use a fresh output directory for each OFAC generation")
     readers = tuple(readers)
-    evidence = CaptureEvidence(output_dir, "ofac-sanctions")
+    evidence = CaptureEvidence(output_dir, "ofac-sanctions", policy="hash_only")
     try:
         read_snapshot = inherit_read_index(evidence, read_index)
         retained = set()

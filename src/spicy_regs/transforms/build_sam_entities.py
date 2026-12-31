@@ -80,9 +80,8 @@ IDENTITY = ("uei", "entity_eft_indicator")
 # Earliest registrationDate year the extract windows and the daily rotation cover.
 # SAM's active registrations by year (entity API counts, 2026-09-26): none in
 # 1970-1995, 2 in 1996, 194 in 1997, 830 in 1998, 857 in 1999. The old floor of
-# 2000 left those 1,883 unread. Two outliers are older (K5L7EUVEGBX4, 1949;
-# J48LKZLWY1M6, 1968). Rotating back to 1949 would spend 47 near-empty daily
-# runs per cycle, so they are loaded by one-off dispatch of their own years.
+# 2000 left those 1,883 unread. Earlier outliers keep their entity rows,
+# but their dates are outside the supported registration history.
 MIN_REGISTRATION_YEAR = 1996
 
 # Monotonic seconds, from the run's first extract trigger, that all of its extracts
@@ -199,10 +198,17 @@ def _populated_field_count(value: Any) -> int:
     return 1
 
 
+def _registration_day(value: str | None) -> str | None:
+    """Preserve legacy registrations back to the start of the supported series."""
+    if value and value[:4].isdigit() and int(value[:4]) < MIN_REGISTRATION_YEAR:
+        return None
+    return value
+
+
 def _version_rank(record: Mapping[str, Any]) -> tuple[str, str, str, int, str]:
     reg = record.get("entityRegistration") or {}
     updated = str(reg.get("lastUpdateDate") or "")
-    activation = str(reg.get("activationDate") or "")
+    activation = _registration_day(reg.get("activationDate")) or ""
     expiration = str(reg.get("registrationExpirationDate") or "")
     completeness = _populated_field_count(record)
     canonical = json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
@@ -648,7 +654,7 @@ def _shape(doc: dict) -> dict:
         "congressional_district": str_or_none(core.get("congressionalDistrict")),
         "primary_naics": str_or_none(goods.get("primaryNaics")),
         "registration_status": reg.get("registrationStatus"),
-        "registration_date": reg.get("registrationDate"),
+        "registration_date": _registration_day(reg.get("registrationDate")),
         "registration_expiration_date": reg.get("registrationExpirationDate"),
         "exclusion_status_flag": reg.get("exclusionStatusFlag"),
         "purpose_of_registration_desc": reg.get("purposeOfRegistrationDesc"),
@@ -718,7 +724,7 @@ def build_sam_entities(
                 reg = doc.get("entityRegistration") or {}
                 mapped = map_subject("sam_entities", _shape(doc))
                 mapped["_last_update_date"] = str(reg.get("lastUpdateDate") or "")
-                mapped["_activation_date"] = str(reg.get("activationDate") or "")
+                mapped["_activation_date"] = _registration_day(reg.get("activationDate")) or ""
                 mapped["_completeness"] = _populated_field_count(doc)
                 mapped["_row_sha256"] = _record_sha256(doc)
                 batch.append(mapped)
@@ -781,6 +787,12 @@ def build_sam_entities(
                 for col in schema.names:
                     if col == "entity_eft_indicator":
                         parts.append(f"NULLIF(TRIM({prefix}\"entity_eft_indicator\"), '') AS \"entity_eft_indicator\"")
+                    elif col == "registration_date":
+                        # Retire by original year first, then guard dates on carried-forward rows too.
+                        parts.append(
+                            f'CASE WHEN year(TRY_CAST({prefix}registration_date AS DATE)) >= {MIN_REGISTRATION_YEAR} '
+                            f'THEN {prefix}registration_date END AS registration_date'
+                        )
                     elif col == "entity_url":
                         parts.append(f"{clean_entity_url_sql(f'{prefix}\"entity_url\"')} AS \"entity_url\"")
                     else:

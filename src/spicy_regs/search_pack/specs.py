@@ -535,7 +535,7 @@ _DERIVED_COLLECTIONS: dict[str, str] = {
     "accountability_disclosures": "Accountability & Disclosures",
     "documents_and_attributes": "Regulations.gov Documents",
     "legislative_regulatory_spine": "Legislative & Regulatory Records",
-    "sam_ofac_usaspending_dirs": "SAM, OFAC & USAspending Directories",
+    "sam_ofac_usaspending_dirs": "SAM & USAspending Directories",
     "oversight_and_spending": "Oversight & Spending",
     "federal_register": "Federal Register Full Text",
 }
@@ -546,7 +546,7 @@ ALL_COLLECTION_NAMES: tuple[str, ...] = (*CORE_COLLECTION_NAMES, *_DERIVED_COLLE
 _RECOMMENDED_SHARDS: dict[str, int] = {
     "fec_campaign_finance": 16,  # 47.1M documents
     "spicy_entities": 16,  # 46.1M rows in release seed-v73, half of them labels
-    "nonprofit_irs990": 10,  # 34.6M
+    "nonprofit_irs990": 10,
     "comments_search": 8,  # 27.3M
     "political_irs527": 6,  # 18.9M
     "lobbying_and_cms_directories": 4,  # 12.8M
@@ -580,8 +580,6 @@ _BINDING_OVERRIDES: dict[str, dict[str, Any]] = {
     # The map's title falls through to the section's text; an opinion id is no title.
     "bill_sections": {"title_columns": ("heading", "section_number", "bill_id")},
     "court_parentheticals": {"title_columns": ("text",)},
-    # ``names_json`` adds every alias with its quality flags; a title shows the primary names alone.
-    "ofac_entity_observations": {"title_columns": ("primary_names_json",)},
     "sam_entities": {"nullable_key_fields": frozenset({"entity_eft_indicator"})},  # NULL: sole registration
     "organizations": {"row_filters": _PUBLISHABLE_ONLY},
     "people": {"row_filters": _PUBLISHABLE_ONLY},
