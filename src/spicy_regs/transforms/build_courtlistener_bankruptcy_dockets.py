@@ -2,7 +2,7 @@
 
 Streams the retained bzip2-compressed PostgreSQL CSV export (``ESCAPE '"'``) through
 ``spicy_docs.sources.courtlistener.local.CourtListenerLocalDump``, applies fail-closed
-batch validation and lossless typing in DuckDB, writes one unpartitioned zstd Parquet
+batch validation and date checks in DuckDB, writes one unpartitioned zstd Parquet
 file in source order, and verifies primary-key uniqueness before atomic rename.
 """
 
@@ -63,14 +63,15 @@ SOURCE_COLUMNS: tuple[str, ...] = (
     "referred_to_id",
 )
 
-#: Non-federal-bankruptcy courts captured by CourtListener's ``court_id LIKE '%b'`` export predicate.
-NON_FB_COURT_IDS: tuple[str, ...] = (
-    "neb",
-    "mspb",
-    "pactcomplcolumb",
-    "paorphctcolumb",
-    "nyoytermctalb",
-)
+# CourtListener courts-2026-06-30, jurisdiction FB. A suffix test also admits
+# non-bankruptcy courts such as neb (Nebraska Supreme Court).
+FB_COURT_IDS = frozenset("""
+akb almb alnb alsb arb areb arwb cacb caeb canb casb cob ctb dcb deb flmb flnb flsb gamb ganb gasb gub hib
+ianb iasb idb ilcb ilnb ilsb innb insb ksb kyeb kywb laeb lamb lawb mab mdb meb mieb miwb mnb moeb mowb msnb
+mssb mtb nceb ncmb ncwb ndb nebraskab nhb njb nmb nmib nvb nyeb nynb nysb nywb ohnb ohsb okeb oknb okwb orb
+paeb pamb pawb prb rib scb sdb tennesseeb tneb tnmb tnwb txeb txnb txsb txwb utb vaeb vawb vib vtb waeb wawb
+wieb wiwb wvnb wvsb wyb
+""".split())
 
 SCHEMA = pa.schema(
     [
@@ -102,9 +103,10 @@ SCHEMAS: dict[str, pa.Schema] = {TABLE: SCHEMA}
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
-_NON_FB_SQL = ", ".join(f"'{code}'" for code in NON_FB_COURT_IDS)
+_FB_SQL = ", ".join(f"'{code}'" for code in sorted(FB_COURT_IDS))
 
 _VALIDATION_SQL = f"""
+WITH classified AS (SELECT *, court_id IN ({_FB_SQL}) AS is_fb FROM _batch)
 SELECT
     COUNT(*) FILTER (WHERE id IS NULL OR NOT regexp_full_match(id, '[1-9][0-9]*')) AS bad_id,
     COUNT(*) FILTER (WHERE court_id IS NULL OR court_id = '') AS bad_court_id,
@@ -152,15 +154,16 @@ SELECT
     COUNT(*) FILTER (WHERE case_name IS NULL) AS null_case_name,
     COUNT(*) FILTER (WHERE case_name_full IS NULL) AS null_case_name_full,
     COUNT(*) FILTER (WHERE docket_number_core IS NULL) AS null_docket_number_core,
-    COUNT(*) FILTER (WHERE docket_number IS NULL) AS docket_number_null,
-    COUNT(*) FILTER (WHERE docket_number = '') AS docket_number_empty,
-    COUNT(*) FILTER (WHERE blocked = 't') AS blocked_true,
-    COUNT(*) FILTER (WHERE blocked = 'f') AS blocked_false,
-    COUNT(*) FILTER (WHERE court_id IN ({_NON_FB_SQL})) AS non_fb_rows
-FROM _batch
+    COUNT(*) FILTER (WHERE is_fb AND docket_number IS NULL) AS docket_number_null,
+    COUNT(*) FILTER (WHERE is_fb AND docket_number = '') AS docket_number_empty,
+    COUNT(*) FILTER (WHERE is_fb AND blocked = 't') AS blocked_true,
+    COUNT(*) FILTER (WHERE is_fb AND blocked = 'f') AS blocked_false,
+    COUNT(*) FILTER (WHERE NOT is_fb) AS non_fb_rows,
+    COUNT(*) FILTER (WHERE is_fb AND date_terminated < date_filed) AS inverted_dates
+FROM classified
 """
 
-_TRANSFORM_SQL = """
+_TRANSFORM_SQL = f"""
 SELECT
     id::VARCHAR AS cl_docket_id,
     court_id::VARCHAR AS court_id,
@@ -171,7 +174,8 @@ SELECT
     case_name_short::VARCHAR AS case_name_short,
     case_name_full::VARCHAR AS case_name_full,
     CAST(date_filed AS DATE) AS date_filed,
-    CAST(date_terminated AS DATE) AS date_terminated,
+    -- The guard above requires ISO dates. A missing filing date leaves termination intact.
+    CASE WHEN date_terminated < date_filed THEN NULL ELSE CAST(date_terminated AS DATE) END AS date_terminated,
     assigned_to_id::VARCHAR AS assigned_to_id,
     assigned_to_str::VARCHAR AS assigned_to_str,
     referred_to_id::VARCHAR AS referred_to_id,
@@ -183,6 +187,7 @@ SELECT
     ?::VARCHAR AS dump_date,
     ?::VARCHAR AS source_sha256
 FROM _batch
+WHERE court_id IN ({_FB_SQL})
 """
 
 _GUARD_MESSAGES: tuple[tuple[str, str], ...] = (
@@ -293,6 +298,7 @@ def build_courtlistener_bankruptcy_dockets(
     blocked_true = 0
     blocked_false = 0
     non_fb_rows = 0
+    inverted_dates = 0
 
     try:
         with TemporaryDirectory(dir=dest_dir, prefix=".cl-bankruptcy-work-") as work_dir:
@@ -348,6 +354,7 @@ def build_courtlistener_bankruptcy_dockets(
                             blocked_true += int(check_row[stats_offset + 2])
                             blocked_false += int(check_row[stats_offset + 3])
                             non_fb_rows += int(check_row[stats_offset + 4])
+                            inverted_dates += int(check_row[stats_offset + 5])
 
                             typed_table = con.execute(
                                 _TRANSFORM_SQL,
@@ -375,8 +382,8 @@ def build_courtlistener_bankruptcy_dockets(
 
             if not dump.completed:
                 raise ValueError("CourtListenerLocalDump did not reach completed=True")
-            if written_rows != dump.rows:
-                raise ValueError(f"Written row count ({written_rows}) differs from dump.rows ({dump.rows})")
+            if written_rows + non_fb_rows != dump.rows:
+                raise ValueError(f"Written ({written_rows}) + excluded ({non_fb_rows}) differs from dump.rows ({dump.rows})")
             if written_rows == 0:
                 raise ValueError("CourtListener bankruptcy export contains zero data rows")
 
@@ -394,6 +401,8 @@ def build_courtlistener_bankruptcy_dockets(
     stats: dict[str, Any] = {
         "table": TABLE,
         "rows": written_rows,
+        "rows_read": dump.rows,
+        "inverted_dates": inverted_dates,
         "pieces": dump.pieces,
         "canary_rows": dump.canary_rows,
         "decompressed_bytes": dump.decompressed_bytes,

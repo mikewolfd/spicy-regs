@@ -14,11 +14,14 @@ _EMAIL = re.compile(
 )
 _YEAR = re.compile(r"([0-9]{4,6})(?=-|$)")
 CONTACT_FIELDS = ("first_name", "last_name", "organization")
+COMMENT_TEXT_FIELDS = ("title", "comment", "comment_text", "text_content", "category", "subtype")
+COMMENT_ATTACHMENT_TEXT_FIELDS = ("title", "agency_note", "description", "doc_abstract", "publication", "restrict_reason")
 COMMENT_DATES = ("posted_date", "modify_date", "receive_date")
 PERIOD_DATES = ("open_date", "close_date", "register_close_date", "regulations_gov_close_date")
 
 
 def redact_emails(text: str, *, keep_government: bool = False) -> str:
+    text = text.replace("\x00", "")
     if "@" not in text:
         return text
 

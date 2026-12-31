@@ -49,8 +49,6 @@ DEFAULT_FEC_RECEIPTS_URI = f"r2://{DEFAULT_R2_BUCKET}/generations/fec-receipts/c
 DEFAULT_HOUSE_DISBURSEMENTS_URI = (
     f"r2://{DEFAULT_R2_BUCKET}/generations/house-disbursements/current/house_disbursements.parquet"
 )
-DEFAULT_STATE_COMMENTS_URL = "https://data.spicy-regs.dev/state_comments.parquet"
-DEFAULT_FCC_FILINGS_URL = "https://data.spicy-regs.dev/fcc_filings.parquet"
 
 #: Mandatory SQL-3VL-safe view filter for ``fec_receipts`` (retains NULL, excludes 'deletion').
 FEC_RECEIPTS_VIEW_FILTERS: tuple[dict[str, Any], ...] = (
@@ -609,74 +607,6 @@ def build_spicy_entities_manifest(
     )
 
 
-def build_state_comments_manifest(
-    location: str | Path = DEFAULT_STATE_COMMENTS_URL,
-    *,
-    release_id: str | None = None,
-    label: str = "State Regulatory Public Comments",
-    text_storage: str = DEFAULT_LONG_BODY_TEXT_STORAGE,
-    tablespace: str | None = None,
-    row_group_size: int | None = None,
-) -> dict[str, Any]:
-    """Build the Wave 3 Lane A manifest for Civic Tech DC ``state_comments``."""
-    storage = validate_text_storage(text_storage)
-    manifest: dict[str, Any] = {
-        "input": {"parquet": str(location)},
-        "label": label,
-        "text_storage": storage,
-        "fields": {
-            "title": "title",
-            "url": "url",
-            "identifiers": "comment_id",
-            "text": ["comment"],
-        },
-    }
-    return _with_optional_manifest_knobs(
-        manifest,
-        release_id=release_id,
-        tablespace=tablespace,
-        row_group_size=row_group_size,
-    )
-
-
-def build_fcc_filings_manifest(
-    location: str | Path = DEFAULT_FCC_FILINGS_URL,
-    *,
-    release_id: str | None = None,
-    label: str = "FCC ECFS Filings",
-    text_storage: str = DEFAULT_LONG_BODY_TEXT_STORAGE,
-    date_default: str | None = None,
-    tablespace: str | None = None,
-    row_group_size: int | None = None,
-) -> dict[str, Any]:
-    """Build the Wave 3 Lane A manifest for Civic Tech DC ``fcc_filings``.
-
-    Omits ``date_default`` by default because raw ``fcc_filings.date_submission`` is
-    stored as ``VARCHAR``; pass ``date_default="date_submission"`` only when targeting
-    a projected shard with a typed ``DATE``/``TIMESTAMPTZ`` column.
-    """
-    storage = validate_text_storage(text_storage)
-    fields: dict[str, Any] = {
-        "identifiers": "id_submission",
-        "text": ["text_data"],
-    }
-    if date_default:
-        fields["date_default"] = date_default
-        fields["labels"] = {date_default: "Submission date"}
-    manifest: dict[str, Any] = {
-        "input": {"parquet": str(location)},
-        "label": label,
-        "text_storage": storage,
-        "fields": fields,
-    }
-    return _with_optional_manifest_knobs(
-        manifest,
-        release_id=release_id,
-        tablespace=tablespace,
-        row_group_size=row_group_size,
-    )
-
-
 #: Canonical registry of collection manifest builders.
 COLLECTION_MANIFEST_BUILDERS: dict[str, Callable[..., dict[str, Any]]] = {
     "comments_search": build_comments_search_manifest,
@@ -689,8 +619,6 @@ COLLECTION_MANIFEST_BUILDERS: dict[str, Callable[..., dict[str, Any]]] = {
     "spicy_entities_organizations": lambda **kw: build_spicy_entities_manifest("organizations", **kw),
     "spicy_entities_entity_labels": lambda **kw: build_spicy_entities_manifest("entity_labels", **kw),
     "spicy_entities_people": lambda **kw: build_spicy_entities_manifest("people", **kw),
-    "state_comments": build_state_comments_manifest,
-    "fcc_filings": build_fcc_filings_manifest,
 }
 
 

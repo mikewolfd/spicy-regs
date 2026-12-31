@@ -536,3 +536,20 @@ def test_both_api_job_commands_receive_token_configuration():
     assert "inputs.command == 'run-rollup-courtlistener'" in setting
     assert "inputs.command == 'run-rollup-court-opinion-clusters'" in setting
     assert "secrets.COURTLISTENER_API_TOKEN" in setting
+
+
+def test_docket_contacts_and_jury_demand_clean_fresh_and_older_rows(tmp_path, monkeypatch):
+    module = importlib.import_module("spicy_regs.transforms.build_courtlistener")
+    firms = ["Example Law LLP (202) 555-0100 ext. 1", None, "", "Test fixture+firm@ya\x00hoo.com", "office@example.invalid"]
+    fresh = {"docket_id": 2, "firm": firms, "juryDemand": "Defendant", "docketNumber": "20-cv-01000"}
+    prior = {"cl_docket_id": "1", "firms": firms, "jury_demand": " nONe ", "parties": ["Agency"]}
+    pq.write_table(pa.Table.from_pylist([prior], schema=module.SUBJECT_SCHEMAS["court_dockets"]), tmp_path / module.OUTPUT)
+    monkeypatch.setattr(CourtListenerReader, "iter_records", lambda self: iter([fresh]))
+    path = module.build_courtlistener(tmp_path, max_records=10)
+    old, new = pq.read_table(path).to_pylist()
+    assert old["firms"] == new["firms"] == [
+        "Example Law LLP [redacted]", None, "", "Test [redacted]", "office@example.invalid"
+    ]
+    assert old["jury_demand"] is None and new["jury_demand"] == "Defendant"
+    assert new["docket_number"] == "20-cv-01000"
+    assert json.loads(_shape(fresh)["raw_source_record"]) == fresh

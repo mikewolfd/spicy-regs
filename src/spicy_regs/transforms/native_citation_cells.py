@@ -14,10 +14,10 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
+from spicy_regs.transforms.court_privacy import read_cluster_flags, require_cluster_flags
 from spicy_regs.transforms.engine_citation_fields import CIVIC_FIELDS, CIVIC_IDENTITIES, TEXT_FIELDS
 from spicy_regs.transforms.html_text import strip_html_xml
 from spicy_regs.transforms.native_publication_fields import (
-    FCC_NONCOMMENT_ROLES,
     SOURCE_LOCATOR_COLUMNS,
     field_columns,
     field_values,
@@ -82,7 +82,8 @@ AUXILIARY = {
     "hearing_transcripts": ("congress", "held_date", "date_issued", "page_offsets"),
     "docket_attributes": ("display_properties", "display_properties_json"),
     "documents": ("doc_type", "document_type"),
-    "fcc_filings": ("submission_type", "express_comment"),
+    "court_opinion_clusters": ("blocked",),
+    "court_opinion_texts": ("cluster_id",),
     "roll_call_votes": ("chamber", "congress", "documents"),
     "senate_expenditures": ("column_headers", "cells_ruled", "row_kind"),
     "uscode_edition_sections": ("source_kind",),
@@ -203,12 +204,6 @@ def _admitted_values(table: str, row: Mapping, paths: Mapping, counts: Counter):
             if (table, field) == ("federal_register_documents", "cfr_references[]") and text.lstrip().startswith("{"):
                 # A publisher reference object provides structured CFR coordinates, independent of prose.
                 continue
-            if (
-                (table, field) == ("fcc_filings", "proceedings[].description_display")
-                and owner is not None
-                and owner.get("description") == text
-            ):
-                continue
             if field == USCODE_SECTION_FIELD:
                 # The annual reader retains the complete outer notes block.
                 # Its child fields repeat passages already in that block.
@@ -229,7 +224,14 @@ def _admitted_values(table: str, row: Mapping, paths: Mapping, counts: Counter):
 def iter_cells(
     table: str, member: Path, *, limit: int | None = None, catalog: str = "spicygov",
     oira_provenance: Path | None = None, context_columns: tuple[str, ...] = (), date_parent: Path | None = None,
+    opinion_clusters: Path | None = None,
 ) -> Iterator[CitationCell]:
+    cluster_flags = None
+    if table == "court_opinion_texts":
+        if opinion_clusters is None:
+            raise ValueError("Opinion text requires court_opinion_clusters")
+        with pq.ParquetFile(opinion_clusters) as clusters:
+            cluster_flags = read_cluster_flags(clusters)
     civic = catalog == "civictechdc"
     declarations = CIVIC_FIELDS[table].split() if civic else (*TEXT_FIELDS[table].split(), *CONDITIONAL_FIELDS.get(table, ()))
     if table == "uscode_edition_sections":
@@ -248,6 +250,8 @@ def iter_cells(
         with ExitStack() as resources:
             review_file = resources.enter_context(path.open("rb")) if table == "oira_reviews" else None
             parquet = pq.ParquetFile(review_file if review_file is not None else path)
+            if table == "court_opinion_clusters":
+                require_cluster_flags(parquet.schema_arrow)
             available = set(parquet.schema_arrow.names)
             member_sha256 = None
             original_files = None
@@ -303,12 +307,10 @@ def iter_cells(
                         if ordinal in held_ordinals:
                             continue
                         row["source_sha256"] = "sha256:" + original_files[row["source_file"]]
-                    if table == "fcc_filings":
-                        role = str(row.get("submission_type") or "").strip().upper()
-                        flag = row.get("express_comment")
-                        noncomment = flag is False or (civic and flag == "0")
-                        if not noncomment or role not in FCC_NONCOMMENT_ROLES:
-                            continue
+                    if table == "court_opinion_clusters" and row.get("blocked") is not False:
+                        continue
+                    if cluster_flags is not None and cluster_flags.get(row.get("cluster_id")) is not False:
+                        continue
                     if table == "documents":
                         document_type = str(row.get("document_type") or row.get("doc_type") or "")
                         if civic and (

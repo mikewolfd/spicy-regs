@@ -8,7 +8,7 @@ Names and basic biographies of federal and state judges and other court official
 
 **One row.** One person record.
 
-**Technical notes.** Biographical and identity records for federal, state, and specialized judges and judicial personnel in CourtListener (`person_id`), including names, birth/death dates with granularity codes, gender, religion, Follow The Money campaign-finance IDs, alias pointers, and `fjc_id`. Join from `court_opinions.author_id`, `court_opinion_cluster_panels.person_id`, `court_people_positions.person_id`, and `court_financial_disclosures.person_id`, and bridge to `fjc_judges.jid_raw` on `fjc_id`. Grain: One person record in the pinned CourtListener People Database bulk export (`person_id`).
+**Technical notes.** Public search includes judge names and excludes birth city and state. Biographical and identity records for federal, state, and specialized judges and judicial personnel in CourtListener (`person_id`), including names, birth/death dates with granularity codes, gender, religion, Follow The Money campaign-finance IDs, alias pointers, and `fjc_id`. Join from `court_opinions.author_id`, `court_opinion_cluster_panels.person_id`, `court_people_positions.person_id`, and `court_financial_disclosures.person_id`, and bridge to `fjc_judges.jid_raw` on `fjc_id`. Grain: One person record in the pinned CourtListener People Database bulk export (`person_id`).
 
 **Coverage.** Not a range. Complete CourtListener People Database judge and judicial personnel directory from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly alongside `court_opinions`. *(measured 2026-12-03)*
 

@@ -281,7 +281,10 @@ tables:
       stated bound. See the data-quality note.
     measured_on: "2026-10-03"
     data_quality: >-
-      The public export masks email addresses in names and organizations.
+      Public builds mask email addresses in names and organizations. They
+      remove NUL characters and mask recognized consumer email addresses
+      in titles, comment HTML, plain text, attachment text, category and subtype.
+      The private source record retains the original values.
       Posting, receipt and modification dates outside 1900–2098 appear as NULL.
       Rows with a `posted_date` before 1990 carry the same publisher defect as
       `documents` (`WHERE posted_date < '1990'` counts them); filter on the
@@ -327,8 +330,8 @@ tables:
       last_name: "Commenter's last name, where the row's read carried it. NULL where the publisher's record states none or where the row's read did not carry the field; `count(last_name)` by `agency_code` is the measure. The public export masks email addresses."
       organization: "The organization the commenter stated, where the row's read carried it. NULL where the publisher's record states none (FDA and EPA state none; EPA classifies submitters in `subtype` instead) and where the row's read did not carry the field. A campaign record carries it where the publisher states it: on receipt sha256:77a08369… (2026-10-03) FWS states it on 340 of its 408 `Mass Mail Campaign` and 10 of its 13 `Late Mass Mail Campaign` records, EPA on none of 7,842. `count(organization)` by `agency_code` is the measure. The public export masks email addresses."
       category: "Submitter category as regulations.gov states it, where the row's read carried it (FDA's records state one, such as `Individual Consumer` or `Private Industry - C0003`). NULL where the publisher's record states none (EPA states none: it classifies submitters in `subtype` and counts campaigns in `duplicate_comments`) or where the row's read did not carry the field; NULL across a whole agency does not mean the agency does not classify. `count(category)` by `agency_code` is the measure."
-      title: "Comment title / subject line, as the publisher serves it; a few carry HTML entities (`&#39;`, `&amp;`)."
-      comment: "The comment body as regulations.gov serves it: an HTML fragment, not plain text. Line breaks are `<br/>` tags and many characters are HTML entities (`&#39;`, `&quot;`, `&amp;`, `&rsquo;`) on many rows of every agency, so a pattern with a plain apostrophe or quotation mark misses them: replace the entities before grouping or quoting. Filled for nearly every comment. Text of attached files is in `text_content`, which is filled only where an attachment was extracted. The largest field in the dataset."
+      title: "Comment title after contact cleanup. Some titles contain HTML entities (`&#39;`, `&amp;`)."
+      comment: "The comment body as an HTML fragment after contact cleanup. Line breaks are `<br/>` tags and many characters are HTML entities (`&#39;`, `&quot;`, `&amp;`, `&rsquo;`) on many rows of every agency, so a pattern with a plain apostrophe or quotation mark misses them: replace the entities before grouping or quoting. Filled for nearly every comment. Text of attached files is in `text_content`, which is filled only where an attachment was extracted. The largest field in the dataset."
       document_type: "Document category for the comment record, typically `Public Submission`."
       posted_date: "When the comment was posted, as the publisher stamps it (ISO 8601 string): a date at Eastern midnight written in UTC (`T04:00:00Z` or `T05:00:00Z`) on most records, a bare date label at `T00:00:00Z` on others. Read the date part as the publisher's date; converting a `T00:00:00Z` label to Eastern moves it a day early. Years outside 1900–2098 appear as NULL."
       modify_date: "Timestamp the comment was last modified (ISO 8601 string). Years outside 1900–2098 appear as NULL."
@@ -2690,7 +2693,9 @@ tables:
       RIN, FR document number, or CFR citation); agency names in case/party text identify
       candidates, not confirmed regulatory links. `cl_docket_id` identifies a docket object,
       not necessarily a unique case; use `court_docket_groups` to inspect related objects
-      and retain reused-number ambiguity.
+      and retain reused-number ambiguity. Public search excludes this table
+      because dockets carry party names and CourtListener noindex flags.
+      A true `blocked` value records that flag.
     columns:
       cl_docket_id: "CourtListener docket id (e.g. `73613631`). Primary key / dedup key of a docket object, not of a case: one case can be several rows (`court_docket_groups`). Distinct from the regulations.gov `docket_id`."
       case_name: "Short case name (e.g. `HENNEPIN COUNTY, MINNESOTA v. U.S. DEPARTMENT OF HEALTH AND HUMAN SERVICES`). Names the defendant agency as text, not as an identifier. For decisions in cases missing here, including appeals of agency orders, search `court_opinion_clusters.case_name`."
@@ -2706,12 +2711,12 @@ tables:
       nature_of_suit: "Nature-of-suit label as CourtListener spells it. Every row came from the 899 (Administrative Procedure Act) selection, but the label varies: with or without the number (appellate dockets write 2899 or 3899), abbreviated as APA or Admin Proc Act, blank or NULL, and on a few rows another code. Filtering on one exact string misses most rows; you do not need this column to find APA suits."
       cause: "Statutory cause of action as recorded in PACER (e.g. `05:551 Administrative Procedure Act`)."
       jurisdiction_type: "Basis of federal jurisdiction (e.g. `U.S. Government Defendant`)."
-      jury_demand: "Jury demand recorded on the docket (e.g. `None` when CourtListener records no jury demand). Blank or whitespace-only values are normalized to NULL."
+      jury_demand: "Jury demand recorded on the docket. Blank values and the literal None in any case, ignoring surrounding whitespace, become NULL."
       assigned_to: "Name of the judge assigned to the case."
       referred_to: "Name of the magistrate/referral judge, if any. Often null."
       parties_json: "JSON array of party names on the docket (plaintiffs and defendants, including the defendant agency). `[]` when the publisher names none; NULL when the docket came from the bulk edition and its names have not been read yet."
       attorneys_json: "JSON array of attorney names appearing on the docket."
-      firms_json: "JSON array of law-firm / legal-organization names appearing on the docket."
+      firms_json: "JSON array of law-firm and legal-organization names. Public builds remove NUL characters and mask recognized consumer emails and formatted phone numbers."
       pacer_case_id: "PACER case id for the docket in its court's CM/ECF system, as CourtListener states it. Not always the court's own number for the case: CourtListener writes 10–15-digit values on some dockets (73 rows, mostly txwd and nysd, measured 2026-10-03) and keeps an older docket object's id when it reuses that object for a new case (`16` on three objects created 2020-12-22 for cases filed 2024 and 2025); some rows have none."
       date_created: "Timestamp CourtListener first indexed the docket (ISO 8601 string, from the search-result `meta.date_created`)."
       absolute_url: "Absolute URL of the docket page on courtlistener.com."
@@ -3041,61 +3046,39 @@ tables:
       One court docket.
     identity_columns: [cl_docket_id]
     coverage: >-
-      Not a range. One archival CourtListener bulk export cut 2022-09-19 from
-      the publisher's `search_docket` table under a `court_id LIKE '%b'`
-      predicate rather than a strict federal bankruptcy court filter. Includes
-      federal bankruptcy district courts whose court code ends in `b`, plus
-      five non-bankruptcy spillover courts (`neb` Nebraska Supreme Court,
-      `mspb` Merit Systems Protection Board, `pactcomplcolumb`,
-      `paorphctcolumb`, and `nyoytermctalb`). All eight Bankruptcy Appellate
-      Panels (`bap1`, `bap2`, `bap6`, `bap8`, `bap9`, `bap10`, `bapma`,
-      `bapme`) and `tennesseeb` are absent. Static historical snapshot cut off
-      at 2022-09-19 and never refreshed incrementally.
+      Not a range. CourtListener's archival export from 2022-09-19 covers
+      94 federal bankruptcy districts. The export omits bankruptcy appellate
+      panels and `tennesseeb`. Builds select only courts with CourtListener
+      jurisdiction `FB` in the 2026-06-30 courts directory.
     measured_on: "2026-11-28"
     summary: >-
-      Bankruptcy cases as CourtListener recorded them on September 19,
-      2022. The file hasn't been updated since and may include some courts
-      that aren't federal bankruptcy courts.
+      Federal bankruptcy dockets recorded by CourtListener through September
+      19, 2022. This historical snapshot has no incremental updates.
     technical_notes: >-
-      Historical U.S. bankruptcy court docket metadata from
-      CourtListener's one-off 2022-09-19 bulk export, typed natively with
-      `DATE`, UTC `TIMESTAMP WITH TIME ZONE`, and `BOOLEAN` columns while
-      preserving identifier strings and publisher NULL-versus-empty-string
-      distinctions verbatim. Unlike `court_dockets` (which selects
-      Administrative Procedure Act cases), this table covers federal
-      bankruptcy districts captured by CourtListener's `court_id LIKE
-      '%b'` export predicate. For strictly federal bankruptcy district
-      totals, filter `court_id NOT IN ('neb', 'mspb', 'pactcomplcolumb',
-      'paorphctcolumb', 'nyoytermctalb')`. `cl_docket_id` matches
-      `court_opinion_clusters.cl_docket_id`, though most PACER bankruptcy
-      dockets have no published opinion. Grain: One CourtListener docket
-      object in the 2022-09-19 bankruptcy bulk export (`cl_docket_id`).
+      The builder preserves the publisher's `blocked` noindex flag and
+      `date_blocked` independently. Almost all source rows carry the flag.
+      Public search excludes the entire table, including exact keys. The build
+      records how many non-bankruptcy dockets it excluded and how many
+      termination dates it cleared. The retained export preserves original dates.
+      Join `cl_docket_id` to `court_opinion_clusters.cl_docket_id` where an
+      opinion exists. Grain: One federal bankruptcy docket (`cl_docket_id`).
     data_quality: >-
-      Measured 2026-11-28 across all 34,653,306 rows of the 2022-09-19 export
-      and reconciled against PostgreSQL 16 `file_fdw`. Because CourtListener
-      exported `WHERE court_id LIKE '%b'`, 65,365 rows belong to five
-      non-bankruptcy courts (`neb`: 62,576; `mspb`: 2,590; `pactcomplcolumb`:
-      180; `paorphctcolumb`: 11; `nyoytermctalb`: 8), all retained verbatim for
-      Layer 1 fidelity, while all 8 Bankruptcy Appellate Panels (`bap1`, `bap2`,
-      `bap6`, `bap8`, `bap9`, `bap10`, `bapma`, `bapme`) and `tennesseeb` are
-      absent. On `docket_number`, PostgreSQL SQL NULL (2,598 rows: 2,590
-      `mspb`, 7 `neb`, 1 `flmb`) is kept strictly distinct from empty string
-      `""` (4,241 rows: 4,224 `neb`, 12 `pactcomplcolumb`, 5 `nyoytermctalb`).
-      `pacer_case_id` preserves 6 literal non-numeric strings (`"null"` in 5
-      rows, `"undefined"` in 1 row) alongside 73,563 SQL NULLs without coercion,
-      and `docket_number_core` preserves 10,239,468 leading-zero values as
-      text. Clerical date outliers are retained verbatim as `DATE` in
-      `date_filed` (`1871-10-12` to `2079-11-23`; 1 row before 1900 and 45
-      after `2022-09-19`) and `date_terminated` (`0205-02-25` to `2097-02-13`;
-      7 rows before 1900 and 16 after `2022-09-19`); `date_blocked` spans
-      `2013-10-29` to `2022-09-19` with zero out-of-range dates, though 266
-      rows have `blocked` and `date_blocked` populated independently.
-      `referred_to_id` is 100% SQL NULL and `referred_to_str` is 100% empty
-      string `""`; `case_name` retains literal PACER HTML tags, truncated
-      entities, and backslashes as published.
+      The 2026-11-28 measurement covers 34,653,306 source rows, reconciled
+      against PostgreSQL 16 `file_fdw`. CourtListener selected court codes
+      ending in b. Builds exclude 65,365 non-bankruptcy rows from that export
+      across `neb` (62,576), `mspb` (2,590), `pactcomplcolumb` (180),
+      `paorphctcolumb` (11) and `nyoytermctalb` (8). Earlier releases can
+      include these courts. Nebraska bankruptcy cases use `nebraskab`.
+      In the original export, `docket_number` has 2,598 SQL NULLs and 4,241
+      empty strings. The builder keeps them distinct. Six `pacer_case_id`
+      values are literal strings (five "null" and one "undefined"). The
+      builder preserves leading zeros in `docket_number_core` and retains
+      unusual calendar dates unless termination precedes filing. The source
+      has 266 rows where `blocked` and `date_blocked` disagree. Case names
+      may include literal PACER HTML tags, truncated entities and backslashes.
     columns:
       cl_docket_id: "CourtListener docket ID (source column `id`), stored as canonical positive integer text matching `court_dockets.cl_docket_id` and `court_opinion_clusters.cl_docket_id`. Primary key within the 2022-09-19 export."
-      court_id: "CourtListener court code (e.g. `flmb`, `txsb`, `nysb`). Covers 94 federal bankruptcy districts plus five non-bankruptcy spillover codes (`neb`, `mspb`, `pactcomplcolumb`, `paorphctcolumb`, `nyoytermctalb`) matched by `court_id LIKE '%b'`."
+      court_id: "CourtListener federal bankruptcy court code, such as flmb, txsb or nysb."
       docket_number: "Court docket number as recorded by CourtListener (e.g. `1:15-bk-00281`, `02-05494`). Keeps SQL NULL strictly distinct from empty string `\"\"` as emitted by PostgreSQL."
       docket_number_core: "Normalized numeric core of the docket number (`VARCHAR`, preserving leading zeros such as `02015759`); empty string `\"\"` when not populated."
       pacer_case_id: "PACER CM/ECF case identifier as text (`VARCHAR`), matching `court_dockets.pacer_case_id`. SQL NULL when absent; literal publisher strings `\"null\"` and `\"undefined\"` are kept verbatim."
@@ -3103,7 +3086,7 @@ tables:
       case_name_short: "Short case caption (`VARCHAR`); empty string `\"\"` when not populated, and literal strings such as `\"NULL\"` or `\"N/A\"` are preserved verbatim."
       case_name_full: "Full case caption (`VARCHAR`); empty string `\"\"` on the vast majority of rows."
       date_filed: "Date the docket was filed (`DATE`, nullable). Retains publisher clerical outliers before 1900 and after `2022-09-19` verbatim."
-      date_terminated: "Date the docket was terminated (`DATE`, nullable for open or unrecorded cases). Retains publisher clerical outliers as early as `0205-02-25` and as late as `2097-02-13` verbatim."
+      date_terminated: "Termination date. NULL when absent or earlier than the filing date. A missing filing date leaves the termination date unchanged."
       assigned_to_id: "CourtListener judge person ID (`VARCHAR`, nullable), matching CourtListener's `people_db_person.id` and `court_opinions.author_id`."
       assigned_to_str: "Assigned judge display name as literal publisher text (`VARCHAR`); empty string `\"\"` when unpopulated."
       referred_to_id: "CourtListener referred judge person ID (`VARCHAR`, nullable). Retained for Layer 1 schema fidelity; 100% SQL NULL in the 2022-09-19 export."
@@ -3224,6 +3207,7 @@ tables:
       court officials, from CourtListener. Some people may be listed more
       than once under different names.
     technical_notes: >-
+      Public search includes judge names and excludes birth city and state.
       Biographical and identity records for federal, state, and
       specialized judges and judicial personnel in CourtListener
       (`person_id`), including names, birth/death dates with granularity
@@ -3587,7 +3571,8 @@ tables:
       collected and read by CourtListener. The holdings, gifts and debts
       in each report are in separate datasets.
     technical_notes: >-
-      Header metadata for federal judicial AO-10 financial disclosure
+      Public search excludes all nine AO-10 tables, including the raw
+      addendum, to protect judicial privacy. Header metadata for federal judicial AO-10 financial disclosure
       reports collected and parsed by Free Law Project / CourtListener,
       linking each filing (`financial_disclosure_id`) to
       `court_people.person_id`, filing year, report type, amendment flag,
@@ -4151,21 +4136,23 @@ tables:
     identity_columns: [opinion_id]
     explorer_identity_columns: [opinion_id, source_column, source_text_sha256, dump_date]
     coverage: >-
-      Not a range. One row per opinion in a retained CourtListener bulk
-      opinions export, federal or non-federal; select federal courts by joining
-      cluster_id to court_opinion_clusters and filtering court_is_federal.
+      Not a range. Public builds include opinions from a retained CourtListener
+      export only when the parent in `court_opinion_clusters` explicitly has
+      `blocked = false`. Blocked, missing and unknown parents have no text row.
+      The run summary records exclusions and the cluster snapshot digest.
       Check describe_table for live availability and row count.
     measured_on: "2026-11-28"
     summary: >-
       The words of court opinions, with links to the opinions they cite,
-      from CourtListener. Some opinions have no text. Those rows say so.
+      from CourtListener. Builds omit opinions without a confirmed unblocked
+      decision. An included opinion can still lack a source body.
     technical_notes: >-
       Each CourtListener opinion's text as Markdown in the GitHub Flavored
       Markdown dialect with footnotes ([^n] references and definitions),
       its citations as links [cite](opinion:ID) to the cited opinion_id.
       Join opinion_id to court_opinions and cluster_id to
       court_opinion_clusters (court_is_federal selects federal courts). An
-      opinion without text has a row with text_source 'none' and NULL
+      eligible opinion without text has a row with text_source 'none' and NULL
       markdown. Stored id sorted, one file per block of 150,000 opinion
       ids (opinion_block is opinion_id // 150000). MCP query_sql views
       enable explicit Hive partition typing on opinion_block, so filtering
@@ -4300,7 +4287,8 @@ tables:
     grain: >-
       One filing.
     technical_notes: >-
-      One FCC ECFS submission, including comments, replies, ex-parte notices and letters,
+      Public search excludes FCC filings. Each row represents
+      one FCC ECFS submission, including comments, replies, ex-parte notices and letters,
       keyed by `id_submission`. The public API requires an api.data.gov key. Incremental
       received-date windows reconcile unique filing IDs with FCC's total response header; crowded
       selections use reconciled submission-timestamp partitions. A first run
@@ -4324,7 +4312,7 @@ tables:
       authors_json: "JSON array of author names on the filing, when distinct from the filers. Often empty."
       lawfirms_json: "JSON array of law-firm names on the filing. Often empty."
       bureaus_json: "JSON array of FCC bureau names the filing was routed to. Often empty."
-      text_data: "Inline filing text. For express comments only, the export masks recognized personal emails, US phone numbers and street addresses. Government emails and FCC headquarters addresses remain visible. NULL for document-only filings."
+      text_data: "Inline filing text. Public builds strip NUL characters and mask recognized consumer emails for every filing. Express comments also mask other non-government emails, formatted US phone numbers and street addresses. Government emails and FCC headquarters addresses remain visible. NULL for document-only filings."
       total_page_count: "Total page count across the filing's attached documents, as a numeric string."
       documents_json: "JSON array of attached documents as `{filename, src}` objects, where `src` is the fcc.gov download URL."
       filing_url: "Canonical fcc.gov URL for the filing (`https://www.fcc.gov/ecfs/filing/<id_submission>`)."

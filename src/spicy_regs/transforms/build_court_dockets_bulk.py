@@ -22,7 +22,7 @@ import pyarrow as pa
 from loguru import logger
 
 from spicy_regs.parquet_layout import ParquetWriter, write_table
-from spicy_regs.transforms.build_courtlistener import CL_BASE_URL
+from spicy_regs.transforms.build_courtlistener import CL_BASE_URL, jury_demand
 from spicy_regs.court_receipts import file_witness
 from spicy_regs.court_subjects import REFUSED, SUBJECT_SCHEMAS, normalize_court_row
 
@@ -122,19 +122,12 @@ def _absolute_url(row: dict) -> str:
     return f"{CL_BASE_URL}/docket/{docket_id}/"
 
 
-def _blank_to_null(value: object) -> str | None:
-    if value is None:
-        return None
-    text = str(value)
-    return None if not text.strip() else text
-
-
 def shape_bulk_docket(row: dict, courts: dict[str, dict], *, source_sha256: str | None = None) -> dict:
     """Map one native bulk docket row onto the host columns."""
     out: dict[str, str | None] = {}
     for native, host in _DIRECT:
         out[host] = (
-            _blank_to_null(row.get(native))
+            jury_demand(row.get(native))
             if host == "jury_demand"
             else _empty_to_null(row.get(native), normalize=False)
         )

@@ -101,6 +101,7 @@ def check_disk_headroom(
 def build_court_opinion_texts_generation(
     output_dir: Path,
     *,
+    clusters_path: Path,
     dump_date: date = DEFAULT_DUMP_DATE,
     source_sha256: str = DEFAULT_SOURCE_SHA256,
     original_location: str | None = None,
@@ -191,6 +192,7 @@ def build_court_opinion_texts_generation(
             resolved_export,
             build_dir,
             dump_date=dump_date,
+            clusters_path=clusters_path,
             source_sha256=retained["sha256"],
             source_id=Path(location).name,
             max_rows=max_rows,
@@ -217,6 +219,9 @@ def build_court_opinion_texts_generation(
             source_sha256=retained["sha256"],
             status=run["status"],
             completed_read=run["completed_read"],
+            clusters_sha256=run["clusters_sha256"],
+            blocked_rows=run["blocked_rows"],
+            unresolved_cluster_rows=run["unresolved_cluster_rows"],
             rows_read=run["rows_read"],
             rows_written=run["rows_written"],
             refused=run["refused"],
@@ -298,6 +303,7 @@ def main(argv: list[str] | None = None) -> int:
         description="Build and seal a local-publication court-opinion-texts generation from a retained opinions export."
     )
     parser.add_argument("--output-dir", required=True, type=Path, help="Empty directory for build, evidence, and generation")
+    parser.add_argument("--clusters-path", type=Path, required=True, help="Current court_opinion_clusters.parquet")
     parser.add_argument("--dump-date", type=date.fromisoformat, default=DEFAULT_DUMP_DATE)
     parser.add_argument("--source-sha256", default=DEFAULT_SOURCE_SHA256)
     parser.add_argument("--original-location", help="Publisher URL of the retained bulk export")
@@ -324,6 +330,7 @@ def main(argv: list[str] | None = None) -> int:
     result = build_court_opinion_texts_generation(
         args.output_dir,
         dump_date=args.dump_date,
+        clusters_path=args.clusters_path,
         source_sha256=args.source_sha256,
         original_location=args.original_location,
         export_path=args.export_path,

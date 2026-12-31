@@ -56,6 +56,10 @@ def _edge_fixture_csv() -> str:
         '1005,2022-02-03 10:20:30+00,2022-02-03 10:20:30+00,"","",2020-05-22,,"",PA Orphans,"",20-001,"",1000,2022-02-03,f,,paorphctcolumb,',
         '1006,2022-02-04 10:20:30+00,2022-02-04 10:20:30+00,"","",2020-05-23,,"",NY Oyer,"","","",1001,2022-02-04,f,,nyoytermctalb,',
     ]
+    # Keep the edge cases represented among eligible rows too.
+    for index, code in ((1, "mspb"), (2, "neb"), (4, "pactcomplcolumb"), (5, "paorphctcolumb"), (6, "nyoytermctalb")):
+        row = rows[index - 1].replace(f"100{index},", f"200{index},", 1).replace(f",{code},", ",nebraskab,")
+        rows.append(row)
     return "\n".join([HEADER, *rows]) + "\n"
 
 
@@ -140,7 +144,9 @@ def test_edge_values_null_vs_empty_sentinels_leading_zeros_and_pre1900_dates(tmp
     assert stats["docket_number_empty"] == 3
     assert stats["blocked_true"] == 1
     assert stats["blocked_false"] == 5
+    assert stats["rows_read"] == 11
     assert stats["non_fb_rows"] == 5
+    assert stats["inverted_dates"] == 1
     assert stats["source_sha256"] == expected_sha
 
     # Verify via DuckDB DESCRIBE + SQL reconciliation queries matching blueprint §11.
@@ -185,7 +191,7 @@ def test_edge_values_null_vs_empty_sentinels_leading_zeros_and_pre1900_dates(tmp
             4,
             date(1871, 10, 12),
             date(2079, 11, 23),
-            date(205, 2, 25),
+            date(2097, 2, 13),
             date(2097, 2, 13),
             1,
             1,
@@ -331,7 +337,9 @@ def test_pipeline_build_publish_dry_run_mcp_and_failure_sealing(tmp_path, monkey
     assert stats["rows"] == 6
     assert stats["docket_number_null"] == 1
     assert stats["docket_number_empty"] == 3
+    assert stats["rows_read"] == 11
     assert stats["non_fb_rows"] == 5
+    assert stats["inverted_dates"] == 1
 
     # Zero-copy adoption moved tables/courtlistener_bankruptcy_dockets.parquet into generation/.
     assert not (build_dir / "tables" / module.OUTPUT).exists()
@@ -352,6 +360,9 @@ def test_pipeline_build_publish_dry_run_mcp_and_failure_sealing(tmp_path, monkey
     assert retained_events[0]["source_version"] == module.DUMP_DATE
     build_events = [e for e in journal_events if e["event"] == pipeline.BUILD_EVENT]
     assert len(build_events) == 1
+    assert build_events[0]["rows_read"] == 11
+    assert build_events[0]["non_fb_rows"] == 5
+    assert build_events[0]["inverted_dates"] == 1
     assert build_events[0]["rows"] == 6
     assert build_events[0]["docket_number_null"] == 1
     assert build_events[0]["docket_number_empty"] == 3
@@ -486,3 +497,26 @@ def test_registration_parity_and_receipts_free_invariants():
             assert module.TABLE not in mcp_server._available_tables(con.cursor())
         finally:
             con.close()
+
+
+def test_bankruptcy_scope_matches_publisher_and_preserves_valid_termination_dates(tmp_path):
+    from spicy_regs.transforms.court_scope import court_jurisdictions
+
+    courts = court_jurisdictions(local_file=REPO_ROOT / "tests/fixtures/courtlistener_bulk/courts-2026-06-30.csv.bz2")
+    assert module.FB_COURT_IDS == {key for key, jurisdiction in courts.items() if jurisdiction == "FB"}
+    rows = [HEADER]
+    for index, (court, filed) in enumerate([
+        ("neb", ""), ("bap9", ""), ("unknownb", ""), ("dcd", ""),
+        ("nebraskab", "2020-01-02"), ("flmb", "2020-01-01"), ("nyeb", ""), ("txsb", "2019-12-31"),
+    ], 1):
+        rows.append(
+            f'{index},2021-01-01 00:00:00+00,2021-01-01 00:00:00+00,"","",{filed},2020-01-01,'
+            f'"",Example,"",20-123,"",,,t,,{court},'
+        )
+    path, _, _ = _write_bz2(tmp_path / "courts.csv.bz2", "\n".join(rows) + "\n")
+    out, stats = module.build_courtlistener_bankruptcy_dockets(path, tmp_path)
+    assert stats["non_fb_rows"] == 4 and stats["inverted_dates"] == 1
+    result = pq.read_table(out)
+    assert result["court_id"].to_pylist() == ["nebraskab", "flmb", "nyeb", "txsb"]
+    assert result["date_terminated"].to_pylist() == [None] + [date(2020, 1, 1)] * 3
+    assert result["blocked"].to_pylist() == [True] * 4

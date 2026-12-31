@@ -326,3 +326,20 @@ def test_comment_scrub_preserves_quotes_and_handles_blank_html_and_padded_years(
     assert document_comment("<p>&nbsp;</p>") is None
     assert public_date("2099 ") is None
     assert public_date(" 2098 ") == " 2098 "
+
+
+def test_comment_text_masks_consumer_contacts_only_in_public_subject():
+    raw = {"comment": "<p>fixture+rule@gma\x00il.com public@agency.gov</p>", "title": "Ta\x00g",
+           "organization": "fixture@exam\x00ple.invalid", "text_content": "fixture+file@icloud.com"}
+    raw["attachments_json"] = json.dumps([None, {"description": "Ex\x00hibit", "authors": ["fixture+file@icloud.com"]}])
+    public = shape_record("comments", raw)
+    assert public["attachments"][0] is None
+    assert public["attachments"][1]["authors"] == ["[redacted]"]
+    assert public["attachments"][1]["description"] == "Exhibit"
+    assert public["comment"] == "<p>[redacted] public@agency.gov</p>"
+    assert public["comment_text"] == "[redacted] public@agency.gov"
+    assert public["title"] == "Tag" and public["organization"] == public["text_content"] == "[redacted]"
+    private = shape_record("comments", raw, private_comments=True)
+    assert public["raw_source_record"] == raw
+    assert private["attachments"][1]["authors"] == ["fixture+file@icloud.com"]
+    assert all(private[key] == raw[key] for key in raw if key != "attachments_json")

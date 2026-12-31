@@ -229,7 +229,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Jury demand recorded on the docket (e.g. `None` when CourtListener records no jury demand). Blank or whitespace-only values are normalized to NULL."
+          "description": "Jury demand recorded on the docket. Blank values and the literal None in any case, ignoring surrounding whitespace, become NULL."
         },
         {
           "name": "assigned_to",
@@ -303,7 +303,7 @@
               "value": "VARCHAR[]"
             }
           ],
-          "description": "Native list of law-firm / legal-organization names appearing on the docket. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+          "description": "Native list of law-firm and legal-organization names. Public builds remove NUL characters and mask recognized consumer emails and formatted phone numbers. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
         },
         {
           "name": "pacer_case_id",
@@ -483,7 +483,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "One CourtListener docket object selected as nature-of-suit 899, an Administrative Procedure Act case. Search API and bulk sources cover mainly district courts; challenges that a statute routes directly to the courts of appeals (e.g. many Clean Air Act and Clean Water Act rules, often in the D.C. Circuit) are largely absent, so an empty result is not evidence that a rule went unchallenged. There is no machine join key (`docket_id`, RIN, FR document number, or CFR citation); agency names in case/party text identify candidates, not confirmed regulatory links. `cl_docket_id` identifies a docket object, not necessarily a unique case; use `court_docket_groups` to inspect related objects and retain reused-number ambiguity."
+          "value": "One CourtListener docket object selected as nature-of-suit 899, an Administrative Procedure Act case. Search API and bulk sources cover mainly district courts; challenges that a statute routes directly to the courts of appeals (e.g. many Clean Air Act and Clean Water Act rules, often in the D.C. Circuit) are largely absent, so an empty result is not evidence that a rule went unchallenged. There is no machine join key (`docket_id`, RIN, FR document number, or CFR citation); agency names in case/party text identify candidates, not confirmed regulatory links. `cl_docket_id` identifies a docket object, not necessarily a unique case; use `court_docket_groups` to inspect related objects and retain reused-number ambiguity. Public search excludes this table because dockets carry party names and CourtListener noindex flags. A true `blocked` value records that flag."
         },
         {
           "vendor": "ddk",
@@ -524,7 +524,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3308fdf310886a4ac992ed027f8d437afb4abc5a102745d711a55f76dc7681b1"
+      "value": "c3ef2043bfaee133f839a7afbea4dfcfd75f38e2da6f6c4c7682da8b53516aef"
     },
     {
       "vendor": "spicy-regs",

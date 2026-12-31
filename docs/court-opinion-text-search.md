@@ -26,6 +26,13 @@ guard so Marko only parses candidate rows. `LIMIT` bounds the reply, not the byt
 read. No ranked-search or production latency claim follows from this path; a dedicated
 full-text index belongs to a downstream search owner.
 
+Both the transform and the local generation command require
+`--clusters-path court_opinion_clusters.parquet`. Use the current snapshot.
+Only a unique parent with `blocked = false` qualifies for text conversion.
+The run records `clusters_sha256`, `blocked_rows` and `unresolved_cluster_rows`.
+A changed snapshot requires a fresh build. Earlier releases can contain
+blocked opinions, so check the parent flag when reading them.
+
 First check `describe_table` for availability and coverage. The schema and these
 examples do not establish that a full body generation has been built or published.
 
@@ -39,12 +46,12 @@ SELECT t.opinion_id, t.cluster_id, c.court_id, c.case_name, c.date_filed,
 FROM court_opinion_texts t
 JOIN court_opinions o ON t.opinion_id = o.opinion_id AND t.cluster_id = o.cluster_id
 JOIN court_opinion_clusters c ON o.cluster_id = c.cluster_id
-WHERE c.court_is_federal
+WHERE c.blocked IS FALSE AND c.court_is_federal
   AND c.court_id = 'ca1'
   AND c.date_filed >= '2025-01-01'
   AND contains(lower(court_opinion_search_text(
         CASE
-          WHEN c.court_is_federal
+          WHEN c.blocked IS FALSE AND c.court_is_federal
            AND c.court_id = 'ca1'
            AND c.date_filed >= '2025-01-01'
            AND contains(lower(t.markdown), 'process')
@@ -75,6 +82,7 @@ SELECT opinion_id, cluster_id, markdown, text_source, source_column,
        source_text_sha256, date_modified, converter_version, dump_date, source_sha256
 FROM court_opinion_texts
 WHERE opinion_block = '47' AND opinion_id = '7090690'
+  AND cluster_id IN (SELECT cluster_id FROM court_opinion_clusters WHERE blocked IS FALSE)
 ```
 
 Per-row ETL receipts are retired (`courts/2`, `receipts_retired: true`). Each row

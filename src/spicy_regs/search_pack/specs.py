@@ -7,9 +7,8 @@ describes another engine's index: some of its columns are provenance, never to b
 dates. ``court_opinions`` joins ``court_opinion_texts`` + ``court_opinion_clusters`` + ``court_opinions``. DDK checks
 only the last, so it withholds what the other two add unless the map is made for a catalog that shows it.
 
-The five core collections bind their columns by hand (``_PHYSICAL_BINDINGS``). The other eighteen are
-derived: :func:`_derive_binding` reads 120 tables from the ``ddk_bridge`` source map, and
-:func:`_manifest_mapping` reads the five it leaves out from the ``search_views`` manifests.
+The five core collections bind their columns by hand.
+The rest derive from the DDK source map and SpicyEntities manifests.
 """
 
 from __future__ import annotations
@@ -295,7 +294,7 @@ class CoreCollectionSpec:
 COURT_OPINIONS_JOIN_SPEC: dict[str, Any] = {
     "primaryTable": "court_opinion_texts",
     "joins": [
-        {"table": "court_opinion_clusters", "type": "left", "on": ["cluster_id"]},
+        {"table": "court_opinion_clusters", "type": "inner", "on": ["cluster_id"], "where": "blocked IS FALSE"},
         {"table": "court_opinions", "type": "inner", "on": ["opinion_id", "cluster_id"]},
     ],
     "bodyColumns": ["markdown"],
@@ -514,13 +513,12 @@ _PHYSICAL_BINDINGS: dict[str, SourceExtractionBinding] = {
 }
 
 # --------------------------------------------------------------------------- #
-# Derived collections: the eighteen beyond the core five
+# Derived collections
 # --------------------------------------------------------------------------- #
 
 #: Labels of the collections beyond the core five, in the order of the Wave 2 packing matrix.
 _DERIVED_COLLECTIONS: dict[str, str] = {
     "fec_campaign_finance": "FEC Campaign Finance",
-    "courtlistener_bankruptcy": "Bankruptcy Dockets",
     "nonprofit_irs990": "Nonprofit Tax Returns",
     "political_irs527": "Section 527 Political Organizations",
     "lobbying_and_cms_directories": "Lobbyist & Medicare Provider Directories",
@@ -534,8 +532,6 @@ _DERIVED_COLLECTIONS: dict[str, str] = {
     "legislative_regulatory_spine": "Legislative & Regulatory Records",
     "sam_ofac_usaspending_dirs": "SAM, OFAC & USAspending Directories",
     "oversight_and_spending": "Oversight & Spending",
-    "state_comments": "State Regulatory Public Comments",
-    "fcc_filings": "FCC ECFS Filings",
     "federal_register": "Federal Register Full Text",
 }
 ALL_COLLECTION_NAMES: tuple[str, ...] = (*CORE_COLLECTION_NAMES, *_DERIVED_COLLECTIONS)
@@ -545,7 +541,6 @@ ALL_COLLECTION_NAMES: tuple[str, ...] = (*CORE_COLLECTION_NAMES, *_DERIVED_COLLE
 _RECOMMENDED_SHARDS: dict[str, int] = {
     "fec_campaign_finance": 16,  # 47.1M documents
     "spicy_entities": 16,  # 46.1M rows in release seed-v73, half of them labels
-    "courtlistener_bankruptcy": 10,  # 34.7M
     "nonprofit_irs990": 10,  # 34.6M
     "comments_search": 8,  # 27.3M
     "political_irs527": 6,  # 18.9M
@@ -565,8 +560,6 @@ _MANIFEST_SOURCES: dict[str, tuple[str, str, tuple[str, ...], str]] = {
         "at",
     ),
     "people": ("spicy_entities", "spicy_entities_people", ("person_id",), "raw"),
-    "state_comments": ("state_comments", "state_comments", ("jurisdiction", "comment_id"), "colon"),
-    "fcc_filings": ("fcc_filings", "fcc_filings", ("id_submission",), "raw"),
 }
 
 _PUBLISHABLE_ONLY = ({"column": "audience", "op": "=", "value": "publishable"},)
@@ -579,18 +572,6 @@ _BINDING_OVERRIDES: dict[str, dict[str, Any]] = {
         for mapping in ddk_bridge.SEARCH_SOURCES_BY_COLLECTION["fec_campaign_finance"]
     },
     "house_disbursements": {"row_filters": search_views.HOUSE_DISBURSEMENTS_VIEW_FILTERS},
-    # The map also cites the dump's own date, the same in every row, and ``docket_number_core``, millions of
-    # distinct numbers that ``identifiers`` already matches.
-    "courtlistener_bankruptcy_dockets": {
-        "text_source_columns": (
-            "case_name",
-            "case_name_full",
-            "case_name_short",
-            "docket_number",
-            "assigned_to_str",
-            "referred_to_str",
-        )
-    },
     # The map's title falls through to the section's text; an opinion id is no title.
     "bill_sections": {"title_columns": ("heading", "section_number", "bill_id")},
     "court_parentheticals": {"title_columns": ("text",)},
@@ -609,8 +590,6 @@ _BINDING_OVERRIDES: dict[str, dict[str, Any]] = {
             {"column": "label_kind", "sql": "lower(label_kind) IS DISTINCT FROM 'matching_alias'"},
         ),
     },
-    # The manifest names no facet; the first half of the key is the state a reader narrows by.
-    "state_comments": {"facet_column_map": {"jurisdiction": ("jurisdiction",)}},
 }
 
 _DATE_WORDS = "date|datetime|day|modified|updated|at|period_start|period_begin|period_end"
@@ -818,7 +797,7 @@ def get_core_collection_spec(name: str) -> CoreCollectionSpec:
 
 @lru_cache(maxsize=1)
 def build_all_collection_specs() -> dict[str, CoreCollectionSpec]:
-    """Build specs for all 23 collections: the core five, then the derived eighteen."""
+    """Build specs for the core and derived collections."""
     specs = dict(build_core_collection_specs())
     for name, label in _DERIVED_COLLECTIONS.items():
         mappings = ddk_bridge.SEARCH_SOURCES_BY_COLLECTION.get(name) or tuple(
@@ -830,7 +809,7 @@ def build_all_collection_specs() -> dict[str, CoreCollectionSpec]:
 
 
 def get_collection_spec(name: str) -> CoreCollectionSpec:
-    """Look up any of the 23 collection specs by name."""
+    """Look up a collection spec by name."""
     specs = build_all_collection_specs()
     if name not in specs:
         raise ValueError(f"Unknown search collection {name!r}; expected one of {ALL_COLLECTION_NAMES}")

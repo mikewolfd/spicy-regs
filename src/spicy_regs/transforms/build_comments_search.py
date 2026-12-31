@@ -36,6 +36,8 @@ import pyarrow.parquet as pq
 from spicy_regs.parquet_layout import BufferedParquetWriter
 from spicy_regs.transforms.comment_partitions import HIVE_NULL
 from spicy_regs.transforms.html_text import register_html_text
+from spicy_regs.transforms.public_contacts import clean_public_text
+from spicy_regs.transforms.regulations_quality import redact_emails
 from spicy_regs.transforms.search_hygiene import clean_comment_body
 from spicy_regs.transforms.search_views import (
     DEFAULT_LONG_BODY_TEXT_STORAGE,
@@ -257,10 +259,10 @@ def _shape_comment_search_row(row: Mapping[str, Any], agency: str) -> dict[str, 
 
     title = row.get("title")
     if title is not None:
-        title = str(title).replace("\x00", "").strip() or None
+        title = clean_public_text(str(title)).strip() or None
     organization = row.get("organization")
     if organization is not None:
-        organization = str(organization).replace("\x00", "").strip() or None
+        organization = redact_emails(str(organization)).strip() or None
     comment_text = clean_comment_body(row.get("comment_text"), row.get("comment"))
 
     # Enforce SpicyEngine's 16 MiB total row text byte bound across title + comment_text + organization.

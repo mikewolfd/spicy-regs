@@ -12,14 +12,17 @@ def test_repeated_split_citations_emit_one_occurrence_each_and_native_source_mar
     body = f'😀 {cite}; {cite}. Compare 5 U.S.C. 552.'
     source = tmp_path / 'court_opinion_texts.parquet'
     pq.write_table(pa.Table.from_pylist([{
-        'opinion_id': '100',
+        'opinion_id': '100', 'cluster_id': '101',
         'source_column': 'html_with_citations',
         'source_text_sha256': 'sha256:' + '1' * 64,
         'dump_date': '2026-09-30',
         'markdown': body,
     }]), source)
+    clusters = tmp_path / 'court_opinion_clusters.parquet'
+    pq.write_table(pa.table({'cluster_id': ['101'], 'blocked': [False], 'summary': ['']}), clusters)
     dest = tmp_path / 'out'
-    assert main(['--selected-table', f'court_opinion_texts={source}', '--workers', '1',
+    assert main(['--selected-table', f'court_opinion_clusters={clusters}',
+                 '--selected-table', f'court_opinion_texts={source}', '--workers', '1',
                  '--output-dir', str(dest)]) == 0
     row, = pq.read_table(dest/'documents.parquet').to_pylist()
     occurrences = json.loads(row['citation_occurrences'])

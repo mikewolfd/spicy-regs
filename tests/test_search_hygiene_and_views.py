@@ -29,8 +29,6 @@ from spicy_regs.transforms.search_views import (
     build_federal_register_bodies_manifest,
     build_house_disbursements_manifest,
     build_spicy_entities_manifest,
-    build_state_comments_manifest,
-    build_fcc_filings_manifest,
     compile_view_filters_sql,
     validate_dataset_manifest,
     validate_input_options,
@@ -198,6 +196,7 @@ def test_lane_b_iterators_hygiene_digests_roles_and_raw_retention(tmp_path: Path
         [
             {
                 "cluster_id": "5001",
+                "blocked": False,
                 "cl_docket_id": "777",
                 "court_id": "ca1",
                 "court_jurisdiction": "F",
@@ -598,17 +597,9 @@ def test_search_views_canary_manifests_storage_tiers_and_fail_closed_validation(
         ent = build_spicy_entities_manifest(table)
         assert ent["input"]["parquet"] == f"r2://spicy-regs/spicyentities/releases/current/{table}.parquet"
 
-    # Civic Tech DC state_comments & fcc_filings default to text_storage="source".
-    sc = build_state_comments_manifest()
-    assert sc["text_storage"] == "source"
-    assert sc["input"]["parquet"] == "https://data.spicy-regs.dev/state_comments.parquet"
-
-    fcc = build_fcc_filings_manifest()
-    assert fcc["text_storage"] == "source"
-    assert fcc["input"]["parquet"] == "https://data.spicy-regs.dev/fcc_filings.parquet"
-    assert "date_default" not in fcc["fields"]
-    fcc_typed = build_fcc_filings_manifest(date_default="date_submission")
-    assert fcc_typed["fields"]["date_default"] == "date_submission"
+    for excluded in ("state_comments", "fcc_filings"):
+        with pytest.raises(ValueError, match="Unknown"):
+            build_collection_manifest(excluded)
 
     # Registry dispatch works for every registered view.
     assert build_collection_manifest("comments_search")["text_storage"] == "source"
@@ -696,8 +687,8 @@ def test_search_views_canary_manifests_storage_tiers_and_fail_closed_validation(
     assert normalized["input_options"] == {"hive_partitioning": False}
 
 
-def test_court_opinions_missing_cluster_id_fallback_and_empty_after_cleaning_normalization(tmp_path: Path) -> None:
-    """Missing cluster_id falls back cleanly to texts-only without Binder Error; blank HTML normalizes to None."""
+def test_court_opinions_require_cluster_id_and_normalize_empty_after_cleaning(tmp_path: Path) -> None:
+    """Missing cluster_id prevents indexing; blank HTML normalizes to None."""
     cot_path = _write_table(
         tmp_path / "court_opinion_texts.parquet",
         [{"opinion_id": "op-1", "markdown": "Opinion under 42 U.S.C. § 1983.", "date_modified": "2024-05-01"}],
@@ -706,11 +697,9 @@ def test_court_opinions_missing_cluster_id_fallback_and_empty_after_cleaning_nor
         tmp_path / "court_opinion_clusters.parquet",
         [{"case_name": "Missing Key v. State", "summary": "<p>Unjoinable</p>"}],
     )
-    court_docs = list(engine_mod.iter_court_opinions(opinion_texts_path=cot_path, opinion_clusters_path=coc_no_key))
-    assert len(court_docs) == 1
-    assert court_docs[0].member_key == "op-1"
-    assert court_docs[0].body == "Opinion under 42 U.S.C. § 1983."
-    assert court_docs[0].source_table == "court_opinion_texts"
+    for clusters in (None, coc_no_key):
+        with pytest.raises(ValueError, match="court_opinion_clusters"):
+            list(engine_mod.iter_court_opinions(opinion_texts_path=cot_path, opinion_clusters_path=clusters))
 
     # Empty-after-cleaning HTML/entities normalize to None before picking fallback provenance.
     ua_path = _write_table(
@@ -931,24 +920,6 @@ def test_all_lane_a_manifests_validate_against_sibling_spicyengine_live_schemas(
                 "status": "VARCHAR",
                 "audience": "VARCHAR",
             },
-        ),
-        (
-            "state_comments",
-            build_state_comments_manifest(),
-            {
-                "source_id": "VARCHAR",
-                "member_key": "VARCHAR",
-                "comment_id": "VARCHAR",
-                "title": "VARCHAR",
-                "url": "VARCHAR",
-                "comment": "VARCHAR",
-            },
-        ),
-        ("fcc_filings_raw", build_fcc_filings_manifest(), live_cols("fcc_filings")),
-        (
-            "fcc_filings_typed_date",
-            build_fcc_filings_manifest(date_default="date_submission"),
-            {**live_cols("fcc_filings"), "date_submission": "DATE"},
         ),
     ]
 

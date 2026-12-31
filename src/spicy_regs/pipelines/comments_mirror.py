@@ -28,7 +28,7 @@ from spicy_regs.transforms.build_docket_daily_comment_volume import OUTPUT as DA
 from spicy_regs.transforms.partition_comments import agency_comments
 
 FORMAT_VERSION = 1
-PUBLIC_COMMENTS_VERSION = 2  # Re-export older snapshots once for contact and date cleanup.
+PUBLIC_COMMENTS_VERSION = 3  # Re-export older snapshots once to scrub bodies and attachment text.
 RECEIPT_KEY = "comments-publication.json"
 MIN_EXPECTED_ROWS = 1_000_000
 _AGENCY_KEY = re.compile(r"comments/agency/agency_code=[A-Za-z0-9_-]+/part-0\.parquet\Z")

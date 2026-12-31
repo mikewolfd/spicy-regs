@@ -4,7 +4,7 @@ The export is in no id order (a median 2,000-record stretch spans 96% of the id 
 ``work/court-text-measure-20261030/extrapolate.json``), so a streaming write cannot sort it, and staging the whole
 export first is the 73 GB of scratch behind decision 6. So the build has two phases:
 
-1. Read the export once (``CourtListenerLocalDump`` with 128 MiB pieces), convert each record in a process pool
+1. Read the export once (``CourtListenerLocalDump`` with 128 MiB pieces), convert only records with an explicitly unblocked parent in a process pool
    (``spicy_docs.sources.courtlistener.opinion_markdown.select_source``) and spill the converted rows, partitioned by
    ``opinion_id // SPILL_WIDTH``, one file per bucket held open for the pass, at ``spill_compression_level`` (default
    zstd 6), each row group about ``SPILL_GROUP_BYTES`` of Markdown. O(N) in the export. ``_complete.json`` marks the
@@ -70,6 +70,7 @@ from spicy_regs.court_bulk import EXCEPTION_SCHEMA, MAX_EXCEPTIONS
 from spicy_regs.court_subjects import SUBJECT_SCHEMAS
 from spicy_regs.court_text_search import court_opinion_search_text
 from spicy_regs.sources.publication import TARGET_PARTITION_SHARD_MAX_BYTES
+from spicy_regs.transforms.court_privacy import read_cluster_flags
 from spicy_regs.transforms.table_merge import Partitioning
 
 DATASET = "court_opinion_texts"
@@ -215,8 +216,7 @@ def _validate_sha256(digest: str) -> str:
 
 
 def _convert(
-    rows: list[dict[str, Any]],
-    start_ordinal: int,
+    rows: list[tuple[int, dict[str, Any]]],
     dump_date: str,
     source_sha256: str,
     convert: Converter | None,
@@ -236,8 +236,7 @@ def _convert(
     without_target_a = 0
     without_target_footnotemark = 0
     without_target_footnotereference = 0
-    for offset, row in enumerate(rows):
-        ordinal = start_ordinal + offset
+    for ordinal, row in rows:
         opinion_id = row.get("id")
         try:
             if not isinstance(opinion_id, str) or not _INT_ID_RE.fullmatch(opinion_id):
@@ -371,11 +370,21 @@ def _rss_bytes() -> int:
     return peak if sys.platform == "darwin" else peak * 1024
 
 
+def _cluster_flags(path: Path) -> tuple[str, dict[str, bool | None]]:
+    """Bind the resume marker to the exact cluster file used for the privacy decision."""
+    with path.open("rb") as stream:
+        digest = "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
+        stream.seek(0)
+        with pq.ParquetFile(stream) as clusters:
+            return digest, read_cluster_flags(clusters)
+
+
 def build_court_opinion_texts(
     local_file: Path,
     output_dir: Path,
     *,
     dump_date: date,
+    clusters_path: Path,
     source_sha256: str | None = None,
     max_rows: int | None = None,
     workers: int = 3,
@@ -399,7 +408,7 @@ def build_court_opinion_texts(
 
     A rerun into the same directory after a failure resumes: a complete spill (its ``_complete.json`` written last)
     is not read again, and Phase 2 skips every block whose ``opinion_block=<k>/part-000000.parquet`` already
-    committed. The rerun must name the same export digest, converter, bound, dump date, and spill compression level.
+    committed. The rerun must name the same export, cluster snapshot, converter, bound, dump date and spill compression level.
     """
     table_dir = output_dir / DATASET
     spill_dir = output_dir / f".{DATASET}-spill"
@@ -430,27 +439,35 @@ def build_court_opinion_texts(
     marker = spill_dir / _SPILL_COMPLETE
     resumed = marker.exists()
     if resumed:
+        # Recheck the snapshot bytes without rebuilding the in-memory lookup for an already complete spill.
+        clusters_sha256 = _file_sha256(clusters_path)
         spill = json.loads(marker.read_text())
         if spill.get("spill_compression_level", DEFAULT_SPILL_COMPRESSION_LEVEL) != spill_compression_level:
             raise ValueError(f"{spill_dir} was spilled at another compression level; resume with its recorded level")
         expected = {
             "source_sha256": export_sha256,
+            "clusters_sha256": clusters_sha256,
             "converter": identity,
             "bounded_rows": max_rows,
             "dump_date": dump_date.isoformat(),
         }
         if {key: spill.get(key) for key in expected} != json.loads(json.dumps(expected)):
-            raise ValueError(f"{spill_dir} was spilled from another export, converter or bound; remove it to rebuild")
+            raise ValueError(
+                f"{spill_dir} was spilled from another export, cluster snapshot, converter or bound; remove it to rebuild"
+            )
     else:
         for path in (table_dir, spill_dir, exceptions_path):
             if path.exists():
                 raise FileExistsError(f"{path} exists without a complete spill; build into an empty directory")
+        clusters_sha256, flags = _cluster_flags(clusters_path)
         output_dir.mkdir(parents=True, exist_ok=True)
         spill = _spill(
             local_file,
             spill_dir,
             source_id=resolved_source_id,
             source_sha256=export_sha256,
+            clusters_sha256=clusters_sha256,
+            cluster_flags=flags,
             identity=identity,
             dump_date=dump_date,
             max_rows=max_rows,
@@ -461,7 +478,7 @@ def build_court_opinion_texts(
             work_dir=output_dir,
             spill_compression_level=spill_compression_level,
         )
-
+        del flags
     phase2 = time.perf_counter()
     rows_written, blocks, member_count = _write_members(
         spill,
@@ -505,6 +522,7 @@ def build_court_opinion_texts(
         "dump_date": spill["dump_date"],
         "source_id": spill["source_id"],
         "source_sha256": spill["source_sha256"],
+        "clusters_sha256": spill["clusters_sha256"],
         "export_bytes": spill["export_bytes"],
         "status": "bounded" if max_rows is not None else "complete",
         "completed_read": spill["completed_read"],
@@ -605,6 +623,8 @@ def _spill(
     *,
     source_id: str,
     source_sha256: str,
+    clusters_sha256: str,
+    cluster_flags: dict[str, bool | None],
     identity: dict[str, Any],
     dump_date: date,
     max_rows: int | None,
@@ -622,6 +642,7 @@ def _spill(
     edition = dump_date.isoformat()
     spill: dict[str, Any] = {
         "source_id": source_id,
+        "clusters_sha256": clusters_sha256,
         "source_sha256": source_sha256,
         "export_bytes": local_file.stat().st_size,
         "converter": identity,
@@ -638,6 +659,8 @@ def _spill(
     )
     counts: dict[str, Any] = {
         "rows_read": 0,
+        "blocked_rows": 0,
+        "unresolved_cluster_rows": 0,
         "refused": 0,
         "source_bytes": 0,
         "convert_cpu_seconds": 0.0,
@@ -650,7 +673,7 @@ def _spill(
     refusals: list[dict[str, Any]] = []
     by_source: Counter = Counter()
 
-    def tasks() -> Iterator[tuple[int, list[dict[str, Any]]]]:
+    def tasks() -> Iterator[list[tuple[int, dict[str, Any]]]]:
         # Closing the reader's generator early (a bounded run) removes its pieces and stops its threads.
         with closing(cast(Generator[pa.RecordBatch], dump.iter_batches())) as batches:
             for batch in batches:
@@ -659,8 +682,19 @@ def _spill(
                     rows = rows[: max_rows - counts["rows_read"]]
                 batch_start = counts["rows_read"]
                 counts["rows_read"] += len(rows)
-                for start in range(0, len(rows), _TASK_ROWS):
-                    yield batch_start + start, rows[start : start + _TASK_ROWS]
+                # Keep original ordinals for refusal evidence. Withheld bodies never
+                # reach the process pool, converter, exceptions or spill files.
+                allowed = []
+                for ordinal, row in enumerate(rows, batch_start):
+                    blocked = cluster_flags.get(row["cluster_id"])
+                    if blocked is False:
+                        allowed.append((ordinal, row))
+                    elif blocked is True:
+                        counts["blocked_rows"] += 1
+                    else:
+                        counts["unresolved_cluster_rows"] += 1
+                for start in range(0, len(allowed), _TASK_ROWS):
+                    yield allowed[start : start + _TASK_ROWS]
                 if max_rows is not None and counts["rows_read"] >= max_rows:
                     return
 
@@ -688,11 +722,11 @@ def _spill(
             by_source.update(result.by_source)
             return result.batch
 
-        for start_ordinal, task in tasks():
+        for task in tasks():
             if pool is None:
-                yield tally(_convert(task, start_ordinal, edition, source_sha256, convert, version))
+                yield tally(_convert(task, edition, source_sha256, convert, version))
                 continue
-            running.append(pool.submit(_convert, task, start_ordinal, edition, source_sha256, convert, version))
+            running.append(pool.submit(_convert, task, edition, source_sha256, convert, version))
             if len(running) >= 2 * workers:  # bounded in flight: a task holds tens of MB of HTML
                 yield tally(running.popleft().result())
         while running:
@@ -970,7 +1004,8 @@ def _write_members(
             total_written = sum(future.result() for future in futures)
 
     total_members = sum(len(list((table_dir / f"opinion_block={block}").glob("part-*.parquet"))) for block in blocks)
-    expected_written = int(spill["counts"]["rows_read"]) - int(spill["counts"]["refused"])
+    counts = spill["counts"]
+    expected_written = counts["rows_read"] - counts["refused"] - counts["blocked_rows"] - counts["unresolved_cluster_rows"]
     if total_written != expected_written:
         raise RuntimeError(
             f"{DATASET}: Phase 2 wrote {total_written:,} rows, expected {expected_written:,}"
@@ -982,6 +1017,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build court_opinion_texts from a retained opinions export.")
     parser.add_argument("export", type=Path)
     parser.add_argument("output_dir", type=Path)
+    parser.add_argument("--clusters-path", type=Path, required=True, help="Current court_opinion_clusters.parquet")
     parser.add_argument("--dump-date", type=date.fromisoformat, required=True)
     parser.add_argument("--source-sha256", help="pre-verified 'sha256:<hex>' of the export file")
     parser.add_argument("--max-rows", type=int)
@@ -998,6 +1034,7 @@ def main(argv: list[str] | None = None) -> int:
         args.export,
         args.output_dir,
         dump_date=args.dump_date,
+        clusters_path=args.clusters_path,
         source_sha256=args.source_sha256,
         max_rows=args.max_rows,
         workers=args.workers,

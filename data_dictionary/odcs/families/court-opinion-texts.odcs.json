@@ -24,7 +24,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Text of court opinions",
-      "description": "The words of court opinions, with links to the opinions they cite, from CourtListener. Some opinions have no text. Those rows say so.",
+      "description": "The words of court opinions, with links to the opinions they cite, from CourtListener. Builds omit opinions without a confirmed unblocked decision. An included opinion can still lack a source body.",
       "properties": [
         {
           "name": "opinion_id",
@@ -304,7 +304,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "Each CourtListener opinion's text as Markdown in the GitHub Flavored Markdown dialect with footnotes ([^n] references and definitions), its citations as links [cite](opinion:ID) to the cited opinion_id. Join opinion_id to court_opinions and cluster_id to court_opinion_clusters (court_is_federal selects federal courts). An opinion without text has a row with text_source 'none' and NULL markdown. Stored id sorted, one file per block of 150,000 opinion ids (opinion_block is opinion_id // 150000). MCP query_sql views enable explicit Hive partition typing on opinion_block, so filtering WHERE opinion_block = '<k>' AND opinion_id = '<id>' prunes directly to one member file. A filter on opinion_id alone opens every member footer. opinion_id is text, so filter it with a quoted literal (opinion_id = '123'); an unquoted number casts every row and prevents row-group pruning. Rows are in numeric id order within a file; ORDER BY opinion_id sorts as text, so order by CAST(opinion_id AS BIGINT). For full-text search, narrow by opinion_block or court_id plus date_filed and include a SQL contains(lower(markdown), '<anchor>') pre-filter inside the CASE guard before calling court_opinion_search_text(). Receipts are retired: each row carries source_column, source_text_sha256, dump_date, and source_sha256 directly, with converter identity, build counts, and any refused rows (court_opinion_texts.exceptions.parquet) recorded in run source evidence. Grain: One CourtListener opinion's body, converted once from one export."
+          "value": "Each CourtListener opinion's text as Markdown in the GitHub Flavored Markdown dialect with footnotes ([^n] references and definitions), its citations as links [cite](opinion:ID) to the cited opinion_id. Join opinion_id to court_opinions and cluster_id to court_opinion_clusters (court_is_federal selects federal courts). An eligible opinion without text has a row with text_source 'none' and NULL markdown. Stored id sorted, one file per block of 150,000 opinion ids (opinion_block is opinion_id // 150000). MCP query_sql views enable explicit Hive partition typing on opinion_block, so filtering WHERE opinion_block = '<k>' AND opinion_id = '<id>' prunes directly to one member file. A filter on opinion_id alone opens every member footer. opinion_id is text, so filter it with a quoted literal (opinion_id = '123'); an unquoted number casts every row and prevents row-group pruning. Rows are in numeric id order within a file; ORDER BY opinion_id sorts as text, so order by CAST(opinion_id AS BIGINT). For full-text search, narrow by opinion_block or court_id plus date_filed and include a SQL contains(lower(markdown), '<anchor>') pre-filter inside the CASE guard before calling court_opinion_search_text(). Receipts are retired: each row carries source_column, source_text_sha256, dump_date, and source_sha256 directly, with converter identity, build counts, and any refused rows (court_opinion_texts.exceptions.parquet) recorded in run source evidence. Grain: One CourtListener opinion's body, converted once from one export."
         },
         {
           "vendor": "ddk",
@@ -345,7 +345,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3308fdf310886a4ac992ed027f8d437afb4abc5a102745d711a55f76dc7681b1"
+      "value": "c3ef2043bfaee133f839a7afbea4dfcfd75f38e2da6f6c4c7682da8b53516aef"
     },
     {
       "vendor": "spicy-regs",

@@ -70,6 +70,7 @@ from spicy_regs.transforms.build_engine_citations import (
     resolve_workers,
 )
 from spicy_regs.transforms.comment_partitions import HIVE_NULL
+from spicy_regs.transforms.public_contacts import clean_public_text
 from spicy_regs.transforms.search_hygiene import (
     BOILERPLATE_DEDUP_MIN_TEXT_BYTES,
     BOILERPLATE_MIN_PARAGRAPH_CHARS,
@@ -729,7 +730,11 @@ def build_comment_attachment_passages(
                         raw = raw_rows.pop()
                         comment_id = _clean_short(raw.get("comment_id"), max_len=_MAX_MEMBER_KEY_CHARS)
                         raw_text = raw.get("text_content")
-                        if comment_id is None or not isinstance(raw_text, str) or not raw_text.strip():
+                        if comment_id is None or not isinstance(raw_text, str):
+                            continue
+                        # Legacy snapshots can predate public cleanup. Hash and cite the same text we expose.
+                        raw_text = clean_public_text(raw_text)
+                        if not raw_text.strip():
                             continue
                         if comment_id in seen_comment_ids:
                             raise ValueError(f"Duplicate comment_id {comment_id!r} inside agency {agency!r}")
@@ -767,6 +772,8 @@ def build_comment_attachment_passages(
 
                         comment_title = _clean_short(raw.get("title"), max_len=2048)
                         title = comment_title or (att_titles[0] if att_titles else None)
+                        if title:
+                            title = clean_public_text(title)
 
                         collapse = collapse_duplicate_paragraphs(
                             raw_text,

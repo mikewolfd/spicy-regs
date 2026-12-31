@@ -195,7 +195,7 @@ def test_old_generation_rebuilds_once_without_changing_the_fixed_mirror_inventor
 def test_pre_scrub_comments_rebuild_once_even_with_the_same_catalog_snapshot(publication):
     state, root = publication
     assert mirror.publish_comments_mirror(root)
-    del state["receipt"]["public_comments_version"]
+    state["receipt"]["public_comments_version"] = 2
     assert mirror.publish_comments_mirror(root)
     assert not mirror.publish_comments_mirror(root)
     assert state["builds"] == 2
@@ -799,7 +799,11 @@ def test_historical_catalog_rows_are_scrubbed_before_partition_and_flat_export(t
     source = pa.table({"comment_id": ["one"], "agency_code": ["EPA"], "docket_id": ["EPA-1"],
                        "posted_date": ["0000-12-30"], "receive_date": ["3019-03-12"], "modify_date": ["2098-01-01"],
                        "first_name": ["sample+tag@example.invalid"], "last_name": ["Name sample@example.invalid"],
-                       "organization": ["Neighborhood group (sample@example.invalid)"]})
+                       "organization": ["Neighborhood group (sample@example.invalid)"],
+                       "attachments": [[None, {"title": "Ex\x00hibit", "authors": ["fixture+file@icloud.com", None],
+                                               "attachment_id": "001"}]],
+                       "title": ["Public\x00 input"], "comment": ["<p>fixture+test@gma\x00il.com</p>"],
+                       "comment_text": ["fixture+test@gmail.com"], "text_content": ["x\x00 fixture+file@proton.me"]})
     with duckdb.connect() as con:
         con.register("source", source)
         result = build(con, tmp_path, ExportResources("128MB", 1))
@@ -809,6 +813,9 @@ def test_historical_catalog_rows_are_scrubbed_before_partition_and_flat_export(t
         assert row["modify_date"] == "2098-01-01"
         assert row["first_name"] == "[redacted]" and row["last_name"] == "Name [redacted]"
         assert row["organization"] == "Neighborhood group ([redacted])"
+        assert row["attachments"] == [None, {"title": "Exhibit", "authors": ["[redacted]", None], "attachment_id": "001"}]
+        assert row["title"] == "Public input" and row["comment"] == "<p>[redacted]</p>"
+        assert row["comment_text"] == "[redacted]" and row["text_content"] == "x [redacted]"
     assert pq.read_table(result["index"])["year"].to_pylist() == [None]
     assert pq.read_table(result["daily"]).num_rows == 0
     assert source["posted_date"].to_pylist() == ["0000-12-30"]

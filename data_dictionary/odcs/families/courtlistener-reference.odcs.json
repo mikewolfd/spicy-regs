@@ -2926,7 +2926,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "Header metadata for federal judicial AO-10 financial disclosure reports collected and parsed by Free Law Project / CourtListener, linking each filing (`financial_disclosure_id`) to `court_people.person_id`, filing year, report type, amendment flag, extraction status, and addendum text. Parent table for the eight AO-10 line-item tables (investments, agreements, debts, gifts, non-investment income, outside positions, reimbursements, and spousal income). Grain: One federal judge AO-10 financial disclosure filing in the pinned CourtListener bulk export (`financial_disclosure_id`)."
+          "value": "Public search excludes all nine AO-10 tables, including the raw addendum, to protect judicial privacy. Header metadata for federal judicial AO-10 financial disclosure reports collected and parsed by Free Law Project / CourtListener, linking each filing (`financial_disclosure_id`) to `court_people.person_id`, filing year, report type, amendment flag, extraction status, and addendum text. Parent table for the eight AO-10 line-item tables (investments, agreements, debts, gifts, non-investment income, outside positions, reimbursements, and spousal income). Grain: One federal judge AO-10 financial disclosure filing in the pinned CourtListener bulk export (`financial_disclosure_id`)."
         },
         {
           "vendor": "ddk",
@@ -4030,7 +4030,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "Biographical and identity records for federal, state, and specialized judges and judicial personnel in CourtListener (`person_id`), including names, birth/death dates with granularity codes, gender, religion, Follow The Money campaign-finance IDs, alias pointers, and `fjc_id`. Join from `court_opinions.author_id`, `court_opinion_cluster_panels.person_id`, `court_people_positions.person_id`, and `court_financial_disclosures.person_id`, and bridge to `fjc_judges.jid_raw` on `fjc_id`. Grain: One person record in the pinned CourtListener People Database bulk export (`person_id`)."
+          "value": "Public search includes judge names and excludes birth city and state. Biographical and identity records for federal, state, and specialized judges and judicial personnel in CourtListener (`person_id`), including names, birth/death dates with granularity codes, gender, religion, Follow The Money campaign-finance IDs, alias pointers, and `fjc_id`. Join from `court_opinions.author_id`, `court_opinion_cluster_panels.person_id`, `court_people_positions.person_id`, and `court_financial_disclosures.person_id`, and bridge to `fjc_judges.jid_raw` on `fjc_id`. Grain: One person record in the pinned CourtListener People Database bulk export (`person_id`)."
         },
         {
           "vendor": "ddk",
@@ -5834,7 +5834,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3308fdf310886a4ac992ed027f8d437afb4abc5a102745d711a55f76dc7681b1"
+      "value": "c3ef2043bfaee133f839a7afbea4dfcfd75f38e2da6f6c4c7682da8b53516aef"
     },
     {
       "vendor": "spicy-regs",

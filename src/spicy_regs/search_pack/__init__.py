@@ -1,9 +1,9 @@
 """Off-VM streaming ``fast-search`` pack builder and manifest specs for the SpicyRegs search collections.
 
 Exports engine-agnostic DDK search/graph manifests, ``migrate_to_fast_search.py``-ready
-``dataset.json`` files, and pack-ready streaming Parquet artifacts covering all 23 collections: the five
+``dataset.json`` files, and pack-ready streaming Parquet artifacts covering all collections: the five
 core regulatory/court ones (``comments_search``, ``federal_register_documents``, ``legislation``,
-``rulemaking_dockets``, ``court_opinions``) and the eighteen derived from ``ddk_bridge`` and
+``rulemaking_dockets``, ``court_opinions``) and those derived from ``ddk_bridge`` and
 ``search_views``, the largest split across archives. Also Parquet staging exporters for
 ``fr_docket_links`` (targeting ``FSGX0001`` / ``csr-v2``) and ``document_citations`` (targeting
 ``FSTX0001``). ``comment_uniqueness`` holds the docket and agency tables on mass form-letter campaigns

@@ -53,6 +53,7 @@ from spicy_regs.transforms.government_source_shapes import (
     write_duckdb_native,
 )
 from spicy_regs.transforms.parquet_rows import str_or_none, write_rows
+from spicy_regs.transforms.public_contacts import clean_public_text, redact_phones
 from spicy_regs.transforms.regulations_quality import public_date_sql, redact_emails
 from spicy_regs.transforms.table_merge import merge_local_prior
 
@@ -127,10 +128,6 @@ def _shape_proceeding(raw: dict) -> dict:
 
 # ECFS express comments can be long. Bound both the number and width of
 # address tokens, and never let phone separators consume arbitrary prose.
-_PHONE = re.compile(
-    r"(?<!\d)(?:\+?1[ .-]{0,3})?(?:\(\d{3}\)[ .-]{0,3}|\d{3}[ .-]{1,3})\d{3}[ .-]{1,3}\d{4}(?!\d)"
-    r"(?:[ \t]{0,3}(?:ext\.?|x)[ \t]{0,3}\d{1,6})?", re.I
-)
 _STREET = re.compile(
     r"(?<![\w.])\d{1,6}(?:-\d{1,5})?[a-z]?"
     # A separate house number or the end of a sentence starts a new match.
@@ -150,8 +147,7 @@ _FCC_HQ = re.compile(
 
 
 def _express_text(text: str) -> str:
-    text = redact_emails(text, keep_government=True)
-    text = _PHONE.sub("[redacted]", text)
+    text = redact_phones(redact_emails(clean_public_text(text), keep_government=True))
     return _STREET.sub(lambda m: m[0] if _FCC_HQ.match(m[0]) else "[redacted]", text)
 
 
@@ -169,8 +165,8 @@ def _shape_filing(raw: dict) -> dict:
     viewingstatus = _dict_field(raw, "viewingstatus")
     express = str_or_none(raw.get("express_comment"))
     text = raw.get("text_data")
-    if express in ("1", "true", "True") and isinstance(text, str):
-        text = _express_text(text)
+    if isinstance(text, str):
+        text = _express_text(text) if express in ("1", "true", "True") else clean_public_text(text)
     raw_documents = raw.get("documents")
     documents = raw_documents if isinstance(raw_documents, list) else []
     return {
@@ -479,11 +475,14 @@ def _merge_incremental(
                     prior_cols = cols
                     if output == FILINGS_OUTPUT:
                         con.create_function("express_text", _express_text, ["VARCHAR"], "VARCHAR")
+                        con.create_function("clean_public_text", clean_public_text, ["VARCHAR"], "VARCHAR")
                         # Update only the close date. Preserve NULL lists, empty lists,
                         # NULL entries and every other field in each proceeding.
                         closed = public_date_sql("p.date_closed")
                         prior_cols = f"""* REPLACE (
-                            CASE WHEN express_comment THEN express_text(text_data) ELSE text_data END AS text_data,
+                            CASE WHEN express_comment THEN express_text(text_data)
+                                 WHEN contains(text_data, '@') OR contains(text_data, chr(0))
+                                 THEN clean_public_text(text_data) ELSE text_data END AS text_data,
                             list_transform(proceedings, lambda p: CASE WHEN p IS NULL THEN NULL
                                 ELSE struct_update(p, date_closed := {closed}) END) AS proceedings
                         )"""
