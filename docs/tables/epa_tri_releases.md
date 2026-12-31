@@ -4,11 +4,13 @@
 
 **EPA TRI chemical release totals**
 
-Facility-chemical release quantities kept strictly in spicy-regs (never exported into spicyentities).
+Facility-chemical release quantities kept strictly in spicy-regs (never exported into spicyentities). Rows mix Pounds and Grams; use the pounds-normalized columns for cross-chemical rankings or totals rather than summing raw numeric values across mixed units.
 
-**One row.** One facility-year-chemical release record keyed by release_record_id.
+**One row.** One facility-year-chemical release record keyed by release_record_id (multiple source CSV rows may share reporting_year, tri_facility_id, and chemical_name; disambiguate with release_record_id or source_csv_record).
 
 **Coverage.** Window. Pinned annual EPA TRI Basic Data Files chemical release quantities kept strictly in spicy-regs (never exported to spicyentities). *(measured 2026-12-23)*
+
+**Data quality.** Rows mix Pounds and Grams (453.59237 Grams = 1 Pound). Never rank or sum total_releases_num, onsite_releases_num, or offsite_releases_num across rows without filtering or grouping by unit_of_measure; use total_releases_pounds, onsite_releases_pounds, and offsite_releases_pounds for cross-chemical comparisons and totals.
 
 - **Parquet file:** `epa_tri_releases.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -21,8 +23,15 @@ Facility-chemical release quantities kept strictly in spicy-regs (never exported
 | `reporting_year` | `INTEGER` | EPA TRI calendar reporting year. |
 | `tri_facility_id` | `VARCHAR` | 15-character EPA TRI Facility ID linking to epa_tri_facilities. |
 | `chemical_name` | `VARCHAR` | EPA TRI listed toxic chemical name. |
-| `unit_of_measure` | `VARCHAR` | Reported release unit (Pounds or Grams). |
+| `unit_of_measure` | `VARCHAR` | Reported release unit (Pounds or Grams). Always filter or group by unit_of_measure before aggregating native-unit numeric release columns. |
 | `total_releases` | `VARCHAR` | Literal reported total releases string preserving publisher precision. |
 | `onsite_releases` | `VARCHAR` | Literal reported on-site releases string. |
 | `offsite_releases` | `VARCHAR` | Literal reported off-site releases string. |
+| `total_releases_num` | `DOUBLE` | Parsed finite numeric total releases in native unit_of_measure (never aggregate across Pounds and Grams; prefer total_releases_pounds for cross-unit queries). |
+| `onsite_releases_num` | `DOUBLE` | Parsed finite numeric on-site releases in native unit_of_measure (never aggregate across Pounds and Grams; prefer onsite_releases_pounds for cross-unit queries). |
+| `offsite_releases_num` | `DOUBLE` | Parsed finite numeric off-site releases in native unit_of_measure (never aggregate across Pounds and Grams; prefer offsite_releases_pounds for cross-unit queries). |
+| `total_releases_pounds` | `DOUBLE` | Total releases normalized to Pounds (Grams divided by 453.59237 via Decimal; NULL for unknown units). |
+| `onsite_releases_pounds` | `DOUBLE` | On-site releases normalized to Pounds (Grams divided by 453.59237 via Decimal; NULL for unknown units). |
+| `offsite_releases_pounds` | `DOUBLE` | Off-site releases normalized to Pounds (Grams divided by 453.59237 via Decimal; NULL for unknown units). |
+| `source_csv_record` | `BIGINT` | 1-based physical CSV record number (>= 1) from the EPA TRI source file, disambiguating repeated facility-year-chemical rows. |
 | `source_locator_json` | `VARCHAR` | JSON provenance locator retaining TRI Basic ZIP URL, SHA-256, CSV member, and row ordinal. |

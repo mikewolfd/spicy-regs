@@ -27984,10 +27984,10 @@
   "cms_provider_owners": {
     "table": "cms_provider_owners",
     "label": "CMS PECOS healthcare provider ownership and managerial control",
-    "summary": "Pinned CMS PECOS All-Owners and CHOW Owner disclosures across Hospitals, SNFs, HHAs, and Hospices, preserving publisher PE/REIT/holding/chain flags and nullable Decimal(6,2) ownership percentages while withholding individual owner PII.",
-    "grain": "One PECOS ownership or managerial control disclosure row keyed by ownership_record_id. Blank percentages stay NULL and individual owner PII is segregated.",
+    "summary": "Pinned CMS PECOS All-Owners and historical change-of-ownership owner disclosures across Hospitals, SNFs, HHAs, and Hospices, preserving publisher PE, REIT, holding, and chain flags and nullable ownership percentages while withholding individual owner PII. Filter to active All-Owners rows before joining enrollments or summing ownership percentages.",
+    "grain": "One PECOS ownership or managerial control disclosure row keyed by ownership_record_id (distinguished by dataset_kind in {'owner', 'chow_owner'}). Blank percentages stay NULL and individual owner PII is segregated.",
     "technical_notes": null,
-    "coverage": "Not a range. Individual owners (type_owner = 'I') have personal names and addresses withheld from public columns (owner_org_name/city/state/zip5 = NULL; privacy_segregation = 'individual_owner_withheld').",
+    "coverage": "Not a range. Combines active All-Owners ('owner') and historical CHOW-Owner ('chow_owner') releases distinguished by dataset_kind. Individual owners (type_owner = 'I') have personal names and addresses withheld from public columns (owner_org_name/city/state/zip5 = NULL; privacy_segregation = 'individual_owner_withheld').",
     "kind": "not_a_range",
     "measured_on": "2026-12-23",
     "data_quality": null,
@@ -28126,6 +28126,11 @@
         "column_name": "release_date",
         "column_type": "DATE",
         "description": "Catalog release startDate for the pinned PECOS drop."
+      },
+      {
+        "column_name": "dataset_kind",
+        "column_type": "VARCHAR",
+        "description": "Source release discriminator: 'owner' for active All-Owners rows or 'chow_owner' for historical Change-of-Ownership owner rows."
       },
       {
         "column_name": "source_locator_json",
@@ -28947,7 +28952,7 @@
       {
         "column_name": "filing_date",
         "column_type": "VARCHAR",
-        "description": "Reported Form ADV submission date."
+        "description": "Reported Form ADV submission date (normalized to ISO YYYY-MM-DD when parseable; raw value retained in source_locator_json.raw_filing_date when reformatted, or verbatim when unparseable)."
       },
       {
         "column_name": "source_sha256",
@@ -30448,13 +30453,13 @@
   "epa_tri_releases": {
     "table": "epa_tri_releases",
     "label": "EPA TRI chemical release totals",
-    "summary": "Facility-chemical release quantities kept strictly in spicy-regs (never exported into spicyentities).",
-    "grain": "One facility-year-chemical release record keyed by release_record_id.",
+    "summary": "Facility-chemical release quantities kept strictly in spicy-regs (never exported into spicyentities). Rows mix Pounds and Grams; use the pounds-normalized columns for cross-chemical rankings or totals rather than summing raw numeric values across mixed units.",
+    "grain": "One facility-year-chemical release record keyed by release_record_id (multiple source CSV rows may share reporting_year, tri_facility_id, and chemical_name; disambiguate with release_record_id or source_csv_record).",
     "technical_notes": null,
     "coverage": "Window. Pinned annual EPA TRI Basic Data Files chemical release quantities kept strictly in spicy-regs (never exported to spicyentities).",
     "kind": "window",
     "measured_on": "2026-12-23",
-    "data_quality": null,
+    "data_quality": "Rows mix Pounds and Grams (453.59237 Grams = 1 Pound). Never rank or sum total_releases_num, onsite_releases_num, or offsite_releases_num across rows without filtering or grouping by unit_of_measure; use total_releases_pounds, onsite_releases_pounds, and offsite_releases_pounds for cross-chemical comparisons and totals.",
     "columns": [
       {
         "column_name": "release_record_id",
@@ -30479,7 +30484,7 @@
       {
         "column_name": "unit_of_measure",
         "column_type": "VARCHAR",
-        "description": "Reported release unit (Pounds or Grams)."
+        "description": "Reported release unit (Pounds or Grams). Always filter or group by unit_of_measure before aggregating native-unit numeric release columns."
       },
       {
         "column_name": "total_releases",
@@ -30495,6 +30500,41 @@
         "column_name": "offsite_releases",
         "column_type": "VARCHAR",
         "description": "Literal reported off-site releases string."
+      },
+      {
+        "column_name": "total_releases_num",
+        "column_type": "DOUBLE",
+        "description": "Parsed finite numeric total releases in native unit_of_measure (never aggregate across Pounds and Grams; prefer total_releases_pounds for cross-unit queries)."
+      },
+      {
+        "column_name": "onsite_releases_num",
+        "column_type": "DOUBLE",
+        "description": "Parsed finite numeric on-site releases in native unit_of_measure (never aggregate across Pounds and Grams; prefer onsite_releases_pounds for cross-unit queries)."
+      },
+      {
+        "column_name": "offsite_releases_num",
+        "column_type": "DOUBLE",
+        "description": "Parsed finite numeric off-site releases in native unit_of_measure (never aggregate across Pounds and Grams; prefer offsite_releases_pounds for cross-unit queries)."
+      },
+      {
+        "column_name": "total_releases_pounds",
+        "column_type": "DOUBLE",
+        "description": "Total releases normalized to Pounds (Grams divided by 453.59237 via Decimal; NULL for unknown units)."
+      },
+      {
+        "column_name": "onsite_releases_pounds",
+        "column_type": "DOUBLE",
+        "description": "On-site releases normalized to Pounds (Grams divided by 453.59237 via Decimal; NULL for unknown units)."
+      },
+      {
+        "column_name": "offsite_releases_pounds",
+        "column_type": "DOUBLE",
+        "description": "Off-site releases normalized to Pounds (Grams divided by 453.59237 via Decimal; NULL for unknown units)."
+      },
+      {
+        "column_name": "source_csv_record",
+        "column_type": "BIGINT",
+        "description": "1-based physical CSV record number (>= 1) from the EPA TRI source file, disambiguating repeated facility-year-chemical rows."
       },
       {
         "column_name": "source_locator_json",

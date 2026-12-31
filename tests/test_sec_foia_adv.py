@@ -133,3 +133,48 @@ def test_foia_adv_refuses_missing_schedule_b_and_low_disk(tmp_path: Path, monkey
             output_dir=tmp_path / "missing-b",
             archive_root=tmp_path / "raw",
         )
+
+
+def test_foia_adv_normalizes_filing_dates_to_iso_and_preserves_unparseable(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(
+        "spicy_docs.sources.sec_foia_adv.shutil.disk_usage",
+        lambda _p: _DiskUsage(100 * 1024**3, 70 * 1024**3, 30 * 1024**3),
+    )
+    base_zip = _write_zip(
+        tmp_path / "IA_ADV_Base_A_20260501.zip",
+        {
+            "IA_ADV_Base_A_20260501.csv": (
+                b"Organization CRD#,SEC#,Primary Business Name,Legal Name,1D,1N,Main Office City,Main Office State,Main Office Country,Date Submitted\n"
+                b"104518,801-48408,US Date,US Date LLC,,,New York,NY,US,3/5/2026\n"
+                b"288378,802-74518,US Datetime,US Datetime LP,,,San Francisco,CA,US,03/31/2026 12:00:00 AM\n"
+                b"300001,801-11111,ISO Date,ISO Date LLC,,,Boston,MA,US,2026-04-10T08:15:00Z\n"
+                b"300002,801-22222,Bad Date,Bad Date LLC,,,Chicago,IL,US,not-a-date\n"
+                b"300003,801-33333,Blank Date,Blank Date LLC,,,Austin,TX,US,\n"
+                b"300004,801-44444,Trailing Garbage,Trailing Garbage LLC,,,Seattle,WA,US,01/05/2025 garbage\n"
+                b"300005,801-55555,Space Date,Space Date LLC,,,Denver,CO,US,   \n"
+            )
+        },
+    )
+    _, sched_zip = _fixtures(tmp_path)
+    out = tmp_path / "out-dates"
+    pipeline.build_from_local_zips(
+        base_zips=[(base_zip, "https://www.sec.gov/foia/docs/IA_ADV_Base_A_20260501.zip")],
+        schedule_ab_zips=[(sched_zip, "https://www.sec.gov/foia/docs/IA_Schedule_A_B_20260401.zip")],
+        output_dir=out,
+        archive_root=tmp_path / "raw",
+    )
+    by_crd = {r["crd_number"]: r for r in pq.read_table(out / "generation/sec_adv_firms.parquet").to_pylist()}
+    assert by_crd["104518"]["filing_date"] == "2026-03-05"
+    assert json.loads(by_crd["104518"]["source_locator_json"])["raw_filing_date"] == "3/5/2026"
+    assert by_crd["288378"]["filing_date"] == "2026-03-31"
+    assert json.loads(by_crd["288378"]["source_locator_json"])["raw_filing_date"] == "03/31/2026 12:00:00 AM"
+    assert by_crd["300001"]["filing_date"] == "2026-04-10"
+    assert json.loads(by_crd["300001"]["source_locator_json"])["raw_filing_date"] == "2026-04-10T08:15:00Z"
+    assert by_crd["300002"]["filing_date"] == "not-a-date"
+    assert "raw_filing_date" not in json.loads(by_crd["300002"]["source_locator_json"])
+    assert by_crd["300003"]["filing_date"] is None
+    assert "raw_filing_date" not in json.loads(by_crd["300003"]["source_locator_json"])
+    assert by_crd["300004"]["filing_date"] == "01/05/2025 garbage"
+    assert "raw_filing_date" not in json.loads(by_crd["300004"]["source_locator_json"])
+    assert by_crd["300005"]["filing_date"] is None
+    assert "raw_filing_date" not in json.loads(by_crd["300005"]["source_locator_json"])

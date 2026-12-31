@@ -1246,6 +1246,11 @@ def test_allow_empty_table_publish_stale_rejection_and_descriptions_oserror(tmp_
     )
     monkeypatch.setattr(
         publication,
+        "_load_manifest_bytes",
+        lambda entry, manifest_ref, **_kwargs: store.objects[f"{entry['prefix']}/{manifest_ref['key']}"],
+    )
+    monkeypatch.setattr(
+        publication,
         "verify_member_head_and_footer",
         lambda base, member, *, expected_etag=None, **_kwargs: min(
             len(store.objects[member.path]), publication.PARQUET_FOOTER_TAIL_BYTES
@@ -1284,3 +1289,117 @@ def test_allow_empty_table_publish_stale_rejection_and_descriptions_oserror(tmp_
     assert receipt["status"] == "published_public_readback"
     assert receipt["added_tables"] == ["usaspending_subawards.parquet"]
     assert receipt["allowed_empty_tables"] == ["usaspending_subawards.parquet"]
+
+
+def test_partitioned_irs_form990_copies_unchanged_years_server_side(tmp_path, monkeypatch):
+    """Unchanged closed submission_year partitions copy server-side while changed/new years upload."""
+    from spicy_regs.contract_types import described_schema
+
+    declared = (command._family_schemas(FAMILY) or {})["irs990_filings"]
+
+    def _build_year_gen(name: str, years: dict[int, list[str]], *, read=None):
+        src = tmp_path / f"{name}-src" / "irs990_filings"
+        for year, ids in years.items():
+            part_dir = src / f"submission_year={year}"
+            part_dir.mkdir(parents=True)
+            rows = [
+                {
+                    field.name: year if field.name == "submission_year" else _dummy_value(field.type, item, idx)
+                    for field in declared
+                }
+                for idx, item in enumerate(ids, start=1)
+            ]
+            pq.write_table(pa.Table.from_pylist(rows, schema=declared), part_dir / "part-000000.parquet")
+        ev = CaptureEvidence(tmp_path / f"{name}-ev", FAMILY)
+        ev.retain_bytes(f"source-{name}".encode(), stage="fixture-original", raw_source=True)
+        gen_dir = tmp_path / name
+        index = None
+        if read:
+            index = publication.parse_index(read[0])
+            ev.inherit_pinned_root(index, read[1])
+        artifact = build_generation(
+            gen_dir,
+            family=FAMILY,
+            files=[src],
+            expected_keys=["irs990_filings.parquet"],
+            schemas={"irs990_filings": described_schema(declared)},
+            inputs=ev.inputs(),
+            read_snapshot=index,
+            partitioned={"irs990_filings.parquet": ("submission_year",)},
+        )
+        ev.finish()
+        return gen_dir, artifact.pin.artifact_digest.removeprefix("sha256:"), ev.artifact_dir
+
+    first, first_digest, first_ev = _build_year_gen("irs-v1", {2024: ["f24-a"], 2025: ["f25-a"]})
+    # Build v2 with 2024 copied byte-identically, 2025 changed, and 2026 added.
+    second, _second_digest, _second_ev = _build_year_gen("irs-v2", {2024: ["f24-a"], 2025: ["f25-b"], 2026: ["f26-a"]})
+    src_v2 = tmp_path / "irs-v2-clean" / "irs990_filings"
+    for year in (2024, 2025, 2026):
+        dest_dir = src_v2 / f"submission_year={year}"
+        dest_dir.mkdir(parents=True)
+        src_gen = first if year == 2024 else second
+        shutil.copyfile(
+            src_gen / f"irs990_filings/submission_year={year}/part-000000.parquet",
+            dest_dir / "part-000000.parquet",
+        )
+    ev2 = CaptureEvidence(tmp_path / "irs-v2-clean-ev", FAMILY)
+    ev2.retain_bytes(b"source-irs-v2-clean", stage="fixture-original", raw_source=True)
+    second_clean = tmp_path / "irs-v2-clean-gen"
+
+    store = Store()
+    endpoint = SimpleNamespace(endpoint_url=r2.VERIFIED_ENDPOINT)
+    monkeypatch.setattr(store, "meta", endpoint, raising=False)
+    monkeypatch.setattr(r2, "get_r2_client", lambda: store)
+    monkeypatch.setattr("dotenv.load_dotenv", lambda path: None)
+    monkeypatch.setattr("spicy_docs.storage.raw_archive.default_raw_archive_root", lambda: tmp_path / "central-raw")
+    monkeypatch.delenv("SPICYGOV_RAW_ROOT", raising=False)
+    monkeypatch.setenv("R2_ACCESS_KEY_ID", "fixture")
+    monkeypatch.setattr(
+        publication, "load_index", lambda base: publication.parse_index(store.objects[publication.INDEX_V2_KEY])
+    )
+    monkeypatch.setattr(
+        publication,
+        "load_family_root",
+        lambda base, entry: publication.family_root(store.objects[entry["prefix"] + "/artifact.json"], entry),
+    )
+    monkeypatch.setattr(
+        publication,
+        "_load_manifest_bytes",
+        lambda entry, manifest_ref, **_kwargs: store.objects[f"{entry['prefix']}/{manifest_ref['key']}"],
+    )
+    monkeypatch.setattr(
+        publication,
+        "verify_member_head_and_footer",
+        lambda base, member, *, expected_etag=None, **_kwargs: min(
+            len(store.objects[member.path]), publication.PARQUET_FOOTER_TAIL_BYTES
+        ),
+    )
+
+    run(tmp_path, "irs-pub-v1", first, first_ev, family=FAMILY)
+    live_bytes = store.objects[publication.INDEX_V2_KEY]
+    live_entry = publication.parse_index(live_bytes)["families"][FAMILY]
+    live_root = store.objects[live_entry["prefix"] + "/artifact.json"]
+    ev2.inherit_pinned_root(publication.parse_index(live_bytes), live_root)
+    artifact2 = build_generation(
+        second_clean,
+        family=FAMILY,
+        files=[src_v2],
+        expected_keys=["irs990_filings.parquet"],
+        schemas={"irs990_filings": described_schema(declared)},
+        inputs=ev2.inputs(),
+        read_snapshot=publication.parse_index(live_bytes),
+        partitioned={"irs990_filings.parquet": ("submission_year",)},
+    )
+    ev2.finish()
+
+    store.copies.clear()
+    store.sent.clear()
+    run(tmp_path, "irs-pub-v2", second_clean, ev2.artifact_dir, "--expect-prior", first_digest[:12], family=FAMILY)
+    v2_prefix = f"generations/{FAMILY}/{artifact2.pin.artifact_digest.removeprefix('sha256:')}"
+    copied_2024 = f"{v2_prefix}/irs990_filings/submission_year=2024/part-000000.parquet"
+    uploaded_2025 = f"{v2_prefix}/irs990_filings/submission_year=2025/part-000000.parquet"
+    uploaded_2026 = f"{v2_prefix}/irs990_filings/submission_year=2026/part-000000.parquet"
+    assert copied_2024 in store.copies
+    assert store.sent[copied_2024] == 0
+    assert uploaded_2025 not in store.copies and store.sent[uploaded_2025] > 0
+    assert uploaded_2026 not in store.copies and store.sent[uploaded_2026] > 0

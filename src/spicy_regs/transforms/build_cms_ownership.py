@@ -101,6 +101,7 @@ OWNERS_SCHEMA = pa.schema(
         ("owner_zip5", pa.string()),
         ("privacy_segregation", pa.string()),
         ("release_date", pa.date32()),
+        ("dataset_kind", pa.string()),
         ("source_locator_json", pa.string()),
     ]
 )
@@ -276,6 +277,16 @@ def normalize_owner_record(
     selection = record["selection"]
     provider_type = record["provider_type"]
 
+    record_kind = _clean_opt(record.get("dataset_kind"))
+    selection_kind = _clean_opt(selection.get("dataset_kind"))
+    if record_kind is not None and selection_kind is not None and record_kind != selection_kind:
+        raise ValueError(
+            f"Conflicting CMS ownership dataset_kind: record={record_kind!r}, selection={selection_kind!r}"
+        )
+    dataset_kind = record_kind or selection_kind
+    if dataset_kind not in {"owner", "chow_owner"}:
+        raise ValueError(f"Unknown CMS ownership dataset_kind: {dataset_kind!r}")
+
     type_owner_raw = _clean_opt(raw.get("TYPE - OWNER"))
     type_owner = type_owner_raw.upper() if type_owner_raw is not None else ""
     if type_owner not in {"O", "I"}:
@@ -350,7 +361,7 @@ def normalize_owner_record(
 
     locator = {
         **record["source_locator"],
-        "dataset_kind": record["dataset_kind"],
+        "dataset_kind": dataset_kind,
         "raw_enrollee_pac_id": raw_enrollee_pac,
         "raw_owner_pac_id": raw_owner_pac,
         "raw_percentage_ownership": pct_raw,
@@ -388,6 +399,7 @@ def normalize_owner_record(
         "owner_zip5": owner_zip5,
         "privacy_segregation": privacy_segregation,
         "release_date": date.fromisoformat(selection["release_date"]),
+        "dataset_kind": dataset_kind,
         "source_locator_json": _json_value(locator),
     }
 

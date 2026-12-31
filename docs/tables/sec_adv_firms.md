@@ -27,7 +27,7 @@ Monthly SEC FOIA Form ADV Part 1 Base records for Registered Investment Advisers
 | `city` | `VARCHAR` | Main office city. |
 | `state` | `VARCHAR` | Main office state code. |
 | `country` | `VARCHAR` | Main office country code. |
-| `filing_date` | `VARCHAR` | Reported Form ADV submission date. |
+| `filing_date` | `VARCHAR` | Reported Form ADV submission date (normalized to ISO YYYY-MM-DD when parseable; raw value retained in source_locator_json.raw_filing_date when reformatted, or verbatim when unparseable). |
 | `source_sha256` | `VARCHAR` | SHA-256 digest of the source FOIA ZIP archive. |
 | `source_url` | `VARCHAR` | Official SEC FOIA ZIP URL. |
 | `observed_at` | `VARCHAR` | UTC capture timestamp. |

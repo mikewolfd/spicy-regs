@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterable
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -87,12 +89,41 @@ SCHEMAS: dict[str, pa.Schema] = {
 }
 
 
-def _locator_json(archive_sha256: str, member_name: str, row_number: int) -> str:
-    return json.dumps(
-        {"archive_sha256": archive_sha256, "member": member_name, "row": row_number},
-        sort_keys=True,
-        separators=(",", ":"),
-    )
+_TIME_SUFFIX = r"(?:[T\s]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:\s*(?:AM|PM|Z|[+-]\d{2}:?\d{2}))?)?"
+_ISO_DATE_PREFIX_RE = re.compile(rf"^(\d{{4}}-\d{{2}}-\d{{2}}){_TIME_SUFFIX}$", re.IGNORECASE)
+_US_DATE_PREFIX_RE = re.compile(rf"^(\d{{1,2}})/(\d{{1,2}})/(\d{{4}}){_TIME_SUFFIX}$", re.IGNORECASE)
+
+
+def _normalize_filing_date(raw: str | None) -> str | None:
+    """Normalize parseable SEC Form ADV filing dates (ISO or ``M/D/YYYY``) to ``YYYY-MM-DD``.
+
+    Blank values return ``None``. Unparseable non-empty strings are preserved verbatim
+    (never silently discarded or coerced).
+    """
+    if raw is None:
+        return None
+    text = raw.strip()
+    if not text:
+        return None
+    if match := _ISO_DATE_PREFIX_RE.fullmatch(text):
+        try:
+            return date.fromisoformat(match.group(1)).isoformat()
+        except ValueError:
+            return text
+    if match := _US_DATE_PREFIX_RE.fullmatch(text):
+        month, day, year = (int(part) for part in match.groups())
+        try:
+            return date(year, month, day).isoformat()
+        except ValueError:
+            return text
+    return text
+
+
+def _locator_json(archive_sha256: str, member_name: str, row_number: int, *, raw_filing_date: str | None = None) -> str:
+    payload: dict[str, Any] = {"archive_sha256": archive_sha256, "member": member_name, "row": row_number}
+    if raw_filing_date is not None:
+        payload["raw_filing_date"] = raw_filing_date
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"))
 
 
 def build_foia_adv_tables(
@@ -123,6 +154,12 @@ def build_foia_adv_tables(
 
     for zip_path, sha, url, observed_at in base_zips:
         for rec in iter_foia_adv_base(zip_path):
+            normalized_filing_date = _normalize_filing_date(rec.filing_date)
+            raw_filing_date = (
+                rec.filing_date
+                if rec.filing_date and rec.filing_date.strip() and normalized_filing_date != rec.filing_date
+                else None
+            )
             firms_rows.append(
                 {
                     "crd_number": rec.crd_number,
@@ -135,11 +172,13 @@ def build_foia_adv_tables(
                     "city": rec.city,
                     "state": rec.state,
                     "country": rec.country,
-                    "filing_date": rec.filing_date,
+                    "filing_date": normalized_filing_date,
                     "source_sha256": sha,
                     "source_url": url,
                     "observed_at": observed_at,
-                    "source_locator_json": _locator_json(sha, rec.member_name, rec.row_number),
+                    "source_locator_json": _locator_json(
+                        sha, rec.member_name, rec.row_number, raw_filing_date=raw_filing_date
+                    ),
                 }
             )
 

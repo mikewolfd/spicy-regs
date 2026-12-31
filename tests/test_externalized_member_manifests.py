@@ -388,7 +388,7 @@ def test_externalized_manifest_rejects_tampering_and_invalid_descriptors(tmp_pat
 
 
 # --------------------------------------------------------------------------- #
-# 4. Coarse partition budget (<=50 members/table, target ~250-500 MiB shards)
+# 4. Coarse partition budget (<=50 members/table, target ~100-180 MiB shards)
 # --------------------------------------------------------------------------- #
 def test_partition_budget_enforces_50_member_cap_with_grandfathering_and_override(tmp_path):
     """New tables are capped at <=50 members; legacy >50 tables are grandfathered at <=prior count; override works."""
@@ -401,9 +401,12 @@ def test_partition_budget_enforces_50_member_cap_with_grandfathering_and_overrid
     )
     assert idx_50["families"]["demo-family"]["tables"]["demo_events.parquet"]["memberCount"] == 50
 
-    # 51 members on a new table refuses with actionable <=50 and 250-500 MiB guidance.
+    assert pub.TARGET_PARTITION_SHARD_MIN_BYTES == 100 * 1024 * 1024
+    assert pub.TARGET_PARTITION_SHARD_MAX_BYTES == 180 * 1024 * 1024
+
+    # 51 members on a new table refuses with actionable <=50 and 100-180 MiB guidance.
     store_new = Store()
-    with pytest.raises(pub.PublicationError, match=r"coarse partition budget.*50.*250-500 MiB.*--allow-over-partition-table"):
+    with pytest.raises(pub.PublicationError, match=r"coarse partition budget.*50.*100-180 MiB.*--allow-over-partition-table"):
         _build_and_publish_split(
             tmp_path, store_new, name="cap51-new", partitions=[(f"p{i:03d}", 1) for i in range(51)]
         )

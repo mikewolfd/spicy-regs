@@ -12,7 +12,7 @@ pointing to the generation's pinned ``members.json`` manifest (while remaining
 backward-compatible with legacy inline ``members`` arrays). Readers resolve any
 table's files through :func:`table_members`. Newly published or partitioned
 tables enforce a coarse partition budget (``<= MAX_TABLE_MEMBERS`` members/table,
-targeting ~250-500 MiB shards). The older ``publication.json`` is neither written
+targeting ~100-180 MiB shards). The older ``publication.json`` is neither written
 nor read: one left in a bucket is a stale copy that names whatever generations it
 last did.
 Source-evidence blobs are content-addressed and stored once for all artifacts.
@@ -77,13 +77,15 @@ INDEX_LIMIT = 1024 * 1024
 #: Non-blocking warning threshold (80% of ``INDEX_LIMIT``, rounded up: 838,861 B).
 INDEX_WARNING_BYTES = (INDEX_LIMIT * 4 + 4) // 5
 #: Hard coarse partition budget per partitioned table for newly published/partitioned tables.
-#: Target coarse shards of ~250-500 MiB (``TARGET_PARTITION_SHARD_MIN_BYTES``..``TARGET_PARTITION_SHARD_MAX_BYTES``)
-#: so DuckDB/Hyparquet metadata reads stay bounded and per-family member manifests stay compact.
+#: Target coarse shards of ~100-180 MiB (``TARGET_PARTITION_SHARD_MIN_BYTES``..``TARGET_PARTITION_SHARD_MAX_BYTES``)
+#: so partitioned shards stay safely under the 280 MiB Cloudflare R2 / DDK cap while keeping metadata reads bounded.
 MAX_TABLE_MEMBERS = 50
-#: Recommended lower shard size target (~250 MiB) when selecting partition granularity for new split tables.
-TARGET_PARTITION_SHARD_MIN_BYTES = 250 * 1024 * 1024
-#: Recommended upper shard size target (~500 MiB) when selecting partition granularity for new split tables.
-TARGET_PARTITION_SHARD_MAX_BYTES = 500 * 1024 * 1024
+#: Recommended lower shard size target (~100 MiB) when selecting partition granularity for new split tables.
+TARGET_PARTITION_SHARD_MIN_BYTES = 100 * 1024 * 1024
+#: Recommended upper shard size target (~180 MiB) when selecting partition granularity for new split tables.
+TARGET_PARTITION_SHARD_MAX_BYTES = 180 * 1024 * 1024
+#: Warning threshold for individual split-table shards approaching Cloudflare R2 / DDK's 280 MiB limit.
+R2_DDK_SHARD_CAP_BYTES = 280 * 1024 * 1024
 READ_SNAPSHOT_SCOPE = "referenced-families"
 _COMPACT_SNAPSHOT_KEYS = frozenset({"format", "version", "scope", "indexSha256", "indexFamilyCount", "families"})
 PART_BYTES = 64 * 1024 * 1024
@@ -1876,7 +1878,7 @@ def validate_partition_budget(
     max_members: int = MAX_TABLE_MEMBERS,
     allow_over_partition: bool = False,
 ) -> None:
-    """Enforce the coarse partition budget (<=50 members/table; target ~250-500 MiB shards).
+    """Enforce the coarse partition budget (<=50 members/table; target ~100-180 MiB shards).
 
     Newly published tables, newly partitioned tables (single-file -> split), and tables
     crossing above ``max_members`` are hard-gated unless ``allow_over_partition=True``.
@@ -3669,6 +3671,18 @@ def _validate_generation_staging_gates(
                 prior=prior,
                 allow_over_partition=(key in allow_over_partition_tables),
             )
+            for member in candidate_inline_tables[key].get("members", ()):
+                member_bytes = member.get("byteSize", 0)
+                if isinstance(member_bytes, int) and member_bytes > R2_DDK_SHARD_CAP_BYTES:
+                    logger.warning(
+                        "publication: {} shard {} is {:.1f} MiB (exceeds {} MiB R2/DDK shard cap; "
+                        "target <= {} MiB shards)",
+                        key,
+                        member.get("key"),
+                        member_bytes / (1024 * 1024),
+                        R2_DDK_SHARD_CAP_BYTES // (1024 * 1024),
+                        TARGET_PARTITION_SHARD_MAX_BYTES // (1024 * 1024),
+                    )
         candidate_view = candidate_inline_tables[key]
         if prior is not None and is_externalized_split_table(prior):
             assert prior_owner is not None
