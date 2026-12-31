@@ -108,12 +108,22 @@ unsaved PTRs, and `build` adds to the published tables. Without it, `build` hold
 only what the selection names, and the publisher refuses such a build if it is
 much smaller than what is live.
 
-The transaction `ticker` comes from the final parenthetical symbol in the
-public `asset_raw` cell, before the bracketed asset type. For example,
-`Goldman Sachs Group, Inc. (GS) [OP]` gives `GS`. A bare symbol without an
-asset name, government securities (`[GS]`), owner codes and withheld child
-assets give no symbol. The parser accepts `USD` and `MUNI` only with an
-explicit `[ST]`, `[EF]` or `[OP]` type. A current SEC ticker match cannot
+The parser reads `ticker` from the final parenthetical symbol in the public
+`asset_raw` cell, before any bracketed asset type. It requires an asset name,
+ignores owner codes and returns `NULL` for withheld child assets.
+
+The parser returns `NULL` for `Litecoin (LTC) [CT]` and
+`Bitcoin (BTC) [CT]` even though both symbols match SEC listings.
+The full list of excluded House asset types is
+`[GS]`, `[CT]`, `[HN]`, `[HE]`, `[HF]`, `[OI]`, `[OL]`, `[PE]`, `[RE]`,
+`[VA]`, `[FA]`, `[WU]`, `[BD]`, `[TR]`, `[EX]`, `[FE]` and `[FN]`.
+
+The parser rejects the exchange tags `NYSE`, `AMEX`, `ARCA`, `BATS`, `NASD`
+and `OTC`. For example, `FIG (NYSE) [OT]` yields no ticker.
+`Cboe Global Markets, Inc. (CBOE) [ST]` keeps its listed symbol `CBOE`.
+Symbols that double as House type codes require `[ST]` or `[OP]`, as in
+`Goldman Sachs Group, Inc. (GS) [OP]`. The parser accepts `USD` and `MUNI`
+only with `[ST]`, `[EF]`, `[ET]` or `[OP]`. A current SEC ticker match cannot
 confirm who issued the security on the transaction date.
 
 ## Inspect reported changes

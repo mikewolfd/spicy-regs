@@ -59,6 +59,7 @@ HOUSE_FILINGS_SAFE_COLUMNS: tuple[str, ...] = (
 FORBIDDEN_DISCLOSURE_COLUMNS: frozenset[str] = frozenset(
     {
         "asset_raw",
+        "ticker",
         "amount_raw",
         "amount_min",
         "amount_max",

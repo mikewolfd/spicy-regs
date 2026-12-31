@@ -112,6 +112,7 @@ def test_zero_financial_disclosure_asset_columns_static_check() -> None:
     forbidden_tokens = {
         "house_disclosure_transactions",
         "asset_raw",
+        "ticker",
         "amount_min",
         "amount_max",
         "amount_lower_usd",
@@ -160,6 +161,9 @@ def test_zero_financial_disclosure_asset_columns_static_check() -> None:
 
 
 def test_runtime_guard_rejects_financial_disclosure_columns_and_tables(tmp_path: Path) -> None:
+    with pytest.raises(StatutoryGuardError, match="ticker"):
+        read_safe_house_filings(pa.table({"ticker": ["ABC"]}))
+
     bad_tbl = pa.table(
         {
             "filing_id": ["f1"],

@@ -554,6 +554,12 @@ def test_acquire_retains_the_export_in_raw_and_builds_from_its_capture(tmp_path,
     assert index["families"]["ofac-sanctions"]["artifactDigest"] == built["artifactDigest"]
 
 
+@pytest.mark.parametrize("identifiers", [{}, {"identifiers_json": None}])
+def test_entity_without_identifiers_has_no_feins(identifiers):
+    row = {"entity_type_raw": "Entity", "entity_type_ref_id": "601", **identifiers}
+    assert list(module.entity_feins(row)) == []
+
+
 def test_reviewed_fein_shapes_and_native_irs_joins(tmp_path):
     """Review of 20 SDN identity documents with synthetic replacements for every number.
 

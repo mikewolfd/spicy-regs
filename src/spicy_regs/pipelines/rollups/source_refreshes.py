@@ -79,7 +79,7 @@ class OfacSanctionsRollup(SourceRefreshRollup):
         prior = (evidence.read_snapshot or {}).get("families", {}).get(self.name)
         if (
             prior
-            and set(prior["tables"]) == set(self.outputs)
+            and set(prior.get("tables", ())) == set(self.outputs)
             and all(published_before(evidence, ofac.STAGE, scope["capture"]["response_sha256"]) for scope in scopes)
         ):
             raise Unchanged("both exports are the published ones")

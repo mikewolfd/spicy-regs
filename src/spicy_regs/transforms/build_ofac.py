@@ -350,10 +350,11 @@ def entity_feins(row):
     if row["entity_type_raw"] != "Entity" or row["entity_type_ref_id"] == "600":
         return
     # Most observations have no FEIN. Only decode candidate sections, then require an exact structured type.
-    if "US FEIN" not in row["identifiers_json"]:
+    identifiers = row.get("identifiers_json") or ""
+    if "US FEIN" not in identifiers:
         return
     seen = set()
-    for section in json.loads(row["identifiers_json"]):
+    for section in json.loads(identifiers):
         for doc in _children(section, "identityDocument"):
             if _text(_one(doc, "type")) != "US FEIN":
                 continue

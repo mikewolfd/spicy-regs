@@ -475,7 +475,10 @@ _TRADE_FIELDS = ("owner_raw", "asset_raw", "action_raw", "transaction_date_raw",
 _SYMBOL = re.compile(r"\(([A-Z]{1,5}(?:\.[A-Z])?)\)")
 _ASSET_CODE = re.compile(r"\s*\[([A-Z]{2})\]\s*")
 _QUALIFIERS = {"DC", "SP", "JT", "S", "P"}
-_TYPE_CODES = frozenset("HN ST OP EX GS OT BD AB CS CT EF FA FE FN HE HF MO MF OI OL PE PS RE SA TR WU ET VA".split())
+_NON_TICKER_TYPES = frozenset("GS CT HN HE HF OI OL PE RE VA FA WU BD TR EX FE FN".split())
+_TYPE_CODES = _NON_TICKER_TYPES | frozenset("ST OP OT AB CS EF MO MF PS SA ET".split())
+# CBOE is also the listed symbol for Cboe Global Markets.
+_EXCHANGES = frozenset({"NYSE", "AMEX", "ARCA", "BATS", "NASD", "OTC"})
 
 
 def asset_ticker(asset_raw: str | None) -> str | None:
@@ -492,14 +495,17 @@ def asset_ticker(asset_raw: str | None) -> str | None:
     if suffix and not code:
         return None
     asset_type = code[1] if code else None
-    if asset_type == "GS":
+    if asset_type in _NON_TICKER_TYPES:
         return None
-    if match[1] in {"USD", "MUNI"} and asset_type not in {"ST", "EF", "OP"}:
+    symbol = match[1]
+    if symbol in _EXCHANGES:
+        return None
+    if symbol in {"USD", "MUNI"} and asset_type not in {"ST", "EF", "ET", "OP"}:
         return None
     # GS, MO and ST can be stock or option symbols as well as House type codes.
-    if match[1] in _TYPE_CODES and asset_type not in {"ST", "OP"}:
+    if symbol in _TYPE_CODES and asset_type not in {"ST", "OP"}:
         return None
-    return match[1]
+    return symbol
 
 
 def _mask_text(text):

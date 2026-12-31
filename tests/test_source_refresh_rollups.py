@@ -124,12 +124,16 @@ def test_ofac_keeps_its_exports_in_evidence_and_skips_published_ones(tmp_path, m
             if event["event"] == "ofac-source-release"] == ["sdn", "consolidated"]
 
     publish_as_prior(monkeypatch, lambda event, fields: fields.get("stage") == "ofac-source-archive")
-    # Same source files, first with the old two-table publication, then with all outputs present.
-    prior_tables = {"ofac_entity_observations.parquet": {}, "ofac_snapshots.parquet": {}}
-    prior = {"families": {"ofac-sanctions": {"tables": prior_tables}}}
+    # Skip unchanged exports only when the prior snapshot lists every output.
+    prior_family: dict[str, object] = {"artifactDigest": digest}
+    prior = {"families": {"ofac-sanctions": prior_family}}
     monkeypatch.setattr(
         CaptureEvidence, "inherit", lambda self, *_args, **_kwargs: setattr(self, "read_snapshot", prior)
     )
+    rollups.OfacSanctionsRollup(output_dir=tmp_path / "missing-tables").run()
+    assert generations(tmp_path / "missing-tables")
+    prior_tables = {"ofac_entity_observations.parquet": {}, "ofac_snapshots.parquet": {}}
+    prior_family["tables"] = prior_tables
     rollups.OfacSanctionsRollup(output_dir=tmp_path / "migration").run()
     (migration,) = generations(tmp_path / "migration")
     assert (migration / "ofac_entity_feins.parquet").exists()

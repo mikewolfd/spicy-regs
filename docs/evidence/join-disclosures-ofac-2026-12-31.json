@@ -1,7 +1,8 @@
 {
   "measured_on": "2026-12-31",
-  "scope": "Local candidates checked against selected public files. The checker read only join columns. The House rebuild applied the existing duplicate and privacy rules before deriving tickers. OFAC EINs came from the public observations. SEC rows came from a replay of the response. Every child table fit within the 50,000-row bound.",
+  "scope": "Local candidates checked against selected public files. The checker read only join columns. The House rebuild applied duplicate and privacy rules before deriving tickers. The House join used all 10,315 symbols from the SEC company ticker response. A separate check used sec_issuer_sources to confirm the reported collisions. OFAC EINs came from the public observations. Every child table fit within the 50,000-row bound.",
   "source_generation_digests": {
+    "house_disclosure_filings.parquet": "sha256:ef84da7ef4795bc27eb744640b96ef82a9534ebc65a13962164c78f6c2b114c6",
     "house_disclosure_transactions.parquet": "sha256:ef84da7ef4795bc27eb744640b96ef82a9534ebc65a13962164c78f6c2b114c6",
     "irs527_form8871.parquet": "sha256:278cd6f73b478d045ca1a78ad6e250ee22a2794632591fa6067bd0a1bc30cf5a",
     "irs527_form8872.parquet": "sha256:278cd6f73b478d045ca1a78ad6e250ee22a2794632591fa6067bd0a1bc30cf5a",
@@ -10,6 +11,7 @@
     "sec_dera_form345_owners.parquet": "sha256:468c7a32a80d3ff0eebcbad2446f19d8555c3ff567d57a4e0cc1201c2c8ea453",
     "sec_dera_formd_issuers.parquet": "sha256:468c7a32a80d3ff0eebcbad2446f19d8555c3ff567d57a4e0cc1201c2c8ea453",
     "sec_filings.parquet": "sha256:a87875374ea8e4a917c5f9c3d74b7c010e721e667ba2c811dc4b902669b7c98e",
+    "sec_issuer_sources.parquet": "sha256:a87875374ea8e4a917c5f9c3d74b7c010e721e667ba2c811dc4b902669b7c98e",
     "senate_disclosure_transactions.parquet": "sha256:ceb73f3a991f56b3dede3a92fe139c9f9f23092870de7901ab6e8622f587acdf"
   },
   "sec_response_sha256": "sha256:c8dffed4c7e79df55f69113c502b9c96d94aa9dfc9434bf218c601c15f3dcdbf",
@@ -19,12 +21,12 @@
       "kind": "scope",
       "expected_cardinality": "one",
       "status": "OK",
-      "keys": 2077,
-      "missing": 674,
-      "resolved_pct": 67.5494,
+      "keys": 2072,
+      "missing": 672,
+      "resolved_pct": 67.5676,
       "max_parent_multiplicity": 1,
-      "inner_join_rows": 15545,
-      "child_nonnull_rows": 17481,
+      "inner_join_rows": 15542,
+      "child_nonnull_rows": 17475,
       "parent_duplicate_keys": 0
     },
     {
@@ -157,7 +159,7 @@
     }
   ],
   "visual_review": {
-    "house_disclosure_transactions": "Inspected asset_raw at zero-based rows 0–8, 10, 12, 16–21 and 24–26. All 20 matched the parenthetical ticker before [ST], including wrapped names and (GS). See tests/test_disclosure_keys.py. Replaying all 21,205 transactions through the prior and new privacy filters produced the same 21,070 rows with identical values in every existing column. Neither duplicates nor symbols hidden by masking enter the comparison.",
+    "house_disclosure_transactions": "Inspected asset_raw at zero-based rows 0–8, 10, 12, 16–21 and 24–26. All 20 matched the parenthetical ticker before [ST], including wrapped names and (GS). Replaying all 21,205 transactions through _protect_readings kept the same 21,070 rows as 58e71e90f. Only four ticker values changed. LTC and BTC on [CT], GLAS on [HN] and the NYSE exchange tag on [OT] became null. All eight CBOE stock rows kept their symbol. See tests/test_disclosure_keys.py and tests/test_house_disclosures.py.",
     "senate_disclosure_transactions": "Compared ticker_raw with ticker at zero-based rows 0–19. Ten double dashes became null and ten symbols stayed literal. See tests/test_disclosure_keys.py.",
     "sec_company_tickers": "Inspected JSON entries 0–19 from https://www.sec.gov/files/company_tickers.json. All 20 CIKs padded to ten digits. BRK-B kept its hyphen. See tests/test_sec_company_tickers.py.",
     "ofac_entity_observations": "Reviewed masked document shapes in SDN_ENHANCED.XML from ZIP sha256:b1a309ce7249d8fa64d3123b79add447efcb35fa569090c92b6f030b075cbc18. All 12 US FEIN documents and the first 8 Tax ID No. documents. Eight hyphenated and three plain FEINs qualified. The malformed FEIN and all other tax ID types were excluded. See tests/test_ofac.py for synthetic replacements.",
