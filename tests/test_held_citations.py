@@ -321,7 +321,7 @@ def test_the_held_citations_rollup_records_its_familys_citation_table_as_no_pare
 def test_retained_held_field_bytes_have_claimed_evidence_members(tmp_path):
     from spicy_regs.source_evidence import CaptureEvidence, verify_evidence
 
-    evidence = CaptureEvidence(tmp_path, "held-citations")
+    evidence = CaptureEvidence(tmp_path, "held-citations", policy="full")
     with connection() as con:
         con.execute("INSERT INTO comments VALUES ('a', 'See 5 U.S.C. 552.')")
         run(con, tmp_path, ["a"], evidence=evidence)

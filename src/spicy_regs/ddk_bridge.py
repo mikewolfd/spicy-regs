@@ -1531,6 +1531,12 @@ def _normalize_dataset_alias(table_name: str) -> str:
 # text out of public search, including keys and optional shard receipts.
 PUBLIC_SEARCH_EXCLUSIONS = frozenset({
     *(alias.replace("-", "_") for alias in _CONGRESSIONAL_DISCLOSURES),
+    "scorecard_members",
+    "scorecard_member_ratings",
+    "scorecard_member_item_results",
+    "scorecard_metric_components",
+    "scorecard_metric_items",
+    "scorecard_action_comparisons",
     "scorecard_items",
     "scorecard_methodologies",
     "scorecard_metrics",

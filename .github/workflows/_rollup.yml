@@ -703,6 +703,7 @@ jobs:
           rm "$RUNNER_TEMP/fec-retained-inputs.tar"
 
       - name: Run rollup
+        id: build_rollup
         if: inputs.cfr_custody_qualification == false || inputs.resume_run_id == ''
         env:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -818,6 +819,7 @@ jobs:
           fi
           # Retain shared originals and receipts even when a build fails.
           export SPICYGOV_RAW_ROOT="$GITHUB_WORKSPACE/output/raw-source-originals"
+          export SPICY_REGS_ROLLUP_OUTPUT="$GITHUB_OUTPUT"
           uv run --frozen "$COMMAND" "${ARGS[@]}"
           if [ "$CFR_CUSTODY_QUALIFICATION" = 'true' ] && ! compgen -G "$SPICYGOV_RAW_ROOT/acquisitions/sha256/*/*" >/dev/null; then
             echo 'The CFR qualification build produced no committed acquisition receipts.' >&2
@@ -864,7 +866,7 @@ jobs:
           R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME || 'spicy-regs' }}
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
           CFR_CUSTODY_QUALIFICATION: ${{ inputs.cfr_custody_qualification }}
-          REQUIRE_PRIVATE: ${{ contains(fromJSON('["run-rollup-fara","run-rollup-fcc-filings"]'), inputs.command) }}
+          REQUIRE_PRIVATE: ${{ steps.rollup_outcome.outputs.changed == 'true' && steps.build_rollup.outputs.require_private != 'false' }}
           SKIP_UNCHANGED: ${{ job.status == 'success' && 'true' || 'false' }}
         run: |
           if [ "$CFR_CUSTODY_QUALIFICATION" = 'true' ]; then

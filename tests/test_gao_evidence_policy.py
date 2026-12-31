@@ -33,7 +33,7 @@ def test_old_index_keeps_listing_body_and_references_product_body_without_changi
     captures = [_capture("index", b"listing"), _capture("ogc-96-9", local.read_bytes())]
     index = SimpleNamespace(complete=True, pages=[SimpleNamespace(capture=c) for c in captures], reports=())
     monkeypatch.setattr(major_rule_old_index, "read_old_index_run", lambda *_: index)
-    evidence = CaptureEvidence(tmp_path, "gao-reports")
+    evidence = CaptureEvidence(tmp_path, "gao-reports", policy="full")
     _, stated, _ = gao_listing._major_rule_reports((), None, tmp_path, evidence)
     assert stated.pages == {captures[1].requested_url: CONTACT}
     events = _published(evidence)

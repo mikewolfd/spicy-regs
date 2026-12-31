@@ -120,6 +120,13 @@ publication. A blob removed or replaced after its own check is not seen.
 
 ## Public body clearance and private custody
 
+Acquisitions and rollups default to `hash_only`. They retain originals privately
+and publish a digest journal. Only congress-sessions, treasury-fiscal,
+bill-subjects and gao-reports explicitly request `full` evidence. Changed hosted
+rollups that capture private originals require transfer receipts. Rollups built
+solely from existing tables need no acquisition receipts. Successful unchanged
+runs skip the transfer.
+
 Sanitizing a Parquet row does not clear the original response, file or request
 for public release. Before any evidence upload, the publisher checks the pinned
 journal and every blob in the batch. Only reviewed family, publisher and stage

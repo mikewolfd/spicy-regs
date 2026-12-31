@@ -183,9 +183,10 @@ def test_hand_build_publishes_the_table_readers_query(tmp_path, monkeypatch):
             f"SELECT publication_year, president_name FROM {module.TABLE} "
             "WHERE executive_order_number = '12945' AND body_text ILIKE '%order text%'"
         ).fetchall() == [(1995, "William J. Clinton")]
-    # Every listing page and body the rows came from is an evidence member bound for R2.
+    # Every page and body is pinned without exposing its original in serving storage.
     events = [json.loads(line) for line in (evidence / "journal.jsonl").read_text().splitlines()]
-    kept = {event["sha256"] for event in events if event.get("blob_store") == "central-raw"}
+    assert all("blob_member" not in event for event in events)
+    kept = {event["sha256"] for event in events if event.get("event") == "capture" or event.get("raw_source")}
     rows = pq.read_table(tmp_path / "build" / "generation" / module.OUTPUT).to_pylist()
     assert {row["source_sha256"] for row in rows} | {row["body_sha256"] for row in rows} <= kept
     # Each body result is retained as the row's body_result_json bytes, with the evidence and not as a raw original.

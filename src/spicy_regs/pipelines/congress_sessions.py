@@ -98,7 +98,7 @@ def acquire(
     min_request_interval_seconds: float = 0.5,
 ) -> dict:
     """Capture the three official House and Senate history pages into the raw archive."""
-    evidence = CaptureEvidence(Path(output_dir), FAMILY, archive_root=archive_root)
+    evidence = CaptureEvidence(Path(output_dir), FAMILY, archive_root=archive_root, policy="full")
     try:
         selection = capture(
             evidence,
@@ -200,7 +200,7 @@ def build(
         raise ValueError("Use fresh congress-sessions candidate output paths")
 
     store = open_raw(archive_root)
-    evidence = CaptureEvidence(output_dir, FAMILY, archive_root=archive_root)
+    evidence = CaptureEvidence(output_dir, FAMILY, archive_root=archive_root, policy="full")
     try:
         snapshot = inherit_read_index(evidence, read_index)
         sessions_path, control_path = build_tables_from_selection(

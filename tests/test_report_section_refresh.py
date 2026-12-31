@@ -549,7 +549,7 @@ def test_a_report_of_seven_parts_is_refused_before_any_body_request(tmp_path):
     """
     parts = _two_part_priors(tmp_path)
     source = SevenParts()
-    evidence = CaptureEvidence(tmp_path, "committee-reports")
+    evidence = CaptureEvidence(tmp_path, "committee-reports", policy="full")
     budget = replace(BODY_BUDGET, min_request_interval_seconds=0.0)  # the production count, unpaced
     with GovInfoBodyAcquirer(budget=budget, api_key="test-key", transport=httpx.MockTransport(source.respond)) as owner:
         tables = _run(tmp_path, owner, evidence=evidence)
@@ -700,7 +700,7 @@ def test_a_body_past_the_byte_bound_is_final_on_its_stated_size_until_its_stamp_
     """
     from spicy_regs.transforms import build_committee_reports as module
 
-    evidence = CaptureEvidence(tmp_path, "committee-reports")
+    evidence = CaptureEvidence(tmp_path, "committee-reports", policy="full")
     stamp = "2026-09-24T12:59:27Z"
     first, paths = _hearing_run(tmp_path, ListedHearing(stamp), evidence)
     assert paths == ["summary", "mods", f"{HEARING_1946}.pdf"]
@@ -715,7 +715,7 @@ def test_a_body_past_the_byte_bound_is_final_on_its_stated_size_until_its_stamp_
 
     # Nothing listed, or listed at the same stamp: no request, and the selection names it as settled.
     for reader in (ListedHearing(), ListedHearing(stamp)):
-        evidence = CaptureEvidence(tmp_path / "again", "committee-reports")
+        evidence = CaptureEvidence(tmp_path / "again", "committee-reports", policy="full")
         _, paths = _hearing_run(tmp_path, reader, evidence)
         assert paths == []
         journal = [json.loads(line) for line in (evidence.artifact_dir / "journal.jsonl").read_bytes().splitlines()]

@@ -37,7 +37,7 @@ def detail():
 
 
 def source_files(root, details, *, legacy=False, declare_bodies=True):
-    evidence = CaptureEvidence(root / "capture", "committee-meetings")
+    evidence = CaptureEvidence(root / "capture", "committee-meetings", policy="full")
     for value in details:
         body = json.dumps({"committeeMeeting":value}).encode()
         url = "https://api.congress.gov/v3/committee-meeting/119/senate/338774?format=json&limit=1"
@@ -99,7 +99,7 @@ def setup(root, captures=None, *, legacy=False, stored=None, declare_bodies=True
             files[evidence_prefix + "/" + key] = path
             if key.startswith("blobs/"):
                 files["source-evidence/" + key] = path
-    replay = CaptureEvidence(root / "replay", "committee-meetings")
+    replay = CaptureEvidence(root / "replay", "committee-meetings", policy="full")
     replay.read_snapshot = {"families":{"committee-meetings":{
         "prefix":prefix, "artifactDigest":artifact.root["artifactDigest"], "logicalId":artifact.root["logicalId"]}}}
     return source, replay, files, tuple(original[name] for name in IDENTITY)

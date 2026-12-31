@@ -55,6 +55,7 @@ class GaoReportsRollup(GovernmentTableRollup):
 
     name: ClassVar[str] = "gao-reports"
     retain_source_evidence: ClassVar[bool] = True
+    evidence_policy: ClassVar[str] = "full"
     inputs: ClassVar[tuple[str, ...]] = ()
     #: The product-page pass holds a product's first week against GAO's open recommendations; absent, it waits.
     soft_inputs: ClassVar[tuple[str, ...]] = ("gao_recommendations.parquet",)

@@ -7,7 +7,7 @@ import pytest
 
 from spicy_regs.pipelines.rollups.fcc_filings import FccFilingsRollup
 from spicy_regs.source_catalog import hosted_receipts
-from spicy_regs.source_evidence import CaptureEvidence, SourceEvidenceError
+from spicy_regs.source_evidence import CaptureEvidence, SourceEvidenceError, acquisition_evidence
 from spicy_regs.sources import publication
 from tests.generation_fakes import Store
 from tests.test_source_evidence import capture
@@ -29,7 +29,7 @@ def publish(store, evidence):
 ])
 def test_sanitized_table_and_size_override_cannot_clear_a_raw_body(tmp_path, family):
     store = Store()
-    evidence = CaptureEvidence(tmp_path, family)
+    evidence = CaptureEvidence(tmp_path, family, policy="full")
     evidence.retain_bytes(b"unfiltered original", raw_source=True, stage="gao-listing")
     with pytest.raises(publication.PublicationError, match="clearance"):
         publish(store, evidence)
@@ -39,7 +39,7 @@ def test_sanitized_table_and_size_override_cannot_clear_a_raw_body(tmp_path, fam
 @pytest.mark.parametrize("case", ["unreviewed", "request", "different-dataset", "different-publisher", "wrong-host"])
 def test_uncleared_body_blocks_the_whole_batch_before_storage(tmp_path, case):
     store = Store()
-    evidence = CaptureEvidence(tmp_path, "gao-reports")
+    evidence = CaptureEvidence(tmp_path, "gao-reports", policy="full")
     evidence.capture(listing(b"listing"), stage="gao-listing")
     owner = evidence
     if case == "different-publisher":
@@ -61,8 +61,20 @@ def test_uncleared_body_blocks_the_whole_batch_before_storage(tmp_path, case):
 ])
 def test_local_original_cannot_impersonate_an_institutional_capture_or_control(tmp_path, family, stage):
     store = Store()
-    evidence = CaptureEvidence(tmp_path, family)
+    evidence = CaptureEvidence(tmp_path, family, policy="full")
     evidence.retain_bytes(b"unreviewed", stage=stage, raw_source=True)
+    with pytest.raises(publication.PublicationError, match="clearance"):
+        publish(store, evidence)
+    assert not store.writes
+
+
+def test_unreviewed_history_page_cannot_use_congress_clearance(tmp_path):
+    evidence = CaptureEvidence(tmp_path, "congress-sessions", policy="full")
+    owner = evidence.for_source("congress-sessions", "full", parser_version="1", policy_decision_id="1")
+    owner.retain_bytes(b"other", stage="congress-sessions-html", raw_source=True,
+                       original_location="https://history.house.gov/other",
+                       source_version="sha256:" + hashlib.sha256(b"other").hexdigest())
+    store = Store()
     with pytest.raises(publication.PublicationError, match="clearance"):
         publish(store, evidence)
     assert not store.writes
@@ -70,11 +82,54 @@ def test_local_original_cannot_impersonate_an_institutional_capture_or_control(t
 
 def test_cleared_institutional_listing_is_replayable(tmp_path):
     store = Store()
-    evidence = CaptureEvidence(tmp_path, "gao-reports")
+    evidence = CaptureEvidence(tmp_path, "gao-reports", policy="full")
     raw = b"official report listing"
     evidence.capture(listing(raw), stage="gao-listing")
     publish(store, evidence)
     assert store.objects["source-evidence/blobs/sha256/" + hashlib.sha256(raw).hexdigest()] == raw
+
+
+def test_unreviewed_acquisitions_default_to_verified_private_custody(tmp_path):
+    assert CaptureEvidence(tmp_path, "unknown").policy == "hash_only"
+    with acquisition_evidence("unreviewed", output_dir=tmp_path) as evidence:
+        assert evidence.policy == "hash_only"
+        owner = evidence.for_bulk_archive("tiny", byte_size=4, parser_version="1", policy_decision_id="1")
+        assert owner.policy == "hash_only"
+        receipt = owner.capture(capture(b"data"), stage="tiny-input")
+        assert receipt["body_retained"] is False and "blob_member" not in receipt
+        evidence.require_custody(hashlib.sha256(b"data").hexdigest(), 4)
+        store = Store()
+        publish(store, evidence)
+        assert store.writes and not any("/blobs/" in key for key in store.writes)
+
+
+def test_private_post_keeps_both_originals_out_of_the_public_journal(tmp_path):
+    evidence = CaptureEvidence(tmp_path, "unreviewed")
+    request, response = b"private request data", b"private response data"
+    result = evidence.capture(capture(response, method="POST", request_body=request), stage="search")
+    assert not result["body_retained"] and not result["request_body"]["body_retained"]
+    for data in (request, response):
+        evidence.require_custody(hashlib.sha256(data).hexdigest(), len(data))
+    store = Store()
+    publish(store, evidence)
+    assert not any("/blobs/" in key for key in store.writes)
+    assert all(request not in data and response not in data for data in store.objects.values())
+
+
+def test_spool_is_verified_but_does_not_grant_custody(tmp_path):
+    evidence = CaptureEvidence(tmp_path, "unreviewed")
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    raw = capture(b"pending")
+    evidence.capture(raw, stage="pending", private_spool=spool)
+    path = spool / raw.sha256.removeprefix("sha256:")
+    assert path.read_bytes() == raw.body
+    assert path.stat().st_mode & 0o077 == 0
+    with pytest.raises(SourceEvidenceError, match="custody"):
+        evidence.require_custody(raw.sha256, raw.byte_size)
+    path.write_bytes(b"changed")
+    with pytest.raises(SourceEvidenceError, match="spool bytes changed"):
+        evidence.capture(raw, stage="pending", private_spool=spool)
 
 
 def test_fcc_rollup_keeps_original_private_and_detects_same_size_damage(tmp_path):
@@ -83,7 +138,7 @@ def test_fcc_rollup_keeps_original_private_and_detects_same_size_damage(tmp_path
     raw = b"private filing"
     receipt = evidence.capture(capture(raw), stage="filings")
     sha = receipt["sha256"]
-    assert evidence.require_custody(sha, len(raw))
+    assert evidence.require_custody(sha, len(raw)) == evidence.require_custody(sha[7:], len(raw))
     publish(store, evidence)
     assert store.writes and not any("/blobs/" in key for key in store.writes)
     assert all(raw not in data for data in store.objects.values())

@@ -25,7 +25,6 @@ on:
         type: choice
         options:
           - hash_only
-          - full
       added_table:
         description: 'Optional newly added table filename (e.g. executive_disclosure_transactions.parquet) on first schema migration'
         required: false
@@ -139,7 +138,7 @@ jobs:
               raise SystemExit(f"max_requests must be between 1 and {MAX_REQUESTS_CAP}, got {max_requests}")
 
           evidence_policy = os.environ.get("EXEC_EVIDENCE_POLICY", "hash_only").strip()
-          if evidence_policy not in {"hash_only", "full"}:
+          if evidence_policy != "hash_only":
               raise SystemExit(f"Invalid evidence_policy: {evidence_policy!r}")
 
           added_table = os.environ.get("EXEC_ADDED_TABLE", "").strip()

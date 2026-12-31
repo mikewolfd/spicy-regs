@@ -115,13 +115,18 @@ def test_text_retry_after_manifest_on_fresh_host(tmp_path, monkeypatch, mode, na
             skip_upload=False,
         ).run()
 
-    def blob(content):
-        return native_publication.objects.get("source-evidence/blobs/sha256/" + hashlib.sha256(content).hexdigest())
+    def assert_private(content):
+        from spicy_docs.storage.raw_archive import CentralRawArchiveStore
+
+        digest = hashlib.sha256(content).hexdigest()
+        assert "source-evidence/blobs/sha256/" + digest not in native_publication.objects
+        with CentralRawArchiveStore(create=False).open("sha256:" + digest) as original:
+            assert original.read() == content
 
     first = tmp_path / "first"
     run(first)
     assert raw_key in set(pl.read_parquet(first / "manifest.parquet")["key"])
-    assert blob(store[raw_key]) == store[raw_key], "the raw original reached R2"
+    assert_private(store[raw_key])
     pending = restore_checkpoint(first, "pending_comment_text")
     assert pending[0]["comment_id"] == identity
     assert pending[0]["phase"] == "fetch" and pending[0]["attempts"] == 1
@@ -138,7 +143,7 @@ def test_text_retry_after_manifest_on_fresh_host(tmp_path, monkeypatch, mode, na
     upsert = iceberg.upsert_comment_text
 
     def upsert_after_retention(*args, **kwargs):
-        assert blob(store[text_key]) == store[text_key], "derived text is kept before its row is written"
+        assert_private(store[text_key])
         return upsert(*args, **kwargs)
 
     monkeypatch.setattr(iceberg, "upsert_comment_text", upsert_after_retention)

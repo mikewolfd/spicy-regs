@@ -41,3 +41,55 @@ def test_full_state_comment_cleaner_cpu_bound(text):
     start = process_time()
     assert clean_state_comment(text) == text
     assert process_time() - start < 0.05
+
+
+@pytest.mark.parametrize("text", [
+    "In 2024 the Supreme Court ruled on Chevron deference.",
+    "The 1996 Telecommunications Act paved the way for broadband.",
+    "The 2025 hearing took place in Washington.",
+    "I live 500 feet from the road and oppose this permit.",
+    "10 years down the road this will cost billions.",
+    "100 miles of highway need repair.",
+    "The 2021 federal court decision applies here.",
+    "Please send comments to FCC, 45 L Street NE, Washington DC.",
+    "EPA docket EPA-123-45-6789-01 is referenced.",
+    "ISBN 978-01-2345-678-9 and ref 12-123-45-6789.",
+    "In 2024 THE SUPREME COURT decided.",
+    "Department of Transportation, 123 Oak Street",
+    "FCC\n45 L Street NE",
+])
+def test_state_comment_keeps_prose_dockets_and_official_addresses(text):
+    from spicy_regs.transforms.public_contacts import clean_state_comment
+
+    assert clean_state_comment(text) == text
+
+
+@pytest.mark.parametrize("agency", (
+    "FCC SEC FTC FDA FERC NRC STB CFTC CFPB USDA HUD DOT DOE DOJ HHS IRS PUC PSC CPUC CARB NYPSC NYSDEC TCEQ"
+).split())
+def test_state_comment_preserves_labeled_agency_but_masks_residential_address(agency):
+    from spicy_regs.transforms.public_contacts import clean_state_comment
+
+    address = f"{agency}, 100 Fixture Street"
+    assert clean_state_comment(address + "\n123 Oak Street") == address + "\n[redacted]"
+
+
+@pytest.mark.parametrize("contact", [
+    "123 Oak Street", "456 Elm Ave Apt 3B", "789 MAPLE RD", "321 W 12th Street",
+    "000-00-0000", "000 00 0000", "(202) 555-0100", "fixture+test@earthlink.net",
+])
+def test_state_comment_masks_standalone_personal_contacts(contact):
+    from spicy_regs.transforms.public_contacts import clean_state_comment
+
+    assert clean_state_comment("Contact: " + contact) == "Contact: [redacted]"
+
+
+def test_dense_address_list_is_linear_and_preserves_agency_lines():
+    from time import process_time
+
+    from spicy_regs.transforms.public_contacts import clean_state_comment
+
+    text = "1 B St\nFCC 1 K St\n" * 2750
+    start = process_time()
+    assert clean_state_comment(text.ljust(50_000)) == ("[redacted]\nFCC 1 K St\n" * 2750) + " " * (50_000 - len(text))
+    assert process_time() - start < 0.05

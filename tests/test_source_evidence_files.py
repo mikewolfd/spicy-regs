@@ -22,7 +22,7 @@ def test_retained_file_uses_bounded_reads_and_preserves_bytes_and_receipt(tmp_pa
     path = tmp_path / "retained.bin"
     raw = (b"literal\r\n\x00" * (size // 10 + 1))[:size]
     path.write_bytes(raw)
-    evidence = CaptureEvidence(tmp_path, "test")
+    evidence = CaptureEvidence(tmp_path, "test", policy="full")
     real_open = Path.open
     reads = []
 
@@ -78,7 +78,7 @@ def test_changed_local_file_cannot_be_journaled_or_seal_complete(tmp_path, monke
     path = tmp_path / "retained.bin"
     raw = b"original\n" * 100
     path.write_bytes(raw)
-    evidence = CaptureEvidence(tmp_path, "test")
+    evidence = CaptureEvidence(tmp_path, "test", policy="full")
     put = evidence.local_store.put_blob
 
     def changing(*args):
@@ -155,7 +155,7 @@ def test_unreadable_local_file_blocks_complete_sealing_and_sealed_file_is_not_op
 def test_retained_bytes_use_admitted_local_receipts_and_respect_policy(tmp_path, policy, native_input):
     body = b"PRIVATE-RETAINED-INPUT-CONTENT"
     digest = hashlib.sha256(body).hexdigest()
-    evidence = CaptureEvidence(tmp_path, "test")
+    evidence = CaptureEvidence(tmp_path, "test", policy="full")
     source = evidence.for_source("retained", policy, parser_version="fixture-v1", policy_decision_id="rights-v1")
     if native_input:
         from spicy_regs.transforms.native_legal_references import _retain
@@ -188,7 +188,7 @@ def test_retained_bytes_use_admitted_local_receipts_and_respect_policy(tmp_path,
 
 @pytest.mark.parametrize("policy", ["full", "hash_only", "metadata_only"])
 def test_retained_bytes_refuse_credentials_before_store_or_receipt(tmp_path, policy):
-    evidence = CaptureEvidence(tmp_path, "test")
+    evidence = CaptureEvidence(tmp_path, "test", policy="full")
     evidence.credential = "retained-secret"
     source = evidence.for_source("retained", policy, parser_version="fixture-v1", policy_decision_id="rights-v1")
     with pytest.raises(CredentialRefusedError):
@@ -198,7 +198,7 @@ def test_retained_bytes_refuse_credentials_before_store_or_receipt(tmp_path, pol
 
 
 def test_failed_retained_byte_write_cannot_seal_complete(tmp_path, monkeypatch):
-    evidence = CaptureEvidence(tmp_path, "test")
+    evidence = CaptureEvidence(tmp_path, "test", policy="full")
 
     def fail(*_):
         raise OSError("storage unavailable")
@@ -212,7 +212,7 @@ def test_failed_retained_byte_write_cannot_seal_complete(tmp_path, monkeypatch):
 
 
 def test_retained_bytes_receipt_identity_cannot_be_overridden_by_caller_fields(tmp_path):
-    evidence = CaptureEvidence(tmp_path, "test")
+    evidence = CaptureEvidence(tmp_path, "test", policy="full")
     receipt = evidence.retain_bytes(
         b"bounded input",
         stage="local",
@@ -242,7 +242,7 @@ def test_full_transport_replays_completed_retained_bytes_without_private_spool(t
 
     body = b"literal response bytes" * 1000
     raw = gzip.compress(body) if encoding == "gzip" else body
-    evidence = CaptureEvidence(tmp_path, "test")
+    evidence = CaptureEvidence(tmp_path, "test", policy="full")
     context = evidence.for_source("fixture", "full", parser_version="fixture-v1", policy_decision_id="rights-v1")
 
     def no_spool(*args, **kwargs):
@@ -283,7 +283,7 @@ def test_full_transport_replays_completed_retained_bytes_without_private_spool(t
 def test_restricted_transport_exposes_no_retained_reference(tmp_path, policy):
     import httpx
 
-    evidence = CaptureEvidence(tmp_path, "test")
+    evidence = CaptureEvidence(tmp_path, "test", policy="full")
     context = evidence.for_source("fixture", policy, parser_version="fixture-v1", policy_decision_id="rights-v1")
     with httpx.Client(
         transport=context.transport(
@@ -310,7 +310,7 @@ def test_completed_reference_renews_integrity_and_blocks_complete_seal(tmp_path,
     import httpx
 
     raw = b"original response"
-    evidence = CaptureEvidence(tmp_path, "test")
+    evidence = CaptureEvidence(tmp_path, "test", policy="full")
     with httpx.Client(
         transport=evidence.transport(
             httpx.MockTransport(
@@ -399,7 +399,7 @@ def test_source_stream_error_under_restricted_policy_is_not_a_retention_failure(
 def test_direct_writer_failure_is_sticky_and_never_exposes_capture(tmp_path, monkeypatch):
     import httpx
 
-    evidence = CaptureEvidence(tmp_path, "test")
+    evidence = CaptureEvidence(tmp_path, "test", policy="full")
 
     def fail(*args, **kwargs):
         raise OSError("constructed disk failure")
@@ -430,7 +430,7 @@ def test_malformed_gzip_has_raw_reference_without_successful_decoding(tmp_path):
     import httpx
 
     raw = b"not actually gzip"
-    evidence = CaptureEvidence(tmp_path, "test")
+    evidence = CaptureEvidence(tmp_path, "test", policy="full")
     with httpx.Client(
         transport=evidence.transport(
             httpx.MockTransport(
@@ -458,7 +458,7 @@ def test_completed_capture_works_with_the_real_download_owner(tmp_path, monkeypa
     import spicy_regs.source_evidence as module
 
     raw = b"PK\x03\x04literal source bytes" * 100
-    evidence = CaptureEvidence(tmp_path, "test")
+    evidence = CaptureEvidence(tmp_path, "test", policy="full")
     monkeypatch.setattr(module.tempfile, "NamedTemporaryFile", lambda *a, **k: pytest.fail("duplicate spool"))
     with BoundedAcquirer(
         validate_url=lambda url: url,
@@ -495,7 +495,7 @@ def test_retained_file_has_one_receipt_shape_and_caller_cannot_override_identity
     body = b"current retained input"
     path = tmp_path / "current.bin"
     path.write_bytes(body)
-    evidence = CaptureEvidence(tmp_path, "test")
+    evidence = CaptureEvidence(tmp_path, "test", policy="full")
     source = (
         evidence.for_source("fixture", "full", parser_version="fixture-v1", policy_decision_id="rights-v1")
         if bound_context

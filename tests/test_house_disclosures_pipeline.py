@@ -791,7 +791,7 @@ def test_carried_trades_are_masked_deduplicated_and_date_qualified():
     assert child["transaction_date_status"] == child["notification_date_status"] == "out_of_range"
     assert late["transaction_date_status"] == "after_filing"
     assert all(value not in str(tables) for value in ("Fixture Minor Name", "X00-000000", "00000001"))
-    assert house._mask_text("DC: Fixture Name") == "[redacted]"
+    assert house._mask_text("Dependent child: Fixture Name") == "[redacted]"
 
 
 def test_uncapped_refresh_replaces_stale_reading_and_only_emits_digests(refresh, monkeypatch):
@@ -813,3 +813,33 @@ def test_uncapped_refresh_replaces_stale_reading_and_only_emits_digests(refresh,
     journals = list(run.glob("*/source-evidence/*/artifact/journal.jsonl"))
     assert len(journals) == 3
     assert all("blob_member" not in path.read_text() for path in journals)
+
+
+@pytest.mark.parametrize("text", [
+    "DC Rev NPR MAY13 4.0% APR01\n2037 [GS]",
+    "DC Ser A DEC13 5.0% JUN01 2030\n[GS] [GS]",
+    "Metro Wash DC Arpts Auth Dulles\nToll Rd 7.85%CI B 0% 10/01/2038",
+    "DC GO BOND 4.0% JUN01 2036 [GS]",
+    "Spouse/DC over $1,000,000",
+    "529 Plan fees",
+    "DC Rev Issues Prior to 5/20/10 NPR",
+    "US Treasury Note 4.5% 2024-2028",
+    "Minor stake in Acme Corp",
+    "Clerk of the House, Washington, DC - Legislative Resource Center",
+    "Clerk of the House: 202-226-5200",
+    "202-224-0100 202-225-0100 202-228-0100",
+])
+def test_mask_keeps_public_issuers_years_and_capitol_numbers(text):
+    assert house._mask_text(text) == text
+
+
+@pytest.mark.parametrize("text", [
+    "Brokerage account # X00-000000", "Acct. No. 00000001", "000-000-0000",
+    "Dependent Child: Fixture Child", "Minor child (Fixture Child)",
+    "529 Plan Beneficiary: Fixture Child", "UTMA for Fixture Child",
+    "UGMA FBO Fixture Child", "Custodial account beneficiary: Fixture Child",
+])
+def test_mask_protects_brokerage_and_explicit_child_identifiers(text):
+    masked = house._mask_text(text)
+    assert "[redacted]" in masked
+    assert "Fixture" not in masked and "0000" not in masked

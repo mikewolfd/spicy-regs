@@ -953,7 +953,7 @@ def build_roll_call_votes(
             continue
         capture = getattr(acquisition, "capture", None)
         source_sha256 = None
-        if evidence is not None and evidence.policy == "full" and capture is not None:
+        if evidence is not None and evidence.policy in {"full", "hash_only"} and capture is not None:
             if external_acquirer:
                 evidence.capture(capture, stage="vote-source", source_validation="admitted")
             source_sha256 = capture.sha256

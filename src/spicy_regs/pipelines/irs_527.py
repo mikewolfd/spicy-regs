@@ -23,7 +23,7 @@ def _source_context(evidence):
     digest = hashlib.sha256(Path(irs_527.__file__).read_bytes()).hexdigest()
     return evidence.for_source(
         FAMILY,
-        "full",
+        "hash_only",
         parser_version="irs-527-v1:sha256:" + digest,
         policy_decision_id="ss-irs527-official-fulldata-zip",
     )

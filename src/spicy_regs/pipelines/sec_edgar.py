@@ -19,7 +19,7 @@ def source_context(evidence):
     digest = hashlib.sha256(Path(sec_edgar.__file__).read_bytes()).hexdigest()
     return evidence.for_source(
         "sec-edgar",
-        "full",
+        "hash_only",
         parser_version="sec-edgar-v1:sha256:" + digest,
         policy_decision_id="ss-h9qm-official-public-json",
     )

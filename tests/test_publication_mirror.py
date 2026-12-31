@@ -12,7 +12,7 @@ from tests.test_source_evidence import candidate, capture
 
 def build(tmp_path):
     (tmp_path / "build").mkdir()
-    evidence = CaptureEvidence(tmp_path / "build", "test")
+    evidence = CaptureEvidence(tmp_path / "build", "test", policy="full")
     evidence.capture(capture(), stage="used")
     directory, _ = candidate(tmp_path / "build", evidence)
     return directory, evidence.artifact_dir

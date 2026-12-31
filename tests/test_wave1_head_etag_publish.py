@@ -76,10 +76,11 @@ def _parquet_transport(files: dict[str, tuple[bytes, str]], log: list[tuple[str,
     return httpx.MockTransport(handler)
 
 
+@pytest.mark.usefixtures("cleared_synthetic_bodies")
 def test_default_publish_and_input_proof_do_zero_full_s3_gets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Default publish_generation stages Parquet, evidence blobs, and input proofs with 0 full-body S3 GETs."""
     monkeypatch.setattr(pub, "PART_BYTES", 64 * 1024)
-    ev = CaptureEvidence(tmp_path / "ev", "test")
+    ev = CaptureEvidence(tmp_path / "ev", "test", policy="full")
     ev_blob = os.urandom(200 * 1024)  # multipart evidence blob (> 3 parts)
     ev.retain_bytes(ev_blob, stage="bulk", raw_source=True)
     # Build a multi-member generation with a >64 KiB Parquet file (takes parallel multipart path).
@@ -228,6 +229,7 @@ def test_public_readback_head_and_64k_parquet_footer_range_vs_deep_audit(
         )
 
 
+@pytest.mark.usefixtures("cleared_synthetic_bodies")
 def test_fast_metadata_only_dry_run_never_instantiates_disk_store_or_reads_payloads(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -319,7 +321,7 @@ def test_raw_original_and_retain_file_stat_fast_path_skip_describe_blob(
         raw_releases.raw_original(store, digest, len(payload) + 1)
 
     # CaptureEvidence.retain_file on an existing CAS file skips _StreamCheck and put_blob!
-    ev = CaptureEvidence(tmp_path / "run", "test", archive_root=store.root)
+    ev = CaptureEvidence(tmp_path / "run", "test", archive_root=store.root, policy="full")
     monkeypatch.setattr(ev.store, "put_blob", forbid_describe)
     # record_receipt in spicy_docs==current still calls describe_blob; stub it here to isolate spicy-regs' own passes.
     monkeypatch.setattr(ev.store, "record_receipt", lambda *, files, receipt: {"object": "acquisitions/fake"})

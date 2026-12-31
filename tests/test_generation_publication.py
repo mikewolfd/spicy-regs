@@ -1037,7 +1037,7 @@ def _evidence_fixture(tmp_path, body: bytes, name: str = "ev"):
 
     evidence_dir = tmp_path / name
     evidence_dir.mkdir()
-    evidence = CaptureEvidence(evidence_dir, "test")
+    evidence = CaptureEvidence(evidence_dir, "test", policy="full")
     evidence.capture(
         CapturedBodyResponse(
             "https://source.test/export.bin",

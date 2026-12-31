@@ -78,7 +78,7 @@ def _files(tmp_path, acquirer):
 
 def test_placeholder_reads_offered_pdf_and_journals_digests_not_text(tmp_path):
     source = PlaceholderSource()
-    evidence = CaptureEvidence(tmp_path, "committee-reports")
+    evidence = CaptureEvidence(tmp_path, "committee-reports", policy="full")
     [read] = _read_bodies(source, CHRG_ID, "CHRG", evidence)
     assert source.requests == [(), ("pdf",)]
     assert read.extracted is not None

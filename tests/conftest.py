@@ -569,7 +569,7 @@ def cleared_synthetic_bodies(monkeypatch):
     """Exercise storage mechanics with explicit test-only clearance for generated payloads."""
     from spicy_regs.sources import publication
 
-    bindings = {("test", None, "used"), ("resume-demo", None, "fetch-demo"),
+    bindings = {("test", None, "coverage-inventory"), ("test", None, "bulk"), ("test", None, "source"), ("test", None, "used"), ("resume-demo", None, "fetch-demo"),
                 ("irs-form990", "irs-form990-index", "irs-index")}
     for family in ("census-acs", "senate-disbursements", "house-financial-summary", "house-mailing-summary",
                    "house-allowance-summary", "house-allowance-formula", "senate-financial-summary",

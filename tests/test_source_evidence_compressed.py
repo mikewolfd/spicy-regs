@@ -657,7 +657,7 @@ def test_retained_file_raw_source_with_decoded_digest_seals_and_verifies(tmp_pat
     digest = _sha(AGENDA_XML)
     raw_root = tmp_path / "raw-retained"
 
-    ev = CaptureEvidence(tmp_path / "ok", "unified-agenda", archive_root=raw_root)
+    ev = CaptureEvidence(tmp_path / "ok", "unified-agenda", archive_root=raw_root, policy="full")
     ev.retain_file(input_path, stage="local", raw_source=True)
     ev.declare_used_inputs(
         [
@@ -676,7 +676,7 @@ def test_retained_file_raw_source_with_decoded_digest_seals_and_verifies(tmp_pat
     assert verify_evidence(ev.artifact_dir, expected_pin=artifact.pin, archive_root=raw_root).pin == artifact.pin
 
     # Mismatched decoded digest on a retained-file input still refuses.
-    ev_bad = CaptureEvidence(tmp_path / "bad", "unified-agenda", archive_root=tmp_path / "raw-retained-bad")
+    ev_bad = CaptureEvidence(tmp_path / "bad", "unified-agenda", archive_root=tmp_path / "raw-retained-bad", policy="full")
     ev_bad.retain_file(input_path, stage="local", raw_source=True)
     ev_bad.declare_used_inputs(
         [

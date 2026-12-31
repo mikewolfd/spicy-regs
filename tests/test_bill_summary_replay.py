@@ -108,7 +108,7 @@ def test_rollup_retains_the_replaced_pair_then_writes_fresh_summary_receipts_onl
     def rollup(directory, *, evidence=True):
         directory.mkdir()
         pipeline = BillFamilyRollup()
-        pipeline.source_evidence = (CaptureEvidence(directory, "bill-family", archive_root=tmp_path / "raw")
+        pipeline.source_evidence = (CaptureEvidence(directory, "bill-family", archive_root=tmp_path / "raw", policy="full")
                                     if evidence else None)
         return pipeline, pipeline.build_tables(directory, build_bill_family, bulk_acquirer=StubBulkAcquirer(),
                                                  body_acquirer=StubBodyAcquirer(), evidence=pipeline.source_evidence)
@@ -167,7 +167,7 @@ def test_rows_a_replay_cannot_restate_are_journaled_and_refused_above_the_bound(
         monkeypatch.setitem(policy_migrations.REPLAYS, SUMMARIES, policy_migrations.Replay(
             policy_migrations.REPLAYS[SUMMARIES].owner, bound, "fixture"))
         pipeline = BillFamilyRollup()
-        pipeline.source_evidence = CaptureEvidence(tmp_path / f"out-{bound}", "bill-family", archive_root=tmp_path / "raw")
+        pipeline.source_evidence = CaptureEvidence(tmp_path / f"out-{bound}", "bill-family", archive_root=tmp_path / "raw", policy="full")
         monkeypatch.setattr("spicy_regs.pipelines.rollups.subject_receipts.REPLAYS", policy_migrations.REPLAYS)
         try:
             pipeline.retain_replaced_priors(selected, (rebuilt,))

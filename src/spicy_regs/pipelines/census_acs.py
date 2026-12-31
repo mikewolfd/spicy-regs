@@ -33,7 +33,7 @@ def _retain_acs_evidence(evidence, reader, *, vintage: int, state: str, geograph
     evidence.retain_bytes(
         reader.read_evidence(refs.pop(), max_bytes=max_bytes),
         stage="census-acs-source-release",
-        raw_source=False,
+        raw_source=True,
         source_logical_id=reader.pin.logical_id,
         source_artifact_digest=reader.pin.artifact_digest,
         vintage=vintage,

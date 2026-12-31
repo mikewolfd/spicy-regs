@@ -418,9 +418,16 @@ def test_live_fetch_bounds_scope_with_until_and_preserves_31_fields(tmp_path, mo
     assert pages_event["requested_through"] == "2020-06-30"
     retained = [e for e in events if e.get("event") == "retained-file"]
     assert len(retained) == 3
+    assert all(not e["body_retained"] for e in retained)
+    from spicy_docs.storage.raw_archive import iter_acquisition_receipts
+
+    captures = {e["capture_id"] for e in retained}
+    private = [r["receipt"] for _, r in iter_acquisition_receipts(tmp_path / "raw-source-originals")
+               if r["receipt"].get("capture_id") in captures]
+    assert len(private) == 3
     assert all(
         e["covered_period"] == {"requested_from": "2020-01-01", "requested_through": "2020-06-30"}
-        for e in retained
+        for e in private
     )
 
 

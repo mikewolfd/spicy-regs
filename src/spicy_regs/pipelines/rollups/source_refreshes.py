@@ -162,6 +162,7 @@ class TreasuryFiscalRollup(SourceRefreshRollup):
     in ``treasury_units.json`` and is selected via ``TREASURY_MTS_ISSUE_DATE`` (workflow ``mts_issue_date``).
     """
 
+    evidence_policy = "full"
     name = "treasury-fiscal"
     outputs = tuple(f"{table}.parquet" for table in build_treasury_fiscal.SCHEMAS)
     mts_issue_date: str | None = None
@@ -359,6 +360,7 @@ class FecFinancialProfilesRollup(SourceRefreshRollup):
 class CongressSessionsRollup(SourceRefreshRollup):
     """Publish reconciled House and Senate session dates and party control when any of the three pages changes."""
 
+    evidence_policy = "full"
     name = congress_sessions.FAMILY
     outputs = tuple(f"{table}.parquet" for table in build_congress_sessions.SCHEMAS)
 

@@ -2064,7 +2064,7 @@ def test_backfill_details_and_their_refusals_are_retained_beside_the_list_pages(
     from spicy_regs.source_evidence import CaptureEvidence
     from spicy_regs.transforms.build_bill_family import CongressListBackfill
 
-    evidence = CaptureEvidence(tmp_path / "audit", "bill-family")
+    evidence = CaptureEvidence(tmp_path / "audit", "bill-family", policy="full")
     transport = httpx.MockTransport(_respond_92_hr(_two_bills(), fail={2185}))
     build_bill_family(
         tmp_path, list_source=CongressListBackfill("test-key", transport, evidence=evidence), download_prior=_no_prior
@@ -2100,7 +2100,7 @@ def test_the_billstatus_zip_the_family_builds_from_is_retained_whole(tmp_path, m
             return httpx.Response(200, stream=httpx.ByteStream(raw), headers={"content-type": "application/zip"})
         return httpx.Response(404, stream=httpx.ByteStream(b"{}"), headers={"content-type": "application/json"})
 
-    evidence = CaptureEvidence(tmp_path / "audit", "bill-family")
+    evidence = CaptureEvidence(tmp_path / "audit", "bill-family", policy="full")
     original = evidence.transport
     monkeypatch.setattr(evidence, "transport", lambda *a, **kw: original(httpx.MockTransport(respond), **kw))
     build_bill_family(tmp_path, max_version_fetches=0, download_prior=_no_prior, evidence=evidence)

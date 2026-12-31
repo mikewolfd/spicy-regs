@@ -301,8 +301,13 @@ def test_reusable_workflow_persists_receipts_except_before_cfr_qualification_is_
     assert "-m spicy_regs.source_catalog.hosted_receipts output/raw-source-originals" in durable["run"]
     qualification, private, normal = durable["run"].split("elif")
     assert "REQUIRE_PRIVATE" in private and "transferred=true" in normal
-    for command in ("run-rollup-fara", "run-rollup-fcc-filings"):
-        assert command in durable["env"]["REQUIRE_PRIVATE"]
+    _, build = by_name["Run rollup"]
+    assert build["id"] == "build_rollup"
+    assert 'export SPICY_REGS_ROLLUP_OUTPUT="$GITHUB_OUTPUT"' in build["run"]
+    # Missing classification must fail closed on changed runs.
+    assert durable["env"]["REQUIRE_PRIVATE"] == (
+        "${{ steps.rollup_outcome.outputs.changed == 'true' && steps.build_rollup.outputs.require_private != 'false' }}"
+    )
     assert "--require-receipts" in private
     assert "--require-receipts --parallel-transfer" in qualification
     assert "set -o pipefail" in qualification and "tee output/cfr-transfer.txt" in qualification

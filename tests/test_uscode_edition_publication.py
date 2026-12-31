@@ -157,7 +157,12 @@ def test_append_preserves_order_and_values_without_copy_and_leaves_retired_recei
     journal = [json.loads(line) for line in (Path(result['evidence']) / JOURNAL).read_text().splitlines()]
     acquire = [json.loads(line) for line in (args['acquisition'] / JOURNAL).read_text().splitlines()]
     capture, = [e for e in acquire if e['event'] == 'capture']
-    retained, = [e for e in journal if is_original(e)]
+    from spicy_docs.storage.raw_archive import iter_acquisition_receipts
+
+    [public] = [e for e in journal if is_original(e)]
+    assert public['sha256'] == capture['sha256'] and 'blob_member' not in public
+    [retained] = [r['receipt'] for _, r in iter_acquisition_receipts(tmp_path / 'central-raw')
+                  if r['receipt'].get('capture_id') == public['capture_id']]
     assert (retained['sha256'], retained['original_location'], retained['source_url']) == (capture['sha256'], URL, URL)
     assert (retained['observed_at'], retained['status_code'], retained['acquisition_capture_id']) == (
         OBSERVED_AT, 200, capture['capture_id'])

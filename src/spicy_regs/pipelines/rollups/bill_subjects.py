@@ -43,6 +43,7 @@ class BillSubjectsRollup(RollupPipeline):
     inputs: ClassVar[tuple[str, ...]] = ("congress_bills.parquet",)
     output: ClassVar[str] = "bill_subjects.parquet"
     retain_source_evidence: ClassVar[bool] = True
+    evidence_policy: ClassVar[str] = "full"
 
     def build(self, output_dir: Path) -> Path:
         minutes = _int_env("BILL_SUBJECTS_DEADLINE_MINUTES")

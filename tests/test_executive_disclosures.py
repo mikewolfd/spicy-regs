@@ -732,7 +732,7 @@ def test_v2_cohort_manifest_cover_extraction_override_and_mismatch_refusal(tmp_p
         build_tables(missing_override, tmp_path / "v2-no-override", evidence=EvidenceStub(), store=store)
 
 
-def test_pipeline_read_index_hash_only_vs_full_and_dry_run_added_table(tmp_path, monkeypatch):
+def test_pipeline_read_index_requires_hash_only_and_dry_run_added_table(tmp_path, monkeypatch):
     body = MINIMAL_PDF
     digest = "sha256:" + hashlib.sha256(body).hexdigest()
     raw_root = tmp_path / "raw-archive"
@@ -824,18 +824,9 @@ def test_pipeline_read_index_hash_only_vs_full_and_dry_run_added_table(tmp_path,
     assert len(replay_events) == 2
     assert all(e["evidence_policy"] == "hash_only" and e["body_retained"] is False and "blob_member" not in e for e in replay_events)
 
-    # 2. Explicit opt-in policy="full" build
-    full_out = tmp_path / "build-full"
-    _, ev_f = pipeline.build(
-        selected,
-        full_out,
-        archive_root=raw_root,
-        evidence_policy="full",
-    )
-    verify_evidence(ev_f, archive_root=raw_root)
-    journal_f = [json.loads(line) for line in (ev_f / JOURNAL).read_text().splitlines() if line.strip()]
-    replay_full = [e for e in journal_f if e.get("stage") == "executive-filing-replay"]
-    assert all(e["evidence_policy"] == "full" and e["body_retained"] is True and e.get("blob_store") == "central-raw" for e in replay_full)
+    # The source provides no public clearance for the filing body.
+    with pytest.raises(ValueError, match="expected hash_only"):
+        pipeline.build(selected, tmp_path / "build-full", archive_root=raw_root, evidence_policy="full")
 
     # 3. publish-local-generation --dry-run --added-table executive_disclosure_transactions.parquet
     monkeypatch.setenv("SPICYGOV_RAW_ROOT", str(raw_root))

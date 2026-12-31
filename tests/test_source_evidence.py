@@ -93,7 +93,7 @@ def test_gao_rss_contact_body_is_hash_only_while_source_values_survive(tmp_path)
 def test_exact_capture_metadata_and_request_bytes_are_admitted(tmp_path):
     from spicy_docs.storage.raw_archive import iter_acquisition_receipts
 
-    evidence = CaptureEvidence(tmp_path, "test")
+    evidence = CaptureEvidence(tmp_path, "test", policy="full")
     raw = capture(request_body=b'{"selection": 1}')
     result = evidence.capture(raw, stage="used", archive_receipt_key="caller-cannot-set-this")
     event = journal(evidence)[-1]
@@ -150,7 +150,7 @@ def test_credential_refused_bytes_never_enter_store_or_journal(tmp_path, kind):
 
 @pytest.mark.parametrize("status", [401, 403])
 def test_access_refusal_keeps_exact_status_and_source_binding_without_credentials(tmp_path, status):
-    evidence = CaptureEvidence(tmp_path, "scorecards")
+    evidence = CaptureEvidence(tmp_path, "scorecards", policy="full")
     source = evidence.for_source("lcv", "hash_only", parser_version="test/1", policy_decision_id="test-policy")
     response = replace(
         capture(b"private-response-marker", request_body=b"private-request-marker"),
@@ -201,7 +201,7 @@ def test_public_token_like_body_is_not_a_credential_echo(tmp_path):
 
 
 def test_owner_refusal_bytes_and_scrubbed_context_are_retained(tmp_path):
-    evidence = CaptureEvidence(tmp_path, "test")
+    evidence = CaptureEvidence(tmp_path, "test", policy="full")
     evidence.credential = KEY
     error = ValueError("bad page https://source.test/?api_key=" + KEY)
     attach_refused_response(
@@ -257,16 +257,17 @@ def test_no_lis_postcondition_preserves_original_and_no_generation(tmp_path, mon
         pipeline.run()
     evidence = pipeline.source_evidence
     assert evidence is not None
-    assert raw in bodies(evidence)
+    evidence.require_custody(hashlib.sha256(raw).hexdigest(), len(raw))
+    assert not bodies(evidence)
     assert not (tmp_path / "generations").exists()
-    assert any(row["event"] == "refusal" and "no id.lis" in row["message"] for row in journal(evidence))
+    assert any(row["event"] == "refusal" and row["message"] is None for row in journal(evidence))
     assert json.loads((evidence.directory / "run-outcome.json").read_bytes())["outcome"] == "failed"
     assert admit_artifact(EvidenceMemberSource(evidence.artifact_dir)).root["spec"]["outcome"] == "failed"
 
 
 def test_both_roster_originals_reach_member_and_term_outputs(tmp_path, monkeypatch):
     monkeypatch.delenv("R2_PUBLIC_URL", raising=False)
-    evidence = CaptureEvidence(tmp_path, "members")
+    evidence = CaptureEvidence(tmp_path, "members", policy="full")
     current_record = json.loads(roster())[0]
     current_record["id"].update(votesmart=123456, bioguide_previous=["Z000001"])
     current_record["other_names"] = [{"last": "Previous", "middle": None, "end": "2024-12-31"}]
@@ -318,7 +319,7 @@ def govinfo(evidence, *, malformed_mods=False, credential_echo=False):
 
 
 def test_later_mods_failure_keeps_successful_summary_and_exact_failure(tmp_path):
-    evidence = CaptureEvidence(tmp_path, "committee-reports")
+    evidence = CaptureEvidence(tmp_path, "committee-reports", policy="full")
     with govinfo(evidence, malformed_mods=True) as owner:
         with pytest.raises(ValueError) as raised:
             owner.acquire(CRPT_ID)
@@ -329,7 +330,7 @@ def test_later_mods_failure_keeps_successful_summary_and_exact_failure(tmp_path)
 
 
 def test_keyless_body_echo_after_safe_metadata_is_not_retained(tmp_path):
-    evidence = CaptureEvidence(tmp_path, "committee-reports")
+    evidence = CaptureEvidence(tmp_path, "committee-reports", policy="full")
     with govinfo(evidence, credential_echo=True) as owner:
         with pytest.raises(CredentialRefusedError) as raised:
             owner.acquire(CRPT_ID)
@@ -386,7 +387,7 @@ def test_report_run_retains_used_listing_package_and_detail_then_unchanged_linea
 
 
 def test_capped_selection_and_detail_refusal_are_distinct(tmp_path):
-    evidence = CaptureEvidence(tmp_path, "committee-reports")
+    evidence = CaptureEvidence(tmp_path, "committee-reports", policy="full")
     owner = StubBodyAcquirer()
     build_committee_reports(
         tmp_path,
@@ -414,7 +415,7 @@ def test_capped_selection_and_detail_refusal_are_distinct(tmp_path):
 
 
 def test_storage_failure_aborts_report_build(tmp_path, monkeypatch):
-    evidence = CaptureEvidence(tmp_path, "committee-reports")
+    evidence = CaptureEvidence(tmp_path, "committee-reports", policy="full")
 
     def fail(*args, **kwargs):
         raise OSError("disk full")
@@ -433,7 +434,7 @@ def test_storage_failure_aborts_report_build(tmp_path, monkeypatch):
 
 
 def test_listing_failure_after_a_page_retains_both_and_builds_nothing(tmp_path):
-    evidence = CaptureEvidence(tmp_path, "committee-reports")
+    evidence = CaptureEvidence(tmp_path, "committee-reports", policy="full")
 
     class BrokenDiscovery(Discovery):
         def packages(self, url, *, max_pages=1):
@@ -457,7 +458,7 @@ def test_listing_failure_after_a_page_retains_both_and_builds_nothing(tmp_path):
 
 
 def test_successful_owner_package_retains_all_originals_and_native_output(tmp_path):
-    evidence = CaptureEvidence(tmp_path, "committee-reports")
+    evidence = CaptureEvidence(tmp_path, "committee-reports", policy="full")
 
     class ReportsOnly(Discovery):
         def packages(self, url, *, max_pages=1):
@@ -792,7 +793,9 @@ def test_owner_preyield_pagination_refusal_retains_both_pages_and_no_generation(
     evidence = pipeline.source_evidence
     assert evidence is not None
     assert len(seen) == 2
-    assert set(bodies(evidence)) == {first, second}
+    assert not bodies(evidence)
+    for body in (first, second):
+        evidence.require_custody(hashlib.sha256(body).hexdigest(), len(body))
     captures = [row for row in journal(evidence) if row.get("stage") == "govinfo-listing-response"]
     assert len(captures) == 2
     assert captures[1]["sha256"] == "sha256:" + hashlib.sha256(second).hexdigest()
@@ -802,7 +805,7 @@ def test_owner_preyield_pagination_refusal_retains_both_pages_and_no_generation(
 
 
 def test_congress_detail_preyield_overflow_retains_original(tmp_path):
-    evidence = CaptureEvidence(tmp_path, "committee-reports")
+    evidence = CaptureEvidence(tmp_path, "committee-reports", policy="full")
     raw = json.dumps({"pagination": {"count": 0}, "hearing": {"jacketNumber": "63127", "congress": "119"}}).encode()
     with RetainedCongressListingReader(
         evidence=evidence,
@@ -856,7 +859,7 @@ def test_affiliation_refresh_replaces_digest_history_and_clears_empty(tmp_path, 
 
 
 def test_selected_response_header_is_retained_without_other_response_headers(tmp_path):
-    evidence = CaptureEvidence(tmp_path, "fcc-filings")
+    evidence = CaptureEvidence(tmp_path, "fcc-filings", policy="full")
     transport = evidence.transport(
         httpx.MockTransport(lambda _: httpx.Response(
             200, stream=httpx.ByteStream(b"native"), headers={
@@ -941,7 +944,7 @@ def test_selected_header_credential_echo_is_never_retained(tmp_path, direct):
 def test_non_pdf_2xx_error_body_at_pdf_locator_is_marked_refused_while_preserving_bytes(
     tmp_path, direct, policy, url, status_code, content_type, body, expected_refused
 ):
-    evidence = CaptureEvidence(tmp_path, "committee-reports")
+    evidence = CaptureEvidence(tmp_path, "committee-reports", policy="full")
     target = (
         evidence
         if policy == "full"

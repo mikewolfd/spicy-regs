@@ -254,7 +254,10 @@ def test_irs_527_acquire_uses_evidence_transport_custody_and_records_403_refusal
     events = [json.loads(line) for line in journals[0].read_text().splitlines()]
     captures = [e for e in events if e.get("event") == "capture" and e.get("stage") == "irs-527-full-data-zip"]
     assert len(captures) == 1
-    assert captures[0]["blob_store"] == "central-raw"
+    assert captures[0]["evidence_policy"] == "hash_only" and "blob_member" not in captures[0]
+    from spicy_docs.storage.raw_archive import CentralRawArchiveStore
+    with CentralRawArchiveStore(raw, create=False).open(captures[0]["sha256"]) as original:
+        assert original.read() == zip_bytes
     assert captures[0]["sha256"] == selection["archive"]["sha256"]
     assert captures[0]["byte_size"] == len(zip_bytes)
 

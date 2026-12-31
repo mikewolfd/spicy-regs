@@ -194,7 +194,7 @@ def test_population_filter_xml_html_fallback_refused_and_missing_locator(tmp_pat
     assert rule_row["body_observed_at"]
     assert rule_row["body_failure_reason"] is None
     assert "Clean air standards." in rule_row["body_text"]
-    assert "<RULE>" not in rule_row["body_text"]  # derived text only, raw XML stays in R2 blobs
+    assert "<RULE>" not in rule_row["body_text"]  # derived text only, raw XML stays in private custody
 
     prorule_row = rows["2026-24100"]
     assert prorule_row["body_status"] == "acquired"
@@ -230,7 +230,7 @@ def test_population_filter_xml_html_fallback_refused_and_missing_locator(tmp_pat
 
     # Raw XML/HTML bytes retained in central-raw evidence store (never duplicated in Parquet)
     events = [json.loads(line) for line in (evidence.artifact_dir / "journal.jsonl").read_text().splitlines()]
-    retained_raw = {e["sha256"] for e in events if e.get("blob_store") == "central-raw"}
+    retained_raw = {e["sha256"] for e in events if e["event"] == "capture" and not e["body_retained"]}
     assert {rule_row["body_sha256"], prorule_row["body_sha256"], html_row["body_sha256"]} <= retained_raw
 
     # Coverage KV metadata records exact scope and completion state

@@ -127,6 +127,7 @@ def test_generation_publication_and_actual_local_sql_comparison(tmp_path, monkey
     journal = [json.loads(line) for line in (evidence / "journal.jsonl").read_text().splitlines()]
     retained, = [row for row in journal if row.get("stage") == "census-acs-source-release"]
     assert retained["source_artifact_digest"] == reader.pin.artifact_digest
+    assert retained["evidence_policy"] == "hash_only" and "blob_member" not in retained
     store = Store()
     index = publication.publish_generation(
         tmp_path / "generation", client=store, bucket="test", prior_index=publication.empty_index(),

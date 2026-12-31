@@ -122,17 +122,6 @@ TEXT_FIELDS = {
     ),
     "sam_exclusion_observations": "additional_comments_raw",
     "sam_opportunity_observations": "description_raw title_raw",
-    "scorecard_action_comparisons": (
-        "official_position_text publisher_action_text publisher_credit_text publisher_eligibility_text "
-        "publisher_target_text"
-    ),
-    "scorecard_member_item_results": (
-        "action_text adjustment_text contribution_text eligibility_text reason_text result_text"
-    ),
-    "scorecard_member_ratings": "notes_text",
-    "scorecard_members": "eligibility_text notes_text",
-    "scorecard_metric_components": "combination_rule_text",
-    "scorecard_metric_items": "contribution_rule_text publisher_position_text",
     "sec_reported_facts": "description",
     "senate_disbursement_pages": "native_text",
     "senate_disbursements": "description group_notes",

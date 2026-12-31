@@ -2388,6 +2388,8 @@ def test_public_search_excludes_dockets_ao10_comments_and_judge_birth_locations(
         "house_disclosure_transactions", "house_disclosure_amendment_links",
         "senate_disclosure_reports", "senate_disclosure_transactions", "scorecard_items",
         "scorecard_methodologies", "scorecard_metrics", "scorecard_publishers", "scorecards",
+        "scorecard_members", "scorecard_member_ratings", "scorecard_member_item_results",
+        "scorecard_metric_components", "scorecard_metric_items", "scorecard_action_comparisons",
     })
     assert excluded <= ddk_bridge.PUBLIC_SEARCH_EXCLUSIONS
     assert excluded.isdisjoint(TEXT_FIELDS) and excluded.isdisjoint(CIVIC_FIELDS)

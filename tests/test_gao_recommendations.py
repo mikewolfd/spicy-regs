@@ -7,6 +7,7 @@ real acquirer and reader run; no Zyte request is made.
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
 import shutil
@@ -246,12 +247,9 @@ def test_the_evidence_copy_is_spicy_docs_redaction_of_the_export(tmp_path, monke
     assert pipeline.source_evidence is not None
     source = EvidenceMemberSource(pipeline.source_evidence.artifact_dir)
     redacted, emptied = redact_director_phone(EXCERPT)
-    blobs = []
-    for key in source.keys():
-        if key.startswith("blobs/sha256/"):
-            with source.open(key) as stream:
-                blobs.append(stream.read())
-    assert redacted in blobs and EXCERPT not in blobs and emptied == len(STATED) == 14
+    assert not any(key.startswith("blobs/sha256/") for key in source.keys())
+    pipeline.source_evidence.require_custody(hashlib.sha256(redacted).hexdigest(), len(redacted))
+    assert redacted != EXCERPT and emptied == len(STATED) == 14
 
 
 def _published_text(root: Path) -> list[tuple[Path, str]]:
@@ -330,12 +328,9 @@ def test_a_phoneless_export_is_retained_as_gao_wrote_it(tmp_path, monkeypatch):
     pipeline.run()
     assert pipeline.source_evidence is not None
     source = EvidenceMemberSource(pipeline.source_evidence.artifact_dir)
-    blobs = []
-    for key in source.keys():
-        if key.startswith("blobs/sha256/"):
-            with source.open(key) as stream:
-                blobs.append(stream.read())
-    assert _phoneless() in blobs and _phones_in(tmp_path) == []
+    assert not any(key.startswith("blobs/sha256/") for key in source.keys())
+    pipeline.source_evidence.require_custody(hashlib.sha256(_phoneless()).hexdigest(), len(_phoneless()))
+    assert _phones_in(tmp_path) == []
 
 
 def test_a_published_column_going_missing_still_refuses_the_export(tmp_path):

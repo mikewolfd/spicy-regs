@@ -19,7 +19,7 @@ BODY = b"retained source bytes" * 64
 
 
 def evidence_run(tmp_path, name, *bodies):
-    evidence = CaptureEvidence(tmp_path / name, "test")
+    evidence = CaptureEvidence(tmp_path / name, "test", policy="full")
     for body in bodies:
         evidence.capture(capture(body), stage="used")
     directory, _ = candidate(tmp_path / name, evidence)

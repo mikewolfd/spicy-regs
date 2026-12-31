@@ -118,7 +118,7 @@ def capture(evidence, selections, report_dates, *, transport=None) -> dict:
 
 def acquire(selections, report_dates, output_dir: Path, *, debt_after: date | None = None, transport=None) -> dict:
     """Capture the selections, every debt date listed after ``debt_after`` and the stated MTS PDFs into raw."""
-    with acquisition_evidence("treasury-fiscal", output_dir=Path(output_dir)) as evidence:
+    with acquisition_evidence("treasury-fiscal", output_dir=Path(output_dir), policy="full") as evidence:
         listed = debt_dates_after(evidence, debt_after, transport=transport) if debt_after is not None else []
         return capture(evidence, [*selections, *(("debt_to_penny", day) for day in listed)], report_dates,
                        transport=transport)
@@ -207,7 +207,7 @@ def build(readers, output_dir: Path, *, debt_dates, report_dates, reports, read_
     output_dir = Path(output_dir)
     if (output_dir / "generation").exists():
         raise ValueError("Use a fresh output directory for each Treasury generation")
-    evidence = CaptureEvidence(output_dir, "treasury-fiscal")
+    evidence = CaptureEvidence(output_dir, "treasury-fiscal", policy="full")
     try:
         read_snapshot = inherit_read_index(evidence, read_index)
         files, summary = retain_and_build(tuple(readers), output_dir, evidence, debt_dates=debt_dates,

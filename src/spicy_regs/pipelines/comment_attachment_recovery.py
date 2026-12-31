@@ -519,20 +519,11 @@ class _Retention:
             context = evidence.for_source(
                 PUBLISHER, "hash_only", parser_version=version("spicy-docs"), policy_decision_id=DISK_FLOOR_DECISION
             )
-            receipt = context.capture(capture, stage=STAGE)
             if not self.warned:
                 warnings.warn("Private custody pending under disk pressure. Run retain to archive the spool.",
                               RuntimeWarning, stacklevel=2)
                 self.warned = True
-            target = self.spool / receipt["sha256"].removeprefix("sha256:")
-            if not target.exists():
-                partial = target.with_suffix(".partial")
-                with partial.open("wb") as stream:
-                    os.fchmod(stream.fileno(), 0o600)
-                    stream.write(capture.body)
-                    stream.flush()
-                    os.fsync(stream.fileno())
-                partial.replace(target)
+            receipt = context.capture(capture, stage=STAGE, private_spool=self.spool)
         headers = {name.lower(): value for name, value in capture.response_headers or ()}
         return {
             "sha256": receipt["sha256"].removeprefix("sha256:"),

@@ -29,7 +29,7 @@ from spicy_regs.transforms.build_executive_disclosures import (
 
 FAMILY = "executive-disclosures"
 POLICY_DECISION_ID = "ss-rhsd-public-executive-disclosures"
-EVIDENCE_POLICIES = frozenset({"hash_only", "full"})
+EVIDENCE_POLICIES = frozenset({"hash_only"})
 _SHA256_RE = re.compile(r"sha256:[0-9a-f]{64}")
 
 
@@ -37,7 +37,7 @@ def _source_context(evidence: CaptureEvidence, *, policy: str = "hash_only"):
     from spicy_docs.sources import executive_disclosures as source_mod
 
     if policy not in EVIDENCE_POLICIES:
-        raise ValueError(f"unsupported executive-disclosures evidence policy {policy!r}; expected hash_only or full")
+        raise ValueError(f"unsupported executive-disclosures evidence policy {policy!r}; expected hash_only")
     digest = hashlib.sha256(Path(source_mod.__file__).read_bytes()).hexdigest()
     return evidence.for_source(
         FAMILY,
@@ -73,7 +73,7 @@ def build(
 ):
     """Build an evidenced 4-table generation from digest-pinned originals in CentralRawArchiveStore."""
     if evidence_policy not in EVIDENCE_POLICIES:
-        raise ValueError(f"unsupported evidence_policy {evidence_policy!r}; expected hash_only or full")
+        raise ValueError(f"unsupported evidence_policy {evidence_policy!r}; expected hash_only")
     validate_selection(selection)
     output_dir = Path(output_dir).resolve()
     if output_dir.exists():
@@ -130,7 +130,7 @@ def acquire(
     evidence = CaptureEvidence(output_dir, FAMILY, archive_root=archive_root)
     try:
         # Acquisition retains the exact raw PDF in local CentralRawArchiveStore for offline replay & visual review.
-        owner = _source_context(evidence, policy="full")
+        owner = _source_context(evidence)
         with ExecutiveDisclosureAcquirer(accepted_terms=accepted_terms, transport=transport) as reader:
             try:
                 capture = reader.acquire_pdf(url)
@@ -230,7 +230,7 @@ def acquire_manifest(
     acquired = 0
     skipped = 0
     try:
-        owner = _source_context(evidence, policy="full")
+        owner = _source_context(evidence)
         store = evidence.store
         with ExecutiveDisclosureAcquirer(
             max_requests=max_requests,

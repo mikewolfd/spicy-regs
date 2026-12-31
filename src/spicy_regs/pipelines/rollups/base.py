@@ -419,7 +419,7 @@ class RollupPipeline(Pipeline):
     publication_family: ClassVar[str | None] = None
     generation_tables: ClassVar[bool] = True
     retain_source_evidence: ClassVar[bool] = False
-    evidence_policy: ClassVar[str] = "full"
+    evidence_policy: ClassVar[str] = "hash_only"
     #: Explicit policies for every output. Builders write one shared receipt member in build_dir.
     receipt_policies: ClassVar[tuple] = ()
     #: Tables this rollup adds to its published family: the explicit migration publication requires before a
@@ -479,6 +479,12 @@ class RollupPipeline(Pipeline):
 
     def run(self, *, read_operation=None) -> None:
         self._conversion_read_operation = read_operation
+        # Tell the hosted transfer step which changed runs need private receipts.
+        # This also covers resumed candidates, before any possible early return.
+        if result := getenv("SPICY_REGS_ROLLUP_OUTPUT"):
+            private = self.retain_source_evidence and self.evidence_policy == "hash_only"
+            with Path(result).open("a") as output:
+                print(f"require_private={str(private).lower()}", file=output)
         if not self.generation_tables:
             # Docket search is a browser gzip object, not a table family. Keep
             # its existing single-object path until that consumer is migrated.

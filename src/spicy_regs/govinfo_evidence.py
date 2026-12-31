@@ -52,7 +52,14 @@ class JournalEntry:
         if not isinstance(record, dict) or (
             record.get("event") != "capture"
             or record.get("response_complete") is not True
-            or record.get("body_retained") is not True
+            # Private acquisitions publish only the digest. Both paths must still
+            # read and verify the complete original from the caller's archive.
+            or not (record.get("body_retained") is True or (
+                record.get("evidence_policy") == "hash_only"
+                and record.get("body_retained") is False
+                and "blob_member" not in record
+                and "blob_store" not in record
+            ))
             or record.get("request_body") is not None
             or record.get("blob_store") not in (None, "central-raw")
             or type(record.get("byte_size")) is not int

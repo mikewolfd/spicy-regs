@@ -2911,6 +2911,17 @@ def _cleared_origin(family, event):
     if event["event"] == "capture":
         if not all(urls[:2]):
             return False
+    elif (family, event.get("stage")) == ("congress-sessions", "congress-sessions-html"):
+        # Rebuilding from the pinned selection reuses the three original history pages.
+        from spicy_docs.sources.congress.party_divisions import (
+            HOUSE_PARTY_DIVISIONS_URL, HOUSE_SESSION_DATES_URL, SENATE_PARTY_DIVISION_URL,
+        )
+
+        url = event.get("original_location")
+        if (event.get("blob_store") != "central-raw" or event.get("source_version") != event.get("sha256")
+                or url not in (HOUSE_PARTY_DIVISIONS_URL, HOUSE_SESSION_DATES_URL, SENATE_PARTY_DIVISION_URL)):
+            return False
+        urls.append(url)
     elif (family, event.get("stage")) not in {
         ("treasury-fiscal", "treasury-source-page"),
         ("treasury-fiscal", "treasury-qualified-report"),

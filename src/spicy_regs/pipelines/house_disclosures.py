@@ -458,9 +458,15 @@ _ACCOUNT = re.compile(
     r"(?:(?:number|no\.?|num\.?|ending(?: in)?)[ \t]*)?[:#-]?[ \t]*"
     r"(?=[a-z*\d-]{4,32}\b)(?=[a-z*-]{0,10}\d)[a-z*\d-]{4,32}\b", re.I,
 )
-_BROKER_ID = re.compile(r"(?<![\w-])(?:[A-Z]\d{2}-?\d{6}|\d{3,4}-\d{4,8}|\d{3}-\d{2,4}-\d{3,5})(?![\w-])")
+_BROKER_ID = re.compile(
+    r"(?<![\w-])(?!(?:19|20)\d{2}-(?:19|20)\d{2}\b|202-22[4568]-\d{4}\b)"
+    r"(?:[A-Z]\d{2}-?\d{6}|\d{3,4}-\d{4,8}|\d{3}-\d{2,4}-\d{3,5})(?![\w-])"
+)
+# DC is an owner code only in the ownership cell. In prose it commonly names a bond issuer.
 _CHILD = re.compile(
-    r"\b(?:dependent child|minor(?: child)?|DC)\b(?:\s*[:(\-]\s*|[ \t]+(?=[a-z]))[^\n;]{1,128}", re.I,
+    r"\b(?:(?:dependent|minor)[ \t]+child|"
+    r"(?:529|UTMA|UGMA|custodial)(?:[ \t]+(?:plan|account))?(?:[ \t]+(?:beneficiary|for|FBO)|(?=[ \t]*[:(])))\b"
+    r"(?:[ \t]*[:(\-][ \t]*|[ \t]+(?=[a-z]))[^\n;]+", re.I,
 )
 _TRADE_FIELDS = ("owner_raw", "asset_raw", "action_raw", "transaction_date_raw", "notification_date_raw",
                  "amount_raw", "filing_status_raw", "details_raw", "native_transaction_id")

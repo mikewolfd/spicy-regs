@@ -30,7 +30,10 @@ def published_fetch(evidence, root, *, changed=False):
 
     def fetch(url, limit):
         if "/source-evidence/blobs/" in url:
-            body = (evidence.artifact_dir / url.split("/source-evidence/", 1)[1]).read_bytes()
+            from spicy_regs.source_evidence import EvidenceMemberSource
+
+            with EvidenceMemberSource(evidence.artifact_dir).open(url.split("/source-evidence/", 1)[1]) as stream:
+                body = stream.read()
             return body + b"changed" if changed else body
         relative = url.split("/source-evidence/" + digest + "/", 1)[1]
         if relative.startswith("blobs/"):
@@ -216,14 +219,16 @@ def test_successfully_empty_and_bounded_unread_are_distinct(tmp_path):
     assert any(row.get("event") == "house-record-package" and row.get("outcome") == "unread" for row in events(args["evidence"]))
 
 
-@pytest.mark.parametrize("changed", [False, True])
-def test_resume_checks_declared_retained_body_and_never_recaptures(tmp_path, changed):
+@pytest.mark.parametrize("mode", ["legacy", "damaged", "private", "cold"])
+def test_resume_verifies_retained_bodies_and_reacquires_only_if_missing(tmp_path, mode):
     output, _, args, pin = fixture(tmp_path)
+    if mode in {"legacy", "damaged"}:
+        args["evidence"] = CaptureEvidence(tmp_path, "house-communications", policy="full")
     enrich_house_record(output, **args)
     old = args["evidence"]
-    artifact = old.seal(outcome="build-complete")
-    root = artifact.root
-    current = CaptureEvidence(tmp_path, "house-communications")
+    root = old.seal(outcome="build-complete").root
+    archive = tmp_path / "empty" if mode == "cold" else old.store.root
+    current = CaptureEvidence(tmp_path, "house-communications", archive_root=archive)
     current._prior_evidence = ("https://evidence.test", {"artifactDigest":root["artifactDigest"], "logicalId":root["logicalId"]})
     args["evidence"] = current
     # Other changes in the selected issue family do not change this issue's marker.
@@ -233,14 +238,22 @@ def test_resume_checks_declared_retained_body_and_never_recaptures(tmp_path, cha
     for name in ("record_package_id", "record_granule_id", "record_entry_text"):
         table = set_column(table, name, [None])
     pq.write_table(table, output)
-    fetch = published_fetch(old, root, changed=changed)
+    fetch = published_fetch(old, root, changed=mode == "damaged")
+    if mode in {"private", "cold"}:
+        def fetch(url, limit):
+            pytest.fail("Private Record originals must never be fetched from public storage")
     with patch("spicy_regs.sources.publication.load_evidence_journal", return_value=(old.artifact_dir / "journal.jsonl").read_bytes()):
         enrich_house_record(output, **args, fetch_retained=fetch)
-    assert len(args["acquirer"].calls) == 1
-    assert pq.read_table(output)["record_package_id"].to_pylist() == [None if changed else PACKAGE]
-    assert any(row.get("event") == "house-record-package" and
-               (row.get("outcome") == "refused" if changed else row.get("acquisition") == "retained-source-reuse")
-               for row in events(current))
+    assert len(args["acquirer"].calls) == (2 if mode == "cold" else 1)
+    assert pq.read_table(output)["record_package_id"].to_pylist() == [None if mode == "damaged" else PACKAGE]
+    [result] = [row for row in events(current) if row["event"] == "house-record-package"]
+    if mode == "damaged":
+        assert result["outcome"] == "refused"
+    else:
+        assert result["acquisition"] == ("new-source-read" if mode == "cold" else "retained-source-reuse")
+        assert result["body_policy"] == "hash_only"
+        for body in result["bodies"]:
+            current.require_custody(body["sha256"], body["byte_size"])
     current.seal(outcome="build-complete")
 
 

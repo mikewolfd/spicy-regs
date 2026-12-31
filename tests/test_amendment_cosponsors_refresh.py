@@ -165,7 +165,7 @@ def test_only_the_changed_zip_is_downloaded_and_every_other_row_is_kept(world):
     assert old and [r for r in after if r["amendment_id"].startswith("118-")] == old
     _, events = published(output)
     # Every folder's ZIP is in the new evidence, so the next run can tell what this one was built from.
-    assert len({e["source_url"] for e in events if e["event"] == "retained-file"}) == 16
+    assert len({e["resolved_url"] for e in events if e["event"] == "retained-file"}) == 16
     [refresh] = [e for e in events if e["event"] == "amendment-cosponsors-refresh"]
     assert (refresh["changed"], refresh["added"], refresh["lost"]) == ([[119, "s"]], 1, 0)
 
@@ -495,7 +495,7 @@ def test_hash_only_prior_zips_refetch_without_public_blobs_and_track_replaced_fo
     assert len(retained) == 16
     hash_only_events = [e for e in retained if e["evidence_policy"] == "hash_only"]
     full_events = [e for e in retained if e["evidence_policy"] == "full"]
-    assert len(hash_only_events) == 2 and len(full_events) == 14
+    assert len(hash_only_events) == 16 and not full_events
     assert all(
         e["body_retained"] is False and "source_url" not in e and "resolved_url" in e for e in hash_only_events
     )
@@ -508,9 +508,9 @@ def test_hash_only_prior_zips_refetch_without_public_blobs_and_track_replaced_fo
     run_dir = tmp_path / "refresh-run"
     rollups.AmendmentCosponsorsRollup(output_dir=run_dir, skip_upload=False).run()
 
-    # The unchanged hash_only 118-s ZIP must NOT be requested from public R2 blobs; full siblings still restore.
+    # Even the smaller ZIPs remain private.
     assert not any(path.lstrip("/") in hash_only_blobs for path in requested_paths)
-    assert any("/source-evidence/blobs/sha256/" in path for path in requested_paths)
+    assert not any("/source-evidence/blobs/sha256/" in path for path in requested_paths)
     after = rows(run_dir)
     assert "NEW0001" in {r["bioguide_id"] for r in after if r["amendment_id"].startswith("119-")}
     assert len([r for r in after if r["amendment_id"].startswith("118-")]) == 40

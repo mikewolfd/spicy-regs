@@ -313,7 +313,7 @@ def test_capped_opinion_read_checks_whole_page_and_journals_range_refusal(tmp_pa
         next(reader.iter_records())
     events = [json.loads(line) for line in (evidence.artifact_dir / "journal.jsonl").read_text().splitlines()]
     assert any(event["event"] == "refusal" and event["stage"] == "courtlistener-traversal"
-               and "outside the selected cluster range" in event["error"] for event in events)
+               and event["reason_code"] == "source_refused" and event["message"] is None for event in events)
 
 
 @pytest.mark.parametrize("status", [401, 403, 404, 429, 500])

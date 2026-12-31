@@ -215,7 +215,7 @@ def test_the_edition_file_is_retained_as_read(tmp_path, monkeypatch):
         200, stream=httpx.ByteStream(_FIXTURE_XML), headers={"content-type": "application/xml"}))
     monkeypatch.setattr(builder, "UnifiedAgendaReader", lambda **kwargs: UnifiedAgendaReader(transport=transport,
                                                                                              **kwargs))
-    evidence = CaptureEvidence(tmp_path / "audit", "unified-agenda")
+    evidence = CaptureEvidence(tmp_path / "audit", "unified-agenda", policy="full")
     builder.build_unified_agenda(tmp_path, editions=("202510",), download_prior=lambda *_: False, evidence=evidence)
     journal = [json.loads(line) for line in (evidence.artifact_dir / "journal.jsonl").read_text().splitlines()]
     [capture] = [event for event in journal if event["event"] == "capture"]
