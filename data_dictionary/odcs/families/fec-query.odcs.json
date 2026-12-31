@@ -24177,7 +24177,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Literal filing form or record-type code from the source layout; does not prove submission conformance. NULL on bulk CSV rows (`source_namespace = 'fec-bulk-independent-expenditure-csv'`) because FEC's bulk independent-expenditure CSV omits a form-type column; populated on electronic Schedule E filings."
+          "description": "Literal filing form or record-type code from the source layout; does not prove submission conformance. NULL on bulk CSV rows (`source_namespace = 'fec-bulk-independent-expenditure-csv'`) because FEC's bulk independent-expenditure CSV omits a form-type column; populated on electronic Schedule E and Form 5 (F57) filings."
         },
         {
           "name": "reporting_committee_id",
@@ -24210,7 +24210,7 @@
               "value": "Federal Election Commission identifier for a committee."
             }
           ],
-          "description": "Literal FEC ID of the reporting committee where that source field identifies a committee. It does not by itself identify the sender or recipient of money. NULL on bulk CSV rows (`source_namespace = 'fec-bulk-independent-expenditure-csv'`), which supply `spe_id` (mapped to `spender_native_id` because a spender need not be a committee); populated on electronic Schedule E filings.",
+          "description": "Literal FEC ID of the reporting committee where that source field identifies a committee. It does not by itself identify the sender or recipient of money. NULL on bulk CSV rows (`source_namespace = 'fec-bulk-independent-expenditure-csv'`), which supply `spe_id` (mapped to `spender_native_id` because a spender need not be a committee); populated on electronic Schedule E and Form 5 (F57) filings.",
           "logicalTypeOptions": {
             "pattern": "^C[0-9]{8}$"
           }
@@ -40337,7 +40337,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "1504c6721d17b0f6e0244973d6e51f6f033583ed4ea6f12e18a3080ddd773c00"
+      "value": "367c5210718f5f6320bc370dce4d51e3099f8b1f099df4b566a8948567659065"
     },
     {
       "vendor": "spicy-regs",

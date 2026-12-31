@@ -1061,12 +1061,14 @@ _IRS_527_DISCLOSURE_TABLES = frozenset({
     "irs527_related_entities",
     "irs527_eains",
 })
-_IRS_527_STATUTORY_NOTICE = (
+_IRS_527_PUBLIC_INSPECTION_NOTICE = (
     "26 U.S.C. § 6104 governs public inspection of IRS Section 527 notices and reports (Forms 8871/8872). "
-    "Redistribution remains restricted pending source terms and privacy review; do not sell or use "
-    "contributor lists for commercial purposes or solicitation."
+    "Public inspection alone does not confer redistribution rights; redistribution remains restricted pending "
+    "source terms and privacy review."
 )
-_FEC_STATUTORY_MARKER = "52 U.S.C. § 30111(a)(4)"
+_FEC_STATUTORY_MARKERS = ("52 U.S.C. § 30111(a)(4)", "11 CFR § 104.15")
+_PROJECT_RESTRICTION_ALIASES = frozenset({"irs527-contributions"})
+_PROJECT_RESTRICTION_PREFIX = "Project restriction on IRS § 527 donor lists."
 _DATASET_ID_PREFIX = "urn:spicy-regs:dataset:"
 
 
@@ -1086,7 +1088,7 @@ def _table_data_quality() -> dict[str, str]:
 
 @cache
 def _statutory_usage_notices() -> dict[str, tuple[str, ...]]:
-    """Extract reviewed ``52 U.S.C. § 30111(a)(4)`` term labels from ``spicygov.discovery.json``."""
+    """Extract reviewed FEC statutory terms (30111/104.15) and explicit IRS 527 donor-list restriction."""
     review = publisher_terms._review()
     by_alias: dict[str, tuple[str, ...]] = {}
     for record in review.get("records", ()):
@@ -1096,20 +1098,31 @@ def _statutory_usage_notices() -> dict[str, tuple[str, ...]]:
         dataset_id = target.get("datasetId") if isinstance(target, Mapping) else None
         if not isinstance(dataset_id, str) or not dataset_id.startswith(_DATASET_ID_PREFIX):
             continue
+        alias = dataset_id.removeprefix(_DATASET_ID_PREFIX)
         labels: list[str] = []
         for term in record.get("terms", ()):
             label = term.get("label") if isinstance(term, Mapping) else None
-            if isinstance(label, str) and _FEC_STATUTORY_MARKER in label and label.strip() not in labels:
-                labels.append(label.strip())
+            if not isinstance(label, str):
+                continue
+            clean = label.strip()
+            if not clean or clean in labels:
+                continue
+            if alias in _PROJECT_RESTRICTION_ALIASES:
+                if clean.startswith(_PROJECT_RESTRICTION_PREFIX):
+                    labels.append(clean)
+            elif any(marker in clean for marker in _FEC_STATUTORY_MARKERS):
+                labels.append(clean)
         if labels:
-            by_alias[dataset_id.removeprefix(_DATASET_ID_PREFIX)] = tuple(labels)
+            by_alias[alias] = tuple(labels)
     return by_alias
 
 
 def _append_section(existing: Any, addition: str) -> str:
-    """Append ``addition`` separated by a blank line unless already present."""
+    """Append ``addition`` separated by a blank line unless empty or already present."""
     clean = addition.strip()
     base = existing.strip() if isinstance(existing, str) else ""
+    if not clean:
+        return base
     if not base:
         return clean
     if clean in base:
@@ -1136,12 +1149,18 @@ def _table_contract_for_ddk(table: CollectedTable) -> dict[str, Any]:
         desc.update(guidance)
     data_quality = _table_data_quality().get(table.table_name)
     if data_quality:
-        desc["limitations"] = _append_section(desc.get("limitations"), data_quality)
+        updated_limits = _append_section(desc.get("limitations"), data_quality)
+        if updated_limits:
+            desc["limitations"] = updated_limits
     alias = _normalize_dataset_alias(table.table_name)
     for notice in _statutory_usage_notices().get(alias, ()):
-        desc["usage"] = _append_section(desc.get("usage"), notice)
+        updated_usage = _append_section(desc.get("usage"), notice)
+        if updated_usage:
+            desc["usage"] = updated_usage
     if table.table_name in _IRS_527_DISCLOSURE_TABLES:
-        desc["usage"] = _append_section(desc.get("usage"), _IRS_527_STATUTORY_NOTICE)
+        updated_usage = _append_section(desc.get("usage"), _IRS_527_PUBLIC_INSPECTION_NOTICE)
+        if updated_usage:
+            desc["usage"] = updated_usage
     contract = {**table.contract, "schema": [table.schema_obj]}
     if desc:
         contract["description"] = desc

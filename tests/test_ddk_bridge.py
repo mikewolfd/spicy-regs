@@ -1087,24 +1087,42 @@ def test_table_contract_surfaces_data_quality_and_statutory_notices() -> None:
     assert "THE COMMITTEE OF 300 (C00874586)" in ie_desc["limitations"]
     assert "reporting_committee_id" in ie_desc["limitations"] and "form_type" in ie_desc["limitations"]
     assert "52 U.S.C. § 30111(a)(4)" in ie_desc["usage"]
+    assert "11 CFR § 104.15" in ie_desc["usage"]
 
     # Existing scope guidance is preserved ahead of appended data_quality notes.
     receipts = ddk_bridge._table_contract_for_ddk(_fake_table("fec_receipts"))
     assert receipts["description"]["limitations"].startswith("Original, amended and corrected entries all appear")
     assert "Memo, subtotal and attribution flags" in receipts["description"]["limitations"]
     assert "52 U.S.C. § 30111(a)(4)" in receipts["description"]["usage"]
+    assert "11 CFR § 104.15" in receipts["description"]["usage"]
 
-    # IRS 527 disclosure tables surface 26 U.S.C. § 6104 without misstating FECA coverage.
-    f8872 = ddk_bridge._table_contract_for_ddk(_fake_table("irs527_form8872"))
-    assert "WHERE is_latest_amendment" in f8872["description"]["limitations"]
-    assert "185,235" in f8872["description"]["limitations"]
-    assert "26 U.S.C. § 6104" in f8872["description"]["usage"]
-    assert "30111" not in f8872["description"]["usage"]
+    # Non-contributor IRS 527 disclosure tables surface only § 6104 public inspection (no contributor ban).
+    for tbl in (
+        "irs527_form8871",
+        "irs527_form8872",
+        "irs527_expenditures",
+        "irs527_directors",
+        "irs527_related_entities",
+        "irs527_eains",
+    ):
+        desc = ddk_bridge._table_contract_for_ddk(_fake_table(tbl))["description"]
+        assert "26 U.S.C. § 6104" in desc["usage"], tbl
+        assert "contributor lists" not in desc["usage"], tbl
+        assert "solicitation" not in desc["usage"], tbl
+        assert "30111" not in desc["usage"], tbl
+    f8872_limits = ddk_bridge._table_contract_for_ddk(_fake_table("irs527_form8872"))["description"]["limitations"]
+    assert "WHERE is_latest_amendment" in f8872_limits
+    assert "185,235 inner-join rows across 4,045 matched EINs (of 4,259 distinct Form 8872 EINs)" in f8872_limits
 
+    # irs527_contributions surfaces § 6104 AND its explicit D36 project restriction once (no duplicate ban).
     contrib = ddk_bridge._table_contract_for_ddk(_fake_table("irs527_contributions"))
+    contrib_usage = contrib["description"]["usage"]
     assert "WHERE is_latest_amendment" in contrib["description"]["limitations"]
-    assert "26 U.S.C. § 6104" in contrib["description"]["usage"]
-    assert "does not establish coverage by 52 U.S.C. § 30111(a)(4)" in contrib["description"]["usage"]
+    assert "26 U.S.C. § 6104" in contrib_usage
+    assert "Project restriction on IRS § 527 donor lists." in contrib_usage
+    assert "does not establish coverage by 52 U.S.C. § 30111(a)(4)" in contrib_usage
+    assert contrib_usage.count("solicitation") == 1
+    assert "contributor lists" not in contrib_usage
 
     # Non-disclosure transmission metadata stays free of disclosure statutory notices.
     tx = ddk_bridge._table_contract_for_ddk(_fake_table("irs527_transmissions"))
@@ -1115,6 +1133,61 @@ def test_table_contract_surfaces_data_quality_and_statutory_notices() -> None:
 
     tri = ddk_bridge._table_contract_for_ddk(_fake_table("epa_tri_releases"))
     assert "Rows mix Pounds and Grams" in tri["description"]["limitations"]
+
+    # Whitespace-only additions must never clobber existing prose or produce empty strings.
+    assert ddk_bridge._append_section("keep", "   ") == "keep"
+    assert ddk_bridge._append_section(None, "   ") == ""
+
+
+def test_e2e_irs527_fec_and_tri_contract_notices_published() -> None:
+    """Published catalog.ddk.json carries valid non-empty limitations/usage without duplicate notices."""
+    pytest.importorskip("ddk")
+    families = ("irs-527", "fec-committees", "epa-tri")
+    with _LoopbackR2Server(require_explicit_ua=True) as srv:
+        _seed_pilot_subset_bucket(srv, families=families)
+        adapter = ddk_bridge.Boto3BridgeStorageAdapter(srv, bucket="spicy-regs")
+        fetcher = ddk_bridge.AnonymousPublicFetcher(srv.base_url, allow_insecure_http=True)
+        receipt = ddk_bridge.publish_bridge(
+            families=families,
+            public_base_url=srv.base_url,
+            storage=adapter,
+            fetcher=fetcher,
+            expected_prior_release_id="none",
+            verify_member_bytes=False,
+            schema_readback_mode="range",
+            purge_pointer_cache=False,
+            allow_insecure_http=True,
+        )
+        assert receipt["status"] == "committed"
+        ptr_doc = json.loads(srv.objects[ddk_bridge.BRIDGE_POINTER_KEY])
+        manifest_doc = json.loads(srv.objects[ptr_doc["release_manifest"]["remote_key"]])
+        cat_art = next(a for a in manifest_doc["catalog_artifacts"] if a["name"] == "catalog.ddk.json")
+        catalog_doc = json.loads(srv.objects[cat_art["remote_key"]])
+        ds_by_alias = {ds["alias"]: ds for ds in catalog_doc["datasets"]}
+
+        for ds in ds_by_alias.values():
+            desc = ds["contract"].get("description") or {}
+            for key in ("purpose", "usage", "limitations"):
+                if key in desc:
+                    assert isinstance(desc[key], str) and desc[key].strip(), (ds["alias"], key)
+
+        fec_usage = ds_by_alias["fec-committees"]["contract"]["description"]["usage"]
+        assert "52 U.S.C. § 30111(a)(4)" in fec_usage
+        assert "11 CFR § 104.15" in fec_usage
+        assert fec_usage.count("52 U.S.C. § 30111(a)(4)") == 1
+        assert fec_usage.count("11 CFR § 104.15") == 1
+
+        c_desc = ds_by_alias["irs527-contributions"]["contract"]["description"]
+        assert "WHERE is_latest_amendment" in c_desc["limitations"]
+        assert "26 U.S.C. § 6104" in c_desc["usage"]
+        assert c_desc["usage"].count("solicitation") == 1
+
+        f8871_usage = ds_by_alias["irs527-form8871"]["contract"]["description"]["usage"]
+        assert "26 U.S.C. § 6104" in f8871_usage
+        assert "solicitation" not in f8871_usage
+
+        tri_limits = ds_by_alias["epa-tri-releases"]["contract"]["description"]["limitations"]
+        assert "Rows mix Pounds and Grams" in tri_limits
 
 
 KEY_INDEX_FAMILIES = ("bill-family", "court-citations")

@@ -10092,11 +10092,13 @@ tables:
         across namespaces are not equivalent.
       form_type: Literal filing form or record-type code from the source layout; does not prove submission conformance.
         NULL on bulk CSV rows (`source_namespace = 'fec-bulk-independent-expenditure-csv'`) because FEC's bulk
-        independent-expenditure CSV omits a form-type column; populated on electronic Schedule E filings.
+        independent-expenditure CSV omits a form-type column; populated on electronic Schedule E and Form 5 (F57)
+        filings.
       reporting_committee_id: Literal FEC ID of the reporting committee where that source field identifies a committee.
         It does not by itself identify the sender or recipient of money. NULL on bulk CSV rows
         (`source_namespace = 'fec-bulk-independent-expenditure-csv'`), which supply `spe_id` (mapped to
-        `spender_native_id` because a spender need not be a committee); populated on electronic Schedule E filings.
+        `spender_native_id` because a spender need not be a committee); populated on electronic Schedule E and Form 5
+        (F57) filings.
       transaction_id: Literal transaction identifier within its source filing/layout scope; not a globally unique
         transaction or economic-event key.
       back_reference_transaction_id: Source-stated transaction back-reference. Resolve only within the evidenced filing
@@ -14598,7 +14600,8 @@ tables:
       Retains superseded original filings alongside amendments. Filter `WHERE is_latest_amendment` before summing
       `total_sched_a` or `total_sched_b` (rows missing `ein` or parsed period bounds remain standalone `True`, and
       `superseded_by_form_id` names the superseding filing). Joining to `irs527_form8871` on `ein` fans out across
-      historical Form 8871 notices (measured 2026-12-03: 185,235 inner-join rows across 4,259 distinct EINs).
+      historical Form 8871 notices (measured 2026-12-03: 185,235 inner-join rows across 4,045 matched EINs
+      (of 4,259 distinct Form 8872 EINs)).
     measured_on: '2026-11-25'
     grain: >-
       One report for one period.

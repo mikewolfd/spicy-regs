@@ -9296,7 +9296,7 @@
       "coverage": "Not a range. All record-type-2 periodic reports (Form 8872) present in the captured IRS Section 527 PolOrgsFullData.zip archive.",
       "kind": "not_a_range",
       "measured_on": "2026-11-25",
-      "data_quality": "Retains superseded original filings alongside amendments. Filter `WHERE is_latest_amendment` before summing `total_sched_a` or `total_sched_b` (rows missing `ein` or parsed period bounds remain standalone `True`, and `superseded_by_form_id` names the superseding filing). Joining to `irs527_form8871` on `ein` fans out across historical Form 8871 notices (measured 2026-12-03: 185,235 inner-join rows across 4,259 distinct EINs).",
+      "data_quality": "Retains superseded original filings alongside amendments. Filter `WHERE is_latest_amendment` before summing `total_sched_a` or `total_sched_b` (rows missing `ein` or parsed period bounds remain standalone `True`, and `superseded_by_form_id` names the superseding filing). Joining to `irs527_form8871` on `ein` fans out across historical Form 8871 notices (measured 2026-12-03: 185,235 inner-join rows across 4,045 matched EINs (of 4,259 distinct Form 8872 EINs)).",
       "columns": [
         "form_type",
         "form_id_number",
