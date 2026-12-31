@@ -8,7 +8,7 @@ The scores, grades and ranks that advocacy groups gave to members of Congress. T
 
 **One row.** One score, grade or rank for one member.
 
-**Technical notes.** One source-reported metric value for a member; different grades, ranks and scores remain distinct measurements. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.
+**Technical notes.** One source-reported metric value for a member. The reader flags placeholders as publisher_placeholder and invalid percentages as percentage_out_of_range, leaving both score fields empty. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.
 
 **Coverage.** Sampled publisher editions selected by the scorecard source registry. Complete edition reads replace that edition; failed or incomplete reads preserve prior observations. Coverage varies by publisher and historical source format. *(measured 2026-10-03)*
 

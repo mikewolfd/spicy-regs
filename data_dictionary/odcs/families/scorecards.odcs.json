@@ -1225,7 +1225,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "One source-reported metric value for a member; different grades, ranks and scores remain distinct measurements. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`."
+          "value": "One source-reported metric value for a member. The reader flags placeholders as publisher_placeholder and invalid percentages as percentage_out_of_range, leaving both score fields empty. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`."
         },
         {
           "vendor": "ddk",
@@ -1543,7 +1543,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "One source member occurrence/context in the edition, including ungraded or excluded members. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`."
+          "value": "One member entry in the edition, including ungraded or excluded members. Names have HTML entities decoded and missing-value markers removed. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`."
         },
         {
           "vendor": "ddk",
@@ -3834,7 +3834,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "fe7f81b78ea18be8e8b971c0e2b79a173998eb59af07d617b3e9a013825304ad"
+      "value": "2b40f4f96e18f31768a66cc9d9e7815b97bb852518a9c16a16574d9ebdee1bab"
     },
     {
       "vendor": "spicy-regs",

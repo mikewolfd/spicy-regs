@@ -12449,7 +12449,7 @@ tables:
       printed them.
     grain: >-
       One member in one scorecard edition.
-    technical_notes: "One source member occurrence/context in the edition, including ungraded or excluded members. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`."
+    technical_notes: "One member entry in the edition, including ungraded or excluded members. Names have HTML entities decoded and missing-value markers removed. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`."
     columns_from: spicy_docs
 
   scorecard_member_ratings:
@@ -12466,7 +12466,7 @@ tables:
       different groups can't be compared directly.
     grain: >-
       One score, grade or rank for one member.
-    technical_notes: "One source-reported metric value for a member; different grades, ranks and scores remain distinct measurements. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`."
+    technical_notes: "One source-reported metric value for a member. The reader flags placeholders as publisher_placeholder and invalid percentages as percentage_out_of_range, leaving both score fields empty. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`."
     columns_from: spicy_docs
 
   scorecard_member_item_results:
@@ -18252,7 +18252,7 @@ tables:
       report_sha256: "SHA-256 of exact electronic report HTML. Null for unsupported paper observations."
       first_name: "Literal first-name cell from the search listing, with outer whitespace removed."
       last_name: "Literal last-name cell from the search listing, with outer whitespace removed."
-      filer_label: "Literal filer description from the listing; no bioguide or private identity enrichment."
+      filer_label: "Filer description from the listing. A bare Senator label remains only in the original search cells."
       report_kind: "electronic or paper, as stated by the native report URL."
       report_title: "Complete literal listing title, including any amendment label."
       report_date: "Date in the report title, distinct from its submission date."
@@ -18262,9 +18262,9 @@ tables:
       original_candidate_ids: "Derived original electronic report candidates with the same literal first/last names and report date within this selection. Does not establish replacement or cumulative semantics."
       amendment_link_status: "not_applicable, unique_candidate, ambiguous or unresolved. Candidate matching is derived and never collapses filings."
       parse_status: "parsed for qualified electronic HTML; unsupported_paper for listed paper filings; unrequested_electronic for unacquired bodies in an explicit unpublishable local candidate. Source failures prevent a completed-year build."
-      filer_heading: "Complete printed electronic-report filer heading; null for unparsed paper."
+      filer_heading: "Printed filer heading when it identifies a filer. A bare Senator heading and unparsed paper yield null."
       filed_at_raw: "Printed Filed date and time, without an inferred timezone."
-      transaction_count: "Printed electronic report transaction count, reconciled with every table row; null for paper."
+      transaction_count: "Distinct printed trades within the electronic report, excluding repeated rows. Paper reports have no count."
       search_sha256: "SHA-256 of the original JSON search page that states this filing."
       search_start: "Zero-based publisher page offset."
       search_row: "One-based row position within the retained search page."
@@ -18282,7 +18282,7 @@ tables:
       amended report. Trades on paper reports are missing.
     grain: >-
       One trade on one report.
-    technical_notes: "One row per native transaction within one electronic filing; amendments remain separate report observations. Under 5 U.S.C. 13107(c), Senate disclosure data may not be used for unlawful purposes, fundraising, credit ratings, or commercial use except news media informing the public."
+    technical_notes: "One row per distinct printed trade within an electronic filing. Amendments remain separate reports. Under 5 U.S.C. 13107(c), Senate disclosure data may not be used for unlawful purposes, fundraising, credit ratings, or commercial use except news media informing the public."
     identity_columns: ["filing_year", "report_id", "row_number"]
     data_quality: "Parent matches use literal listing names and report dates and may be ambiguous. No amendment replacement semantics, person enrichment or paper/annual completeness is inferred."
     columns:
@@ -18346,7 +18346,7 @@ tables:
       year_raw: Original Year cell; index year is separate from filing and transaction
         dates.
       filing_date_raw: Original index FilingDate cell.
-      filing_date_status: parsed, blank or unparsed; original cell remains available.
+      filing_date_status: parsed, blank, unparsed or out_of_range. The original cell remains available.
       report_url: Publisher file route constructed from category, index year and DocID.
         It does not establish possession or availability.
       report_url_basis: How the file locator was constructed and its availability limit.
@@ -18422,8 +18422,7 @@ tables:
       couldn't be read marked.
     grain: >-
       One page of one report.
-    technical_notes: One visited original PDF page, preserving native text and explicit image/layout
-      failures.
+    technical_notes: One visited PDF page with privacy masking and explicit image or layout failures.
     label: "Pages of House members' trade reports"
     subject: congress
     coverage: Sampled. Pages of the reports in house_disclosure_reports. A report that is
@@ -18445,8 +18444,8 @@ tables:
         output hashes.
       page_status: Native grid, native supplement or an explicit unread/unsupported
         page status.
-      native_text: Exact backend-native page text, including source glyph limitations;
-        empty text on an image page is not source emptiness.
+      native_text: Extracted page text with brokerage identifiers masked. Pages with dependent-child
+        trades withhold the text. A scanned page can have no readable text.
       page_locator: Official PDF URL with the one-based source page fragment.
       page_number: One-based page number in the original PDF.
   house_disclosure_transactions:
@@ -18457,8 +18456,8 @@ tables:
       mean none was made.
     grain: >-
       One trade on one report.
-    technical_notes: One qualified native PTR row with reported brackets, native blanks and
-      every source-page fragment.
+    technical_notes: Each report retains the first occurrence of a repeated trade.
+      The reader masks brokerage identifiers and withholds dependent-child details.
     label: "Trades reported by House members"
     subject: congress
     coverage: Sampled. Trades from the reports in house_disclosure_reports that could be read.
@@ -18479,39 +18478,34 @@ tables:
       filing_id: Identity of one original index line in one retained index snapshot;
         repeated DocIDs remain separate observations.
       doc_id: Literal House filing DocID; distinct from a native transaction ID.
-      owner_raw: Printed ownership cell. Native blank remains an empty string and is
-        never defaulted to Self.
-      asset_raw: Complete multiline printed asset cell. Existing ticker-like text stays
-        literal; no security identity is invented.
+      owner_raw: Printed ownership cell. Dependent children appear as DC and a blank stays blank.
+      asset_raw: Printed asset with brokerage identifiers masked. Dependent-child assets are withheld.
       action_raw: Printed purchase, sale, partial/full sale or exchange code; original
         spelling and line breaks remain.
       native_transaction_id: Printed transaction ID, including a native blank on a new
         row. It is not the filing DocID.
       transaction_date_raw: Printed transaction date, retained even when an amended
         report later states a different date.
-      transaction_date_status: parsed, blank or unparsed for the transaction-date cell.
+      transaction_date_status: parsed, blank, unparsed, out_of_range, after_filing or after_notification.
+        Only parsed dates populate transaction_date. The printed value remains available.
       notification_date_raw: Printed notification date, separate from transaction, filing
         and source capture dates.
-      notification_date_status: parsed, blank or unparsed for the notification-date
-        cell.
+      notification_date_status: parsed, blank, unparsed or out_of_range for the notification date.
       amount_raw: Complete multiline reported amount bracket or exact dollar amount; retained verbatim.
       amount_status: reported_range, reported_exclusive_lower_bound, reported_exact,
         reported_exact_subdollar_bounds, blank or unparsed. An exclusive lower bound
         remains exclusive, and sub-dollar exact amounts keep their cents in amount_raw.
       currency: USD only when an explicit dollar bracket or exact dollar amount was
         interpreted; null otherwise.
-      filing_status_raw: Printed New or Amended transaction status; reports and rows
-        are never automatically replaced or deduplicated.
-      details_raw: Complete printed row details, including continuations across pages;
-        native font glyphs remain visible.
+      filing_status_raw: Printed New or Amended transaction status. Separate reports keep their own trades.
+      details_raw: Printed details with brokerage identifiers masked and dependent-child details withheld.
       capital_gains_read_status: 'checkbox_not_qualified: the original page region retains
         the mark, but this reader does not interpret checkboxes.'
       source_uri: Official URL of the selected original PDF.
       source_sha256: SHA-256 of the exact original PDF, separate from index and derived
         output hashes.
       page_locator: Official PDF URL with the one-based source page fragment.
-      fragments_json: Every row page fragment with its source page, PDF-point bounds,
-        original native word indices, text and word bounds.
+      fragments_json: Source page fragments with word positions and text. Masked rows use an empty list.
       row_number: One-based transaction occurrence in reading order within this exact
         PDF.
       page_number: One-based page number in the original PDF.
@@ -18523,8 +18517,7 @@ tables:
       amount_upper_usd: Reported bracket upper bound or exact whole-dollar amount in US
         dollars (ceiling bound for sub-dollar exact amounts); null for open-ended, blank
         or unreadable amounts.
-      transaction_date: Parsed printed transaction date; does not rewrite a prior report
-        when amended.
+      transaction_date: Parsed date when the year is in range and the trade does not follow filing or notification.
       notification_date: Parsed printed notification date.
   house_disclosure_amendment_links:
     summary: >-

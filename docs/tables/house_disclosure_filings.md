@@ -31,7 +31,7 @@ A list of financial disclosures filed with the House, of every type. Trades are 
 | `state_district` | `VARCHAR` | Literal index StateDst code; no person identifier is inferred. |
 | `year_raw` | `VARCHAR` | Original Year cell; index year is separate from filing and transaction dates. |
 | `filing_date_raw` | `VARCHAR` | Original index FilingDate cell. |
-| `filing_date_status` | `VARCHAR` | parsed, blank or unparsed; original cell remains available. |
+| `filing_date_status` | `VARCHAR` | parsed, blank, unparsed or out_of_range. The original cell remains available. |
 | `report_url` | `VARCHAR` | Publisher file route constructed from category, index year and DocID. It does not establish possession or availability. |
 | `report_url_basis` | `VARCHAR` | How the file locator was constructed and its availability limit. |
 | `index_uri` | `VARCHAR` | Official URL of the retained index ZIP. |

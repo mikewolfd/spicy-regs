@@ -40400,7 +40400,7 @@
       {
         "column_name": "filing_date_status",
         "column_type": "VARCHAR",
-        "description": "parsed, blank or unparsed; original cell remains available."
+        "description": "parsed, blank, unparsed or out_of_range. The original cell remains available."
       },
       {
         "column_name": "report_url",
@@ -40570,7 +40570,7 @@
     "label": "Pages of House members' trade reports",
     "summary": "The text of each page read from House trade reports, with pages that couldn't be read marked.",
     "grain": "One page of one report.",
-    "technical_notes": "One visited original PDF page, preserving native text and explicit image/layout failures.",
+    "technical_notes": "One visited PDF page with privacy masking and explicit image or layout failures.",
     "coverage": "Sampled. Pages of the reports in house_disclosure_reports. A report that is encrypted or over the page limit has no pages here.",
     "kind": "sampled",
     "measured_on": "2026-12-28",
@@ -40609,7 +40609,7 @@
       {
         "column_name": "native_text",
         "column_type": "VARCHAR",
-        "description": "Exact backend-native page text, including source glyph limitations; empty text on an image page is not source emptiness."
+        "description": "Extracted page text with brokerage identifiers masked. Pages with dependent-child trades withhold the text. A scanned page can have no readable text."
       },
       {
         "column_name": "page_locator",
@@ -40632,7 +40632,7 @@
     "label": "Trades reported by House members",
     "summary": "Stock and other trades listed in reports filed with the House. Amounts are given as ranges. Trades on scanned reports, and on any report filed before April 2022, are missing, so no trade here doesn't mean none was made.",
     "grain": "One trade on one report.",
-    "technical_notes": "One qualified native PTR row with reported brackets, native blanks and every source-page fragment.",
+    "technical_notes": "Each report retains the first occurrence of a repeated trade. The reader masks brokerage identifiers and withholds dependent-child details.",
     "coverage": "Sampled. Trades from the reports in house_disclosure_reports that could be read. Scanned reports have no trades here, and neither does any report filed before April 2022, when the House used a form this reader does not know.",
     "kind": "sampled",
     "measured_on": "2026-12-28",
@@ -40661,12 +40661,12 @@
       {
         "column_name": "owner_raw",
         "column_type": "VARCHAR",
-        "description": "Printed ownership cell. Native blank remains an empty string and is never defaulted to Self."
+        "description": "Printed ownership cell. Dependent children appear as DC and a blank stays blank."
       },
       {
         "column_name": "asset_raw",
         "column_type": "VARCHAR",
-        "description": "Complete multiline printed asset cell. Existing ticker-like text stays literal; no security identity is invented."
+        "description": "Printed asset with brokerage identifiers masked. Dependent-child assets are withheld."
       },
       {
         "column_name": "action_raw",
@@ -40686,7 +40686,7 @@
       {
         "column_name": "transaction_date_status",
         "column_type": "VARCHAR",
-        "description": "parsed, blank or unparsed for the transaction-date cell."
+        "description": "parsed, blank, unparsed, out_of_range, after_filing or after_notification. Only parsed dates populate transaction_date. The printed value remains available."
       },
       {
         "column_name": "notification_date_raw",
@@ -40696,7 +40696,7 @@
       {
         "column_name": "notification_date_status",
         "column_type": "VARCHAR",
-        "description": "parsed, blank or unparsed for the notification-date cell."
+        "description": "parsed, blank, unparsed or out_of_range for the notification date."
       },
       {
         "column_name": "amount_raw",
@@ -40716,12 +40716,12 @@
       {
         "column_name": "filing_status_raw",
         "column_type": "VARCHAR",
-        "description": "Printed New or Amended transaction status; reports and rows are never automatically replaced or deduplicated."
+        "description": "Printed New or Amended transaction status. Separate reports keep their own trades."
       },
       {
         "column_name": "details_raw",
         "column_type": "VARCHAR",
-        "description": "Complete printed row details, including continuations across pages; native font glyphs remain visible."
+        "description": "Printed details with brokerage identifiers masked and dependent-child details withheld."
       },
       {
         "column_name": "capital_gains_read_status",
@@ -40746,7 +40746,7 @@
       {
         "column_name": "fragments_json",
         "column_type": "VARCHAR",
-        "description": "Every row page fragment with its source page, PDF-point bounds, original native word indices, text and word bounds."
+        "description": "Source page fragments with word positions and text. Masked rows use an empty list."
       },
       {
         "column_name": "row_number",
@@ -40776,7 +40776,7 @@
       {
         "column_name": "transaction_date",
         "column_type": "DATE",
-        "description": "Parsed printed transaction date; does not rewrite a prior report when amended."
+        "description": "Parsed date when the year is in range and the trade does not follow filing or notification."
       },
       {
         "column_name": "notification_date",
@@ -41745,7 +41745,7 @@
       {
         "column_name": "filer_label",
         "column_type": "VARCHAR",
-        "description": "Literal filer description from the listing; no bioguide or private identity enrichment."
+        "description": "Filer description from the listing. A bare Senator label remains only in the original search cells."
       },
       {
         "column_name": "report_kind",
@@ -41795,7 +41795,7 @@
       {
         "column_name": "filer_heading",
         "column_type": "VARCHAR",
-        "description": "Complete printed electronic-report filer heading; null for unparsed paper."
+        "description": "Printed filer heading when it identifies a filer. A bare Senator heading and unparsed paper yield null."
       },
       {
         "column_name": "filed_at_raw",
@@ -41805,7 +41805,7 @@
       {
         "column_name": "transaction_count",
         "column_type": "BIGINT",
-        "description": "Printed electronic report transaction count, reconciled with every table row; null for paper."
+        "description": "Distinct printed trades within the electronic report, excluding repeated rows. Paper reports have no count."
       },
       {
         "column_name": "search_sha256",
@@ -41844,7 +41844,7 @@
     "label": "Trades reported by senators",
     "summary": "Stock and other trades listed in reports filed electronically with the Senate in 2025 and 2026. A trade can repeat in an amended report. Trades on paper reports are missing.",
     "grain": "One trade on one report.",
-    "technical_notes": "One row per native transaction within one electronic filing; amendments remain separate report observations. Under 5 U.S.C. 13107(c), Senate disclosure data may not be used for unlawful purposes, fundraising, credit ratings, or commercial use except news media informing the public.",
+    "technical_notes": "One row per distinct printed trade within an electronic filing. Amendments remain separate reports. Under 5 U.S.C. 13107(c), Senate disclosure data may not be used for unlawful purposes, fundraising, credit ratings, or commercial use except news media informing the public.",
     "coverage": "Sampled. Declared calendar filing years 2025 and 2026 from the public Senate eFD PTR search. Electronic reports are qualified; listed paper reports remain unsupported observations. Annual reports and earlier years are outside this selection.",
     "kind": "sampled",
     "measured_on": "2026-12-30",
@@ -51082,7 +51082,7 @@
     "label": "Members of Congress listed in scorecards",
     "summary": "Each member as named in each scorecard edition, including those who weren't given a rating. Names, states and parties are as the group printed them.",
     "grain": "One member in one scorecard edition.",
-    "technical_notes": "One source member occurrence/context in the edition, including ungraded or excluded members. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
+    "technical_notes": "One member entry in the edition, including ungraded or excluded members. Names have HTML entities decoded and missing-value markers removed. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
     "coverage": "Sampled publisher editions selected by the scorecard source registry. Complete edition reads replace that edition; failed or incomplete reads preserve prior observations. Coverage varies by publisher and historical source format.",
     "kind": "sampled",
     "measured_on": "2026-10-03",
@@ -51186,7 +51186,7 @@
     "label": "Ratings given to members of Congress",
     "summary": "The scores, grades and ranks that advocacy groups gave to members of Congress. They reflect each group's own views, and scores from different groups can't be compared directly.",
     "grain": "One score, grade or rank for one member.",
-    "technical_notes": "One source-reported metric value for a member; different grades, ranks and scores remain distinct measurements. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
+    "technical_notes": "One source-reported metric value for a member. The reader flags placeholders as publisher_placeholder and invalid percentages as percentage_out_of_range, leaving both score fields empty. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
     "coverage": "Sampled publisher editions selected by the scorecard source registry. Complete edition reads replace that edition; failed or incomplete reads preserve prior observations. Coverage varies by publisher and historical source format.",
     "kind": "sampled",
     "measured_on": "2026-10-03",
