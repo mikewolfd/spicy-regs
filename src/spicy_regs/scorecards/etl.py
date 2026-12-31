@@ -371,7 +371,9 @@ def _clean_kept_prose(batch: pa.RecordBatch) -> pa.RecordBatch:
     """Clean earlier releases too. Only inspect distinct strings in columns with markup."""
     for name in PROSE_FIELDS.intersection(batch.schema.names):
         column = batch.column(name)
-        matches = pc.call_function("match_substring_regex", [column], options=pc.MatchSubstringOptions("[<&{\u00a0]"))
+        matches = pc.call_function(
+            "match_substring_regex", [column], options=pc.MatchSubstringOptions("[<&{\u00a0]|wpCongressApiSettings\\.")
+        )
         if not pc.call_function("any", [matches]).as_py():
             continue
         encoded = column.dictionary_encode()

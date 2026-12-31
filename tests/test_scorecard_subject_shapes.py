@@ -232,6 +232,21 @@ def test_scrub_prose_keeps_source_keys_and_scoring_data():
     }
 
 
+@pytest.mark.parametrize(("source", "expected"), [
+    ('Before <b>bold</b> {"native_fields":{"wpc_id":"abc"},"native_title":{"rendered":"A &amp; B"}} <b>after</b>',
+     "Before bold A & B after"),
+    ('Before {"rendered":"<p>Middle</p>"} after <p>end</p>', "Before Middle after end"),
+    ('{} <b>hi</b>', "{} hi"),
+    ('Before{"rendered":"<p>Middle</p>"}after', "Before Middle after"),
+    ('Before <b>bold</b> {"display_recent_wp_post":true} <b>after</b>', "Before bold after"),
+    ('<i>Keep</i> {"evidence":"a  b"}, <i>too</i>.', 'Keep {"evidence":"a  b"}, too.'),
+])
+def test_prose_keeps_word_boundaries_around_embedded_json(source, expected):
+    from spicy_regs.scorecards.text_normalize import clean_prose
+
+    assert clean_prose(source) == expected
+
+
 def test_prose_preserves_literal_braces_unrelated_json_and_malformed_delimiters():
     from spicy_regs.scorecards.text_normalize import clean_prose
 

@@ -1852,6 +1852,23 @@ def test_publisher_key_checks_surname_components_only(name, surname, expected):
     assert row["bioguide_id"] == ("A000001" if expected else None)
 
 
+@pytest.mark.parametrize(("title", "parent"), [
+    ("Self Amendment #47 to H.R. 7567", "119-hr-7567"),
+    ("Boebert Amendment #18 to H.R. 8800", "119-hr-8800"),
+    ("On Tuberville Amendment #4421 to S. 1383", "119-s-1383"),
+    ("AMDT # 47 to H.R. 7567", "119-hr-7567"),
+])
+def test_numbered_amendment_title_cannot_resolve_to_known_parent_bill(title, parent):
+    data = official()
+    data["congress_bills"].append({"bill_id": parent})
+    items = [
+        fact(item_id="amendment", congress_text="119", title=title),
+        fact(item_id="parent", congress_text="119", title=title.split(" to ")[1]),
+    ]
+    rows = resolve_scorecard_links(sources(items=items), data, pins())["scorecard_item_links"]
+    assert {row["item_id"]: row["bill_id"] for row in rows} == {"amendment": None, "parent": parent}
+
+
 def test_item_title_uses_exact_targets_without_borrowing_sibling_context():
     direct, url = item_link(title="<p>Vote on <b>H.R.&nbsp;1</b></p>", congress_text="118",
         references_json='[{"kind":"url","occurrence_id":"site","citation_text":"https://example.org"}]')

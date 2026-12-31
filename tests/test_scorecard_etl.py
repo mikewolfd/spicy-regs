@@ -68,6 +68,14 @@ def test_carried_prose_matches_fresh_conversion_and_preserves_scoring_evidence()
     assert cleaned.column("source_path").equals(batch.column("source_path"))
 
 
+def test_carried_standalone_wordpress_script_is_removed_without_other_markup():
+    from spicy_regs.scorecards.etl import _clean_kept_prose
+
+    script = "d.when.apply(this, wpCongressApiSettings.foo)"
+    batch = pa.record_batch({"notes_text": pa.array([script]), "source_path": pa.array([script])})
+    assert _clean_kept_prose(batch).to_pydict() == {"notes_text": [""], "source_path": [script]}
+
+
 def test_conversion_refusal_does_not_replace_prior_family(tmp_path):
     directory = tmp_path / "candidate"
     write_family(directory, tables(edition("2025")))

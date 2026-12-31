@@ -24,7 +24,7 @@ _STRUCTURED_EXTRA_SUFFIX_RE = re.compile(
     re.I,
 )
 _ANY_AMENDMENT_RE = re.compile(
-    r"\b(?:[hs]\s*\.?\s*(?:amdt|amendment)|(?:amdt|amendment)\s+(?:no\.?\s*)?\d+|hamdt|samdt|suamdt|amendment\s+to)\b",
+    r"\b(?:[hs]\s*\.?\s*(?:amdt|amendment)|(?:amdt|amendment)\s+(?:(?:no\.?|#)\s*)?\d+|hamdt|samdt|suamdt|amendment\s+to)\b",
     re.I,
 )
 _THOUSANDS_COMMA_RE = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
@@ -671,7 +671,7 @@ _MARKUP = re.compile(r"\{%[^{}]*%\}|\{\{[^{}]*\}\}|</?[a-zA-Z][^<>]*>")
 _ENTITY = re.compile(r"&(?:#[0-9]{1,8}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});")
 
 
-def _plain_prose(value: str) -> str:
+def _plain_prose(value: str, *, fragment: bool = False) -> str:
     from html import unescape
 
     for _ in range(2):
@@ -679,10 +679,12 @@ def _plain_prose(value: str) -> str:
             break
         value = _ENTITY.sub(lambda m: unescape(m[0]), value)
     cleaned = _MARKUP.sub(" ", value).replace("\xa0", " ")
-    if cleaned == value:
+    if cleaned == value and not fragment:
         return value
     cleaned = re.sub(r"[ \t]+", " ", cleaned)
-    return re.sub(r" ([.,;:!?])", r"\1", cleaned).strip()
+    cleaned = re.sub(r" ([.,;:!?])", r"\1", cleaned)
+    # A space next to embedded JSON may be the only separator between words.
+    return cleaned if fragment else cleaned.strip()
 
 
 def _wordpress_text(obj: dict) -> str | None:
@@ -719,6 +721,7 @@ def clean_prose(value: str) -> str:
         return _plain_prose(value)
     # Parse each balanced outer object once, including braces inside quoted strings.
     parts = []
+    prose = []
     depth = start = cursor = 0
     quoted = escaped = False
     for i, char in enumerate(value):
@@ -746,11 +749,14 @@ def clean_prose(value: str) -> str:
                 continue
             if not isinstance(obj, dict):
                 continue
-            parts.append(_plain_prose(value[cursor:start]))
+            prose.append(value[cursor:start])
             visible = _wordpress_text(obj)
             if visible is not None:
-                parts.append(_plain_prose(visible))
+                # Normalize rendered markup together with its surrounding prose.
+                prose.append(visible or " ")
             else:
+                parts.append(_plain_prose("".join(prose), fragment=True))
+                prose.clear()
                 # Some publishers put HTML in specific prose properties of a
                 # structured scoring rule. Preserve every other key and value.
                 changed = False
@@ -761,5 +767,8 @@ def clean_prose(value: str) -> str:
                         changed = True
                 parts.append(json.dumps(obj, ensure_ascii=False, separators=(",", ":")) if changed else literal)
             cursor = i + 1
-    parts.append(_plain_prose(value[cursor:]))
-    return "".join(parts).strip() if cursor else parts[0]
+    if not cursor:
+        return _plain_prose(value)
+    prose.append(value[cursor:])
+    parts.append(_plain_prose("".join(prose), fragment=True))
+    return "".join(parts).strip()
