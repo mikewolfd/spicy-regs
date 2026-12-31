@@ -1525,6 +1525,26 @@ def _normalize_dataset_alias(table_name: str) -> str:
     return cleaned
 
 
+# Keep docket parties, AO-10 disclosures (including addenda) and comment
+# text out of public search, including keys and optional shard receipts.
+PUBLIC_SEARCH_EXCLUSIONS = frozenset({
+    "court_dockets",
+    "court_financial_disclosure_agreements",
+    "court_financial_disclosure_debts",
+    "court_financial_disclosure_gifts",
+    "court_financial_disclosure_investments",
+    "court_financial_disclosure_non_investment_income",
+    "court_financial_disclosure_positions",
+    "court_financial_disclosure_reimbursements",
+    "court_financial_disclosure_spousal_income",
+    "court_financial_disclosures",
+    "courtlistener_bankruptcy_dockets",
+    "state_comments",
+    "fcc_filings",
+})
+COURT_PEOPLE_PRIVATE_FIELDS = frozenset({"dob_city", "dob_state"})
+
+
 @dataclass(frozen=True)
 class SearchSourceMapping:
     """Declarative DDK ``urn:ddk:search:source-map`` entry for one public SpicyGov table."""
@@ -1646,6 +1666,16 @@ class SearchSourceMapping:
                 )
             frozen_derived[field_name] = cols_tuple
         object.__setattr__(self, "derived_field_sources", MappingProxyType(frozen_derived))
+
+        names = {self.source_id.replace("-", "_"), self.dataset_alias.replace("-", "_")}
+        if names & PUBLIC_SEARCH_EXCLUSIONS:
+            raise ValueError(f"Excluded from public search: {self.source_id}")
+        if "court_people" in names:
+            fields = {*self.key_fields, self.source_url_field}
+            for columns in (*frozen_snippets.values(), *frozen_derived.values()):
+                fields.update(columns)
+            if COURT_PEOPLE_PRIVATE_FIELDS.intersection(fields):
+                raise ValueError("Judge birth locations are excluded from public search")
 
     @property
     def dataset_alias(self) -> str:
@@ -3894,6 +3924,8 @@ def _build_odps_product(
     ]
     custom_properties: list[dict[str, Any]] = [
         {"property": "zeroCopyBridge", "value": True},
+        {"property": "publicSearchExcludedTables", "value": sorted(PUBLIC_SEARCH_EXCLUSIONS)},
+        {"property": "publicSearchExcludedFields", "value": {"court_people": sorted(COURT_PEOPLE_PRIVATE_FIELDS)}},
         {"property": "bridgePrefix", "value": bridge_prefix},
         {"property": "sourceIndexUrl", "value": f"{public_base_url}/{pub.INDEX_V2_KEY}"},
         {"property": "odcsManifestSha256", "value": odcs_manifest_sha256},

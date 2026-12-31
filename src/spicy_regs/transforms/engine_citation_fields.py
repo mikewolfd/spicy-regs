@@ -28,12 +28,6 @@ TEXT_FIELDS = {
         "related_bills[].title short_title stage_source_text statutes_at_large_cite title title_history[].title"
     ),
     "court_courts": "notes",
-    "court_financial_disclosure_agreements": "parties_and_terms",
-    "court_financial_disclosure_debts": "description",
-    "court_financial_disclosure_gifts": "description",
-    "court_financial_disclosure_investments": "description",
-    "court_financial_disclosure_reimbursements": "items_paid_or_provided purpose",
-    "court_financial_disclosures": "addendum_content_raw",
     "court_opinion_clusters": (
         "arguments correction cross_reference headmatter headnotes history posture procedural_history summary syllabus"
     ),
@@ -49,7 +43,6 @@ TEXT_FIELDS = {
     "executive_disclosure_pages": "page_text",
     "executive_disclosure_transactions": "description_raw",
     "executive_order_observations": "body_text disposition_notes executive_order_notes title",
-    "fcc_filings": "documents[].description proceedings[].description proceedings[].description_display text_data",
     "fcc_proceedings": "description",
     "fec_agency_report_text": "text",
     "fec_agency_reports": "title",
@@ -173,11 +166,9 @@ TEXT_FIELDS = {
 CIVIC_FIELDS = {
     "cfr_sections": "heading",
     "congress_bills": "title latest_action_text",
-    "court_dockets": "cause",
     "crs_reports": "title",
     "dockets": "title abstract",
     "documents": "title reason_withdrawn text_content",
-    "fcc_filings": "text_data",
     "fcc_proceedings": "description",
     "federal_register": "title abstract",
     "gao_reports": "title abstract",
@@ -192,11 +183,9 @@ CIVIC_FIELDS = {
 CIVIC_IDENTITIES = {
     "cfr_sections": ("granule_id",),
     "congress_bills": ("bill_id",),
-    "court_dockets": ("cl_docket_id",),
     "crs_reports": ("report_id",),
     "dockets": ("docket_id",),
     "documents": ("document_id",),
-    "fcc_filings": ("id_submission",),
     "fcc_proceedings": ("name",),
     "federal_register": ("document_number",),
     "gao_reports": ("report_id",),

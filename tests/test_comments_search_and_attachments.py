@@ -1400,3 +1400,27 @@ def test_cli_fetch_prior_from_r2_and_upload_r2_for_both_builders(
     att_live_summary2 = json.loads(capsys.readouterr().out)
     assert att_live_summary2["reused_comments"] == 0
     assert att_live_summary2["r2_swap"] == {"uploaded": 0, "deleted": 0, "unchanged": 2}
+
+
+def test_search_scrubs_historical_comment_text_and_html_fallback():
+    from spicy_regs.transforms.build_comments_search import _shape_comment_search_row
+
+    row = {"title": "Test\x00 fixture+test@gmail.com", "organization": "Test fixture@example.invalid", "comment_id": "1"}
+    for fields in ({"comment_text": "Test fixture+test@gma\x00il.com"}, {"comment": "<p>Test fixture+test@gmail.com</p>"}):
+        result = _shape_comment_search_row({**row, **fields}, "TEST")
+        assert result["title"] == result["organization"] == result["comment_text"] == "Test [redacted]"
+
+
+def test_historical_attachment_scrub_precedes_hashing_and_citation_offsets(tmp_path):
+    raw = {**_sample_comments_rows()[0], "title": "Test fixture+title@gmail.com",
+           "text_content": "See fixture+file@out\x00look.com and 5 U.S.C. § 553."}
+    src = _write_comments_parquet(tmp_path / "comments.parquet", [raw])
+    dest = tmp_path / "passages"
+    result = att_mod.build_comment_attachment_passages(src, dest, use_refspec_act_names=False, workers=1)
+    entry, = result.agencies.values()
+    row, = pq.ParquetFile(dest / entry["relative_path"]).read().to_pylist()
+    assert row["title"] == "Test [redacted]"
+    assert row["text"] == "See [redacted] and 5 U.S.C. § 553."
+    assert row["raw_text_sha256"] == hashlib.sha256(row["text"].encode()).hexdigest()
+    hit, = json.loads(row["citation_occurrences"])
+    assert row["text"][hit["span_start"]:hit["span_end"]] == hit["matched_text"]

@@ -5,11 +5,12 @@ from __future__ import annotations
 import json
 import re
 import shutil
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
+from contextlib import closing
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import duckdb
 import pyarrow as pa
@@ -175,7 +176,7 @@ def iter_extract_quarter_rows(
     source_sha256: str,
     source_url: str,
     observed_at: str,
-) -> Iterator[dict[str, Any]]:
+) -> Generator[dict[str, Any]]:
     """Stream one validated SEC DERA quarter ZIP into typed row dicts without buffering all rows."""
     from spicy_docs.sources.sec_dera_bulk import (
         canonical_quarter,
@@ -269,23 +270,24 @@ def iter_extract_quarter_rows(
     elif dataset == "formd":
         # Advance one lazy evidence stream only when the reader returns neither year nor status.
         # Match source row numbers because the typed reader skips invalid issuers.
-        issuer_rows = iter_dera_tsv_rows(zip_path, dataset, "ISSUERS.tsv")
-        for rec in iter_formd_issuers(zip_path):
-            status = rec.year_of_inc_status
-            if not rec.year_of_inc and not status:
-                status = _formd_year_placeholder(issuer_rows, rec.row_number, rec.accession_number)
-            yield {
-                **source_fields(rec, year_of_inc_status=status),
-                "issuer_cik": rec.issuer_cik,
-                "entity_name": rec.entity_name,
-                "previous_names_json": json.dumps(list(rec.previous_names), ensure_ascii=False),
-                "jurisdiction_of_inc": rec.jurisdiction_of_inc,
-                "entity_type": rec.entity_type,
-                "year_of_inc": rec.year_of_inc,
-                "state_or_country": rec.state_or_country,
-                "industry_group_type": rec.industry_group_type,
-                "is_primary_issuer": rec.is_primary_issuer,
-            }
+        # The reader returns a generator but annotates it as an Iterator.
+        with closing(cast(Generator, iter_dera_tsv_rows(zip_path, dataset, "ISSUERS.tsv"))) as issuer_rows:
+            for rec in iter_formd_issuers(zip_path):
+                status = rec.year_of_inc_status
+                if not rec.year_of_inc and not status:
+                    status = _formd_year_placeholder(issuer_rows, rec.row_number, rec.accession_number)
+                yield {
+                    **source_fields(rec, year_of_inc_status=status),
+                    "issuer_cik": rec.issuer_cik,
+                    "entity_name": rec.entity_name,
+                    "previous_names_json": json.dumps(list(rec.previous_names), ensure_ascii=False),
+                    "jurisdiction_of_inc": rec.jurisdiction_of_inc,
+                    "entity_type": rec.entity_type,
+                    "year_of_inc": rec.year_of_inc,
+                    "state_or_country": rec.state_or_country,
+                    "industry_group_type": rec.industry_group_type,
+                    "is_primary_issuer": rec.is_primary_issuer,
+                }
     else:
         raise ValueError(f"Unsupported SEC DERA dataset: {dataset!r}")
 

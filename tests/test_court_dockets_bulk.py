@@ -96,23 +96,19 @@ def test_source_empty_strings_stay_distinct_from_null():
     row = shape_bulk_docket(_native_row(), _COURTS)
     assert row["case_name_full"] == ""
     assert row["referred_to"] == ""
-    assert row["jury_demand"] == "None"
+    assert row["jury_demand"] is None
     assert row["date_terminated"] is None
     assert row["date_argued"] is None
 
 
-def test_jury_demand_normalizes_blank_and_whitespace_but_keeps_literal_none():
-    assert shape_bulk_docket(_native_row(jury_demand=""), _COURTS)["jury_demand"] is None
-    assert shape_bulk_docket(_native_row(jury_demand="   "), _COURTS)["jury_demand"] is None
-    assert shape_bulk_docket(_native_row(jury_demand=None), _COURTS)["jury_demand"] is None
-    assert shape_bulk_docket(_native_row(jury_demand="None"), _COURTS)["jury_demand"] == "None"
-    assert shape_bulk_docket(_native_row(jury_demand="Plaintiff"), _COURTS)["jury_demand"] == "Plaintiff"
-
+@pytest.mark.parametrize("value", [None, "", "  ", "None", " nOnE ", "NONE"])
+def test_jury_demand_normalizes_missing_values_in_both_sources(value):
     from spicy_regs.transforms.build_courtlistener import _shape
 
-    assert _shape({"docket_id": 1, "juryDemand": ""})["jury_demand"] is None
-    assert _shape({"docket_id": 1, "juryDemand": "  "})["jury_demand"] is None
-    assert _shape({"docket_id": 1, "juryDemand": "None"})["jury_demand"] == "None"
+    assert shape_bulk_docket(_native_row(jury_demand=value), _COURTS)["jury_demand"] is None
+    assert _shape({"docket_id": 1, "juryDemand": value})["jury_demand"] is None
+    assert shape_bulk_docket(_native_row(jury_demand="Plaintiff"), _COURTS)["jury_demand"] == "Plaintiff"
+    assert _shape({"docket_id": 1, "juryDemand": "None requested"})["jury_demand"] == "None requested"
 
 
 def test_date_prefix_and_created_at_normalization():

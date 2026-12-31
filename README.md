@@ -172,6 +172,18 @@ publisher's response, not independent proof of authenticity.
 A failed read closes its source and discards staging output. Existing cached maps
 and published tables change only when explicitly rebuilt.
 
+For [opinion text builds](docs/court-opinion-text-search.md), pass
+`--clusters-path court_opinion_clusters.parquet` from the current CourtListener
+snapshot. Only opinions with an explicitly unblocked parent qualify. Public
+search excludes court dockets, bankruptcy dockets, all nine AO-10 judicial
+disclosure tables, state comments, FCC filings and judges' birth locations.
+
+The state comment source comes from outside this repository. To remove NUL
+characters and mask recognized consumer emails in its text fields, run
+`uv run python -m spicy_regs.transforms.build_state_comments source.parquet clean.parquet`.
+The command writes a separate local copy and preserves the source, identifiers
+and URLs.
+
 No credentials are needed to run the tests, download the published Parquet, or
 run the pipeline against the public Mirrulations mirror. Copy `.env.example` to
 `.env` only if you want to publish output to Cloudflare R2 or ingest a source

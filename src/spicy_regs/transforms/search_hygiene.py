@@ -16,6 +16,7 @@ import re
 from typing import Any
 
 from spicy_regs.transforms.html_text import html_text, strip_html_xml
+from spicy_regs.transforms.public_contacts import clean_public_text
 from spicy_regs.transforms.native_publication_fields import (
     FIELD_DATES,
     SOURCE_DATES,
@@ -261,11 +262,11 @@ def clean_entity_prose(value: str | None) -> str | None:
 def clean_comment_body(comment_text: str | None, comment_html: str | None = None) -> str | None:
     """Return decoded plain-text comment body, falling back to ``html_text(comment_html)`` when NULL."""
     if comment_text is not None:
-        cleaned = comment_text.replace("\x00", "").strip()
+        cleaned = clean_public_text(comment_text).strip()
         return cleaned if cleaned else None
     if comment_html is not None:
         decoded = html_text(comment_html.replace("\x00", ""))
-        return decoded if decoded else None
+        return clean_public_text(decoded) if decoded else None
     return None
 
 

@@ -23,6 +23,7 @@ from spicy_regs.sources.courtlistener import (
     CourtListenerDocketIdReader, CourtListenerReader, docket_id_queries, record_json,
 )
 from spicy_regs.transforms.parquet_rows import str_or_none
+from spicy_regs.transforms.public_contacts import clean_public_text, redact_phones
 from spicy_regs.transforms.table_merge import merge_local_prior
 
 OUTPUT = "court_dockets.parquet"
@@ -71,6 +72,18 @@ FILL_QUERIES_PER_RUN = 15
 
 
 
+def jury_demand(value: object) -> str | None:
+    text = str(value) if value is not None else ""
+    return None if text.strip().casefold() in ("", "none") else text
+
+
+def _public_firms(value):
+    # Keep malformed input intact for the native list validator to refuse.
+    if not isinstance(value, list):
+        return value
+    return [redact_phones(clean_public_text(item)) if isinstance(item, str) else item for item in value]
+
+
 def _array_input(value: object) -> str | None:
     """Retain raw arrays, including malformed variants for receipt-only refusal."""
     return None if value is None else record_json(value)
@@ -101,16 +114,12 @@ def _shape(docket: dict) -> dict:
         "nature_of_suit": docket.get("suitNature"),
         "cause": docket.get("cause"),
         "jurisdiction_type": docket.get("jurisdictionType"),
-        "jury_demand": (
-            None
-            if docket.get("juryDemand") is None or not str(docket.get("juryDemand")).strip()
-            else str(docket.get("juryDemand"))
-        ),
+        "jury_demand": jury_demand(docket.get("juryDemand")),
         "assigned_to": docket.get("assignedTo"),
         "referred_to": docket.get("referredTo"),
         "parties_json": _array_input(docket.get("party")),
         "attorneys_json": _array_input(docket.get("attorney")),
-        "firms_json": _array_input(docket.get("firm")),
+        "firms_json": _array_input(_public_firms(docket.get("firm"))),
         "pacer_case_id": str_or_none(docket.get("pacer_case_id")),
         "date_created": meta.get("date_created") if isinstance(meta, dict) else None,
         "absolute_url": _abs_url(docket),
@@ -228,6 +237,12 @@ def build_courtlistener(
         # Reorder fields and preserve the native Arrow types after the SQL merge.
         with pq.ParquetFile(staged) as merged, ParquetWriter(ready, schema, compression="zstd") as writer:
             for batch in merged.iter_batches(columns=schema.names):
+                # Rows outside the overlap window may predate both cleanup rules.
+                if have_prior:
+                    for name, clean in (("firms", _public_firms), ("jury_demand", jury_demand)):
+                        index = schema.get_field_index(name)
+                        values = [clean(item) for item in batch.column(index).to_pylist()]
+                        batch = batch.set_column(index, name, pa.array(values, type=schema.field(name).type))
                 writer.write_batch(batch.cast(schema))
         # Keep earlier candidates immutable and atomically replace the regular local table.
         local_table = Path(scratch) / "current.parquet"

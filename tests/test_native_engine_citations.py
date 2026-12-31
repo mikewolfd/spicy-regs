@@ -32,6 +32,7 @@ def test_court_case_numbers_stay_searchable_without_regulations_gov_selectors(tm
         [
             {
                 "opinion_id": "1",
+                "cluster_id": "10",
                 "dump_date": "2026-09-30",
                 "source_column": "html_with_citations",
                 "source_text_sha256": f"sha256:{hashlib.sha256(body.encode()).hexdigest()}",
@@ -40,7 +41,9 @@ def test_court_case_numbers_stay_searchable_without_regulations_gov_selectors(tm
         ],
     )
     out = tmp_path / "out"
-    assert main(["--selected-table", source, "--output-dir", str(out), "--workers", "1"]) == 0
+    clusters = _table(tmp_path / "court_opinion_clusters.parquet", [{"cluster_id": "10", "blocked": False, "summary": ""}])
+    assert main(["--selected-table", source, "--selected-table", clusters,
+                 "--output-dir", str(out), "--workers", "1"]) == 0
     (document,) = _documents(out)
     expected = {
         "docket_number:EPA-R08-OAR-2022-0632",
@@ -191,30 +194,6 @@ def test_selected_publication_guard_and_rendition_choices(tmp_path):
             },
         ],
     )
-    filing = _table(
-        tmp_path / "fcc_filings.parquet",
-        [
-            {
-                "id_submission": "comment",
-                "submission_type": "COMMENT",
-                "express_comment": True,
-                "text_data": "Comment about 5 U.S.C. § 552.",
-                "proceedings": [],
-            },
-            {
-                "id_submission": "notice",
-                "submission_type": "NOTICE OF EXPARTE",
-                "express_comment": False,
-                "text_data": "Notice about 5 U.S.C. § 552.",
-                "proceedings": [
-                    {
-                        "description": "Implementing 42 U.S.C. § 1983.",
-                        "description_display": "Implementing 42 U.S.C. § 1983.",
-                    }
-                ],
-            },
-        ],
-    )
     out = tmp_path / "out"
     assert (
         main(
@@ -223,8 +202,6 @@ def test_selected_publication_guard_and_rendition_choices(tmp_path):
                 docket,
                 "--selected-table",
                 release,
-                "--selected-table",
-                filing,
                 "--output-dir",
                 str(out),
                 "--no-refspec-act-names",
@@ -237,8 +214,6 @@ def test_selected_publication_guard_and_rendition_choices(tmp_path):
         ("docket_attributes", "field2"),
         ("press_releases", "description"),
         ("press_releases", "description_text"),
-        ("fcc_filings", "text_data"),
-        ("fcc_filings", "proceedings[0].description"),
     }
     for row in rows:
         assert len(json.loads(row["citation_occurrences"])) == 1
@@ -497,3 +472,21 @@ def test_selected_administration_policy_titles_use_the_source_stated_congress(tm
     params = parse_qs(urlsplit(occurrence["source_record_href"]).query)
     assert params["markField"] == ["document_title"]
     assert params["mark"] == ["0-9"]
+
+
+def test_historical_opinion_citations_require_explicit_clearance(tmp_path):
+    from spicy_regs.transforms.build_engine_citations import iter_court_opinions
+
+    texts = tmp_path / "court_opinion_texts.parquet"
+    clusters = tmp_path / "court_opinion_clusters.parquet"
+    _table(texts, [{"opinion_id": key, "cluster_id": key, "markdown": f"Text {key}"}
+                   for key in ("1", "2", "3", "4")])
+    _table(clusters, [{"cluster_id": key, "blocked": flag, "summary": f"Summary {key}"}
+                      for key, flag in (("1", False), ("2", True), ("3", None))])
+    with pytest.raises(ValueError, match="court_opinion_clusters"):
+        list(iter_native_publication({"court_opinion_texts": texts}))
+    cells = list(iter_native_publication({"court_opinion_texts": texts, "court_opinion_clusters": clusters}))
+    assert {doc.body for doc in cells} == {"Text 1", "Summary 1"}
+    joined = list(iter_court_opinions(opinion_texts_path=texts, opinion_clusters_path=clusters))
+    assert [(doc.body, doc.summary) for doc in joined] == [("Text 1", "Summary 1")]
+    assert [doc.summary for doc in iter_court_opinions(opinion_clusters_path=clusters)] == ["Summary 1"]

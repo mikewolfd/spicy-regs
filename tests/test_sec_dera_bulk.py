@@ -343,3 +343,27 @@ def test_p1_4_canary_receipt_strict_types_and_bounded_sorted_backfill(tmp_path: 
     assert not (bf_dir / "shards").exists()
     rows = pq.read_table(bf_dir / "generation/sec_dera_form345_owners.parquet").to_pylist()
     assert [r["quarter"] for r in rows] == ["2025q3", "2025q4"]
+
+
+def test_formd_early_exit_closes_lazy_issuer_stream(tmp_path, monkeypatch):
+    from spicy_docs.sources import sec_dera_bulk as reader
+
+    path = tmp_path / "early.zip"
+    path.write_bytes(_quarter_zips()["formd"])
+    streams = []
+    original = reader.iter_dera_tsv_rows
+
+    def track(*args):
+        stream = original(*args)
+        streams.append(stream)  # Retain a reference so garbage collection cannot close it for us.
+        return stream
+
+    monkeypatch.setattr(reader, "iter_dera_tsv_rows", track)
+    rows = transform.iter_extract_quarter_rows(
+        "formd", "2026q2", path, source_sha256="fixture", source_url="https://example.test/",
+        observed_at="2026-04-22T00:00:00Z",
+    )
+    next(rows)
+    assert streams[0].gi_frame is not None
+    rows.close()
+    assert streams[0].gi_frame is None

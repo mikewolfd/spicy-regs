@@ -402,6 +402,7 @@ def test_court_opinions_joins_texts_and_clusters_and_cleans_html(tmp_path: Path)
         pa.table(
             {
                 "cluster_id": ["1001"],
+                "blocked": [False],
                 "case_name": ["Example v. Agency"],
                 "case_name_full": ["Example Corp. v. Federal Agency"],
                 "court_id": ["scotus"],

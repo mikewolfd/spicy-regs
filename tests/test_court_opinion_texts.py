@@ -64,6 +64,8 @@ def _export(tmp_path: Path, rows: list[tuple], name: str = "opinions-2026-09-30.
     path = tmp_path / name
     lines = [",".join(f'"{col}"' for col in HEADER)] + [",".join(_quoted(v) for v in row) for row in rows]
     path.write_bytes(bz2.compress(("\n".join(lines) + "\n").encode()))
+    ids = sorted({row[1] for row in rows})
+    pq.write_table(pa.table({"cluster_id": ids, "blocked": [False] * len(ids)}), path.with_suffix(".parquet"))
     return path
 
 
@@ -96,6 +98,7 @@ def built(tmp_path_factory) -> tuple[Path, Path, dict, list[tuple]]:
     run = build.build_court_opinion_texts(
         export,
         tmp / "out",
+        clusters_path=export.with_suffix(".parquet"),
         dump_date=date(2026, 9, 30),
         workers=0,
         convert=stand_in,
@@ -110,6 +113,69 @@ def _members(out: Path) -> list[Path]:
         (out / build.DATASET).glob("opinion_block=*/part-*.parquet"),
         key=lambda p: int(p.parent.name.partition("=")[2]),
     )
+
+
+def test_blocked_and_unresolved_opinions_never_reach_conversion_or_output(tmp_path):
+    rows = [
+        ("1", "100", "2026-09-01", "<p>withheld</p>", None, None),
+        ("2", "100", "2026-09-01", None, None, "UNCONVERTIBLE"),
+        ("3", "200", "2026-09-01", None, None, "visible"),
+        ("4", "300", "2026-09-01", None, "unknown flag", None),
+        ("5", "400", "2026-09-01", None, None, "missing parent"),
+        ("6", "200", "2026-09-01", None, None, "UNCONVERTIBLE"),
+    ]
+    export = _export(tmp_path, rows)
+    clusters = export.with_suffix(".parquet")
+    pq.write_table(pa.table({"cluster_id": ["100", "200", "300"], "blocked": [True, False, None]}), clusters)
+
+    def verified_convert(row):
+        assert row["cluster_id"] == "200"
+        return stand_in(row)
+
+    result = pipeline.build_court_opinion_texts_generation(
+        tmp_path / "candidate", clusters_path=clusters, export_path=export, source_sha256=build._file_sha256(export),
+        archive_root=tmp_path / "raw", max_rows=len(rows), workers=0, convert=verified_convert, parse_workers=1,
+    )
+    journal = [json.loads(line) for line in (result.evidence_dir / "journal.jsonl").read_text().splitlines()]
+    event, = [row for row in journal if row["event"] == "courtlistener-opinion-texts-build"]
+    for stats in (event, result.run):
+        assert stats["clusters_sha256"] == build._file_sha256(clusters)
+        assert stats["rows_read"] == 6 and stats["rows_written"] == 1 and stats["refused"] == 1
+        assert stats["blocked_rows"] == 2 and stats["unresolved_cluster_rows"] == 2
+    part, = result.generation_dir.rglob("part-*.parquet")
+    public, = pq.ParquetFile(part).read().to_pylist()
+    assert public["opinion_id"] == "3" and public["markdown"] == "md:visible"
+    assert result.exceptions_path is not None
+    refused, = pq.read_table(result.exceptions_path).to_pylist()
+    assert refused["ordinal"] == 5 and json.loads(refused["source_record"])["opinion_id"] == "6"
+
+
+def test_cluster_snapshot_is_required_unambiguous_and_pinned_on_resume(tmp_path, monkeypatch):
+    export = _export(tmp_path, [("1", "2", "2026-09-01", None, None, "visible")])
+    clusters = tmp_path / "flags.parquet"
+
+    def run():
+        return build.build_court_opinion_texts(
+            export, tmp_path / "build", clusters_path=clusters, dump_date=date(2026, 9, 30),
+            workers=0, convert=stand_in, parse_workers=1,
+        )
+
+    with pytest.raises(FileNotFoundError):
+        run()
+    pq.write_table(pa.table({"cluster_id": ["2"], "blocked": ["false"]}), clusters)
+    with pytest.raises(ValueError, match="Boolean"):
+        run()
+    pq.write_table(pa.table({"cluster_id": ["2", "2"], "blocked": [False, True]}), clusters)
+    with pytest.raises(ValueError, match="duplicate"):
+        run()
+    pq.write_table(pa.table({"cluster_id": ["2"], "blocked": [False]}), clusters)
+    with monkeypatch.context() as patch:
+        patch.setattr(build, "_write_members", lambda *a, **kw: pytest.fail("stop after spill"))
+        with pytest.raises(pytest.fail.Exception, match="stop after spill"):
+            run()
+    pq.write_table(pa.table({"cluster_id": ["2"], "blocked": [True]}), clusters)
+    with pytest.raises(ValueError, match="cluster snapshot"):
+        run()
 
 
 def test_members_are_id_blocks_sorted_numerically_disjoint_and_receipts_free(built) -> None:
@@ -220,7 +286,8 @@ def test_exceptions_point_at_the_rendering_and_never_copy_it(built, tmp_path) ->
     )
     clean_out = tmp_path / "clean-out"
     clean_run = build.build_court_opinion_texts(
-        clean_export, clean_out, dump_date=date(2026, 9, 30), workers=0, convert=stand_in, parse_workers=1
+        clean_export, clean_out, clusters_path=clean_export.with_suffix(".parquet"),
+        dump_date=date(2026, 9, 30), workers=0, convert=stand_in, parse_workers=1
     )
     assert clean_run["refused"] == 0 and clean_run["exceptions_file"] is None
     assert not (clean_out / f"{build.DATASET}.exceptions.parquet").exists()
@@ -235,7 +302,8 @@ def test_excessive_refusals_above_max_exceptions_abort_build(tmp_path, monkeypat
     export = _export(tmp_path, bad_rows, name="bad.csv.bz2")
     with pytest.raises(RuntimeError, match="more than 2 rows refused"):
         build.build_court_opinion_texts(
-            export, tmp_path / "out", dump_date=date(2026, 9, 30), workers=0, convert=stand_in, parse_workers=1
+            export, tmp_path / "out", clusters_path=export.with_suffix(".parquet"),
+            dump_date=date(2026, 9, 30), workers=0, convert=stand_in, parse_workers=1
         )
 
 
@@ -249,7 +317,8 @@ def test_duplicate_opinion_id_is_refused_in_phase_2(tmp_path) -> None:
     out = tmp_path / "dup-out"
     with pytest.raises(ValueError, match="duplicate opinion_id in opinion_block=0.*'42'"):
         build.build_court_opinion_texts(
-            export, out, dump_date=date(2026, 9, 30), workers=0, convert=stand_in, parse_workers=1
+            export, out, clusters_path=export.with_suffix(".parquet"),
+            dump_date=date(2026, 9, 30), workers=0, convert=stand_in, parse_workers=1
         )
     assert not (out / build.DATASET / "opinion_block=0" / "part-000000.parquet").exists()
     assert not list((out / build.DATASET).rglob("*.tmp"))
@@ -280,6 +349,7 @@ def test_a_failed_phase_2_resumes_past_committed_blocks_and_unlinks_committed_sp
         build.build_court_opinion_texts(
             export,
             again,
+            clusters_path=export.with_suffix(".parquet"),
             dump_date=date(2026, 9, 30),
             workers=0,
             convert=stand_in,
@@ -298,18 +368,23 @@ def test_a_failed_phase_2_resumes_past_committed_blocks_and_unlinks_committed_sp
 
     with pytest.raises(ValueError, match="another compression level"):
         build.build_court_opinion_texts(
-            export, again, dump_date=date(2026, 9, 30), workers=0, convert=stand_in, spill_compression_level=12
+            export, again, clusters_path=export.with_suffix(".parquet"),
+            dump_date=date(2026, 9, 30), workers=0, convert=stand_in, spill_compression_level=12
         )
 
     def never(row):
         raise AssertionError("a resumed run converted again")
 
     with pytest.raises(ValueError, match="another export"):
-        build.build_court_opinion_texts(export, again, dump_date=date(2026, 10, 1), workers=0, convert=never)
+        build.build_court_opinion_texts(
+            export, again, clusters_path=export.with_suffix(".parquet"),
+            dump_date=date(2026, 10, 1), workers=0, convert=never,
+        )
 
     resumed = build.build_court_opinion_texts(
         export,
         again,
+        clusters_path=export.with_suffix(".parquet"),
         dump_date=date(2026, 9, 30),
         workers=0,
         convert=never,
@@ -332,7 +407,8 @@ def test_a_run_stopped_after_all_blocks_resumes_to_its_run_json(built, tmp_path,
 
     def rebuild() -> dict:
         return build.build_court_opinion_texts(
-            export, again, dump_date=date(2026, 9, 30), workers=0, convert=stand_in, parse_workers=1,
+            export, again, clusters_path=export.with_suffix(".parquet"),
+            dump_date=date(2026, 9, 30), workers=0, convert=stand_in, parse_workers=1,
             row_group_text_bytes=2_000,
         )
 
@@ -359,6 +435,7 @@ def test_parallel_phase2_workers_and_precomputed_source_sha256(built, tmp_path, 
     run = build.build_court_opinion_texts(
         export,
         parallel_out,
+        clusters_path=export.with_suffix(".parquet"),
         dump_date=date(2026, 9, 30),
         source_sha256=digest,
         workers=0,
@@ -412,6 +489,7 @@ def test_pipeline_builds_generation_with_evidence_guards_and_dry_run_acceptance(
     with pytest.raises(RuntimeError, match="below the 75.0 GiB pre-flight floor"):
         pipeline.build_court_opinion_texts_generation(
             tmp_path / "low-disk",
+            clusters_path=export.with_suffix(".parquet"),
             dump_date=date(2026, 9, 30),
             source_sha256=export_sha,
             archive_root=raw_root,
@@ -427,6 +505,7 @@ def test_pipeline_builds_generation_with_evidence_guards_and_dry_run_acceptance(
     with pytest.raises(ValueError, match="Unset SPICYGOV_RAW_ROOT"):
         pipeline.build_court_opinion_texts_generation(
             tmp_path / "env-blocked",
+            clusters_path=export.with_suffix(".parquet"),
             dump_date=date(2026, 9, 30),
             source_sha256=export_sha,
             disk_usage=lambda _: SimpleNamespace(free=100 * 1024**3),
@@ -437,6 +516,7 @@ def test_pipeline_builds_generation_with_evidence_guards_and_dry_run_acceptance(
     work_dir = tmp_path / "pipeline-out"
     result = pipeline.build_court_opinion_texts_generation(
         work_dir,
+        clusters_path=export.with_suffix(".parquet"),
         dump_date=date(2026, 9, 30),
         source_sha256=export_sha,
         archive_root=raw_root,
@@ -736,7 +816,10 @@ def test_byte_segments_bound_each_slice_except_a_single_oversized_row() -> None:
 def test_a_build_refuses_an_output_it_would_overwrite(built) -> None:
     out, _, _, _ = built
     with pytest.raises(FileExistsError):
-        build.build_court_opinion_texts(Path("unused.csv.bz2"), out, dump_date=date(2026, 9, 30), convert=stand_in)
+        build.build_court_opinion_texts(
+            Path("unused.csv.bz2"), out, clusters_path=Path("unused"),
+            dump_date=date(2026, 9, 30), convert=stand_in,
+        )
 
 
 @pytest.mark.parametrize("bad_max_rows", [0, -5, False])
@@ -744,11 +827,13 @@ def test_max_rows_must_be_positive_integer(tmp_path, bad_max_rows) -> None:
     export = _export(tmp_path, [("1", "2", "2026-09-30", "<p>ok</p>", None, None)], name="one.csv.bz2")
     with pytest.raises(ValueError, match="max_rows must be a positive integer"):
         build.build_court_opinion_texts(
-            export, tmp_path / "out", dump_date=date(2026, 9, 30), max_rows=bad_max_rows, workers=0, convert=stand_in
+            export, tmp_path / "out", clusters_path=export.with_suffix(".parquet"),
+            dump_date=date(2026, 9, 30), max_rows=bad_max_rows, workers=0, convert=stand_in
         )
     with pytest.raises(ValueError, match="max_rows must be a positive integer"):
         pipeline.build_court_opinion_texts_generation(
             tmp_path / "pipe-out",
+            clusters_path=export.with_suffix(".parquet"),
             dump_date=date(2026, 9, 30),
             export_path=export,
             archive_root=tmp_path / "raw",
@@ -770,6 +855,7 @@ def test_pipeline_refuses_mismatched_export_before_retain_and_canary_on_shared_r
     with pytest.raises(ValueError, match="Export file digest .* differs from expected"):
         pipeline.build_court_opinion_texts_generation(
             tmp_path / "bad-digest",
+            clusters_path=export.with_suffix(".parquet"),
             dump_date=date(2026, 9, 30),
             source_sha256=wrong_sha,
             export_path=export,
@@ -787,6 +873,7 @@ def test_pipeline_refuses_mismatched_export_before_retain_and_canary_on_shared_r
     with pytest.raises(ValueError, match="must pass --archive-root or set SPICYGOV_RAW_ROOT"):
         pipeline.build_court_opinion_texts_generation(
             tmp_path / "canary-shared-blocked",
+            clusters_path=export.with_suffix(".parquet"),
             dump_date=date(2026, 9, 30),
             max_rows=10,
             workers=0,
@@ -1026,6 +1113,7 @@ def test_bodyless_footnotemarks_preserve_literal_markers_and_record_warnings_and
     try:
         rc = pipeline.main(
             [
+                "--clusters-path", str(export.with_suffix(".parquet")),
                 "--output-dir",
                 str(pipe_out),
                 "--dump-date",
@@ -1123,9 +1211,15 @@ def test_bodyless_footnotemarks_preserve_literal_markers_and_record_warnings_and
     orig_rss = build._rss_bytes
     monkeypatch.setattr(build, "_rss_bytes", lambda: (_ for _ in ()).throw(RuntimeError("stop-before-run-json")))
     with pytest.raises(RuntimeError, match="stop-before-run-json"):
-        build.build_court_opinion_texts(export, mp_out, dump_date=date(2026, 9, 30), workers=2, parse_workers=1)
+        build.build_court_opinion_texts(
+            export, mp_out, clusters_path=export.with_suffix(".parquet"),
+            dump_date=date(2026, 9, 30), workers=2, parse_workers=1,
+        )
     monkeypatch.setattr(build, "_rss_bytes", orig_rss)
-    resumed_run = build.build_court_opinion_texts(export, mp_out, dump_date=date(2026, 9, 30), workers=2, parse_workers=1)
+    resumed_run = build.build_court_opinion_texts(
+        export, mp_out, clusters_path=export.with_suffix(".parquet"),
+        dump_date=date(2026, 9, 30), workers=2, parse_workers=1,
+    )
     assert resumed_run["resumed"]
     assert resumed_run["rows_read"] == 3 and resumed_run["rows_written"] == 3 and resumed_run["refused"] == 0
     assert resumed_run["rows_with_bodyless_footnotemarks"] == 2
@@ -1178,6 +1272,7 @@ def test_paired_footnotemarks_with_matching_bodies_emit_zero_bodyless_warnings(t
     try:
         result = pipeline.build_court_opinion_texts_generation(
             tmp_path / "paired-out",
+            clusters_path=export.with_suffix(".parquet"),
             dump_date=date(2026, 9, 30),
             source_sha256=export_sha,
             archive_root=raw_root,
@@ -1215,7 +1310,8 @@ def test_paired_footnotemarks_with_matching_bodies_emit_zero_bodyless_warnings(t
     )
     dropped_out = tmp_path / "dropped-out"
     dropped_run = build.build_court_opinion_texts(
-        dropped_export, dropped_out, dump_date=date(2026, 9, 30), workers=0, parse_workers=1
+        dropped_export, dropped_out, clusters_path=dropped_export.with_suffix(".parquet"),
+        dump_date=date(2026, 9, 30), workers=0, parse_workers=1
     )
     assert dropped_run["refused"] == 1 and dropped_run["rows_written"] == 0
     assert dropped_run["exceptions_file"] == "court_opinion_texts.exceptions.parquet"
@@ -1232,7 +1328,10 @@ def test_paired_footnotemarks_with_matching_bodies_emit_zero_bodyless_warnings(t
     orig_rss = build._rss_bytes
     monkeypatch.setattr(build, "_rss_bytes", lambda: (_ for _ in ()).throw(RuntimeError("pause-before-run")))
     with pytest.raises(RuntimeError, match="pause-before-run"):
-        build.build_court_opinion_texts(export, prepatch_out, dump_date=date(2026, 9, 30), workers=0, parse_workers=1)
+        build.build_court_opinion_texts(
+            export, prepatch_out, clusters_path=export.with_suffix(".parquet"),
+            dump_date=date(2026, 9, 30), workers=0, parse_workers=1,
+        )
     monkeypatch.setattr(build, "_rss_bytes", orig_rss)
     marker_path = prepatch_out / f".{build.DATASET}-spill" / "_complete.json"
     spill_marker = json.loads(marker_path.read_text())
@@ -1245,7 +1344,10 @@ def test_paired_footnotemarks_with_matching_bodies_emit_zero_bodyless_warnings(t
     ):
         spill_marker["counts"].pop(key, None)
     marker_path.write_text(json.dumps(spill_marker))
-    resumed = build.build_court_opinion_texts(export, prepatch_out, dump_date=date(2026, 9, 30), workers=0, parse_workers=1)
+    resumed = build.build_court_opinion_texts(
+        export, prepatch_out, clusters_path=export.with_suffix(".parquet"),
+        dump_date=date(2026, 9, 30), workers=0, parse_workers=1,
+    )
     assert resumed["resumed"]
     assert resumed["rows_with_bodyless_footnotemarks"] == 0
     assert resumed["bodyless_footnotemark_warnings"] == 0
@@ -1275,6 +1377,7 @@ def test_write_block_splits_oversized_block_under_max_shard_bytes_and_preserves_
     run = build.build_court_opinion_texts(
         export,
         out,
+        clusters_path=export.with_suffix(".parquet"),
         dump_date=date(2026, 9, 30),
         workers=0,
         parse_workers=1,
@@ -1322,10 +1425,13 @@ def test_write_block_atomic_dir_commit_recovers_from_sigkill_staging_and_partial
         # Reuse phase 1 directly so spill buckets remain intact for crash-resume simulations.
         spill_dir = dest / f".{build.DATASET}-spill"
         dest.mkdir(parents=True, exist_ok=True)
+        digest, flags = build._cluster_flags(export.with_suffix(".parquet"))
         build._spill(
             export,
             spill_dir,
             source_id=export.name,
+            clusters_sha256=digest,
+            cluster_flags=flags,
             source_sha256="sha256:" + hashlib.sha256(export.read_bytes()).hexdigest(),
             identity={"converter_version": "test"},
             dump_date=date(2026, 9, 30),
@@ -1395,6 +1501,7 @@ def test_pipeline_forwards_and_validates_max_shard_bytes(tmp_path, monkeypatch):
         with pytest.raises(ValueError, match="max_shard_bytes must be a positive integer"):
             pipeline.build_court_opinion_texts_generation(
                 tmp_path / f"bad-{bad}",
+                clusters_path=export.with_suffix(".parquet"),
                 export_path=export,
                 source_sha256=export_sha,
                 archive_root=raw_root,
@@ -1431,13 +1538,16 @@ def test_pipeline_forwards_and_validates_max_shard_bytes(tmp_path, monkeypatch):
 
     with monkeypatch.context() as mp:
         mp.setattr(pipeline, "build_court_opinion_texts_generation", fake_gen)
-        assert pipeline.main(["--output-dir", str(tmp_path / "cli"), "--max-shard-bytes", "123456"]) == 0
+        assert pipeline.main([
+            "--clusters-path", str(export.with_suffix(".parquet")), "--output-dir", str(tmp_path / "cli"), "--max-shard-bytes", "123456"
+        ]) == 0
     assert cli_seen["max_shard_bytes"] == 123456
 
     monkeypatch.setattr(pipeline, "build_court_opinion_texts", fake_build)
     with pytest.raises(_StopAfterCapture):
         pipeline.build_court_opinion_texts_generation(
             tmp_path / "gen-out",
+            clusters_path=export.with_suffix(".parquet"),
             export_path=export,
             source_sha256=export_sha,
             archive_root=raw_root,
@@ -1463,6 +1573,7 @@ def test_default_max_shard_bytes_uses_180_mib_publication_ceiling(tmp_path, monk
     run = build.build_court_opinion_texts(
         export,
         tmp_path / "out",
+        clusters_path=export.with_suffix(".parquet"),
         dump_date=date(2026, 9, 30),
         workers=0,
         convert=stand_in,
@@ -1476,7 +1587,9 @@ def test_default_max_shard_bytes_uses_180_mib_publication_ceiling(tmp_path, monk
         "build_court_opinion_texts",
         lambda *_a, **kw: cli_seen.setdefault("build_max_shard_bytes", kw.get("max_shard_bytes")) and {"ok": True},
     )
-    assert build.main([str(export), str(tmp_path / "cli-build"), "--dump-date", "2026-09-30"]) == 0
+    assert build.main([
+        str(export), str(tmp_path / "cli-build"), "--clusters-path", str(export.with_suffix(".parquet")), "--dump-date", "2026-09-30"
+    ]) == 0
     assert cli_seen["build_max_shard_bytes"] == TARGET_PARTITION_SHARD_MAX_BYTES
 
     monkeypatch.setattr(
@@ -1498,5 +1611,7 @@ def test_default_max_shard_bytes_uses_180_mib_publication_ceiling(tmp_path, monk
             ),
         )[1],
     )
-    assert pipeline.main(["--output-dir", str(tmp_path / "cli-pipe")]) == 0
+    assert pipeline.main([
+        "--clusters-path", str(export.with_suffix(".parquet")), "--output-dir", str(tmp_path / "cli-pipe")
+    ]) == 0
     assert cli_seen["pipeline_max_shard_bytes"] == TARGET_PARTITION_SHARD_MAX_BYTES

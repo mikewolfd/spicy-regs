@@ -475,7 +475,7 @@ def test_fcc_existing_express_filings_are_redacted_even_without_fresh_rows(tmp_p
     import pyarrow.parquet as pq
 
     fcc = importlib.import_module("spicy_regs.transforms.build_fcc_ecfs")
-    text = "Call 202.555.0123 or write sample@example.invalid"
+    text = "Call 202.555.0123 or write sample@example.invalid and fixture+fcc@hot\x00mail.com"
     rows = [
         fcc.map_subject("fcc_filings", _shape_filing({"id_submission": str(i), "express_comment": i}),
                         generation_id="old") | {"text_data": text}
@@ -485,7 +485,10 @@ def test_fcc_existing_express_filings_are_redacted_even_without_fresh_rows(tmp_p
     pq.write_table(pa.Table.from_pylist(rows, schema=fcc.SUBJECT_SCHEMAS["fcc_filings"]), prior)
     monkeypatch.setattr(fcc, "_fetch_fcc", lambda *args, **kwargs: (row for row in ()))
     result = pq.read_table(fcc.build_fcc_filings(tmp_path)).to_pylist()
-    assert [row["text_data"] for row in result] == [text, "Call [redacted] or write [redacted]"]
+    assert [row["text_data"] for row in result] == [
+        "Call 202.555.0123 or write sample@example.invalid and [redacted]",
+        "Call [redacted] or write [redacted] and [redacted]",
+    ]
 
 
 def test_fcc_proceedings_null_out_of_range_years_only_in_public_dates():
@@ -523,3 +526,10 @@ def test_fcc_prior_proceedings_keep_nested_values_except_invalid_close_dates(tmp
     for i in range(len(dates)):
         expected[2]["proceedings"][i]["date_closed"] = None
     assert merged.to_pylist() == expected
+
+
+@pytest.mark.parametrize("express", [True, False, None])
+def test_fcc_masks_consumer_mail_and_removes_nuls_for_all_filings(express):
+    text = "Re\x00ply fixture+fcc@gma\x00il.com or public@fcc.gov"
+    row = _shape_filing({"express_comment": express, "text_data": text})
+    assert row["text_data"] == "Reply [redacted] or public@fcc.gov"

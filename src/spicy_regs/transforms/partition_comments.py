@@ -27,27 +27,55 @@ def agency_comments(con, files: list[Path]):
 def stage_comment_agencies(con, source_sql: str, staging: Path, *, resources: ExportResources) -> None:
     """Scan the caller's pinned source once using bounded native partition writers."""
     logger.info("Staging comments by agency from one source scan")
-    from spicy_regs.transforms.regulations_quality import COMMENT_DATES, CONTACT_FIELDS, public_date_sql, redact_emails
+    from spicy_regs.transforms.public_contacts import clean_public_text
+    from spicy_regs.transforms.regulations_quality import (
+        COMMENT_ATTACHMENT_TEXT_FIELDS, COMMENT_DATES, COMMENT_TEXT_FIELDS, CONTACT_FIELDS, public_date_sql, redact_emails,
+    )
 
     # Apply the policy even to old Iceberg files. The flat export and both
     # indexes read these partitions, so they all see the same dates.
     source = con.sql(source_sql)
     fields = set(source.columns)
     replacements = [f'{public_date_sql(name)} AS "{name}"' for name in COMMENT_DATES if name in fields]
-    contacts = [name for name in CONTACT_FIELDS if name in fields]
-    if contacts:
-        con.create_function("redact_comment_email", lambda value: redact_emails(value), ["VARCHAR"], "VARCHAR")
-        replacements.extend(
-            f"CASE WHEN contains({name}, '@') THEN redact_comment_email({name}) ELSE {name} END AS {name}"
-            for name in contacts
+
+    def scrub(column: str, func: str = "clean_comment_text") -> str:
+        return (
+            f"CASE WHEN contains({column}, '@') OR contains({column}, chr(0)) "
+            f"THEN {func}({column}) ELSE {column} END"
         )
+
+    # Older snapshots can have fewer nested fields. Keep identifiers, formats and null list entries intact.
+    updates = []
+    if "attachments" in fields:
+        dtype = source.types[source.columns.index("attachments")]
+        if dtype.id == "list" and (item := dtype.children[0][1]).id == "struct":
+            nested = dict(item.children)
+            updates = [f"{name} := {scrub('a.' + name)}" for name in COMMENT_ATTACHMENT_TEXT_FIELDS if name in nested]
+            if "authors" in nested:
+                updates.append(f"authors := list_transform(a.authors, lambda v: {scrub('v')})")
+
+    registered = []
     try:
+        for func, cleaner, names in (
+            ("redact_comment_email", lambda value: redact_emails(value), CONTACT_FIELDS),
+            ("clean_comment_text", clean_public_text, COMMENT_TEXT_FIELDS),
+        ):
+            if not fields.intersection(names) and not (updates and func == "clean_comment_text"):
+                continue
+            con.create_function(func, cleaner, ["VARCHAR"], "VARCHAR")
+            registered.append(func)
+            replacements.extend(f"{scrub(name, func)} AS {name}" for name in names if name in fields)
+        if updates:
+            replacements.append(
+                "list_transform(attachments, lambda a: CASE WHEN a IS NULL THEN NULL "
+                f"ELSE struct_update(a, {', '.join(updates)}) END) AS attachments"
+            )
         if replacements:
             source = source.project(f"* REPLACE ({', '.join(replacements)})")
         source.to_parquet(str(staging), partition_by=["agency_code"], **resources.parquet_options)
     finally:
-        if contacts:
-            con.remove_function("redact_comment_email")
+        for func in registered:
+            con.remove_function(func)
     if not list(staging.glob("agency_code=*/*.parquet")):
         raise RuntimeError("Empty comments snapshot; refusing to replace the mirror")
 

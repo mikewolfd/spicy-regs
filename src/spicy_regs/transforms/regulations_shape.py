@@ -22,8 +22,10 @@ import pyarrow as pa
 from spicy_regs.parquet_layout import BufferedParquetWriter, ParquetWriter, TableLayoutPolicy, write_query
 from spicy_regs.schemas.regulations_original import DETAIL_TABLES, SHA256_PATTERN, SOURCE_SHA256
 from spicy_regs.schemas.regulations_subjects import SOURCE_COLUMNS, RECEIPT_COLUMNS, excluded_attribute
+from spicy_regs.transforms.public_contacts import clean_public_text
 from spicy_regs.transforms.regulations_quality import (
-    COMMENT_DATES, CONTACT_FIELDS, PERIOD_DATES, document_comment, public_date, redact_emails,
+    COMMENT_ATTACHMENT_TEXT_FIELDS, COMMENT_DATES, COMMENT_TEXT_FIELDS, CONTACT_FIELDS, PERIOD_DATES,
+    document_comment, public_date, redact_emails,
 )
 
 S = pa.string()
@@ -599,10 +601,22 @@ def _shape_record(dataset, row, *, private_comments=False):
     if dataset == "comments":
         from spicy_regs.transforms.html_text import html_text
 
-        comment = row.get("comment")
+        comment = shaped.get("comment")
         if comment is not None and not isinstance(comment, str):
             raise RegulationsShapeError("comments.comment: expected string")
         shaped["comment_text"] = html_text(comment)
+        if not private_comments:
+            for name in COMMENT_TEXT_FIELDS:
+                if isinstance(shaped.get(name), str):
+                    shaped[name] = clean_public_text(shaped[name])
+            for item in shaped.get("attachments") or ():
+                if item is None:
+                    continue
+                for name in COMMENT_ATTACHMENT_TEXT_FIELDS:
+                    if isinstance(item.get(name), str):
+                        item[name] = clean_public_text(item[name])
+                if isinstance(item.get("authors"), list):
+                    item["authors"] = [clean_public_text(v) if isinstance(v, str) else v for v in item["authors"]]
     schema = subject_schema(dataset)
     for field in schema:
         _validate(shaped.get(field.name), field.type, f"{dataset}.{field.name}")

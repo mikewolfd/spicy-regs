@@ -1,4 +1,4 @@
-"""Streaming off-VM ``fast-search`` collection pack builder for all 23 search collections.
+"""Streaming off-VM ``fast-search`` collection pack builder for all search collections.
 
 Key invariants:
 - Streams source rows and holds a bounded number of them, never a whole multi-GB input. Rows that a source's
@@ -43,6 +43,7 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from spicy_regs.transforms.court_privacy import require_cluster_flags
 from spicy_regs.parquet_layout import BufferedParquetWriter
 from spicy_regs.relationship_views.core import quoted
 from spicy_regs.search_pack.bm25_stats import (
@@ -423,14 +424,18 @@ def _materialize_court_opinions_join(
 
     DDK shows the opinion and cluster ID of a document wherever ``court_opinions`` is public, even if the texts are
     withheld. So both come from ``court_opinions``, and a text that it does not have under the same two IDs is left out.
-    An opinion whose cluster has no row is kept.
+    Require an explicitly unblocked parent even for previously built text files.
     """
     t_sql = ", ".join(sql_literal(str(p)) for p in opinion_texts_paths)
-    c_sql = ", ".join(sql_literal(str(p)) for p in opinion_clusters_paths) if opinion_clusters_paths else ""
+    if not opinion_clusters_paths:
+        raise ValueError("Opinion search requires court_opinion_clusters with Boolean blocked")
+    for path in opinion_clusters_paths:
+        require_cluster_flags(pq.read_schema(path))
+    c_sql = ", ".join(sql_literal(str(p)) for p in opinion_clusters_paths)
     o_sql = ", ".join(sql_literal(str(p)) for p in opinions_paths)
 
     t_cols = set(pq.read_schema(opinion_texts_paths[0]).names)
-    c_cols = set(pq.read_schema(opinion_clusters_paths[0]).names) if opinion_clusters_paths else set()
+    c_cols = set(pq.read_schema(opinion_clusters_paths[0]).names)
     o_cols = set(pq.read_schema(opinions_paths[0]).names)
 
     def col_expr(alias: str, avail: set[str], name: str) -> str:
@@ -457,14 +462,9 @@ def _materialize_court_opinions_join(
         col_expr("o", o_cols, "per_curiam"),
     ]
     from_sql = f"FROM read_parquet([{t_sql}], hive_partitioning=false) t"
-    if c_sql:
-        from_sql += (
-            f" LEFT JOIN read_parquet([{c_sql}], hive_partitioning=false) c"
-            ' ON CAST(t."cluster_id" AS VARCHAR) = CAST(c."cluster_id" AS VARCHAR)'
-        )
-    else:
-        from_sql += " LEFT JOIN (SELECT NULL::VARCHAR AS cluster_id WHERE FALSE) c ON FALSE"
     from_sql += (
+        f" INNER JOIN read_parquet([{c_sql}], hive_partitioning=false) c"
+        ' ON CAST(t."cluster_id" AS VARCHAR) = CAST(c."cluster_id" AS VARCHAR) AND c.blocked IS FALSE'
         f" INNER JOIN read_parquet([{o_sql}], hive_partitioning=false) o"
         ' ON CAST(t."opinion_id" AS VARCHAR) = CAST(o."opinion_id" AS VARCHAR)'
         ' AND CAST(t."cluster_id" AS VARCHAR) = CAST(o."cluster_id" AS VARCHAR)'
@@ -697,7 +697,9 @@ def _source_files(
     ``court_opinions`` is joined to its companion tables where they are given.
     """
     files = expand_parquet_files(input_sources[source.source_id])
-    if source.source_id == "court_opinions" and "court_opinion_texts" in companion_tables:
+    if source.source_id == "court_opinions":
+        if "court_opinion_texts" not in companion_tables:
+            raise ValueError("Opinion search requires court_opinion_texts and court_opinion_clusters")
         clusters = companion_tables.get("court_opinion_clusters")
         joined = _materialize_court_opinions_join(
             opinion_texts_paths=expand_parquet_files(companion_tables["court_opinion_texts"]),
@@ -956,5 +958,5 @@ def build_core_pack_plan(*, release_id: str | None = None) -> dict[str, Any]:
 
 
 def build_all_pack_plan(*, release_id: str | None = None) -> dict[str, Any]:
-    """Emit the same plan manifest for all 23 search collections."""
+    """Emit the same plan manifest for all search collections."""
     return _pack_plan(build_all_collection_specs(), release_id)

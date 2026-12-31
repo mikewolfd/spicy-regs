@@ -133,6 +133,10 @@ def main(tables=None):
         'The CFR citations the document affects, a Native list of `{title, part, chapter}` (`citation_url` is omitted '
         'on `federal_register` and preserved on `federal_register_cfr_references`).'
     )
+    field_prose['court_dockets', 'source_sha256'] = (
+        'SHA-256 of the retained CourtListener Search response or bulk dockets file containing this docket. '
+        'Null when the exact source file is unresolved.'
+    )
     field_prose['federal_register', 'source_sha256'] = (
         'SHA-256 of the retained Federal Register API page this row was last read from, as the run\'s source-evidence '
         'journal spells it (`sha256:<hex>`); the page is `source-evidence/blobs/sha256/<hex>`. NULL on a row no run '
@@ -185,7 +189,11 @@ def main(tables=None):
             elif pa.types.is_list(field.type) or pa.types.is_struct(field.type):
                 prose=re.sub(r'JSON[- ](?:encoded|serialized|serialised)\s*', '', prose, flags=re.I)
                 prose=prose.replace('JSON array','Native list').replace('JSON object','Native structure').replace('JSON list','Native list')
-                prose+=' Stored as native nested values; list order, repeated values, null and empty collections remain distinct.'
+                nested = ' Stored as native nested values; list order, repeated values, null and empty collections remain distinct.'
+                if nested not in prose:
+                    prose += nested
+                if (table, name) == ('fcc_filings', 'proceedings'):
+                    prose += ' For `date_closed`, years outside 1900–2098 appear as NULL.'
             columns[name]=prose
         overrides[table] = {'columns': columns}
     # Carried prose may still name a list by its former serialized spelling, in its own table or another.

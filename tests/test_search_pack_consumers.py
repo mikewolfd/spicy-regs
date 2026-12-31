@@ -296,6 +296,8 @@ def _typed_rows(source: SourcePackSpec, table: Mapping[str, Any] | None = None) 
     fixed = {entry["column"]: entry["value"] for entry in source.row_filters if entry.get("op") == "="}
 
     def value(column: str, kind: str) -> str:
+        if column == "blocked":
+            return "FALSE"
         if column in fixed:
             return f"'{fixed[column]}'"
         if kind.startswith(("DATE", "TIMESTAMP")) or column == source.date_column:
@@ -350,8 +352,8 @@ _STRAY_TEXTS = [("402", "7777777"), ("9999999", "8888888"), ("6666666", "301")]
 
 
 def _build_court_opinions(tmp_path: Path, texts: list[tuple[str, str]]) -> CollectionBuildResult:
-    """Build opinion 401 of cluster 301, which has no row, and 402 of 302, with a text for each pair of IDs given."""
-    clusters = ["302", "7777777", "8888888"]
+    """Build opinion 401 of cluster 301, and 402 of 302, with a text for each pair of IDs given."""
+    clusters = ["301", "302", "7777777", "8888888"]
     tables = {
         "court_opinions": {"opinion_id": ["401", "402"], "cluster_id": ["301", "302"]},
         "court_opinion_texts": {
@@ -359,7 +361,10 @@ def _build_court_opinions(tmp_path: Path, texts: list[tuple[str, str]]) -> Colle
             "cluster_id": [cluster for _, cluster in texts],
             "markdown": [f"wetlands {opinion} {cluster}" for opinion, cluster in texts],
         },
-        "court_opinion_clusters": {"cluster_id": clusters, "case_name": [f"case {cluster}" for cluster in clusters]},
+        "court_opinion_clusters": {
+            "cluster_id": clusters, "blocked": [False] * len(clusters),
+            "case_name": [f"case {cluster}" for cluster in clusters],
+        },
     }
     return _build(tmp_path, "court_opinions", tables, shard_count=1)
 
@@ -436,7 +441,6 @@ def test_ddk_searches_and_shows_all_that_a_pack_holds_of_every_source(
             "bill_subjects",
             {"bill_id": "119-hr-1", "subjects": ["Wetlands", "Licenses"]},
         ),
-        ("fcc_filings", "fcc_filings", {"id_submission": "1", "text_data": "wetlands license"}),
     ],
 )
 def test_ddk_finds_a_document_by_a_word_of_its_body(
@@ -580,11 +584,12 @@ def test_the_manifest_states_the_join_that_court_opinions_are_built_with(tmp_pat
     """An engine that joins the tables as the manifest says must leave out the same texts."""
     result = _build_court_opinions(tmp_path, [("401", "301"), *_STRAY_TEXTS])
     join = json.loads(result.manifest_path.read_text())["joins"]["court_opinions"]
+    assert join["joins"][0]["where"] == "blocked IS FALSE"
     joined = [f"{entry['type']} JOIN {entry['table']} USING ({', '.join(entry['on'])})" for entry in join["joins"]]
     with duckdb.connect() as con:
         for path in (tmp_path / "in").iterdir():
             con.read_parquet(str(path)).create_view(path.stem)
-        stated = con.sql(f"SELECT opinion_id, cluster_id FROM {join['primaryTable']} {' '.join(joined)}").fetchall()
+        stated = con.sql(f"SELECT opinion_id, cluster_id FROM {join['primaryTable']} {' '.join(joined)} WHERE blocked IS FALSE").fetchall()
     assert stated == [("401", "301")]
     assert [row["identifiers"] for row in _docs(result)] == [[*ids] for ids in stated]
 
@@ -855,3 +860,18 @@ def test_a_label_over_the_key_limit_is_packed_and_found(tmp_path: Path, pack_too
     with _open(_pack(pack_tool, result)) as reader:
         assert list(_matches(reader, "consolidated")) == [f"entity_labels:{overlong['memberKey']}"]
         assert len(reader.lookup_record_doc_id("entity_labels", overlong["memberKey"])) == 1
+
+
+def test_search_rechecks_older_opinion_bodies_against_current_cluster_flags(tmp_path):
+    ids = {"opinion_id": ["1", "2", "3", "4"], "cluster_id": ["10", "20", "30", "40"]}
+    tables = {
+        "court_opinions": ids,
+        "court_opinion_texts": {**ids, "markdown": ["public", "blocked", "unknown", "unmatched"]},
+        "court_opinion_clusters": {"cluster_id": ["10", "20", "30"], "blocked": [False, True, None]},
+    }
+    [row] = _docs(_build(tmp_path, "court_opinions", tables, shard_count=1))
+    assert row["identifiers"] == ["1", "10"]
+    assert "public" in row["text"]
+    del tables["court_opinion_clusters"]
+    with pytest.raises(ValueError, match="Boolean blocked"):
+        _build(tmp_path / "absent", "court_opinions", tables, shard_count=1)

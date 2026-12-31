@@ -1,4 +1,4 @@
-"""The 23-collection pack registry, its row filters, and archives that share one set of corpus statistics."""
+"""The 20-collection pack registry, its row filters, and archives that share one set of corpus statistics."""
 
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ from spicy_regs.transforms import search_views
 from tests.test_ofac import Reader, module as ofac
 
 #: Tables the packs cover that ``ddk_bridge`` does not map, and that have no ODCS contract to check against.
-UNMAPPED = {"organizations", "entity_labels", "people", "state_comments", "fcc_filings"}
+UNMAPPED = {"organizations", "entity_labels", "people"}
 
 #: Every column that feeds each facet of a derived collection, read against its contract description when
 #: this list was written. A new entry needs the same reading: a facet must hold what its name says.
@@ -49,7 +49,6 @@ FACET_COLUMNS: dict[str, str] = {
     "agency_codes": "agencies agency agency_code agency_code_raw department_raw excluding_agency_raw major_rule_agency",
     "audience": "audience",
     "congresses": "bill_id congress",
-    "courts": "court_id",
     "document_type": "document_type",
     "document_types": (
         "chamber classification_raw decision_type document_type exclusion_type_raw hearing_type notice_type "
@@ -61,15 +60,14 @@ FACET_COLUMNS: dict[str, str] = {
     "entity_types": "entity_type_desc entity_type_raw recipient_level",
     "issue_code": "general_issue_code",
     "issue_codes": "general_issue_code",
-    "jurisdiction": "jurisdiction",
     "label_kind": "label_kind",
     "offices": "office organization",
     "org_kind": "org_kind",
     "report_years": (
         "action_date approved_date benefit_year commission_date communication_date confirmation_date "
         "congressional_record_date contribution_date current_through_date cycle cycles date date_closed "
-        "date_confirmation date_created date_decision date_filed date_issued date_nominated date_nprm date_raw "
-        "date_start date_terminated disbursement_date dissemination_date document_date document_date_raw dt_updated "
+        "date_confirmation date_created date_decision date_issued date_nominated date_nprm "
+        "date_start disbursement_date dissemination_date document_date document_date_raw dt_updated "
         "edition_year effective_at_text effective_date established_date event_date event_date_raw expenditure_date "
         "filing_date filing_year fiscal_period fiscal_year fiscal_year_raw funding_year incurred_date index_year "
         "insert_datetime_raw item_date_text last_file_date last_modified latest_action_date lease_effective_date "
@@ -77,12 +75,12 @@ FACET_COLUMNS: dict[str, str] = {
         "period_begin_date period_end period_end_date period_start period_text posted_date program_year pub_date "
         "public_disbursement_date publication_date published_at_text receipt_date received_date referral_date "
         "registration_date report_date report_year reported_cycle short_form_date signed_date signed_date_raw "
-        "snapshot_date source_cycle stamped_date status_date_raw term transaction_date transaction_date_raw "
-        "update_date vote_date vote_day year year_raw year_text"
+        "snapshot_date source_cycle stamped_date status_date_raw term transaction_date "
+        "update_date vote_date vote_day year_raw year_text"
     ),
     "states": (
         "beneficiary_candidate_state bundler_state business_address_state candidate_state contributor_address_state "
-        "contributor_state counterparty_state creditor_debtor_state dob_state dod_state donor_candidate_state "
+        "contributor_state counterparty_state creditor_debtor_state dod_state donor_candidate_state "
         "entity_address_state exempt_state guarantor_state lender_candidate_state lender_state location_state "
         "mailing_address_state office_state payee_state ppb_state pre_or_post_elect_state recipient_address_state "
         "source_candidate_state state state_issued"
@@ -95,7 +93,7 @@ FACET_COLUMNS: dict[str, str] = {
 NOT_FACETS = {
     *("document_date", "identifiers", "source_url", "docket_id", "rin", "agency_code"),
     *("cited_amending", "cited_defining", "cited_guard", "cited_reference", "cited_value", "citation_roles"),
-    *("chambers", "corpus", "countries", "directories", "domains", "filing_year", "filing_years"),
+    *("chambers", "corpus", "countries", "courts", "directories", "domains", "filing_year", "filing_years"),
 }
 
 
@@ -124,10 +122,10 @@ def _docs(result: CollectionBuildResult) -> list[dict[str, Any]]:
 # --------------------------------------------------------------------------- #
 
 
-def test_registry_covers_all_23_collections_and_every_mapped_source() -> None:
+def test_registry_covers_all_20_collections_and_every_mapped_source() -> None:
     specs = build_all_collection_specs()
     assert tuple(specs) == ALL_COLLECTION_NAMES
-    assert len(specs) == 23
+    assert len(specs) == 20
     assert ALL_COLLECTION_NAMES[:5] == CORE_COLLECTION_NAMES
 
     packed = Counter(source.source_id for spec in specs.values() for source in spec.sources)
@@ -138,7 +136,6 @@ def test_registry_covers_all_23_collections_and_every_mapped_source() -> None:
         "court_opinions": 4,
         "spicy_entities": 16,
         "fec_campaign_finance": 16,
-        "courtlistener_bankruptcy": 10,
         "nonprofit_irs990": 10,
         "political_irs527": 6,
         "lobbying_and_cms_directories": 4,
@@ -148,13 +145,16 @@ def test_registry_covers_all_23_collections_and_every_mapped_source() -> None:
 
     plan = build_all_pack_plan(release_id="r1")["collections"]
     assert list(plan) == list(ALL_COLLECTION_NAMES)
+    for entry in plan.values():
+        assert ddk_bridge.PUBLIC_SEARCH_EXCLUSIONS.isdisjoint(entry["exactKey"]["sources"])
+    assert {"courtlistener_bankruptcy", "state_comments", "fcc_filings"}.isdisjoint(plan)
     assert plan["fec_campaign_finance"]["recommendedShards"] == 16
-    # What the archives are, which only the consumer tests can see: 13 collections have one, and it is FSBM0002.
+    # What the archives are, which only the consumer tests can see: 11 collections have one, and it is FSBM0002.
     stated = {name: (entry["bm25"]["format"], entry["bm25"]["singleArchive"]) for name, entry in plan.items()}
     assert stated == {
         name: ("FSBM0003", False) if spec.recommended_shards > 1 else ("FSBM0002", True) for name, spec in specs.items()
     }
-    assert Counter(stated.values()) == {("FSBM0002", True): 13, ("FSBM0003", False): 10}
+    assert Counter(stated.values()) == {("FSBM0002", True): 11, ("FSBM0003", False): 9}
     assert plan["congress_disbursements"]["rowFilters"] == {
         "house_disbursements": [{"column": "row_kind", "op": "=", "value": "transaction"}]
     }
@@ -204,9 +204,9 @@ def test_facets_come_only_from_columns_that_hold_them() -> None:
 @pytest.mark.parametrize("name", ["title", "shard"])
 def test_a_facet_cannot_take_the_name_of_another_column(tmp_path: Path, name: str, shard_count: int) -> None:
     """Only a split pack has a ``shard`` column, but a facet of that name lost its values in a single archive too."""
-    spec = replace(get_collection_spec("fcc_filings"), facet_fields=(name,))
+    spec = replace(get_collection_spec("court_parentheticals"), facet_fields=(name,))
     with pytest.raises(ValueError, match=rf"the name of another pack column: \['{name}'\]"):
-        build_collection_pack(spec, {"fcc_filings": tmp_path / "unread.parquet"}, tmp_path, shard_count=shard_count)
+        build_collection_pack(spec, {"court_parentheticals": tmp_path / "unread.parquet"}, tmp_path, shard_count=shard_count)
 
 
 def test_a_date_is_the_records_own_and_the_registry_decides_it() -> None:
@@ -220,10 +220,6 @@ def test_a_date_is_the_records_own_and_the_registry_decides_it() -> None:
 
 
 def test_record_keys_stay_out_of_the_vocabulary() -> None:
-    """A term nearly unique to its document grows ``df`` with the corpus: 34.7M dockets would add 65M terms."""
-    [dockets] = get_collection_spec("courtlistener_bankruptcy").sources
-    assert not {"cl_docket_id", "pacer_case_id", "docket_number_core"} & set(dockets.text_source_columns)
-    assert {"cl_docket_id", "pacer_case_id", "docket_number_core"} <= set(dockets.identifiers_columns)
     for source in _derived_sources():
         keys = {column for column in source.identifiers_columns if column.endswith(("_id", "_uuid", "_key"))}
         assert not keys & set(source.text_source_columns), source.source_id
@@ -282,10 +278,10 @@ def test_years_congresses_and_dates_are_read_out_of_publisher_text(tmp_path: Pat
         "fiscal_period": ["1976tq", "2023", None],
         "period_end": pa.array([date(1976, 9, 30), None, date(2001, 9, 30)]),
     }
-    agreements = {
-        "agreement_id": ["1", "2", "3"],
-        "parties_and_terms": ["Pension", "Royalties", "Loan"],
-        "date_raw": ["3/14/2019", "Spring 2018", "20180401"],
+    reports = {
+        "report_id": ["1", "2", "3"],
+        "filer_name_raw": ["Pension", "Royalties", "Loan"],
+        "signed_date_raw": ["3/14/2019", "Spring 2018", "20180401"],
     }
     bills = _docs(_build(tmp_path / "a", "legislative_regulatory_spine", {"bill_actions": actions}))
     assert [(row["congresses"], row["report_years"]) for row in bills] == [(["119"], ["2025"]), (["98"], ["1984"])]
@@ -293,7 +289,7 @@ def test_years_congresses_and_dates_are_read_out_of_publisher_text(tmp_path: Pat
         _build(
             tmp_path / "b",
             "accountability_disclosures",
-            {"foreign_assistance_observations": aid, "court_financial_disclosure_agreements": agreements},
+            {"foreign_assistance_observations": aid, "house_disclosure_reports": reports},
         )
     )
     [committee] = _docs(
