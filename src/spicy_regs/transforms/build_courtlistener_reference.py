@@ -2,8 +2,24 @@
 
 Streams each retained bzip2-compressed PostgreSQL CSV export (``ESCAPE '\\'``) through
 ``spicy_docs.sources.courtlistener.local.CourtListenerLocalDump``, validates exact headers and
-strict typed projections in DuckDB, writes one unpartitioned zstd Parquet file per dataset,
-and verifies primary-key uniqueness and exact Arrow schema parity before atomic rename.
+strict typed projections in DuckDB, applies fail-closed Daniel Anderl Judicial Security and
+Privacy Act (``28 U.S.C. § 451 note``) public-release scrubbing, writes one unpartitioned zstd
+Parquet file per dataset, and verifies primary-key uniqueness, privacy invariants, and exact
+Arrow schema parity before atomic rename.
+
+Daniel Anderl fail-closed public protections:
+- ``court_people`` is indexed first; a person is classified as deceased ONLY when ``date_dod``
+  is a valid ISO ``YYYY-MM-DD`` date in ``[1700-01-01, min(dump_date, today)]`` and any
+  ``is_alias_of_id`` chain resolves cleanly to a verified deceased canonical person without cycles.
+- On ``court_people``, ``date_dob``, ``date_granularity_dob``, ``dob_city``, ``dob_state``, and
+  ``dob_country`` are nulled for every living or unverified-vital-status person.
+- On ``court_financial_disclosures``, rows whose ``person_id`` is not in the verified deceased
+  set are withheld from public output; raw PDF/thumbnail paths (``download_filepath``,
+  ``filepath``, ``thumbnail``) are always nulled; ``addendum_redacted=TRUE`` nulls
+  ``addendum_content_raw``; non-redacted addenda are scrubbed of emails, phones, SSNs, and
+  residential street addresses.
+- On all 8 AO-10 child tables, only rows referencing retained deceased-judge disclosures are
+  emitted, and ``redacted=TRUE`` nulls all non-key descriptive/business/text/value columns.
 
 Explicitly refuses the four 65-118 B stub CSV exports declared in
 ``spicy_docs.sources.courtlistener.reference_pack.SKIPPED_STUB_DATASETS``.
@@ -11,7 +27,7 @@ Explicitly refuses the four 65-118 B stub CSV exports declared in
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence, Set as AbstractSet
 from dataclasses import dataclass
 from datetime import date
 import hashlib
@@ -26,6 +42,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from spicy_regs.parquet_layout import ParquetWriter
+from spicy_regs.transforms.public_contacts import clean_public_narrative
 
 FAMILY = "courtlistener-reference"
 DEFAULT_DUMP_DATE = "2026-09-30"
@@ -41,6 +58,54 @@ DUCKDB_MEMORY_LIMIT = "2GB"
 
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+_ANY_EMAIL_RE = re.compile(r"(?<![\w.+%-])[\w.+%-]{1,64}(?:@|%40)[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+
+#: Earliest plausible verified death date (rejects ``0001-01-01`` sentinels and clerical 2-digit years).
+MIN_VERIFIED_DOD = date(1700, 1, 1)
+
+PEOPLE_DATASET = "people-db-people"
+AO10_PARENT_DATASET = "financial-disclosures"
+AO10_CHILD_DATASETS: frozenset[str] = frozenset(
+    {
+        "financial-disclosure-investments",
+        "financial-disclosures-agreements",
+        "financial-disclosures-debts",
+        "financial-disclosures-gifts",
+        "financial-disclosures-non-investment-income",
+        "financial-disclosures-positions",
+        "financial-disclosures-reimbursements",
+        "financial-disclosures-spousal-income",
+    }
+)
+AO10_DATASETS: frozenset[str] = frozenset({AO10_PARENT_DATASET, *AO10_CHILD_DATASETS})
+
+#: Birth-date and birth-location columns nulled for living/protected persons under 28 U.S.C. § 5933(4)(G).
+LIVING_PERSON_SCRUBBED_COLUMNS: tuple[str, ...] = (
+    "date_dob",
+    "date_granularity_dob",
+    "dob_city",
+    "dob_state",
+    "dob_country",
+)
+
+#: Raw PDF and thumbnail path columns always nulled in public ``court_financial_disclosures``.
+AO10_PARENT_NULLED_PATH_COLUMNS: tuple[str, ...] = (
+    "download_filepath",
+    "filepath",
+    "thumbnail",
+)
+
+#: Columns preserved on AO-10 child rows when ``redacted=TRUE`` (in addition to the table's primary key).
+AO10_CHILD_PRESERVED_COLUMNS_WHEN_REDACTED: frozenset[str] = frozenset(
+    {
+        "date_created",
+        "date_modified",
+        "redacted",
+        "financial_disclosure_id",
+        "dump_date",
+        "source_sha256",
+    }
+)
 
 #: Four 65-118 B stub CSVs explicitly skipped in the 2026-09-30 reference pack (mirrors spicy-docs).
 SKIPPED_STUB_DATASETS: frozenset[str] = frozenset(
@@ -494,6 +559,309 @@ def _file_sha256(path: Path) -> str:
         return "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def _vital_status_cutoff(dump_date: str) -> date:
+    """Return the fail-closed upper bound for verified death dates (``min(dump_date, today)``)."""
+    return min(date.fromisoformat(dump_date), date.today())
+
+
+def _is_verified_deceased_date(raw_dod: str | None, *, cutoff: date) -> bool:
+    """Return True only when ``raw_dod`` is a valid ISO ``YYYY-MM-DD`` date in ``[MIN_VERIFIED_DOD, cutoff]``."""
+    if not isinstance(raw_dod, str) or not _ISO_DATE_RE.fullmatch(raw_dod):
+        return False
+    try:
+        parsed = date.fromisoformat(raw_dod)
+    except ValueError:
+        return False
+    return MIN_VERIFIED_DOD <= parsed <= cutoff
+
+
+def _classify_deceased_people(
+    rows: Iterable[tuple[str, str | None, str | None]],
+    *,
+    cutoff: date,
+) -> frozenset[str]:
+    """Fail-closed classification of verified deceased ``person_id`` values from ``court_people``.
+
+    A person is treated as deceased ONLY when:
+    1. Their own ``date_dod`` is a valid non-future ISO date in ``[MIN_VERIFIED_DOD, cutoff]``, AND
+    2. If ``is_alias_of_id`` is populated, every ancestor in the alias chain exists in
+       ``court_people``, has no cycle, and also satisfies (1).
+
+    Any NULL, unparseable, future, implausible, missing-canonical, or cyclic record fails closed
+    as LIVING / PROTECTED.
+    """
+    people: dict[str, tuple[bool, str | None]] = {}
+    for person_id, raw_dod, alias_of in rows:
+        if person_id in people:
+            raise ValueError(
+                f"court_people: duplicate person_id {person_id!r} detected during vital-status classification"
+            )
+        canonical = alias_of if isinstance(alias_of, str) and alias_of != "" else None
+        people[person_id] = (_is_verified_deceased_date(raw_dod, cutoff=cutoff), canonical)
+
+    memo: dict[str, bool] = {}
+
+    def _is_deceased(pid: str) -> bool:
+        if pid in memo:
+            return memo[pid]
+        trail: list[str] = []
+        seen: set[str] = set()
+        curr: str | None = pid
+        result = False
+        while curr is not None:
+            if curr in memo:
+                result = memo[curr]
+                break
+            if curr in seen:
+                result = False
+                break
+            entry = people.get(curr)
+            if entry is None:
+                result = False
+                break
+            own_deceased, parent = entry
+            if not own_deceased:
+                result = False
+                break
+            seen.add(curr)
+            trail.append(curr)
+            if parent is None:
+                result = True
+                break
+            curr = parent
+        for visited_id in trail:
+            memo[visited_id] = result
+        return result
+
+    return frozenset(pid for pid in people if _is_deceased(pid))
+
+
+def load_deceased_person_ids(court_people_parquet: Path, *, dump_date: str) -> frozenset[str]:
+    """Load verified deceased ``person_id`` values from a built ``court_people.parquet``."""
+    cutoff = _vital_status_cutoff(dump_date)
+    with duckdb.connect() as con:
+        con.execute(f"SET memory_limit = '{DUCKDB_MEMORY_LIMIT}'")
+        rows = con.execute(
+            "SELECT person_id, date_dod, is_alias_of_id FROM read_parquet(?)",
+            [str(Path(court_people_parquet))],
+        ).fetchall()
+    return _classify_deceased_people(rows, cutoff=cutoff)
+
+
+def load_retained_disclosure_ids(disclosures_parquet: Path) -> frozenset[str]:
+    """Load retained ``financial_disclosure_id`` values from a built ``court_financial_disclosures.parquet``."""
+    with duckdb.connect() as con:
+        con.execute(f"SET memory_limit = '{DUCKDB_MEMORY_LIMIT}'")
+        rows = con.execute(
+            "SELECT financial_disclosure_id FROM read_parquet(?)",
+            [str(Path(disclosures_parquet))],
+        ).fetchall()
+    return frozenset(str(row[0]) for row in rows)
+
+
+def _scrub_public_addendum_text(value: str | None) -> str | None:
+    """Redact personal contact tokens, street addresses, SSNs, and email addresses from public addendum text."""
+    if value is None:
+        return None
+    cleaned = clean_public_narrative(value)
+    if "@" in cleaned or "%40" in cleaned:
+        cleaned = _ANY_EMAIL_RE.sub("[redacted]", cleaned)
+    return cleaned
+
+
+def _scrub_disclosure_addendum_table(table: pa.Table) -> tuple[pa.Table, int]:
+    """Apply contact/address/email scrubbing to non-redacted ``addendum_content_raw`` values."""
+    if table.num_rows == 0:
+        return table, 0
+    col_idx = table.schema.get_field_index("addendum_content_raw")
+    redacted_idx = table.schema.get_field_index("addendum_redacted")
+    raw_values = table.column(col_idx).to_pylist()
+    redacted_flags = table.column(redacted_idx).to_pylist()
+    changed = 0
+    cleaned_values: list[str | None] = []
+    for raw_val, is_redacted in zip(raw_values, redacted_flags, strict=True):
+        if is_redacted or raw_val is None:
+            cleaned_values.append(None)
+            continue
+        cleaned = _scrub_public_addendum_text(raw_val)
+        if cleaned != raw_val:
+            changed += 1
+        cleaned_values.append(cleaned)
+    if changed == 0:
+        return table, 0
+    return table.set_column(col_idx, "addendum_content_raw", pa.array(cleaned_values, type=pa.string())), changed
+
+
+def _ao10_child_blanked_columns(spec: ReferenceTableSpec) -> tuple[ColumnMapping, ...]:
+    """Return all columns blanked when ``redacted=TRUE`` on an AO-10 child table."""
+    preserved = AO10_CHILD_PRESERVED_COLUMNS_WHEN_REDACTED | {spec.primary_key}
+    return tuple(col for col in spec.columns if col.name not in preserved)
+
+
+def _duckdb_type_name(dtype: pa.DataType) -> str:
+    if pa.types.is_boolean(dtype):
+        return "BOOLEAN"
+    if pa.types.is_integer(dtype):
+        return "BIGINT"
+    if pa.types.is_floating(dtype):
+        return "DOUBLE"
+    return "VARCHAR"
+
+
+def _ao10_parent_transform_sql(spec: ReferenceTableSpec) -> str:
+    """Build DuckDB projection for ``court_financial_disclosures`` filtering to ``_deceased_people``."""
+    selects: list[str] = []
+    for col in spec.columns:
+        src = f"b.{_q(col.source)}"
+        dst = _q(col.name)
+        if col.name in AO10_PARENT_NULLED_PATH_COLUMNS:
+            selects.append(f"CAST(NULL AS VARCHAR) AS {dst}")
+        elif col.name == "addendum_content_raw":
+            selects.append(f"CASE WHEN b.addendum_redacted = 't' THEN CAST(NULL AS VARCHAR) ELSE {src}::VARCHAR END AS {dst}")
+        elif pa.types.is_boolean(col.dtype):
+            selects.append(f"(CASE WHEN {src} = 't' THEN TRUE WHEN {src} = 'f' THEN FALSE ELSE NULL END)::BOOLEAN AS {dst}")
+        elif pa.types.is_integer(col.dtype):
+            selects.append(f"TRY_CAST({src} AS BIGINT) AS {dst}")
+        elif pa.types.is_floating(col.dtype):
+            selects.append(f"TRY_CAST({src} AS DOUBLE) AS {dst}")
+        else:
+            selects.append(f"{src}::VARCHAR AS {dst}")
+    selects.append("?::VARCHAR AS dump_date")
+    selects.append("?::VARCHAR AS source_sha256")
+    return (
+        "SELECT "
+        + ", ".join(selects)
+        + " FROM _batch b INNER JOIN _deceased_people d ON d.person_id = b.person_id::VARCHAR"
+    )
+
+
+def _ao10_child_transform_sql(spec: ReferenceTableSpec) -> str:
+    """Build DuckDB projection for an AO-10 child table filtering to ``_retained_disclosures`` and blanking ``redacted``."""
+    preserved = AO10_CHILD_PRESERVED_COLUMNS_WHEN_REDACTED | {spec.primary_key}
+    selects: list[str] = []
+    for col in spec.columns:
+        src = f"b.{_q(col.source)}"
+        dst = _q(col.name)
+        if pa.types.is_boolean(col.dtype):
+            expr = f"(CASE WHEN {src} = 't' THEN TRUE WHEN {src} = 'f' THEN FALSE ELSE NULL END)::BOOLEAN"
+        elif pa.types.is_integer(col.dtype):
+            expr = f"TRY_CAST({src} AS BIGINT)"
+        elif pa.types.is_floating(col.dtype):
+            expr = f"TRY_CAST({src} AS DOUBLE)"
+        else:
+            expr = f"{src}::VARCHAR"
+        if col.name not in preserved:
+            duck_type = _duckdb_type_name(col.dtype)
+            selects.append(f"CASE WHEN b.redacted = 't' THEN CAST(NULL AS {duck_type}) ELSE {expr} END AS {dst}")
+        else:
+            selects.append(f"{expr} AS {dst}")
+    selects.append("?::VARCHAR AS dump_date")
+    selects.append("?::VARCHAR AS source_sha256")
+    return (
+        "SELECT "
+        + ", ".join(selects)
+        + " FROM _batch b INNER JOIN _retained_disclosures r "
+        + "ON r.financial_disclosure_id = b.financial_disclosure_id::VARCHAR"
+    )
+
+
+def _verify_privacy_invariants(
+    parquet_path: Path,
+    spec: ReferenceTableSpec,
+    *,
+    temp_dir: Path,
+    deceased_person_ids: AbstractSet[str] | None = None,
+    retained_disclosure_ids: AbstractSet[str] | None = None,
+) -> None:
+    """Fail-closed post-write verification of Daniel Anderl privacy invariants before atomic rename."""
+    if spec.dataset not in {PEOPLE_DATASET, *AO10_DATASETS}:
+        return
+
+    with duckdb.connect() as con:
+        con.execute(f"SET memory_limit = '{DUCKDB_MEMORY_LIMIT}'")
+        con.execute("SET threads = 4")
+        con.execute("SET preserve_insertion_order = false")
+        escaped_temp = str(temp_dir).replace("'", "''")
+        con.execute(f"SET temp_directory = '{escaped_temp}'")
+
+        if spec.dataset == PEOPLE_DATASET:
+            assert deceased_person_ids is not None
+            con.register(
+                "_deceased_check",
+                pa.table({"person_id": pa.array(sorted(deceased_person_ids), type=pa.string())}),
+            )
+            non_null_dob = " OR ".join(f"p.{_q(col)} IS NOT NULL" for col in LIVING_PERSON_SCRUBBED_COLUMNS)
+            leaked = int(
+                con.execute(
+                    f"SELECT COUNT(*)::BIGINT FROM read_parquet(?) p "
+                    f"LEFT JOIN _deceased_check d ON d.person_id = p.person_id "
+                    f"WHERE d.person_id IS NULL AND ({non_null_dob})",
+                    [str(parquet_path)],
+                ).fetchone()[0]
+            )
+            if leaked:
+                raise ValueError(
+                    f"{spec.table}: Daniel Anderl verification failed — {leaked} living/protected row(s) "
+                    "still contain non-null birth date or birth location fields"
+                )
+            return
+
+        if spec.dataset == AO10_PARENT_DATASET:
+            assert deceased_person_ids is not None
+            con.register(
+                "_deceased_check",
+                pa.table({"person_id": pa.array(sorted(deceased_person_ids), type=pa.string())}),
+            )
+            row = con.execute(
+                "SELECT "
+                "COUNT(*) FILTER (WHERE d.person_id IS NULL)::BIGINT, "
+                "COUNT(*) FILTER (WHERE f.download_filepath IS NOT NULL OR f.filepath IS NOT NULL OR f.thumbnail IS NOT NULL)::BIGINT, "
+                "COUNT(*) FILTER (WHERE f.addendum_redacted AND f.addendum_content_raw IS NOT NULL)::BIGINT "
+                "FROM read_parquet(?) f "
+                "LEFT JOIN _deceased_check d ON d.person_id = f.person_id",
+                [str(parquet_path)],
+            ).fetchone()
+            leaked_living, leaked_paths, leaked_redacted = int(row[0]), int(row[1]), int(row[2])
+            if leaked_living:
+                raise ValueError(
+                    f"{spec.table}: Daniel Anderl verification failed — {leaked_living} living/protected judge row(s) leaked"
+                )
+            if leaked_paths:
+                raise ValueError(
+                    f"{spec.table}: Daniel Anderl verification failed — {leaked_paths} row(s) expose raw PDF/thumbnail paths"
+                )
+            if leaked_redacted:
+                raise ValueError(
+                    f"{spec.table}: Daniel Anderl verification failed — {leaked_redacted} redacted addendum row(s) not blanked"
+                )
+            return
+
+        assert retained_disclosure_ids is not None
+        con.register(
+            "_retained_check",
+            pa.table({"financial_disclosure_id": pa.array(sorted(retained_disclosure_ids), type=pa.string())}),
+        )
+        blanked_cols = _ao10_child_blanked_columns(spec)
+        non_null_blanked = " OR ".join(f"c.{_q(col.name)} IS NOT NULL" for col in blanked_cols)
+        row = con.execute(
+            f"SELECT "
+            f"COUNT(*) FILTER (WHERE r.financial_disclosure_id IS NULL)::BIGINT, "
+            f"COUNT(*) FILTER (WHERE c.redacted AND ({non_null_blanked}))::BIGINT "
+            f"FROM read_parquet(?) c "
+            f"LEFT JOIN _retained_check r ON r.financial_disclosure_id = c.financial_disclosure_id",
+            [str(parquet_path)],
+        ).fetchone()
+        leaked_living, leaked_redacted = int(row[0]), int(row[1])
+        if leaked_living:
+            raise ValueError(
+                f"{spec.table}: Daniel Anderl verification failed — {leaked_living} row(s) reference withheld/unknown disclosures"
+            )
+        if leaked_redacted:
+            raise ValueError(
+                f"{spec.table}: Daniel Anderl verification failed — {leaked_redacted} redacted=TRUE row(s) still contain non-key fields"
+            )
+
+
 def _validation_and_transform_sql(spec: ReferenceTableSpec) -> tuple[str, tuple[tuple[str, str], ...], str]:
     """Generate fail-closed DuckDB validation checks and typed projection SQL for ``spec``."""
     checks: list[str] = []
@@ -596,6 +964,8 @@ def build_reference_table(
     decompression_threads: int = DEFAULT_DECOMPRESSION_THREADS,
     max_compressed_bytes: int = DEFAULT_MAX_COMPRESSED_BYTES,
     max_decompressed_bytes: int = DEFAULT_MAX_DECOMPRESSED_BYTES,
+    deceased_person_ids: AbstractSet[str] | None = None,
+    retained_disclosure_ids: AbstractSet[str] | None = None,
 ) -> tuple[Path, dict[str, Any]]:
     """Build one typed, receipts-free CourtListener reference Parquet table from its retained ``.csv.bz2``."""
     if dataset in SKIPPED_STUB_DATASETS:
@@ -603,9 +973,23 @@ def build_reference_table(
     spec = SPECS_BY_DATASET.get(dataset)
     if spec is None:
         raise ValueError(f"Unknown CourtListener small-reference dataset {dataset!r}")
-    if type(max_compressed_bytes) is not int or max_compressed_bytes <= 0:
+    if dataset == AO10_PARENT_DATASET and deceased_person_ids is None:
+        raise ValueError(
+            f"{spec.table}: requires deceased_person_ids from court_people "
+            "(Daniel Anderl Judicial Security and Privacy Act fail-closed policy)"
+        )
+    if dataset in AO10_CHILD_DATASETS and retained_disclosure_ids is None:
+        raise ValueError(
+            f"{spec.table}: requires retained_disclosure_ids from court_financial_disclosures "
+            "(Daniel Anderl Judicial Security and Privacy Act fail-closed policy)"
+        )
+    if isinstance(max_compressed_bytes, bool) or not isinstance(max_compressed_bytes, int) or max_compressed_bytes <= 0:
         raise ValueError(f"max_compressed_bytes must be a positive integer, got {max_compressed_bytes!r}")
-    if type(max_decompressed_bytes) is not int or max_decompressed_bytes <= 0:
+    if (
+        isinstance(max_decompressed_bytes, bool)
+        or not isinstance(max_decompressed_bytes, int)
+        or max_decompressed_bytes <= 0
+    ):
         raise ValueError(f"max_decompressed_bytes must be a positive integer, got {max_decompressed_bytes!r}")
 
     source_path = Path(local_file)
@@ -636,9 +1020,25 @@ def build_reference_table(
     out_path = dest_dir / spec.output
     tmp_path = dest_dir / f".{spec.output}.{uuid4().hex}.tmp"
 
-    validation_sql, guard_messages, transform_sql = _validation_and_transform_sql(spec)
+    validation_sql, guard_messages, base_transform_sql = _validation_and_transform_sql(spec)
+    if dataset == AO10_PARENT_DATASET:
+        transform_sql = _ao10_parent_transform_sql(spec)
+    elif dataset in AO10_CHILD_DATASETS:
+        transform_sql = _ao10_child_transform_sql(spec)
+    else:
+        transform_sql = base_transform_sql
+
     schema = spec.schema
+    raw_rows = 0
     written_rows = 0
+    withheld_living_judge_rows = 0
+    blanked_redacted_rows = 0
+    scrubbed_living_people_dob_rows = 0
+    scrubbed_pdf_path_rows = 0
+    scrubbed_addendum_pii_rows = 0
+    living_people_rows = 0
+    deceased_people_rows = 0
+    verified_deceased_ids: AbstractSet[str] | None = deceased_person_ids
     effective_piece_bytes = piece_bytes if spec.requires_single_piece else min(piece_bytes, max_decompressed_bytes)
 
     try:
@@ -664,23 +1064,35 @@ def build_reference_table(
                 escaped_spill = str(spill_dir).replace("'", "''")
                 con.execute(f"SET temp_directory = '{escaped_spill}'")
 
+                if dataset == AO10_PARENT_DATASET:
+                    assert deceased_person_ids is not None
+                    con.register(
+                        "_deceased_people",
+                        pa.table({"person_id": pa.array(sorted(deceased_person_ids), type=pa.string())}),
+                    )
+                elif dataset in AO10_CHILD_DATASETS:
+                    assert retained_disclosure_ids is not None
+                    con.register(
+                        "_retained_disclosures",
+                        pa.table(
+                            {"financial_disclosure_id": pa.array(sorted(retained_disclosure_ids), type=pa.string())}
+                        ),
+                    )
+
+                ao10_child_blanked_predicate = (
+                    " OR ".join(f"b.{_q(col.source)} IS NOT NULL" for col in _ao10_child_blanked_columns(spec))
+                    if dataset in AO10_CHILD_DATASETS
+                    else ""
+                )
+
                 header_checked = False
-                buffered: list[pa.Table] = []
-                buffered_rows = 0
-                with ParquetWriter(tmp_path, schema, compression="zstd") as writer:
+                if dataset == PEOPLE_DATASET:
+                    people_staged = False
                     for batch_index, batch in enumerate(dump.iter_batches()):
                         if dump.decompressed_bytes > max_decompressed_bytes:
                             raise ValueError(
                                 f"{spec.table}: decompressed export ({dump.decompressed_bytes:,} B) exceeds "
                                 f"max_decompressed_bytes ({max_decompressed_bytes:,} B)"
-                            )
-                        if spec.requires_single_piece and (
-                            dump.pieces > 1 or dump.decompressed_bytes >= effective_piece_bytes
-                        ):
-                            raise ValueError(
-                                f"{spec.table}: alphabetic primary key requires single-piece non-split decoding "
-                                f"(decompressed {dump.decompressed_bytes:,} B across {dump.pieces} piece(s) with "
-                                f"piece_bytes={effective_piece_bytes:,})"
                             )
                         if not header_checked:
                             if tuple(dump.header) != spec.source_columns or tuple(batch.schema.names) != spec.source_columns:
@@ -703,52 +1115,217 @@ def build_reference_table(
                                     raise ValueError(
                                         f"{spec.table} batch {batch_index} failed {label} ({bad_count} row(s)): {message}"
                                     )
-                            typed_table = con.execute(transform_sql, [dump_date, observed_sha256]).to_arrow_table()
+                            if not people_staged:
+                                con.execute(f"CREATE TEMP TABLE _people_raw AS {base_transform_sql}", [dump_date, observed_sha256])
+                                people_staged = True
+                            else:
+                                con.execute(f"INSERT INTO _people_raw {base_transform_sql}", [dump_date, observed_sha256])
                         finally:
                             con.unregister("_batch")
-
-                        if not typed_table.schema.equals(schema):
-                            typed_table = typed_table.cast(schema)
-
-                        written_rows += typed_table.num_rows
-                        buffered.append(typed_table)
-                        buffered_rows += typed_table.num_rows
-                        if buffered_rows >= ROW_GROUP_SIZE:
-                            buffered = _flush_buffer(writer, buffered, flush_all=False)
-                            buffered_rows = sum(tbl.num_rows for tbl in buffered)
+                        raw_rows += batch.num_rows
 
                     if not header_checked and tuple(dump.header) != spec.source_columns:
                         raise ValueError(
                             f"{spec.table}: header differs from expected {len(spec.source_columns)} columns: "
                             f"expected {spec.source_columns}, got {tuple(dump.header)}"
                         )
-                    _flush_buffer(writer, buffered, flush_all=True)
+                    if not dump.completed:
+                        raise ValueError(f"{spec.table}: CourtListenerLocalDump did not reach completed=True")
+                    if dump.decompressed_bytes > max_decompressed_bytes:
+                        raise ValueError(
+                            f"{spec.table}: decompressed export ({dump.decompressed_bytes:,} B) exceeds "
+                            f"max_decompressed_bytes ({max_decompressed_bytes:,} B)"
+                        )
+                    if raw_rows != dump.rows:
+                        raise ValueError(f"{spec.table}: decoded row count ({raw_rows}) differs from dump.rows ({dump.rows})")
+                    if raw_rows == 0:
+                        raise ValueError(f"{spec.table}: export contains zero data rows")
 
-            if not dump.completed:
-                raise ValueError(f"{spec.table}: CourtListenerLocalDump did not reach completed=True")
-            if dump.decompressed_bytes > max_decompressed_bytes:
-                raise ValueError(
-                    f"{spec.table}: decompressed export ({dump.decompressed_bytes:,} B) exceeds "
-                    f"max_decompressed_bytes ({max_decompressed_bytes:,} B)"
-                )
-            if written_rows != dump.rows:
-                raise ValueError(f"{spec.table}: written row count ({written_rows}) differs from dump.rows ({dump.rows})")
-            if written_rows == 0:
-                raise ValueError(f"{spec.table}: export contains zero data rows")
-            if spec.requires_single_piece and (
-                dump.pieces != 1 or dump.decompressed_bytes >= effective_piece_bytes
-            ):
-                raise ValueError(
-                    f"{spec.table}: alphabetic primary key requires single-piece non-split decoding "
-                    f"(decompressed {dump.decompressed_bytes:,} B across {dump.pieces} piece(s) with "
-                    f"piece_bytes={effective_piece_bytes:,})"
-                )
+                    vital_rows = con.execute(
+                        "SELECT person_id, date_dod, is_alias_of_id FROM _people_raw"
+                    ).fetchall()
+                    verified_deceased_ids = _classify_deceased_people(
+                        vital_rows, cutoff=_vital_status_cutoff(dump_date)
+                    )
+                    deceased_people_rows = len(verified_deceased_ids)
+                    living_people_rows = raw_rows - deceased_people_rows
+                    con.register(
+                        "_deceased_people",
+                        pa.table({"person_id": pa.array(sorted(verified_deceased_ids), type=pa.string())}),
+                    )
+                    non_null_dob = " OR ".join(f"p.{_q(col)} IS NOT NULL" for col in LIVING_PERSON_SCRUBBED_COLUMNS)
+                    scrubbed_living_people_dob_rows = int(
+                        con.execute(
+                            f"SELECT COUNT(*)::BIGINT FROM _people_raw p "
+                            f"LEFT JOIN _deceased_people d ON d.person_id = p.person_id "
+                            f"WHERE d.person_id IS NULL AND ({non_null_dob})"
+                        ).fetchone()[0]
+                    )
+
+                    scrubbed_cols_set = set(LIVING_PERSON_SCRUBBED_COLUMNS)
+                    people_selects = [
+                        (
+                            f"CASE WHEN d.person_id IS NULL THEN CAST(NULL AS VARCHAR) ELSE p.{_q(col.name)} END AS {_q(col.name)}"
+                            if col.name in scrubbed_cols_set
+                            else f"p.{_q(col.name)}"
+                        )
+                        for col in spec.columns
+                    ]
+                    people_selects.extend(["p.dump_date", "p.source_sha256"])
+                    people_query = (
+                        "SELECT "
+                        + ", ".join(people_selects)
+                        + " FROM _people_raw p LEFT JOIN _deceased_people d ON d.person_id = p.person_id"
+                    )
+                    with ParquetWriter(tmp_path, schema, compression="zstd") as writer:
+                        reader = con.execute(people_query).to_arrow_reader(batch_size=ROW_GROUP_SIZE)
+                        buffered: list[pa.Table] = []
+                        buffered_rows = 0
+                        for out_batch in reader:
+                            if out_batch.num_rows == 0:
+                                continue
+                            tbl = pa.Table.from_batches([out_batch])
+                            if not tbl.schema.equals(schema):
+                                tbl = tbl.cast(schema)
+                            written_rows += tbl.num_rows
+                            buffered.append(tbl)
+                            buffered_rows += tbl.num_rows
+                            if buffered_rows >= ROW_GROUP_SIZE:
+                                buffered = _flush_buffer(writer, buffered, flush_all=False)
+                                buffered_rows = sum(item.num_rows for item in buffered)
+                        _flush_buffer(writer, buffered, flush_all=True)
+                else:
+                    buffered = []
+                    buffered_rows = 0
+                    with ParquetWriter(tmp_path, schema, compression="zstd") as writer:
+                        for batch_index, batch in enumerate(dump.iter_batches()):
+                            if dump.decompressed_bytes > max_decompressed_bytes:
+                                raise ValueError(
+                                    f"{spec.table}: decompressed export ({dump.decompressed_bytes:,} B) exceeds "
+                                    f"max_decompressed_bytes ({max_decompressed_bytes:,} B)"
+                                )
+                            if spec.requires_single_piece and (
+                                dump.pieces > 1 or dump.decompressed_bytes >= effective_piece_bytes
+                            ):
+                                raise ValueError(
+                                    f"{spec.table}: alphabetic primary key requires single-piece non-split decoding "
+                                    f"(decompressed {dump.decompressed_bytes:,} B across {dump.pieces} piece(s) with "
+                                    f"piece_bytes={effective_piece_bytes:,})"
+                                )
+                            if not header_checked:
+                                if tuple(dump.header) != spec.source_columns or tuple(batch.schema.names) != spec.source_columns:
+                                    raise ValueError(
+                                        f"{spec.table}: header differs from expected {len(spec.source_columns)} columns: "
+                                        f"expected {spec.source_columns}, got {tuple(dump.header)}"
+                                    )
+                                header_checked = True
+                            if batch.num_rows == 0:
+                                continue
+
+                            con.register("_batch", batch)
+                            try:
+                                check_row = con.execute(validation_sql).fetchone()
+                                if check_row is None:
+                                    raise ValueError(f"{spec.table} batch {batch_index}: validation returned no row")
+                                for offset, (label, message) in enumerate(guard_messages):
+                                    bad_count = int(check_row[offset])
+                                    if bad_count:
+                                        raise ValueError(
+                                            f"{spec.table} batch {batch_index} failed {label} ({bad_count} row(s)): {message}"
+                                        )
+
+                                if dataset == AO10_PARENT_DATASET:
+                                    audit_row = con.execute(
+                                        "SELECT "
+                                        "COUNT(*) FILTER (WHERE b.addendum_redacted = 't' AND b.addendum_content_raw IS NOT NULL)::BIGINT, "
+                                        "COUNT(*) FILTER (WHERE b.download_filepath IS NOT NULL OR b.filepath IS NOT NULL OR b.thumbnail IS NOT NULL)::BIGINT "
+                                        "FROM _batch b INNER JOIN _deceased_people d ON d.person_id = b.person_id::VARCHAR"
+                                    ).fetchone()
+                                    blanked_redacted_rows += int(audit_row[0])
+                                    scrubbed_pdf_path_rows += int(audit_row[1])
+                                elif dataset in AO10_CHILD_DATASETS:
+                                    blanked_redacted_rows += int(
+                                        con.execute(
+                                            f"SELECT COUNT(*)::BIGINT FROM _batch b "
+                                            f"INNER JOIN _retained_disclosures r "
+                                            f"ON r.financial_disclosure_id = b.financial_disclosure_id::VARCHAR "
+                                            f"WHERE b.redacted = 't' AND ({ao10_child_blanked_predicate})"
+                                        ).fetchone()[0]
+                                    )
+
+                                typed_table = con.execute(transform_sql, [dump_date, observed_sha256]).to_arrow_table()
+                            finally:
+                                con.unregister("_batch")
+
+                            raw_rows += batch.num_rows
+                            if dataset in AO10_DATASETS:
+                                withheld_living_judge_rows += batch.num_rows - typed_table.num_rows
+
+                            if dataset == AO10_PARENT_DATASET and typed_table.num_rows > 0:
+                                typed_table, addendum_changed = _scrub_disclosure_addendum_table(typed_table)
+                                scrubbed_addendum_pii_rows += addendum_changed
+
+                            if not typed_table.schema.equals(schema):
+                                typed_table = typed_table.cast(schema)
+
+                            if typed_table.num_rows == 0:
+                                continue
+
+                            written_rows += typed_table.num_rows
+                            buffered.append(typed_table)
+                            buffered_rows += typed_table.num_rows
+                            if buffered_rows >= ROW_GROUP_SIZE:
+                                buffered = _flush_buffer(writer, buffered, flush_all=False)
+                                buffered_rows = sum(tbl.num_rows for tbl in buffered)
+
+                        if not header_checked and tuple(dump.header) != spec.source_columns:
+                            raise ValueError(
+                                f"{spec.table}: header differs from expected {len(spec.source_columns)} columns: "
+                                f"expected {spec.source_columns}, got {tuple(dump.header)}"
+                            )
+                        _flush_buffer(writer, buffered, flush_all=True)
+
+                    if not dump.completed:
+                        raise ValueError(f"{spec.table}: CourtListenerLocalDump did not reach completed=True")
+                    if dump.decompressed_bytes > max_decompressed_bytes:
+                        raise ValueError(
+                            f"{spec.table}: decompressed export ({dump.decompressed_bytes:,} B) exceeds "
+                            f"max_decompressed_bytes ({max_decompressed_bytes:,} B)"
+                        )
+                    if raw_rows != dump.rows:
+                        raise ValueError(
+                            f"{spec.table}: decoded row count ({raw_rows}) differs from dump.rows ({dump.rows})"
+                        )
+                    if written_rows + withheld_living_judge_rows != dump.rows:
+                        raise ValueError(
+                            f"{spec.table}: written ({written_rows}) + withheld ({withheld_living_judge_rows}) "
+                            f"differs from dump.rows ({dump.rows})"
+                        )
+                    if raw_rows == 0:
+                        raise ValueError(f"{spec.table}: export contains zero data rows")
+                    if dataset not in AO10_DATASETS and written_rows == 0:
+                        raise ValueError(f"{spec.table}: export contains zero data rows")
+                    if spec.requires_single_piece and (
+                        dump.pieces != 1 or dump.decompressed_bytes >= effective_piece_bytes
+                    ):
+                        raise ValueError(
+                            f"{spec.table}: alphabetic primary key requires single-piece non-split decoding "
+                            f"(decompressed {dump.decompressed_bytes:,} B across {dump.pieces} piece(s) with "
+                            f"piece_bytes={effective_piece_bytes:,})"
+                        )
 
             actual_schema = pq.read_schema(tmp_path)
             if not actual_schema.equals(schema):
                 raise ValueError(f"{spec.table}: written Parquet schema differs from declared SCHEMA: {actual_schema}")
 
             _verify_unique_pk(tmp_path, spec.primary_key, written_rows, temp_dir=spill_dir, table=spec.table)
+            _verify_privacy_invariants(
+                tmp_path,
+                spec,
+                temp_dir=spill_dir,
+                deceased_person_ids=verified_deceased_ids,
+                retained_disclosure_ids=retained_disclosure_ids,
+            )
 
         tmp_path.replace(out_path)
     except BaseException:
@@ -764,7 +1341,30 @@ def build_reference_table(
         "source_sha256": observed_sha256,
         "output_bytes": out_path.stat().st_size,
     }
+    if dataset == PEOPLE_DATASET:
+        stats["living_people_rows"] = living_people_rows
+        stats["deceased_people_rows"] = deceased_people_rows
+        stats["scrubbed_living_people_dob_rows"] = scrubbed_living_people_dob_rows
+    elif dataset == AO10_PARENT_DATASET:
+        stats["raw_rows"] = raw_rows
+        stats["withheld_living_judge_rows"] = withheld_living_judge_rows
+        stats["blanked_redacted_rows"] = blanked_redacted_rows
+        stats["scrubbed_pdf_path_rows"] = scrubbed_pdf_path_rows
+        stats["scrubbed_addendum_pii_rows"] = scrubbed_addendum_pii_rows
+    elif dataset in AO10_CHILD_DATASETS:
+        stats["raw_rows"] = raw_rows
+        stats["withheld_living_judge_rows"] = withheld_living_judge_rows
+        stats["blanked_redacted_rows"] = blanked_redacted_rows
     return out_path, stats
+
+
+def _ordered_build_datasets(selected: tuple[str, ...]) -> tuple[str, ...]:
+    """Order ``selected`` so ``people-db-people`` builds first and ``financial-disclosures`` precedes AO-10 children."""
+    first = [ds for ds in selected if ds == PEOPLE_DATASET]
+    middle = [ds for ds in selected if ds != PEOPLE_DATASET and ds not in AO10_DATASETS]
+    ao10_parent = [ds for ds in selected if ds == AO10_PARENT_DATASET]
+    ao10_children = [ds for ds in selected if ds in AO10_CHILD_DATASETS]
+    return tuple(first + middle + ao10_parent + ao10_children)
 
 
 def build_courtlistener_reference_tables(
@@ -782,6 +1382,8 @@ def build_courtlistener_reference_tables(
 ) -> tuple[list[Path], dict[str, dict[str, Any]]]:
     """Build all 19 CourtListener small-reference tables atomically into ``output_dir``."""
     selected = tuple(spec.dataset for spec in TABLE_SPECS) if datasets is None else tuple(datasets)
+    if len(set(selected)) != len(selected):
+        raise ValueError("CourtListener reference build received duplicate dataset names")
     for ds in selected:
         if ds in SKIPPED_STUB_DATASETS:
             raise ValueError(f"CourtListener stub dataset {ds!r} is explicitly excluded and cannot be built")
@@ -790,12 +1392,30 @@ def build_courtlistener_reference_tables(
     if any(ds in SKIPPED_STUB_DATASETS for ds in inputs_by_dataset):
         present_stubs = sorted(set(inputs_by_dataset) & SKIPPED_STUB_DATASETS)
         raise ValueError(f"CourtListener stub dataset(s) explicitly excluded: {', '.join(present_stubs)}")
+    if any(ds in AO10_DATASETS for ds in selected) and (
+        PEOPLE_DATASET not in selected or PEOPLE_DATASET not in inputs_by_dataset
+    ):
+        raise ValueError(
+            "CourtListener AO-10 financial disclosure build requires 'people-db-people' (court_people) "
+            "to verify living-judge vital status under the Daniel Anderl Act"
+        )
+    if any(ds in AO10_CHILD_DATASETS for ds in selected) and (
+        AO10_PARENT_DATASET not in selected or AO10_PARENT_DATASET not in inputs_by_dataset
+    ):
+        raise ValueError(
+            "CourtListener AO-10 child table build requires 'financial-disclosures' (court_financial_disclosures) "
+            "to enforce living-judge withholding and referential integrity"
+        )
     if missing := [ds for ds in selected if ds not in inputs_by_dataset]:
         raise ValueError(f"CourtListener reference build missing input file(s): {', '.join(missing)}")
 
-    paths: list[Path] = []
+    build_order = _ordered_build_datasets(selected)
+    built_by_dataset: dict[str, Path] = {}
     stats_by_table: dict[str, dict[str, Any]] = {}
-    for ds in selected:
+    deceased_person_ids: frozenset[str] | None = None
+    retained_disclosure_ids: frozenset[str] | None = None
+
+    for ds in build_order:
         expected_sha = None if expected_sha256s is None else expected_sha256s.get(ds)
         out_path, table_stats = build_reference_table(
             ds,
@@ -808,7 +1428,15 @@ def build_courtlistener_reference_tables(
             decompression_threads=decompression_threads,
             max_compressed_bytes=max_compressed_bytes,
             max_decompressed_bytes=max_decompressed_bytes,
+            deceased_person_ids=deceased_person_ids if ds == AO10_PARENT_DATASET else None,
+            retained_disclosure_ids=retained_disclosure_ids if ds in AO10_CHILD_DATASETS else None,
         )
-        paths.append(out_path)
+        built_by_dataset[ds] = out_path
         stats_by_table[table_stats["table"]] = table_stats
+        if ds == PEOPLE_DATASET:
+            deceased_person_ids = load_deceased_person_ids(out_path, dump_date=dump_date)
+        elif ds == AO10_PARENT_DATASET:
+            retained_disclosure_ids = load_retained_disclosure_ids(out_path)
+
+    paths = [built_by_dataset[ds] for ds in selected]
     return paths, stats_by_table

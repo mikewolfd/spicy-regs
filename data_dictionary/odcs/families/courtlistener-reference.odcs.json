@@ -710,7 +710,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Outside agreements reported by federal judges",
-      "description": "Pensions, deferred pay, leave and other arrangements that judges listed on their financial disclosure reports, as read by CourtListener.",
+      "description": "Pensions, deferred pay, leave and other arrangements that deceased federal judges listed on their financial disclosure reports, as read by CourtListener. Filings for living judges are withheld under the Daniel Anderl Act.",
       "properties": [
         {
           "name": "agreement_id",
@@ -764,7 +764,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Raw agreement date text from the AO-10 PDF, preserving multiline strings verbatim (`VARCHAR`)."
+          "description": "Raw agreement date text from the AO-10 PDF, preserving multiline strings verbatim (`VARCHAR`; nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "parties_and_terms",
@@ -777,7 +777,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Disclosed parties and terms of the agreement (`VARCHAR`)."
+          "description": "Disclosed parties and terms of the agreement (`VARCHAR`; nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "redacted",
@@ -790,7 +790,7 @@
               "value": "BOOLEAN"
             }
           ],
-          "description": "Boolean flag indicating whether the agreement entry was redacted."
+          "description": "Boolean flag indicating whether the agreement entry was redacted; when `TRUE`, all non-key descriptive fields are nulled in public outputs."
         },
         {
           "name": "financial_disclosure_id",
@@ -901,7 +901,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "Disclosed agreements and arrangements (such as pensions, deferred compensation, or leaves of absence) extracted from federal judge AO-10 Part II filings. Grain: One AO-10 Part II agreement or arrangement entry in the pinned CourtListener bulk export (`agreement_id`)."
+          "value": "Under the Daniel Anderl Judicial Security and Privacy Act (`28 U.S.C. § 451 note`), public builds retain only rows referencing verified-deceased filings in `court_financial_disclosures` and null all non-key fields whenever `redacted=TRUE`. Disclosed agreements and arrangements (such as pensions, deferred compensation, or leaves of absence) extracted from federal judge AO-10 Part II filings. Grain: One AO-10 Part II agreement or arrangement entry in the pinned CourtListener bulk export (`agreement_id`)."
         },
         {
           "vendor": "ddk",
@@ -919,7 +919,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Debts reported by federal judges",
-      "description": "What judges said they owed and to whom, from their financial disclosure reports. Amounts are ranges, not exact figures.",
+      "description": "What deceased federal judges said they owed and to whom, from their financial disclosure reports. Filings for living judges are withheld under the Daniel Anderl Act. Amounts are ranges, not exact figures.",
       "properties": [
         {
           "name": "debt_id",
@@ -973,7 +973,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Creditor name as printed on the AO-10 form (`VARCHAR`)."
+          "description": "Creditor name as printed on the AO-10 form (`VARCHAR`; nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "description",
@@ -986,7 +986,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Debt type or description (`VARCHAR`)."
+          "description": "Debt type or description (`VARCHAR`; nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "value_code",
@@ -999,7 +999,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "AO-10 liability value range letter code (`VARCHAR`)."
+          "description": "AO-10 liability value range letter code (`VARCHAR`; nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "redacted",
@@ -1012,7 +1012,7 @@
               "value": "BOOLEAN"
             }
           ],
-          "description": "Boolean flag indicating whether the debt entry was redacted."
+          "description": "Boolean flag indicating whether the debt entry was redacted; when `TRUE`, all non-key descriptive and value fields are nulled in public outputs."
         },
         {
           "name": "financial_disclosure_id",
@@ -1123,7 +1123,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "Disclosed federal judge personal debts and liabilities (creditor, description, and AO-10 value bracket code) extracted from AO-10 Part VI. Grain: One AO-10 Part VI liability/debt line item in the pinned CourtListener bulk export (`debt_id`)."
+          "value": "Under the Daniel Anderl Judicial Security and Privacy Act (`28 U.S.C. § 451 note`), public builds retain only rows referencing verified-deceased filings in `court_financial_disclosures` and null all non-key fields whenever `redacted=TRUE`. Disclosed federal judge personal debts and liabilities (creditor, description, and AO-10 value bracket code) extracted from AO-10 Part VI. Grain: One AO-10 Part VI liability/debt line item in the pinned CourtListener bulk export (`debt_id`)."
         },
         {
           "vendor": "ddk",
@@ -1141,7 +1141,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Gifts reported by federal judges",
-      "description": "Gifts that judges listed on their financial disclosure reports, with the giver and the value as written.",
+      "description": "Gifts that deceased federal judges listed on their financial disclosure reports, with the giver and the value as written. Filings for living judges are withheld under the Daniel Anderl Act.",
       "properties": [
         {
           "name": "gift_id",
@@ -1195,7 +1195,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Gift source or donor text (`VARCHAR`)."
+          "description": "Gift source or donor text (`VARCHAR`; nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "description",
@@ -1208,7 +1208,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Gift description (`VARCHAR`)."
+          "description": "Gift description (`VARCHAR`; nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "value",
@@ -1221,7 +1221,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Reported gift value as literal text (`VARCHAR`)."
+          "description": "Reported gift value as literal text (`VARCHAR`; nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "redacted",
@@ -1234,7 +1234,7 @@
               "value": "BOOLEAN"
             }
           ],
-          "description": "Boolean flag indicating whether the gift entry was redacted."
+          "description": "Boolean flag indicating whether the gift entry was redacted; when `TRUE`, all non-key descriptive and value fields are nulled in public outputs."
         },
         {
           "name": "financial_disclosure_id",
@@ -1345,7 +1345,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "Disclosed gifts received by federal judges (donor/source, description, and reported dollar value text) extracted from AO-10 Part V. Grain: One AO-10 Part V gift entry in the pinned CourtListener bulk export (`gift_id`)."
+          "value": "Under the Daniel Anderl Judicial Security and Privacy Act (`28 U.S.C. § 451 note`), public builds retain only rows referencing verified-deceased filings in `court_financial_disclosures` and null all non-key fields whenever `redacted=TRUE`. Disclosed gifts received by federal judges (donor/source, description, and reported dollar value text) extracted from AO-10 Part V. Grain: One AO-10 Part V gift entry in the pinned CourtListener bulk export (`gift_id`)."
         },
         {
           "vendor": "ddk",
@@ -1363,7 +1363,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Investments reported by federal judges",
-      "description": "What judges said they owned, bought and sold, from their financial disclosure reports. Values are given as ranges, not exact amounts. The entries were read from the forms by CourtListener.",
+      "description": "What deceased federal judges said they owned, bought and sold, from their financial disclosure reports. Filings for living judges are withheld under the Daniel Anderl Act. Values are given as ranges, not exact amounts. The entries were read from the forms by CourtListener.",
       "properties": [
         {
           "name": "investment_id",
@@ -1420,7 +1420,7 @@
               "value": "BIGINT"
             }
           ],
-          "description": "1-based PDF page number on which the investment line appears (`BIGINT`)."
+          "description": "1-based PDF page number on which the investment line appears (`BIGINT`; nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "description",
@@ -1433,7 +1433,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Asset or security description as printed on the AO-10 form (`VARCHAR`)."
+          "description": "Asset or security description as printed on the AO-10 form (`VARCHAR`; nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "redacted",
@@ -1446,7 +1446,7 @@
               "value": "BOOLEAN"
             }
           ],
-          "description": "Boolean flag indicating whether the investment entry was redacted."
+          "description": "Boolean flag indicating whether the investment entry was redacted; when `TRUE`, all non-key descriptive and value fields are nulled in public outputs."
         },
         {
           "name": "income_during_reporting_period_code",
@@ -1459,7 +1459,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "AO-10 Part VII income range letter code (e.g. `A` through `H2`; `VARCHAR`)."
+          "description": "AO-10 Part VII income range letter code (e.g. `A` through `H2`; `VARCHAR`; nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "income_during_reporting_period_type",
@@ -1472,7 +1472,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "AO-10 income type description (e.g. `Dividend`, `Interest`, `Capital Gains`; `VARCHAR`)."
+          "description": "AO-10 income type description (e.g. `Dividend`, `Interest`, `Capital Gains`; `VARCHAR`; nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "gross_value_code",
@@ -1485,7 +1485,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "AO-10 Part VII gross value range letter code (e.g. `J` through `P4`; `VARCHAR`)."
+          "description": "AO-10 Part VII gross value range letter code (e.g. `J` through `P4`; `VARCHAR`; nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "gross_value_method",
@@ -1498,7 +1498,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "AO-10 valuation method code (e.g. `T`, `Q`, `R`, `S`, `U`, `V`, `W`; `VARCHAR`)."
+          "description": "AO-10 valuation method code (e.g. `T`, `Q`, `R`, `S`, `U`, `V`, `W`; `VARCHAR`; nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "transaction_during_reporting_period",
@@ -1511,7 +1511,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Transaction action label (e.g. `Buy`, `Sold`, `Sold (part)`; `VARCHAR`)."
+          "description": "Transaction action label (e.g. `Buy`, `Sold`, `Sold (part)`; `VARCHAR`; nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "transaction_date_raw",
@@ -1524,7 +1524,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Raw transaction date text from the AO-10 PDF (`VARCHAR`)."
+          "description": "Raw transaction date text from the AO-10 PDF (`VARCHAR`; nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "transaction_date",
@@ -1537,7 +1537,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Parsed ISO transaction date text (`VARCHAR`, nullable)."
+          "description": "Parsed ISO transaction date text (`VARCHAR`, nullable; nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "transaction_value_code",
@@ -1550,7 +1550,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "AO-10 transaction value range letter code (`VARCHAR`)."
+          "description": "AO-10 transaction value range letter code (`VARCHAR`; nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "transaction_gain_code",
@@ -1563,7 +1563,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "AO-10 transaction gain range letter code (`VARCHAR`)."
+          "description": "AO-10 transaction gain range letter code (`VARCHAR`; nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "transaction_partner",
@@ -1576,7 +1576,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Transaction counterparty text (`VARCHAR`)."
+          "description": "Transaction counterparty text (`VARCHAR`; nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "has_inferred_values",
@@ -1589,7 +1589,7 @@
               "value": "BOOLEAN"
             }
           ],
-          "description": "Boolean flag indicating whether CourtListener inferred one or more structured fields."
+          "description": "Boolean flag indicating whether CourtListener inferred one or more structured fields (nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "financial_disclosure_id",
@@ -1700,7 +1700,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "Federal judge asset holdings, income codes, gross value codes, and purchase/sale/redemption transactions extracted from AO-10 Part VII financial disclosures and linked to `court_financial_disclosures`. Grain: One AO-10 Part VII investment or transaction line item in the pinned CourtListener bulk export (`investment_id`)."
+          "value": "Under the Daniel Anderl Judicial Security and Privacy Act (`28 U.S.C. § 451 note`), public builds retain only rows referencing verified-deceased filings in `court_financial_disclosures` and null all non-key descriptive, value, and transaction fields whenever `redacted=TRUE`. Federal judge asset holdings, income codes, gross value codes, and purchase/sale/redemption transactions extracted from AO-10 Part VII financial disclosures and linked to `court_financial_disclosures`. Grain: One AO-10 Part VII investment or transaction line item in the pinned CourtListener bulk export (`investment_id`)."
         },
         {
           "vendor": "ddk",
@@ -1718,7 +1718,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Outside earnings reported by federal judges",
-      "description": "Pay from teaching, book royalties and other work that judges listed on their financial disclosure reports.",
+      "description": "Pay from teaching, book royalties and other work that deceased federal judges listed on their financial disclosure reports. Filings for living judges are withheld under the Daniel Anderl Act.",
       "properties": [
         {
           "name": "non_investment_income_id",
@@ -1772,7 +1772,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Raw income date text from the AO-10 PDF, preserving multiline strings verbatim (`VARCHAR`)."
+          "description": "Raw income date text from the AO-10 PDF, preserving multiline strings verbatim (`VARCHAR`; nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "source_type",
@@ -1785,7 +1785,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Income source and type description (`VARCHAR`)."
+          "description": "Income source and type description (`VARCHAR`; nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "income_amount",
@@ -1798,7 +1798,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Reported income amount as literal text (`VARCHAR`)."
+          "description": "Reported income amount as literal text (`VARCHAR`; nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "redacted",
@@ -1811,7 +1811,7 @@
               "value": "BOOLEAN"
             }
           ],
-          "description": "Boolean flag indicating whether the income entry was redacted."
+          "description": "Boolean flag indicating whether the income entry was redacted; when `TRUE`, all non-key descriptive and amount fields are nulled in public outputs."
         },
         {
           "name": "financial_disclosure_id",
@@ -1922,7 +1922,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "Non-investment income earned by federal judges (such as law-school teaching salaries, royalties, and book advances) extracted from AO-10 Part IIIA. Grain: One AO-10 Part IIIA non-investment income entry in the pinned CourtListener bulk export (`non_investment_income_id`)."
+          "value": "Under the Daniel Anderl Judicial Security and Privacy Act (`28 U.S.C. § 451 note`), public builds retain only rows referencing verified-deceased filings in `court_financial_disclosures` and null all non-key fields whenever `redacted=TRUE`. Non-investment income earned by federal judges (such as law-school teaching salaries, royalties, and book advances) extracted from AO-10 Part IIIA. Grain: One AO-10 Part IIIA non-investment income entry in the pinned CourtListener bulk export (`non_investment_income_id`)."
         },
         {
           "vendor": "ddk",
@@ -1940,7 +1940,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Outside positions reported by federal judges",
-      "description": "Roles outside the court, such as trustee, director or adjunct professor, that judges listed on their financial disclosure reports.",
+      "description": "Roles outside the court, such as trustee, director or adjunct professor, that deceased federal judges listed on their financial disclosure reports. Filings for living judges are withheld under the Daniel Anderl Act.",
       "properties": [
         {
           "name": "disclosure_position_id",
@@ -1994,7 +1994,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Title or role held outside the judiciary (`VARCHAR`)."
+          "description": "Title or role held outside the judiciary (`VARCHAR`; nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "organization_name",
@@ -2007,7 +2007,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Organization name, preserving multiline text verbatim (`VARCHAR`)."
+          "description": "Organization name, preserving multiline text verbatim (`VARCHAR`; nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "redacted",
@@ -2020,7 +2020,7 @@
               "value": "BOOLEAN"
             }
           ],
-          "description": "Boolean flag indicating whether the position entry was redacted."
+          "description": "Boolean flag indicating whether the position entry was redacted; when `TRUE`, all non-key descriptive fields are nulled in public outputs."
         },
         {
           "name": "financial_disclosure_id",
@@ -2131,7 +2131,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "Outside positions held by federal judges (such as trustee, director, officer, or adjunct faculty roles) extracted from AO-10 Part I. Grain: One AO-10 Part I outside position entry in the pinned CourtListener bulk export (`disclosure_position_id`)."
+          "value": "Under the Daniel Anderl Judicial Security and Privacy Act (`28 U.S.C. § 451 note`), public builds retain only rows referencing verified-deceased filings in `court_financial_disclosures` and null all non-key fields whenever `redacted=TRUE`. Outside positions held by federal judges (such as trustee, director, officer, or adjunct faculty roles) extracted from AO-10 Part I. Grain: One AO-10 Part I outside position entry in the pinned CourtListener bulk export (`disclosure_position_id`)."
         },
         {
           "vendor": "ddk",
@@ -2149,7 +2149,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Trips paid for by others, reported by federal judges",
-      "description": "Travel, meals and lodging paid for by outside groups, as judges listed them on their financial disclosure reports.",
+      "description": "Travel, meals and lodging paid for by outside groups, as deceased federal judges listed them on their financial disclosure reports. Filings for living judges are withheld under the Daniel Anderl Act.",
       "properties": [
         {
           "name": "reimbursement_id",
@@ -2203,7 +2203,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Sponsoring organization or reimbursement source (`VARCHAR`)."
+          "description": "Sponsoring organization or reimbursement source (`VARCHAR`; nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "date_raw",
@@ -2216,7 +2216,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Raw travel or event dates text from the AO-10 PDF (`VARCHAR`)."
+          "description": "Raw travel or event dates text from the AO-10 PDF (`VARCHAR`; nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "location",
@@ -2229,7 +2229,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Travel or conference destination (`VARCHAR`)."
+          "description": "Travel or conference destination (`VARCHAR`; nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "purpose",
@@ -2242,7 +2242,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Stated purpose of travel or attendance (`VARCHAR`)."
+          "description": "Stated purpose of travel or attendance (`VARCHAR`; nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "items_paid_or_provided",
@@ -2255,7 +2255,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Description of reimbursed expenses (transportation, lodging, meals; `VARCHAR`)."
+          "description": "Description of reimbursed expenses (transportation, lodging, meals; `VARCHAR`; nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "redacted",
@@ -2268,7 +2268,7 @@
               "value": "BOOLEAN"
             }
           ],
-          "description": "Boolean flag indicating whether the reimbursement entry was redacted."
+          "description": "Boolean flag indicating whether the reimbursement entry was redacted; when `TRUE`, all non-key descriptive fields are nulled in public outputs."
         },
         {
           "name": "financial_disclosure_id",
@@ -2379,7 +2379,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "Privately funded travel, lodging, meal, and conference reimbursements disclosed by federal judges on AO-10 Part IV. Grain: One AO-10 Part IV travel or event reimbursement entry in the pinned CourtListener bulk export (`reimbursement_id`)."
+          "value": "Under the Daniel Anderl Judicial Security and Privacy Act (`28 U.S.C. § 451 note`), public builds retain only rows referencing verified-deceased filings in `court_financial_disclosures` and null all non-key fields whenever `redacted=TRUE`. Privately funded travel, lodging, meal, and conference reimbursements disclosed by federal judges on AO-10 Part IV. Grain: One AO-10 Part IV travel or event reimbursement entry in the pinned CourtListener bulk export (`reimbursement_id`)."
         },
         {
           "vendor": "ddk",
@@ -2397,7 +2397,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Spouses' income reported by federal judges",
-      "description": "Where judges' spouses earned income, from the judges' financial disclosure reports.",
+      "description": "Where deceased federal judges' spouses earned income, from the judges' financial disclosure reports. Filings for living judges are withheld under the Daniel Anderl Act.",
       "properties": [
         {
           "name": "spousal_income_id",
@@ -2451,7 +2451,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Spousal income source and type description (`VARCHAR`)."
+          "description": "Spousal income source and type description (`VARCHAR`; nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "date_raw",
@@ -2464,7 +2464,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Raw date text from the AO-10 PDF, preserving multiline strings verbatim (`VARCHAR`)."
+          "description": "Raw date text from the AO-10 PDF, preserving multiline strings verbatim (`VARCHAR`; nulled when `redacted` is `TRUE`)."
         },
         {
           "name": "redacted",
@@ -2477,7 +2477,7 @@
               "value": "BOOLEAN"
             }
           ],
-          "description": "Boolean flag indicating whether the spousal income entry was redacted."
+          "description": "Boolean flag indicating whether the spousal income entry was redacted; when `TRUE`, all non-key descriptive fields are nulled in public outputs."
         },
         {
           "name": "financial_disclosure_id",
@@ -2588,7 +2588,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "Spousal non-investment income sources (employer or income source and type) disclosed by federal judges on AO-10 Part IIIB. Grain: One AO-10 Part IIIB spousal non-investment income entry in the pinned CourtListener bulk export (`spousal_income_id`)."
+          "value": "Under the Daniel Anderl Judicial Security and Privacy Act (`28 U.S.C. § 451 note`), public builds retain only rows referencing verified-deceased filings in `court_financial_disclosures` and null all non-key fields whenever `redacted=TRUE`. Spousal non-investment income sources (employer or income source and type) disclosed by federal judges on AO-10 Part IIIB. Grain: One AO-10 Part IIIB spousal non-investment income entry in the pinned CourtListener bulk export (`spousal_income_id`)."
         },
         {
           "vendor": "ddk",
@@ -2606,7 +2606,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Financial disclosure reports filed by federal judges",
-      "description": "Yearly financial reports filed by federal judges (Form AO-10), collected and read by CourtListener. The holdings, gifts and debts in each report are in separate datasets.",
+      "description": "Yearly financial reports filed by deceased federal judges (Form AO-10), collected and read by CourtListener. Filings for living judges are withheld under the Daniel Anderl Judicial Security and Privacy Act. The holdings, gifts and debts in each report are in separate datasets.",
       "properties": [
         {
           "name": "financial_disclosure_id",
@@ -2676,7 +2676,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "CourtListener download path of the original AO-10 PDF (`VARCHAR`, nullable)."
+          "description": "CourtListener download path of the original AO-10 PDF (`VARCHAR`, nullable; always nulled in public outputs under the Daniel Anderl Act)."
         },
         {
           "name": "filepath",
@@ -2689,7 +2689,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "CourtListener local storage path of the AO-10 PDF (`VARCHAR`, nullable)."
+          "description": "CourtListener local storage path of the AO-10 PDF (`VARCHAR`, nullable; always nulled in public outputs under the Daniel Anderl Act)."
         },
         {
           "name": "thumbnail",
@@ -2702,7 +2702,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "CourtListener thumbnail path for the AO-10 PDF (`VARCHAR`, nullable)."
+          "description": "CourtListener thumbnail path for the AO-10 PDF (`VARCHAR`, nullable; always nulled in public outputs under the Daniel Anderl Act)."
         },
         {
           "name": "thumbnail_status",
@@ -2789,7 +2789,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Raw multiline text of the filing's Part VIII addendum (`VARCHAR`)."
+          "description": "Part VIII addendum text (`VARCHAR`, nullable). Nulled when `addendum_redacted` is `TRUE`; personal emails, phone numbers, SSNs, and street addresses are scrubbed on retained non-redacted rows under the Daniel Anderl Act."
         },
         {
           "name": "addendum_redacted",
@@ -2926,7 +2926,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "Public search excludes all nine AO-10 tables, including the raw addendum, to protect judicial privacy. Header metadata for federal judicial AO-10 financial disclosure reports collected and parsed by Free Law Project / CourtListener, linking each filing (`financial_disclosure_id`) to `court_people.person_id`, filing year, report type, amendment flag, extraction status, and addendum text. Parent table for the eight AO-10 line-item tables (investments, agreements, debts, gifts, non-investment income, outside positions, reimbursements, and spousal income). Grain: One federal judge AO-10 financial disclosure filing in the pinned CourtListener bulk export (`financial_disclosure_id`)."
+          "value": "Public search excludes all nine AO-10 tables, including the raw addendum, to protect judicial privacy. Under the Daniel Anderl Judicial Security and Privacy Act (`28 U.S.C. § 451 note`), public builds fail closed and retain only disclosures whose `person_id` resolves to a verified deceased person in `court_people`; all living or unverified-vital-status judge filings are withheld to private custody. Raw PDF and thumbnail path fields (`download_filepath`, `filepath`, `thumbnail`) are always nulled publicly; `addendum_redacted=TRUE` nulls `addendum_content_raw`; non-redacted addenda on retained filings are scrubbed of emails, phone numbers, SSNs, and residential street addresses. Header metadata links each filing (`financial_disclosure_id`) to `court_people.person_id`, filing year, report type, amendment flag, and extraction status, and is the parent table for the eight AO-10 line-item tables (investments, agreements, debts, gifts, non-investment income, outside positions, reimbursements, and spousal income). Grain: One verified-deceased federal judge AO-10 financial disclosure filing in the pinned CourtListener bulk export (`financial_disclosure_id`)."
         },
         {
           "vendor": "ddk",
@@ -3682,7 +3682,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Date of birth as literal ISO text (`VARCHAR`, nullable); interpret with `date_granularity_dob`.",
+          "description": "Date of birth as literal ISO text (`VARCHAR`, nullable); interpret with `date_granularity_dob`. Nulled in public outputs for living or unverified-vital-status persons under the Daniel Anderl Act.",
           "businessName": "Date of birth"
         },
         {
@@ -3696,7 +3696,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Precision format for `date_dob` (e.g. `%Y-%m-%d`, `%Y-%m`, `%Y`; `VARCHAR`)."
+          "description": "Precision format for `date_dob` (e.g. `%Y-%m-%d`, `%Y-%m`, `%Y`; `VARCHAR`). Nulled in public outputs for living or unverified-vital-status persons under the Daniel Anderl Act."
         },
         {
           "name": "date_dod",
@@ -3736,7 +3736,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "City of birth (`VARCHAR`).",
+          "description": "City of birth (`VARCHAR`, nullable). Nulled in public outputs for living or unverified-vital-status persons under the Daniel Anderl Act.",
           "businessName": "City of birth"
         },
         {
@@ -3750,7 +3750,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "State or territory of birth (`VARCHAR`).",
+          "description": "State or territory of birth (`VARCHAR`, nullable). Nulled in public outputs for living or unverified-vital-status persons under the Daniel Anderl Act.",
           "businessName": "State of birth"
         },
         {
@@ -3764,7 +3764,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Country of birth (`VARCHAR`).",
+          "description": "Country of birth (`VARCHAR`, nullable). Nulled in public outputs for living or unverified-vital-status persons under the Daniel Anderl Act.",
           "businessName": "Country of birth"
         },
         {
@@ -4030,7 +4030,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "Public search includes judge names and excludes birth city and state. Biographical and identity records for federal, state, and specialized judges and judicial personnel in CourtListener (`person_id`), including names, birth/death dates with granularity codes, gender, religion, Follow The Money campaign-finance IDs, alias pointers, and `fjc_id`. Join from `court_opinions.author_id`, `court_opinion_cluster_panels.person_id`, `court_people_positions.person_id`, and `court_financial_disclosures.person_id`, and bridge to `fjc_judges.jid_raw` on `fjc_id`. Grain: One person record in the pinned CourtListener People Database bulk export (`person_id`)."
+          "value": "Under the Daniel Anderl Judicial Security and Privacy Act (`28 U.S.C. § 451 note`), public outputs null `date_dob`, `date_granularity_dob`, `dob_city`, `dob_state`, and `dob_country` for every living or unverified-vital-status person (retaining birth date and birth location only for persons with a verified non-future ISO `date_dod`, failing closed on missing, unparseable, future, implausible, or living-alias records). Public search includes judge names and excludes birth city and state. Biographical and identity records for federal, state, and specialized judges and judicial personnel in CourtListener (`person_id`), including names, birth/death dates with granularity codes, gender, religion, Follow The Money campaign-finance IDs, alias pointers, and `fjc_id`. Join from `court_opinions.author_id`, `court_opinion_cluster_panels.person_id`, `court_people_positions.person_id`, and `court_financial_disclosures.person_id`, and bridge to `fjc_judges.jid_raw` on `fjc_id`. Grain: One person record in the pinned CourtListener People Database bulk export (`person_id`)."
         },
         {
           "vendor": "ddk",
@@ -5834,7 +5834,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "30ee5cc30df1ebe6ca35288bbbe5828fbcb7864e0404dfed2c6e2d61c0e423b7"
+      "value": "3b031529209b311e9c4fb78fce0c5821362632f5602e95ca6f3ffdde04aa45b2"
     },
     {
       "vendor": "spicy-regs",

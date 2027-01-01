@@ -4,15 +4,15 @@
 
 **Investments reported by federal judges**
 
-What judges said they owned, bought and sold, from their financial disclosure reports. Values are given as ranges, not exact amounts. The entries were read from the forms by CourtListener.
+What deceased federal judges said they owned, bought and sold, from their financial disclosure reports. Filings for living judges are withheld under the Daniel Anderl Act. Values are given as ranges, not exact amounts. The entries were read from the forms by CourtListener.
 
 **One row.** One investment or trade on one report.
 
-**Technical notes.** Federal judge asset holdings, income codes, gross value codes, and purchase/sale/redemption transactions extracted from AO-10 Part VII financial disclosures and linked to `court_financial_disclosures`. Grain: One AO-10 Part VII investment or transaction line item in the pinned CourtListener bulk export (`investment_id`).
+**Technical notes.** Under the Daniel Anderl Judicial Security and Privacy Act (`28 U.S.C. § 451 note`), public builds retain only rows referencing verified-deceased filings in `court_financial_disclosures` and null all non-key descriptive, value, and transaction fields whenever `redacted=TRUE`. Federal judge asset holdings, income codes, gross value codes, and purchase/sale/redemption transactions extracted from AO-10 Part VII financial disclosures and linked to `court_financial_disclosures`. Grain: One AO-10 Part VII investment or transaction line item in the pinned CourtListener bulk export (`investment_id`).
 
-**Coverage.** Not a range. Complete CourtListener AO-10 Part VII judicial investment and securities transaction disclosures from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly. *(measured 2026-12-03)*
+**Coverage.** Not a range. Verified-deceased federal judge CourtListener AO-10 Part VII judicial investment and securities transaction disclosures from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly. Living and unverified-vital-status judge rows are withheld under the Daniel Anderl Act. *(measured 2026-12-03)*
 
-**Data quality.** Measured 2026-12-03 across all 1,901,720 rows of the 2026-09-30 export: zero duplicate or NULL `investment_id` keys, and all 28,934 distinct `financial_disclosure_id` values resolve 100% to `court_financial_disclosures`. Note the upstream CourtListener S3 file uses singular `financial-disclosure-investments-2026-09-30.csv.bz2`. Statutory letter/value bracket codes and unparsed `transaction_date_raw` strings are preserved verbatim.
+**Data quality.** Measured 2026-12-03 across all 1,901,720 raw rows of the 2026-09-30 export: zero duplicate or NULL `investment_id` keys, and all 28,934 distinct `financial_disclosure_id` values resolve 100% to `court_financial_disclosures`. Public builds withhold all rows belonging to living or unverified-vital-status judges and blank every non-key column on `redacted=TRUE` rows. Note the upstream CourtListener S3 file uses singular `financial-disclosure-investments-2026-09-30.csv.bz2`. Statutory letter/value bracket codes and unparsed `transaction_date_raw` strings on retained non-redacted rows are preserved verbatim.
 
 - **Parquet file:** `court_financial_disclosure_investments.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -24,20 +24,20 @@ What judges said they owned, bought and sold, from their financial disclosure re
 | `investment_id` | `VARCHAR` | CourtListener investment row ID (source column `id`, canonical integer text). Primary key. |
 | `date_created` | `VARCHAR` | Timestamp string when CourtListener created the investment row (`VARCHAR`). |
 | `date_modified` | `VARCHAR` | Timestamp string when CourtListener last modified the investment row (`VARCHAR`). |
-| `page_number` | `BIGINT` | 1-based PDF page number on which the investment line appears (`BIGINT`). |
-| `description` | `VARCHAR` | Asset or security description as printed on the AO-10 form (`VARCHAR`). |
-| `redacted` | `BOOLEAN` | Boolean flag indicating whether the investment entry was redacted. |
-| `income_during_reporting_period_code` | `VARCHAR` | AO-10 Part VII income range letter code (e.g. `A` through `H2`; `VARCHAR`). |
-| `income_during_reporting_period_type` | `VARCHAR` | AO-10 income type description (e.g. `Dividend`, `Interest`, `Capital Gains`; `VARCHAR`). |
-| `gross_value_code` | `VARCHAR` | AO-10 Part VII gross value range letter code (e.g. `J` through `P4`; `VARCHAR`). |
-| `gross_value_method` | `VARCHAR` | AO-10 valuation method code (e.g. `T`, `Q`, `R`, `S`, `U`, `V`, `W`; `VARCHAR`). |
-| `transaction_during_reporting_period` | `VARCHAR` | Transaction action label (e.g. `Buy`, `Sold`, `Sold (part)`; `VARCHAR`). |
-| `transaction_date_raw` | `VARCHAR` | Raw transaction date text from the AO-10 PDF (`VARCHAR`). |
-| `transaction_date` | `VARCHAR` | Parsed ISO transaction date text (`VARCHAR`, nullable). |
-| `transaction_value_code` | `VARCHAR` | AO-10 transaction value range letter code (`VARCHAR`). |
-| `transaction_gain_code` | `VARCHAR` | AO-10 transaction gain range letter code (`VARCHAR`). |
-| `transaction_partner` | `VARCHAR` | Transaction counterparty text (`VARCHAR`). |
-| `has_inferred_values` | `BOOLEAN` | Boolean flag indicating whether CourtListener inferred one or more structured fields. |
+| `page_number` | `BIGINT` | 1-based PDF page number on which the investment line appears (`BIGINT`; nulled when `redacted` is `TRUE`). |
+| `description` | `VARCHAR` | Asset or security description as printed on the AO-10 form (`VARCHAR`; nulled when `redacted` is `TRUE`). |
+| `redacted` | `BOOLEAN` | Boolean flag indicating whether the investment entry was redacted; when `TRUE`, all non-key descriptive and value fields are nulled in public outputs. |
+| `income_during_reporting_period_code` | `VARCHAR` | AO-10 Part VII income range letter code (e.g. `A` through `H2`; `VARCHAR`; nulled when `redacted` is `TRUE`). |
+| `income_during_reporting_period_type` | `VARCHAR` | AO-10 income type description (e.g. `Dividend`, `Interest`, `Capital Gains`; `VARCHAR`; nulled when `redacted` is `TRUE`). |
+| `gross_value_code` | `VARCHAR` | AO-10 Part VII gross value range letter code (e.g. `J` through `P4`; `VARCHAR`; nulled when `redacted` is `TRUE`). |
+| `gross_value_method` | `VARCHAR` | AO-10 valuation method code (e.g. `T`, `Q`, `R`, `S`, `U`, `V`, `W`; `VARCHAR`; nulled when `redacted` is `TRUE`). |
+| `transaction_during_reporting_period` | `VARCHAR` | Transaction action label (e.g. `Buy`, `Sold`, `Sold (part)`; `VARCHAR`; nulled when `redacted` is `TRUE`). |
+| `transaction_date_raw` | `VARCHAR` | Raw transaction date text from the AO-10 PDF (`VARCHAR`; nulled when `redacted` is `TRUE`). |
+| `transaction_date` | `VARCHAR` | Parsed ISO transaction date text (`VARCHAR`, nullable; nulled when `redacted` is `TRUE`). |
+| `transaction_value_code` | `VARCHAR` | AO-10 transaction value range letter code (`VARCHAR`; nulled when `redacted` is `TRUE`). |
+| `transaction_gain_code` | `VARCHAR` | AO-10 transaction gain range letter code (`VARCHAR`; nulled when `redacted` is `TRUE`). |
+| `transaction_partner` | `VARCHAR` | Transaction counterparty text (`VARCHAR`; nulled when `redacted` is `TRUE`). |
+| `has_inferred_values` | `BOOLEAN` | Boolean flag indicating whether CourtListener inferred one or more structured fields (nulled when `redacted` is `TRUE`). |
 | `financial_disclosure_id` | `VARCHAR` | Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`). |
 | `dump_date` | `VARCHAR` | CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`). |
 | `source_sha256` | `VARCHAR` | SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive. |

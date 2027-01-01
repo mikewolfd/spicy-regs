@@ -3225,7 +3225,12 @@ tables:
       court officials, from CourtListener. Some people may be listed more
       than once under different names.
     technical_notes: >-
-      Public search includes judge names and excludes birth city and state.
+      Under the Daniel Anderl Judicial Security and Privacy Act (`28 U.S.C. § 451 note`),
+      public outputs null `date_dob`, `date_granularity_dob`, `dob_city`, `dob_state`, and
+      `dob_country` for every living or unverified-vital-status person (retaining birth date
+      and birth location only for persons with a verified non-future ISO `date_dod`, failing
+      closed on missing, unparseable, future, implausible, or living-alias records). Public
+      search includes judge names and excludes birth city and state.
       Biographical and identity records for federal, state, and
       specialized judges and judicial personnel in CourtListener
       (`person_id`), including names, birth/death dates with granularity
@@ -3245,9 +3250,12 @@ tables:
       `fjc_judges.jid_raw` (CourtListener stores legacy FJC `jid` for pre-2017
       Article III judges and FJC `nid` for post-2017 appointees, matching
       `fjc_judges.jid_raw`; only unjoined ID `9288` is non-Article-III
-      Magistrate Judge Page Kelley). Historical and clerical date outliers
-      (e.g. `date_dob = '1697-09-17'`, `date_dod = '0031-01-01'`) and partial
-      granularity markers (`%Y`, `%Y-%m`) are preserved verbatim as text.
+      Magistrate Judge Page Kelley). Under Daniel Anderl Act fail-closed
+      scrubbing, `date_dob`, `date_granularity_dob`, `dob_city`, `dob_state`,
+      and `dob_country` are nulled for living and unverified-vital-status
+      persons; historical birth/death date outliers and partial granularity
+      markers (`%Y`, `%Y-%m`) on verified deceased records are preserved
+      verbatim as text.
     columns:
       person_id: "CourtListener person ID (source column `id`, canonical integer text matching `court_opinions.author_id`). Primary key."
       date_created: "Timestamp string when CourtListener created the person record (`VARCHAR`)."
@@ -3259,13 +3267,13 @@ tables:
       name_middle: "Middle name or initial (`VARCHAR`)."
       name_last: "Last name (`VARCHAR`)."
       name_suffix: "Generational or honorific name suffix (`VARCHAR`)."
-      date_dob: "Date of birth as literal ISO text (`VARCHAR`, nullable); interpret with `date_granularity_dob`."
-      date_granularity_dob: "Precision format for `date_dob` (e.g. `%Y-%m-%d`, `%Y-%m`, `%Y`; `VARCHAR`)."
+      date_dob: "Date of birth as literal ISO text (`VARCHAR`, nullable); interpret with `date_granularity_dob`. Nulled in public outputs for living or unverified-vital-status persons under the Daniel Anderl Act."
+      date_granularity_dob: "Precision format for `date_dob` (e.g. `%Y-%m-%d`, `%Y-%m`, `%Y`; `VARCHAR`). Nulled in public outputs for living or unverified-vital-status persons under the Daniel Anderl Act."
       date_dod: "Date of death as literal ISO text (`VARCHAR`, nullable); interpret with `date_granularity_dod`."
       date_granularity_dod: "Precision format for `date_dod` (e.g. `%Y-%m-%d`, `%Y-%m`, `%Y`; `VARCHAR`)."
-      dob_city: "City of birth (`VARCHAR`)."
-      dob_state: "State or territory of birth (`VARCHAR`)."
-      dob_country: "Country of birth (`VARCHAR`)."
+      dob_city: "City of birth (`VARCHAR`, nullable). Nulled in public outputs for living or unverified-vital-status persons under the Daniel Anderl Act."
+      dob_state: "State or territory of birth (`VARCHAR`, nullable). Nulled in public outputs for living or unverified-vital-status persons under the Daniel Anderl Act."
+      dob_country: "Country of birth (`VARCHAR`, nullable). Nulled in public outputs for living or unverified-vital-status persons under the Daniel Anderl Act."
       dod_city: "City of death (`VARCHAR`)."
       dod_state: "State or territory of death (`VARCHAR`)."
       dod_country: "Country of death (`VARCHAR`)."
@@ -3580,46 +3588,58 @@ tables:
       One report filed by one judge.
     identity_columns: [financial_disclosure_id]
     coverage: >-
-      Not a range. Complete CourtListener federal judicial AO-10 financial
-      disclosure header index from the pinned quarterly bulk export
-      (`2026-09-30`), refreshed quarterly.
+      Not a range. Verified-deceased federal judicial AO-10 financial
+      disclosure header index from the pinned quarterly CourtListener bulk
+      export (`2026-09-30`), refreshed quarterly. Living and
+      unverified-vital-status judge filings are withheld from public outputs
+      under the Daniel Anderl Act.
     measured_on: "2026-12-03"
     summary: >-
-      Yearly financial reports filed by federal judges (Form AO-10),
-      collected and read by CourtListener. The holdings, gifts and debts
-      in each report are in separate datasets.
+      Yearly financial reports filed by deceased federal judges (Form AO-10),
+      collected and read by CourtListener. Filings for living judges are
+      withheld under the Daniel Anderl Judicial Security and Privacy Act.
+      The holdings, gifts and debts in each report are in separate datasets.
     technical_notes: >-
       Public search excludes all nine AO-10 tables, including the raw
-      addendum, to protect judicial privacy. Header metadata for federal judicial AO-10 financial disclosure
-      reports collected and parsed by Free Law Project / CourtListener,
-      linking each filing (`financial_disclosure_id`) to
-      `court_people.person_id`, filing year, report type, amendment flag,
-      extraction status, and addendum text. Parent table for the eight
-      AO-10 line-item tables (investments, agreements, debts, gifts,
-      non-investment income, outside positions, reimbursements, and
-      spousal income). Grain: One federal judge AO-10 financial disclosure
-      filing in the pinned CourtListener bulk export
-      (`financial_disclosure_id`).
+      addendum, to protect judicial privacy. Under the Daniel Anderl Judicial
+      Security and Privacy Act (`28 U.S.C. § 451 note`), public builds fail
+      closed and retain only disclosures whose `person_id` resolves to a
+      verified deceased person in `court_people`; all living or
+      unverified-vital-status judge filings are withheld to private custody.
+      Raw PDF and thumbnail path fields (`download_filepath`, `filepath`,
+      `thumbnail`) are always nulled publicly; `addendum_redacted=TRUE`
+      nulls `addendum_content_raw`; non-redacted addenda on retained filings
+      are scrubbed of emails, phone numbers, SSNs, and residential street
+      addresses. Header metadata links each filing (`financial_disclosure_id`)
+      to `court_people.person_id`, filing year, report type, amendment flag,
+      and extraction status, and is the parent table for the eight AO-10
+      line-item tables (investments, agreements, debts, gifts, non-investment
+      income, outside positions, reimbursements, and spousal income). Grain:
+      One verified-deceased federal judge AO-10 financial disclosure filing
+      in the pinned CourtListener bulk export (`financial_disclosure_id`).
     data_quality: >-
-      Measured 2026-12-03 across all 32,336 rows of the 2026-09-30 export: zero
-      duplicate or NULL `financial_disclosure_id` keys, and all 3,392 distinct
-      `person_id` values resolve 100% to `court_people.person_id`. Publisher
-      signed sentinel `report_type = -1` and multiline `addendum_content_raw`
-      text are preserved verbatim.
+      Measured 2026-12-03 across all 32,336 raw rows of the 2026-09-30 export:
+      zero duplicate or NULL `financial_disclosure_id` keys, and all 3,392
+      distinct `person_id` values resolve 100% to `court_people.person_id`.
+      Public builds withhold all living and unverified-vital-status judge
+      filings, null `download_filepath`, `filepath`, and `thumbnail` on every
+      retained row, null `addendum_content_raw` whenever `addendum_redacted`
+      is `TRUE`, and redact contact/address tokens from non-redacted addenda;
+      publisher signed sentinel `report_type = -1` is preserved verbatim.
     columns:
       financial_disclosure_id: "CourtListener financial disclosure ID (source column `id`, canonical integer text). Primary key."
       date_created: "Timestamp string when CourtListener created the disclosure record (`VARCHAR`)."
       date_modified: "Timestamp string when CourtListener last modified the disclosure record (`VARCHAR`)."
       year: "Disclosure calendar year (`BIGINT`)."
-      download_filepath: "CourtListener download path of the original AO-10 PDF (`VARCHAR`, nullable)."
-      filepath: "CourtListener local storage path of the AO-10 PDF (`VARCHAR`, nullable)."
-      thumbnail: "CourtListener thumbnail path for the AO-10 PDF (`VARCHAR`, nullable)."
+      download_filepath: "CourtListener download path of the original AO-10 PDF (`VARCHAR`, nullable; always nulled in public outputs under the Daniel Anderl Act)."
+      filepath: "CourtListener local storage path of the AO-10 PDF (`VARCHAR`, nullable; always nulled in public outputs under the Daniel Anderl Act)."
+      thumbnail: "CourtListener thumbnail path for the AO-10 PDF (`VARCHAR`, nullable; always nulled in public outputs under the Daniel Anderl Act)."
       thumbnail_status: "CourtListener thumbnail generation status code (`BIGINT`)."
       page_count: "Page count of the AO-10 PDF (`BIGINT`)."
       sha1: "SHA-1 digest of the AO-10 PDF as recorded by CourtListener (`VARCHAR`, nullable)."
       report_type: "CourtListener AO-10 report type code (`BIGINT`; includes `-1` publisher sentinel)."
       is_amended: "Boolean flag indicating whether the disclosure is an amended filing."
-      addendum_content_raw: "Raw multiline text of the filing's Part VIII addendum (`VARCHAR`)."
+      addendum_content_raw: "Part VIII addendum text (`VARCHAR`, nullable). Nulled when `addendum_redacted` is `TRUE`; personal emails, phone numbers, SSNs, and street addresses are scrubbed on retained non-redacted rows under the Daniel Anderl Act."
       addendum_redacted: "Boolean flag indicating whether the addendum contains redacted content."
       has_been_extracted: "Boolean flag indicating whether CourtListener extracted structured child rows from the PDF."
       person_id: "CourtListener person ID of the filing judge referencing `court_people.person_id` (`VARCHAR`)."
@@ -3632,46 +3652,54 @@ tables:
       One investment or trade on one report.
     identity_columns: [investment_id]
     coverage: >-
-      Not a range. Complete CourtListener AO-10 Part VII judicial investment
-      and securities transaction disclosures from the pinned quarterly bulk
-      export (`2026-09-30`), refreshed quarterly.
+      Not a range. Verified-deceased federal judge CourtListener AO-10 Part VII
+      judicial investment and securities transaction disclosures from the pinned
+      quarterly bulk export (`2026-09-30`), refreshed quarterly. Living and
+      unverified-vital-status judge rows are withheld under the Daniel Anderl Act.
     measured_on: "2026-12-03"
     summary: >-
-      What judges said they owned, bought and sold, from their financial
-      disclosure reports. Values are given as ranges, not exact amounts.
-      The entries were read from the forms by CourtListener.
+      What deceased federal judges said they owned, bought and sold, from
+      their financial disclosure reports. Filings for living judges are
+      withheld under the Daniel Anderl Act. Values are given as ranges, not
+      exact amounts. The entries were read from the forms by CourtListener.
     technical_notes: >-
-      Federal judge asset holdings, income codes, gross value codes, and
-      purchase/sale/redemption transactions extracted from AO-10 Part VII
-      financial disclosures and linked to `court_financial_disclosures`.
-      Grain: One AO-10 Part VII investment or transaction line item in the
-      pinned CourtListener bulk export (`investment_id`).
+      Under the Daniel Anderl Judicial Security and Privacy Act (`28 U.S.C. § 451 note`),
+      public builds retain only rows referencing verified-deceased filings in
+      `court_financial_disclosures` and null all non-key descriptive, value,
+      and transaction fields whenever `redacted=TRUE`. Federal judge asset
+      holdings, income codes, gross value codes, and purchase/sale/redemption
+      transactions extracted from AO-10 Part VII financial disclosures and
+      linked to `court_financial_disclosures`. Grain: One AO-10 Part VII
+      investment or transaction line item in the pinned CourtListener bulk
+      export (`investment_id`).
     data_quality: >-
-      Measured 2026-12-03 across all 1,901,720 rows of the 2026-09-30 export:
-      zero duplicate or NULL `investment_id` keys, and all 28,934 distinct
-      `financial_disclosure_id` values resolve 100% to
-      `court_financial_disclosures`. Note the upstream CourtListener S3 file
+      Measured 2026-12-03 across all 1,901,720 raw rows of the 2026-09-30
+      export: zero duplicate or NULL `investment_id` keys, and all 28,934
+      distinct `financial_disclosure_id` values resolve 100% to
+      `court_financial_disclosures`. Public builds withhold all rows belonging
+      to living or unverified-vital-status judges and blank every non-key
+      column on `redacted=TRUE` rows. Note the upstream CourtListener S3 file
       uses singular `financial-disclosure-investments-2026-09-30.csv.bz2`.
       Statutory letter/value bracket codes and unparsed `transaction_date_raw`
-      strings are preserved verbatim.
+      strings on retained non-redacted rows are preserved verbatim.
     columns:
       investment_id: "CourtListener investment row ID (source column `id`, canonical integer text). Primary key."
       date_created: "Timestamp string when CourtListener created the investment row (`VARCHAR`)."
       date_modified: "Timestamp string when CourtListener last modified the investment row (`VARCHAR`)."
-      page_number: "1-based PDF page number on which the investment line appears (`BIGINT`)."
-      description: "Asset or security description as printed on the AO-10 form (`VARCHAR`)."
-      redacted: "Boolean flag indicating whether the investment entry was redacted."
-      income_during_reporting_period_code: "AO-10 Part VII income range letter code (e.g. `A` through `H2`; `VARCHAR`)."
-      income_during_reporting_period_type: "AO-10 income type description (e.g. `Dividend`, `Interest`, `Capital Gains`; `VARCHAR`)."
-      gross_value_code: "AO-10 Part VII gross value range letter code (e.g. `J` through `P4`; `VARCHAR`)."
-      gross_value_method: "AO-10 valuation method code (e.g. `T`, `Q`, `R`, `S`, `U`, `V`, `W`; `VARCHAR`)."
-      transaction_during_reporting_period: "Transaction action label (e.g. `Buy`, `Sold`, `Sold (part)`; `VARCHAR`)."
-      transaction_date_raw: "Raw transaction date text from the AO-10 PDF (`VARCHAR`)."
-      transaction_date: "Parsed ISO transaction date text (`VARCHAR`, nullable)."
-      transaction_value_code: "AO-10 transaction value range letter code (`VARCHAR`)."
-      transaction_gain_code: "AO-10 transaction gain range letter code (`VARCHAR`)."
-      transaction_partner: "Transaction counterparty text (`VARCHAR`)."
-      has_inferred_values: "Boolean flag indicating whether CourtListener inferred one or more structured fields."
+      page_number: "1-based PDF page number on which the investment line appears (`BIGINT`; nulled when `redacted` is `TRUE`)."
+      description: "Asset or security description as printed on the AO-10 form (`VARCHAR`; nulled when `redacted` is `TRUE`)."
+      redacted: "Boolean flag indicating whether the investment entry was redacted; when `TRUE`, all non-key descriptive and value fields are nulled in public outputs."
+      income_during_reporting_period_code: "AO-10 Part VII income range letter code (e.g. `A` through `H2`; `VARCHAR`; nulled when `redacted` is `TRUE`)."
+      income_during_reporting_period_type: "AO-10 income type description (e.g. `Dividend`, `Interest`, `Capital Gains`; `VARCHAR`; nulled when `redacted` is `TRUE`)."
+      gross_value_code: "AO-10 Part VII gross value range letter code (e.g. `J` through `P4`; `VARCHAR`; nulled when `redacted` is `TRUE`)."
+      gross_value_method: "AO-10 valuation method code (e.g. `T`, `Q`, `R`, `S`, `U`, `V`, `W`; `VARCHAR`; nulled when `redacted` is `TRUE`)."
+      transaction_during_reporting_period: "Transaction action label (e.g. `Buy`, `Sold`, `Sold (part)`; `VARCHAR`; nulled when `redacted` is `TRUE`)."
+      transaction_date_raw: "Raw transaction date text from the AO-10 PDF (`VARCHAR`; nulled when `redacted` is `TRUE`)."
+      transaction_date: "Parsed ISO transaction date text (`VARCHAR`, nullable; nulled when `redacted` is `TRUE`)."
+      transaction_value_code: "AO-10 transaction value range letter code (`VARCHAR`; nulled when `redacted` is `TRUE`)."
+      transaction_gain_code: "AO-10 transaction gain range letter code (`VARCHAR`; nulled when `redacted` is `TRUE`)."
+      transaction_partner: "Transaction counterparty text (`VARCHAR`; nulled when `redacted` is `TRUE`)."
+      has_inferred_values: "Boolean flag indicating whether CourtListener inferred one or more structured fields (nulled when `redacted` is `TRUE`)."
       financial_disclosure_id: "Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`)."
       dump_date: "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
       source_sha256: "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
@@ -3682,33 +3710,39 @@ tables:
       One agreement on one report.
     identity_columns: [agreement_id]
     coverage: >-
-      Not a range. Complete CourtListener AO-10 Part II judicial agreements
-      table from the pinned quarterly bulk export (`2026-09-30`), refreshed
-      quarterly.
+      Not a range. Verified-deceased federal judge CourtListener AO-10 Part II
+      judicial agreements table from the pinned quarterly bulk export
+      (`2026-09-30`), refreshed quarterly. Living and unverified-vital-status
+      judge rows are withheld under the Daniel Anderl Act.
     measured_on: "2026-12-03"
     summary: >-
-      Pensions, deferred pay, leave and other arrangements that judges
-      listed on their financial disclosure reports, as read by
-      CourtListener.
+      Pensions, deferred pay, leave and other arrangements that deceased
+      federal judges listed on their financial disclosure reports, as read by
+      CourtListener. Filings for living judges are withheld under the Daniel
+      Anderl Act.
     technical_notes: >-
-      Disclosed agreements and arrangements (such as pensions, deferred
-      compensation, or leaves of absence) extracted from federal judge
-      AO-10 Part II filings. Grain: One AO-10 Part II agreement or
-      arrangement entry in the pinned CourtListener bulk export
-      (`agreement_id`).
+      Under the Daniel Anderl Judicial Security and Privacy Act (`28 U.S.C. § 451 note`),
+      public builds retain only rows referencing verified-deceased filings in
+      `court_financial_disclosures` and null all non-key fields whenever
+      `redacted=TRUE`. Disclosed agreements and arrangements (such as pensions,
+      deferred compensation, or leaves of absence) extracted from federal judge
+      AO-10 Part II filings. Grain: One AO-10 Part II agreement or arrangement
+      entry in the pinned CourtListener bulk export (`agreement_id`).
     data_quality: >-
-      Measured 2026-12-03 across all 10,007 rows of the 2026-09-30 export: zero
-      duplicate or NULL `agreement_id` keys, and all 6,854 distinct
+      Measured 2026-12-03 across all 10,007 raw rows of the 2026-09-30 export:
+      zero duplicate or NULL `agreement_id` keys, and all 6,854 distinct
       `financial_disclosure_id` values resolve 100% to
-      `court_financial_disclosures`. Multiline `date_raw` and
-      `parties_and_terms` text are preserved verbatim.
+      `court_financial_disclosures`. Public builds withhold living and
+      unverified-vital-status judge rows and blank non-key columns when
+      `redacted=TRUE`; multiline `date_raw` and `parties_and_terms` text on
+      retained non-redacted rows are preserved verbatim.
     columns:
       agreement_id: "CourtListener agreement row ID (source column `id`, canonical integer text). Primary key."
       date_created: "Timestamp string when CourtListener created the agreement row (`VARCHAR`)."
       date_modified: "Timestamp string when CourtListener last modified the agreement row (`VARCHAR`)."
-      date_raw: "Raw agreement date text from the AO-10 PDF, preserving multiline strings verbatim (`VARCHAR`)."
-      parties_and_terms: "Disclosed parties and terms of the agreement (`VARCHAR`)."
-      redacted: "Boolean flag indicating whether the agreement entry was redacted."
+      date_raw: "Raw agreement date text from the AO-10 PDF, preserving multiline strings verbatim (`VARCHAR`; nulled when `redacted` is `TRUE`)."
+      parties_and_terms: "Disclosed parties and terms of the agreement (`VARCHAR`; nulled when `redacted` is `TRUE`)."
+      redacted: "Boolean flag indicating whether the agreement entry was redacted; when `TRUE`, all non-key descriptive fields are nulled in public outputs."
       financial_disclosure_id: "Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`)."
       dump_date: "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
       source_sha256: "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
@@ -3719,31 +3753,38 @@ tables:
       One debt on one report.
     identity_columns: [debt_id]
     coverage: >-
-      Not a range. Complete CourtListener AO-10 Part VI judicial liabilities
-      table from the pinned quarterly bulk export (`2026-09-30`), refreshed
-      quarterly.
+      Not a range. Verified-deceased federal judge CourtListener AO-10 Part VI
+      judicial liabilities table from the pinned quarterly bulk export
+      (`2026-09-30`), refreshed quarterly. Living and unverified-vital-status
+      judge rows are withheld under the Daniel Anderl Act.
     measured_on: "2026-12-03"
     summary: >-
-      What judges said they owed and to whom, from their financial
-      disclosure reports. Amounts are ranges, not exact figures.
+      What deceased federal judges said they owed and to whom, from their
+      financial disclosure reports. Filings for living judges are withheld
+      under the Daniel Anderl Act. Amounts are ranges, not exact figures.
     technical_notes: >-
-      Disclosed federal judge personal debts and liabilities (creditor,
-      description, and AO-10 value bracket code) extracted from AO-10 Part
-      VI. Grain: One AO-10 Part VI liability/debt line item in the pinned
-      CourtListener bulk export (`debt_id`).
+      Under the Daniel Anderl Judicial Security and Privacy Act (`28 U.S.C. § 451 note`),
+      public builds retain only rows referencing verified-deceased filings in
+      `court_financial_disclosures` and null all non-key fields whenever
+      `redacted=TRUE`. Disclosed federal judge personal debts and liabilities
+      (creditor, description, and AO-10 value bracket code) extracted from
+      AO-10 Part VI. Grain: One AO-10 Part VI liability/debt line item in the
+      pinned CourtListener bulk export (`debt_id`).
     data_quality: >-
-      Measured 2026-12-03 across all 18,775 rows of the 2026-09-30 export: zero
-      duplicate or NULL `debt_id` keys, and all 8,629 distinct
+      Measured 2026-12-03 across all 18,775 raw rows of the 2026-09-30 export:
+      zero duplicate or NULL `debt_id` keys, and all 8,629 distinct
       `financial_disclosure_id` values resolve 100% to
-      `court_financial_disclosures`.
+      `court_financial_disclosures`. Public builds withhold living and
+      unverified-vital-status judge rows and blank non-key columns when
+      `redacted=TRUE`.
     columns:
       debt_id: "CourtListener debt row ID (source column `id`, canonical integer text). Primary key."
       date_created: "Timestamp string when CourtListener created the debt row (`VARCHAR`)."
       date_modified: "Timestamp string when CourtListener last modified the debt row (`VARCHAR`)."
-      creditor_name: "Creditor name as printed on the AO-10 form (`VARCHAR`)."
-      description: "Debt type or description (`VARCHAR`)."
-      value_code: "AO-10 liability value range letter code (`VARCHAR`)."
-      redacted: "Boolean flag indicating whether the debt entry was redacted."
+      creditor_name: "Creditor name as printed on the AO-10 form (`VARCHAR`; nulled when `redacted` is `TRUE`)."
+      description: "Debt type or description (`VARCHAR`; nulled when `redacted` is `TRUE`)."
+      value_code: "AO-10 liability value range letter code (`VARCHAR`; nulled when `redacted` is `TRUE`)."
+      redacted: "Boolean flag indicating whether the debt entry was redacted; when `TRUE`, all non-key descriptive and value fields are nulled in public outputs."
       financial_disclosure_id: "Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`)."
       dump_date: "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
       source_sha256: "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
@@ -3754,31 +3795,39 @@ tables:
       One gift on one report.
     identity_columns: [gift_id]
     coverage: >-
-      Not a range. Complete CourtListener AO-10 Part V judicial gifts table
-      from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly.
+      Not a range. Verified-deceased federal judge CourtListener AO-10 Part V
+      judicial gifts table from the pinned quarterly bulk export (`2026-09-30`),
+      refreshed quarterly. Living and unverified-vital-status judge rows are
+      withheld under the Daniel Anderl Act.
     measured_on: "2026-12-03"
     summary: >-
-      Gifts that judges listed on their financial disclosure reports, with
-      the giver and the value as written.
+      Gifts that deceased federal judges listed on their financial disclosure
+      reports, with the giver and the value as written. Filings for living
+      judges are withheld under the Daniel Anderl Act.
     technical_notes: >-
-      Disclosed gifts received by federal judges (donor/source,
-      description, and reported dollar value text) extracted from AO-10
-      Part V. Grain: One AO-10 Part V gift entry in the pinned
-      CourtListener bulk export (`gift_id`).
+      Under the Daniel Anderl Judicial Security and Privacy Act (`28 U.S.C. § 451 note`),
+      public builds retain only rows referencing verified-deceased filings in
+      `court_financial_disclosures` and null all non-key fields whenever
+      `redacted=TRUE`. Disclosed gifts received by federal judges (donor/source,
+      description, and reported dollar value text) extracted from AO-10 Part V.
+      Grain: One AO-10 Part V gift entry in the pinned CourtListener bulk
+      export (`gift_id`).
     data_quality: >-
-      Measured 2026-12-03 across all 2,025 rows of the 2026-09-30 export: zero
-      duplicate or NULL `gift_id` keys, and all 1,432 distinct
+      Measured 2026-12-03 across all 2,025 raw rows of the 2026-09-30 export:
+      zero duplicate or NULL `gift_id` keys, and all 1,432 distinct
       `financial_disclosure_id` values resolve 100% to
-      `court_financial_disclosures`. Free-text `value` strings are preserved
-      verbatim without monetary coercion.
+      `court_financial_disclosures`. Public builds withhold living and
+      unverified-vital-status judge rows and blank non-key columns when
+      `redacted=TRUE`; free-text `value` strings on retained non-redacted rows
+      are preserved verbatim without monetary coercion.
     columns:
       gift_id: "CourtListener gift row ID (source column `id`, canonical integer text). Primary key."
       date_created: "Timestamp string when CourtListener created the gift row (`VARCHAR`)."
       date_modified: "Timestamp string when CourtListener last modified the gift row (`VARCHAR`)."
-      source: "Gift source or donor text (`VARCHAR`)."
-      description: "Gift description (`VARCHAR`)."
-      value: "Reported gift value as literal text (`VARCHAR`)."
-      redacted: "Boolean flag indicating whether the gift entry was redacted."
+      source: "Gift source or donor text (`VARCHAR`; nulled when `redacted` is `TRUE`)."
+      description: "Gift description (`VARCHAR`; nulled when `redacted` is `TRUE`)."
+      value: "Reported gift value as literal text (`VARCHAR`; nulled when `redacted` is `TRUE`)."
+      redacted: "Boolean flag indicating whether the gift entry was redacted; when `TRUE`, all non-key descriptive and value fields are nulled in public outputs."
       financial_disclosure_id: "Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`)."
       dump_date: "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
       source_sha256: "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
@@ -3789,33 +3838,39 @@ tables:
       One source of income on one report.
     identity_columns: [non_investment_income_id]
     coverage: >-
-      Not a range. Complete CourtListener AO-10 Part IIIA judicial
-      non-investment income table from the pinned quarterly bulk export
-      (`2026-09-30`), refreshed quarterly.
+      Not a range. Verified-deceased federal judge CourtListener AO-10 Part IIIA
+      judicial non-investment income table from the pinned quarterly bulk export
+      (`2026-09-30`), refreshed quarterly. Living and unverified-vital-status
+      judge rows are withheld under the Daniel Anderl Act.
     measured_on: "2026-12-03"
     summary: >-
-      Pay from teaching, book royalties and other work that judges listed
-      on their financial disclosure reports.
+      Pay from teaching, book royalties and other work that deceased federal
+      judges listed on their financial disclosure reports. Filings for living
+      judges are withheld under the Daniel Anderl Act.
     technical_notes: >-
-      Non-investment income earned by federal judges (such as law-school
-      teaching salaries, royalties, and book advances) extracted from
-      AO-10 Part IIIA. Grain: One AO-10 Part IIIA non-investment income
-      entry in the pinned CourtListener bulk export
-      (`non_investment_income_id`).
+      Under the Daniel Anderl Judicial Security and Privacy Act (`28 U.S.C. § 451 note`),
+      public builds retain only rows referencing verified-deceased filings in
+      `court_financial_disclosures` and null all non-key fields whenever
+      `redacted=TRUE`. Non-investment income earned by federal judges (such as
+      law-school teaching salaries, royalties, and book advances) extracted from
+      AO-10 Part IIIA. Grain: One AO-10 Part IIIA non-investment income entry
+      in the pinned CourtListener bulk export (`non_investment_income_id`).
     data_quality: >-
-      Measured 2026-12-03 across all 15,302 rows of the 2026-09-30 export: zero
-      duplicate or NULL `non_investment_income_id` keys, and all 9,836 distinct
-      `financial_disclosure_id` values resolve 100% to
-      `court_financial_disclosures`. Multiline `date_raw` and literal
-      `income_amount` strings are preserved verbatim.
+      Measured 2026-12-03 across all 15,302 raw rows of the 2026-09-30 export:
+      zero duplicate or NULL `non_investment_income_id` keys, and all 9,836
+      distinct `financial_disclosure_id` values resolve 100% to
+      `court_financial_disclosures`. Public builds withhold living and
+      unverified-vital-status judge rows and blank non-key columns when
+      `redacted=TRUE`; multiline `date_raw` and literal `income_amount` strings
+      on retained non-redacted rows are preserved verbatim.
     columns:
       non_investment_income_id: "CourtListener non-investment income row ID (source column `id`, canonical integer text). Primary key."
       date_created: "Timestamp string when CourtListener created the row (`VARCHAR`)."
       date_modified: "Timestamp string when CourtListener last modified the row (`VARCHAR`)."
-      date_raw: "Raw income date text from the AO-10 PDF, preserving multiline strings verbatim (`VARCHAR`)."
-      source_type: "Income source and type description (`VARCHAR`)."
-      income_amount: "Reported income amount as literal text (`VARCHAR`)."
-      redacted: "Boolean flag indicating whether the income entry was redacted."
+      date_raw: "Raw income date text from the AO-10 PDF, preserving multiline strings verbatim (`VARCHAR`; nulled when `redacted` is `TRUE`)."
+      source_type: "Income source and type description (`VARCHAR`; nulled when `redacted` is `TRUE`)."
+      income_amount: "Reported income amount as literal text (`VARCHAR`; nulled when `redacted` is `TRUE`)."
+      redacted: "Boolean flag indicating whether the income entry was redacted; when `TRUE`, all non-key descriptive and amount fields are nulled in public outputs."
       financial_disclosure_id: "Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`)."
       dump_date: "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
       source_sha256: "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
@@ -3826,31 +3881,38 @@ tables:
       One outside role on one report.
     identity_columns: [disclosure_position_id]
     coverage: >-
-      Not a range. Complete CourtListener AO-10 Part I judicial outside
-      positions table from the pinned quarterly bulk export (`2026-09-30`),
-      refreshed quarterly.
+      Not a range. Verified-deceased federal judge CourtListener AO-10 Part I
+      judicial outside positions table from the pinned quarterly bulk export
+      (`2026-09-30`), refreshed quarterly. Living and unverified-vital-status
+      judge rows are withheld under the Daniel Anderl Act.
     measured_on: "2026-12-03"
     summary: >-
-      Roles outside the court, such as trustee, director or adjunct
-      professor, that judges listed on their financial disclosure reports.
+      Roles outside the court, such as trustee, director or adjunct professor,
+      that deceased federal judges listed on their financial disclosure reports.
+      Filings for living judges are withheld under the Daniel Anderl Act.
     technical_notes: >-
-      Outside positions held by federal judges (such as trustee, director,
-      officer, or adjunct faculty roles) extracted from AO-10 Part I.
-      Grain: One AO-10 Part I outside position entry in the pinned
-      CourtListener bulk export (`disclosure_position_id`).
+      Under the Daniel Anderl Judicial Security and Privacy Act (`28 U.S.C. § 451 note`),
+      public builds retain only rows referencing verified-deceased filings in
+      `court_financial_disclosures` and null all non-key fields whenever
+      `redacted=TRUE`. Outside positions held by federal judges (such as
+      trustee, director, officer, or adjunct faculty roles) extracted from
+      AO-10 Part I. Grain: One AO-10 Part I outside position entry in the
+      pinned CourtListener bulk export (`disclosure_position_id`).
     data_quality: >-
-      Measured 2026-12-03 across all 37,050 rows of the 2026-09-30 export: zero
-      duplicate or NULL `disclosure_position_id` keys, and all 15,768 distinct
-      `financial_disclosure_id` values resolve 100% to
-      `court_financial_disclosures`. Multiline `organization_name` text is
-      preserved verbatim.
+      Measured 2026-12-03 across all 37,050 raw rows of the 2026-09-30 export:
+      zero duplicate or NULL `disclosure_position_id` keys, and all 15,768
+      distinct `financial_disclosure_id` values resolve 100% to
+      `court_financial_disclosures`. Public builds withhold living and
+      unverified-vital-status judge rows and blank non-key columns when
+      `redacted=TRUE`; multiline `organization_name` text on retained
+      non-redacted rows is preserved verbatim.
     columns:
       disclosure_position_id: "CourtListener disclosure position row ID (source column `id`, canonical integer text). Primary key."
       date_created: "Timestamp string when CourtListener created the row (`VARCHAR`)."
       date_modified: "Timestamp string when CourtListener last modified the row (`VARCHAR`)."
-      position: "Title or role held outside the judiciary (`VARCHAR`)."
-      organization_name: "Organization name, preserving multiline text verbatim (`VARCHAR`)."
-      redacted: "Boolean flag indicating whether the position entry was redacted."
+      position: "Title or role held outside the judiciary (`VARCHAR`; nulled when `redacted` is `TRUE`)."
+      organization_name: "Organization name, preserving multiline text verbatim (`VARCHAR`; nulled when `redacted` is `TRUE`)."
+      redacted: "Boolean flag indicating whether the position entry was redacted; when `TRUE`, all non-key descriptive fields are nulled in public outputs."
       financial_disclosure_id: "Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`)."
       dump_date: "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
       source_sha256: "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
@@ -3861,33 +3923,40 @@ tables:
       One paid trip or event on one report.
     identity_columns: [reimbursement_id]
     coverage: >-
-      Not a range. Complete CourtListener AO-10 Part IV judicial travel and
-      event reimbursements table from the pinned quarterly bulk export
-      (`2026-09-30`), refreshed quarterly.
+      Not a range. Verified-deceased federal judge CourtListener AO-10 Part IV
+      judicial travel and event reimbursements table from the pinned quarterly
+      bulk export (`2026-09-30`), refreshed quarterly. Living and
+      unverified-vital-status judge rows are withheld under the Daniel Anderl Act.
     measured_on: "2026-12-03"
     summary: >-
-      Travel, meals and lodging paid for by outside groups, as judges
-      listed them on their financial disclosure reports.
+      Travel, meals and lodging paid for by outside groups, as deceased federal
+      judges listed them on their financial disclosure reports. Filings for
+      living judges are withheld under the Daniel Anderl Act.
     technical_notes: >-
-      Privately funded travel, lodging, meal, and conference
-      reimbursements disclosed by federal judges on AO-10 Part IV. Grain:
-      One AO-10 Part IV travel or event reimbursement entry in the pinned
+      Under the Daniel Anderl Judicial Security and Privacy Act (`28 U.S.C. § 451 note`),
+      public builds retain only rows referencing verified-deceased filings in
+      `court_financial_disclosures` and null all non-key fields whenever
+      `redacted=TRUE`. Privately funded travel, lodging, meal, and conference
+      reimbursements disclosed by federal judges on AO-10 Part IV. Grain: One
+      AO-10 Part IV travel or event reimbursement entry in the pinned
       CourtListener bulk export (`reimbursement_id`).
     data_quality: >-
-      Measured 2026-12-03 across all 33,472 rows of the 2026-09-30 export: zero
-      duplicate or NULL `reimbursement_id` keys, and all 10,436 distinct
+      Measured 2026-12-03 across all 33,472 raw rows of the 2026-09-30 export:
+      zero duplicate or NULL `reimbursement_id` keys, and all 10,436 distinct
       `financial_disclosure_id` values resolve 100% to
-      `court_financial_disclosures`.
+      `court_financial_disclosures`. Public builds withhold living and
+      unverified-vital-status judge rows and blank non-key columns when
+      `redacted=TRUE`.
     columns:
       reimbursement_id: "CourtListener reimbursement row ID (source column `id`, canonical integer text). Primary key."
       date_created: "Timestamp string when CourtListener created the row (`VARCHAR`)."
       date_modified: "Timestamp string when CourtListener last modified the row (`VARCHAR`)."
-      source: "Sponsoring organization or reimbursement source (`VARCHAR`)."
-      date_raw: "Raw travel or event dates text from the AO-10 PDF (`VARCHAR`)."
-      location: "Travel or conference destination (`VARCHAR`)."
-      purpose: "Stated purpose of travel or attendance (`VARCHAR`)."
-      items_paid_or_provided: "Description of reimbursed expenses (transportation, lodging, meals; `VARCHAR`)."
-      redacted: "Boolean flag indicating whether the reimbursement entry was redacted."
+      source: "Sponsoring organization or reimbursement source (`VARCHAR`; nulled when `redacted` is `TRUE`)."
+      date_raw: "Raw travel or event dates text from the AO-10 PDF (`VARCHAR`; nulled when `redacted` is `TRUE`)."
+      location: "Travel or conference destination (`VARCHAR`; nulled when `redacted` is `TRUE`)."
+      purpose: "Stated purpose of travel or attendance (`VARCHAR`; nulled when `redacted` is `TRUE`)."
+      items_paid_or_provided: "Description of reimbursed expenses (transportation, lodging, meals; `VARCHAR`; nulled when `redacted` is `TRUE`)."
+      redacted: "Boolean flag indicating whether the reimbursement entry was redacted; when `TRUE`, all non-key descriptive fields are nulled in public outputs."
       financial_disclosure_id: "Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`)."
       dump_date: "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
       source_sha256: "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
@@ -3898,31 +3967,38 @@ tables:
       One source of a spouse's income on one report.
     identity_columns: [spousal_income_id]
     coverage: >-
-      Not a range. Complete CourtListener AO-10 Part IIIB spousal
-      non-investment income table from the pinned quarterly bulk export
-      (`2026-09-30`), refreshed quarterly.
+      Not a range. Verified-deceased federal judge CourtListener AO-10 Part IIIB
+      spousal non-investment income table from the pinned quarterly bulk export
+      (`2026-09-30`), refreshed quarterly. Living and unverified-vital-status
+      judge rows are withheld under the Daniel Anderl Act.
     measured_on: "2026-12-03"
     summary: >-
-      Where judges' spouses earned income, from the judges' financial
-      disclosure reports.
+      Where deceased federal judges' spouses earned income, from the judges'
+      financial disclosure reports. Filings for living judges are withheld
+      under the Daniel Anderl Act.
     technical_notes: >-
-      Spousal non-investment income sources (employer or income source and
-      type) disclosed by federal judges on AO-10 Part IIIB. Grain: One
-      AO-10 Part IIIB spousal non-investment income entry in the pinned
-      CourtListener bulk export (`spousal_income_id`).
+      Under the Daniel Anderl Judicial Security and Privacy Act (`28 U.S.C. § 451 note`),
+      public builds retain only rows referencing verified-deceased filings in
+      `court_financial_disclosures` and null all non-key fields whenever
+      `redacted=TRUE`. Spousal non-investment income sources (employer or
+      income source and type) disclosed by federal judges on AO-10 Part IIIB.
+      Grain: One AO-10 Part IIIB spousal non-investment income entry in the
+      pinned CourtListener bulk export (`spousal_income_id`).
     data_quality: >-
-      Measured 2026-12-03 across all 20,174 rows of the 2026-09-30 export: zero
-      duplicate or NULL `spousal_income_id` keys, and all 13,530 distinct
+      Measured 2026-12-03 across all 20,174 raw rows of the 2026-09-30 export:
+      zero duplicate or NULL `spousal_income_id` keys, and all 13,530 distinct
       `financial_disclosure_id` values resolve 100% to
-      `court_financial_disclosures`. Multiline `date_raw` text is preserved
-      verbatim.
+      `court_financial_disclosures`. Public builds withhold living and
+      unverified-vital-status judge rows and blank non-key columns when
+      `redacted=TRUE`; multiline `date_raw` text on retained non-redacted rows
+      is preserved verbatim.
     columns:
       spousal_income_id: "CourtListener spousal income row ID (source column `id`, canonical integer text). Primary key."
       date_created: "Timestamp string when CourtListener created the row (`VARCHAR`)."
       date_modified: "Timestamp string when CourtListener last modified the row (`VARCHAR`)."
-      source_type: "Spousal income source and type description (`VARCHAR`)."
-      date_raw: "Raw date text from the AO-10 PDF, preserving multiline strings verbatim (`VARCHAR`)."
-      redacted: "Boolean flag indicating whether the spousal income entry was redacted."
+      source_type: "Spousal income source and type description (`VARCHAR`; nulled when `redacted` is `TRUE`)."
+      date_raw: "Raw date text from the AO-10 PDF, preserving multiline strings verbatim (`VARCHAR`; nulled when `redacted` is `TRUE`)."
+      redacted: "Boolean flag indicating whether the spousal income entry was redacted; when `TRUE`, all non-key descriptive fields are nulled in public outputs."
       financial_disclosure_id: "Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`)."
       dump_date: "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
       source_sha256: "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."

@@ -98,14 +98,24 @@ def _build_fixture_pack(bulk_dir: Path, dump_date: str = "2026-09-30") -> tuple[
             rows[1]["court_id"] = "ca9"
         elif spec.dataset == "people-db-people":
             rows[0]["id"] = "100"
-            rows[0]["fjc_id"] = "865"  # pre-2017 legacy jid
-            rows[0]["date_dob"] = "1697-09-17"  # historical outlier preserved as VARCHAR
+            rows[0]["fjc_id"] = "865"  # pre-2017 legacy jid; living judge (date_dod=None)
+            rows[0]["date_dob"] = "1968-04-12"
             rows[0]["date_granularity_dob"] = "%Y-%m-%d"
+            rows[0]["dob_city"] = "Austin"
+            rows[0]["dob_state"] = "TX"
+            rows[0]["dob_country"] = "US"
+            rows[0]["date_dod"] = None
             rows[0]["is_alias_of_id"] = None
             rows[1]["id"] = "200"
-            rows[1]["fjc_id"] = "3979311"  # post-2017 nid stored in fjc_id
-            rows[1]["date_dod"] = "0031-01-01"
-            rows[1]["is_alias_of_id"] = "100"
+            rows[1]["fjc_id"] = "3979311"  # post-2017 nid stored in fjc_id; verified deceased judge
+            rows[1]["date_dob"] = "1697-09-17"  # historical outlier preserved for verified deceased person
+            rows[1]["date_granularity_dob"] = "%Y-%m-%d"
+            rows[1]["dob_city"] = "Boston"
+            rows[1]["dob_state"] = "MA"
+            rows[1]["dob_country"] = "US"
+            rows[1]["date_dod"] = "2018-06-15"
+            rows[1]["date_granularity_dod"] = "%Y-%m-%d"
+            rows[1]["is_alias_of_id"] = None
         elif spec.dataset == "people-db-schools":
             rows[0]["id"] = "10"
             rows[0]["is_alias_of_id"] = None
@@ -145,17 +155,26 @@ def _build_fixture_pack(bulk_dir: Path, dump_date: str = "2026-09-30") -> tuple[
             rows[1]["assigned_to_id"] = None
         elif spec.dataset == "financial-disclosures":
             rows[0]["id"] = "700"
-            rows[0]["person_id"] = "100"
-            rows[0]["report_type"] = "-1"  # signed publisher sentinel
-            rows[0]["addendum_content_raw"] = "Part VIII line 1\nPart VIII line 2"
+            rows[0]["person_id"] = "100"  # living judge -> withheld under Daniel Anderl Act
+            rows[0]["report_type"] = "1"
+            rows[0]["download_filepath"] = "pdf/raw/700.pdf"
+            rows[0]["filepath"] = "storage/raw/700.pdf"
+            rows[0]["thumbnail"] = "thumb/700.png"
+            rows[0]["addendum_content_raw"] = "Living judge private addendum"
+            rows[0]["addendum_redacted"] = "f"
             rows[1]["id"] = "701"
-            rows[1]["person_id"] = "200"
-            rows[1]["report_type"] = "1"
+            rows[1]["person_id"] = "200"  # deceased judge -> retained, PDF paths nulled
+            rows[1]["report_type"] = "-1"  # signed publisher sentinel
+            rows[1]["download_filepath"] = "pdf/raw/701.pdf"
+            rows[1]["filepath"] = "storage/raw/701.pdf"
+            rows[1]["thumbnail"] = "thumb/701.png"
+            rows[1]["addendum_content_raw"] = "Part VIII line 1\nPart VIII line 2"
+            rows[1]["addendum_redacted"] = "f"
         elif spec.dataset.startswith("financial-disclosure"):
-            rows[0]["financial_disclosure_id"] = "700"
-            rows[1]["financial_disclosure_id"] = "701"
+            rows[0]["financial_disclosure_id"] = "700"  # living judge -> withheld
+            rows[1]["financial_disclosure_id"] = "701"  # deceased judge -> retained (redacted=f)
             if "date_raw" in spec.source_columns:
-                rows[0]["date_raw"] = "2025-01-01\n2025-06-01"
+                rows[1]["date_raw"] = "2025-01-01\n2025-06-01"
 
         filename = f"{spec.dataset}-{dump_date}.csv.bz2"
         path = bulk_dir / filename
@@ -201,7 +220,13 @@ def test_end_to_end_hash_only_receipts_free_build_and_dry_run(tmp_path, monkeypa
 
     assert summary["family"] == module.FAMILY
     assert summary["evidence_policy"] == "hash_only"
-    assert summary["total_rows"] == 19 * 2
+    # 10 non-AO-10 tables x 2 rows + 9 AO-10 tables x 1 retained deceased-judge row.
+    assert summary["total_rows"] == 10 * 2 + 9 * 1
+    assert summary["scrubbed_living_people_dob_rows"] == 1
+    assert summary["withheld_living_judge_rows"] == 9
+    assert summary["blanked_redacted_rows"] == 0
+    assert summary["scrubbed_pdf_path_rows"] == 1
+    assert summary["scrubbed_addendum_pii_rows"] == 0
     assert len(summary["tables"]) == 19
     assert set(summary["skipped_stub_datasets"]) == module.SKIPPED_STUB_DATASETS
 
@@ -222,15 +247,23 @@ def test_end_to_end_hash_only_receipts_free_build_and_dry_run(tmp_path, monkeypa
     assert courts_rows["ca9"]["notes"] == ""
 
     people_rows = {r["person_id"]: r for r in pq.read_table(build_dir / "generation" / "court_people.parquet").to_pylist()}
-    assert people_rows["100"]["date_dob"] == "1697-09-17"
+    # Living judge 100 has DOB and birth location nulled; deceased judge 200 preserves historical DOB.
+    for col in module.LIVING_PERSON_SCRUBBED_COLUMNS:
+        assert people_rows["100"][col] is None
+    assert people_rows["200"]["date_dob"] == "1697-09-17"
+    assert people_rows["200"]["dob_city"] == "Boston"
     assert people_rows["200"]["fjc_id"] == "3979311"
 
     disc_rows = {
         r["financial_disclosure_id"]: r
         for r in pq.read_table(build_dir / "generation" / "court_financial_disclosures.parquet").to_pylist()
     }
-    assert disc_rows["700"]["report_type"] == -1
-    assert disc_rows["700"]["addendum_content_raw"] == "Part VIII line 1\nPart VIII line 2"
+    assert set(disc_rows) == {"701"}
+    assert disc_rows["701"]["report_type"] == -1
+    assert disc_rows["701"]["addendum_content_raw"] == "Part VIII line 1\nPart VIII line 2"
+    assert disc_rows["701"]["download_filepath"] is None
+    assert disc_rows["701"]["filepath"] is None
+    assert disc_rows["701"]["thumbnail"] is None
 
     # Receipts-free publication into an in-memory Store.
     index = publication.publish_generation(
@@ -280,7 +313,7 @@ def test_end_to_end_hash_only_receipts_free_build_and_dry_run(tmp_path, monkeypa
     assert receipt["etlReceipts"] is None
     assert len(receipt["tables"]) == 19
 
-    # Local MCP connection queries joined tables cleanly.
+    # Local MCP connection queries joined tables cleanly (only deceased judge 200 appears in AO-10).
     monkeypatch.setattr(mcp_server, "DATA_DIR", build_dir / "generation")
     with mcp_server._build_connection() as con:
         joined = con.execute(
@@ -292,7 +325,7 @@ def test_end_to_end_hash_only_receipts_free_build_and_dry_run(tmp_path, monkeypa
             ORDER BY p.person_id
             """
         ).fetchall()
-        assert joined == [("100", "500", None, -1), ("200", "501", "500", 1)]
+        assert joined == [("200", "501", "500", -1)]
 
 
 @pytest.mark.parametrize("stub", sorted(module.SKIPPED_STUB_DATASETS))
@@ -509,7 +542,8 @@ def test_acquire_then_build_round_trip_via_raw_archive(tmp_path, monkeypatch):
 
     assert artifact.pin.artifact_digest.startswith("sha256:")
     assert summary["evidence_policy"] == "hash_only"
-    assert summary["total_rows"] == 19 * 2
+    assert summary["total_rows"] == 10 * 2 + 9 * 1
+    assert summary["withheld_living_judge_rows"] == 9
     assert len(summary["tables"]) == 19
 
     blobs_dir = evidence_dir / "blobs"
@@ -595,3 +629,306 @@ def test_compressed_decompressed_ceilings_and_courts_single_piece_bound(tmp_path
             decompression_threads=2,
         )
     assert not (empty_courts_out / "court_courts.parquet").exists()
+
+
+def test_anderl_court_people_living_dob_scrubbing_and_vital_status_fail_closed(tmp_path):
+    """Fail-closed vital-status classification and living-person DOB/birth-location scrubbing."""
+    spec = module.SPECS_BY_DATASET["people-db-people"]
+
+    def _person(
+        pid: str,
+        *,
+        date_dob: str | None = "1964-07-19",
+        gran_dob: str | None = "%Y-%m-%d",
+        dob_city: str | None = "Example City",
+        dob_state: str | None = "VA",
+        dob_country: str | None = "US",
+        date_dod: str | None = None,
+        is_alias_of_id: str | None = None,
+    ) -> dict[str, str | None]:
+        row = _default_row(spec, int(pid))
+        row["id"] = pid
+        row["date_dob"] = date_dob
+        row["date_granularity_dob"] = gran_dob
+        row["dob_city"] = dob_city
+        row["dob_state"] = dob_state
+        row["dob_country"] = dob_country
+        row["date_dod"] = date_dod
+        row["is_alias_of_id"] = is_alias_of_id
+        return row
+
+    rows = [
+        _person("1", date_dod=None),  # Living full DOB -> scrubbed
+        _person("2", date_dob="1960-01-01", gran_dob="%Y", date_dod=None),  # Living year-only DOB -> scrubbed
+        _person("3", date_dod="not-a-date"),  # Unparseable date_dod -> fail closed (living)
+        _person("4", date_dod="2020-02-30"),  # Invalid calendar date -> fail closed (living)
+        _person("5", date_dod="2020"),  # Non-ISO partial date_dod -> fail closed (living)
+        _person("6", date_dod="2026-10-01"),  # After dump_date 2026-09-30 -> fail closed (living)
+        _person("7", date_dod="2999-01-01"),  # Future sentinel -> fail closed (living)
+        _person("8", date_dod="0001-01-01"),  # DB sentinel -> fail closed (living)
+        _person("9", date_dod="0031-01-01"),  # Clerical 2-digit year outlier -> fail closed (living)
+        _person("10", date_dod="2015-05-01", is_alias_of_id="1"),  # Alias of living person -> fail closed (living)
+        _person("11", date_dod="2015-05-01", is_alias_of_id="9999"),  # Alias of missing person -> fail closed (living)
+        _person("12", date_dod="2015-05-01", is_alias_of_id="13"),  # Cyclic alias -> fail closed (living)
+        _person("13", date_dod="2015-05-01", is_alias_of_id="12"),  # Cyclic alias -> fail closed (living)
+        _person("14", date_dob=None, gran_dob=None, dob_city=None, dob_state=None, dob_country=None, date_dod=None),  # Living with already-null DOB
+        _person("20", date_dob="1930-03-14", dob_city="Chicago", dob_state="IL", date_dod="2019-08-22"),  # Verified deceased
+        _person("21", date_dob="1930-03-14", dob_city="Chicago", dob_state="IL", date_dod="2019-08-22", is_alias_of_id="20"),  # Deceased alias of deceased
+    ]
+
+    people_path = tmp_path / "people-db-people-2026-09-30.csv.bz2"
+    _write_pg_bz2(people_path, spec.source_columns, rows)
+
+    out_path, stats = module.build_reference_table(
+        "people-db-people",
+        people_path,
+        tmp_path / "out",
+        dump_date="2026-09-30",
+        piece_bytes=1 << 20,
+        parse_workers=2,
+        decompression_threads=2,
+    )
+
+    assert stats["rows"] == len(rows)
+    assert stats["deceased_people_rows"] == 2
+    assert stats["living_people_rows"] == 14
+    assert stats["scrubbed_living_people_dob_rows"] == 13  # person 14 already had all-NULL birth columns
+
+    deceased = module.load_deceased_person_ids(out_path, dump_date="2026-09-30")
+    assert deceased == frozenset({"20", "21"})
+
+    written = {r["person_id"]: r for r in pq.read_table(out_path).to_pylist()}
+    for living_id in [str(i) for i in range(1, 15)]:
+        for col in module.LIVING_PERSON_SCRUBBED_COLUMNS:
+            assert written[living_id][col] is None, f"living person {living_id} leaked {col}"
+    for deceased_id in ("20", "21"):
+        assert written[deceased_id]["date_dob"] == "1930-03-14"
+        assert written[deceased_id]["date_granularity_dob"] == "%Y-%m-%d"
+        assert written[deceased_id]["dob_city"] == "Chicago"
+        assert written[deceased_id]["dob_state"] == "IL"
+        assert written[deceased_id]["dob_country"] == "US"
+
+
+def test_anderl_ao10_parent_and_all_8_children_withholding_and_redacted_blanking(tmp_path):
+    """All 9 AO-10 tables withhold living/unknown judges, null PDF paths, scrub addenda, and blank redacted=TRUE rows."""
+    bulk_dir = tmp_path / "bulk"
+    bulk_dir.mkdir()
+    inputs: dict[str, Path] = {}
+
+    # 1. People: 100 (living), 200 (verified deceased), 300 (future date_dod -> living).
+    p_spec = module.SPECS_BY_DATASET["people-db-people"]
+    p_rows = [_default_row(p_spec, i) for i in (1, 2, 3)]
+    p_rows[0]["id"], p_rows[0]["date_dod"], p_rows[0]["date_dob"] = "100", None, "1972-11-05"
+    p_rows[1]["id"], p_rows[1]["date_dod"], p_rows[1]["date_dob"] = "200", "2020-04-10", "1938-02-11"
+    p_rows[2]["id"], p_rows[2]["date_dod"], p_rows[2]["date_dob"] = "300", "2099-01-01", "1975-09-09"
+    p_path = bulk_dir / "people-db-people-2026-09-30.csv.bz2"
+    _write_pg_bz2(p_path, p_spec.source_columns, p_rows)
+    inputs["people-db-people"] = p_path
+
+    # 2. Financial disclosures:
+    #    - 700: living judge 100 -> WITHHELD
+    #    - 701: future-dod judge 300 -> WITHHELD
+    #    - 702: unknown person_id 999 -> WITHHELD
+    #    - 703: deceased judge 200, addendum_redacted=t -> RETAINED, PDF paths NULL, addendum_content_raw NULL
+    #    - 704: deceased judge 200, addendum_redacted=f -> RETAINED, PDF paths NULL, contact/address PII redacted
+    fd_spec = module.SPECS_BY_DATASET["financial-disclosures"]
+    fd_rows = [_default_row(fd_spec, i) for i in range(1, 6)]
+    for row, did, pid, redacted_flag, addendum in (
+        (fd_rows[0], "700", "100", "f", "Spouse employer and home 456 Maple Ave"),
+        (fd_rows[1], "701", "300", "f", "Future date_dod must fail closed"),
+        (fd_rows[2], "702", "999", "f", "Unknown person must fail closed"),
+        (fd_rows[3], "703", "200", "t", "UNBLANKED SECRET REDACTED ADDENDUM TEXT"),
+        (
+            fd_rows[4],
+            "704",
+            "200",
+            "f",
+            "Note: Historical trust update. Contact 555-234-5678, spouse@example-firm.org, "
+            "personal@gmail.com, SSN 123-45-6789, 1234 Oak Street, Apt 2B.",
+        ),
+    ):
+        row["id"] = did
+        row["person_id"] = pid
+        row["download_filepath"] = f"pdf/raw/{did}.pdf"
+        row["filepath"] = f"storage/raw/{did}.pdf"
+        row["thumbnail"] = f"thumb/{did}.png"
+        row["addendum_redacted"] = redacted_flag
+        row["addendum_content_raw"] = addendum
+    fd_path = bulk_dir / "financial-disclosures-2026-09-30.csv.bz2"
+    _write_pg_bz2(fd_path, fd_spec.source_columns, fd_rows)
+    inputs["financial-disclosures"] = fd_path
+
+    # 3. All 8 AO-10 child tables: each has
+    #    - row 1 -> living disclosure 700 (WITHHELD)
+    #    - row 2 -> orphan disclosure 9999 (WITHHELD)
+    #    - row 3 -> deceased disclosure 703 with redacted=t and ALL non-key fields populated (RETAINED & BLANKED)
+    #    - row 4 -> deceased disclosure 704 with redacted=f and ALL non-key fields populated (RETAINED INTACT)
+    for ds in sorted(module.AO10_CHILD_DATASETS):
+        c_spec = module.SPECS_BY_DATASET[ds]
+        blanked_sources = {col.source for col in module._ao10_child_blanked_columns(c_spec)}
+        c_rows: list[dict[str, str | None]] = []
+        for idx, (fd_id, is_redacted) in enumerate(
+            [("700", "f"), ("9999", "f"), ("703", "t"), ("704", "f")], start=1
+        ):
+            row = _default_row(c_spec, idx)
+            row["id"] = str(idx)
+            row["financial_disclosure_id"] = fd_id
+            row["redacted"] = is_redacted
+            for col in c_spec.columns:
+                if col.source in blanked_sources and row.get(col.source) is None:
+                    if pa.types.is_boolean(col.dtype):
+                        row[col.source] = "t"
+                    elif pa.types.is_integer(col.dtype):
+                        row[col.source] = "42"
+                    elif pa.types.is_floating(col.dtype):
+                        row[col.source] = "12.5"
+                    else:
+                        row[col.source] = f"sensitive_{ds}_{col.name}_{idx}"
+            c_rows.append(row)
+        c_path = bulk_dir / f"{ds}-2026-09-30.csv.bz2"
+        _write_pg_bz2(c_path, c_spec.source_columns, c_rows)
+        inputs[ds] = c_path
+
+    out_dir = tmp_path / "out"
+    selected = [module.PEOPLE_DATASET, module.AO10_PARENT_DATASET, *sorted(module.AO10_CHILD_DATASETS)]
+    paths, stats_by_table = module.build_courtlistener_reference_tables(
+        inputs,
+        out_dir,
+        dump_date="2026-09-30",
+        datasets=selected,
+        piece_bytes=1 << 20,
+        parse_workers=2,
+        decompression_threads=2,
+    )
+    assert len(paths) == 10
+
+    # Verify parent court_financial_disclosures.
+    fd_stats = stats_by_table["court_financial_disclosures"]
+    assert fd_stats["raw_rows"] == 5
+    assert fd_stats["rows"] == 2
+    assert fd_stats["withheld_living_judge_rows"] == 3
+    assert fd_stats["blanked_redacted_rows"] == 1
+    assert fd_stats["scrubbed_pdf_path_rows"] == 2
+    assert fd_stats["scrubbed_addendum_pii_rows"] == 1
+
+    fd_tbl = pq.read_table(out_dir / "court_financial_disclosures.parquet")
+    assert fd_tbl.schema.equals(module.SCHEMAS["court_financial_disclosures"])
+    fd_written = {r["financial_disclosure_id"]: r for r in fd_tbl.to_pylist()}
+    assert set(fd_written) == {"703", "704"}
+    for r in fd_written.values():
+        assert r["download_filepath"] is None
+        assert r["filepath"] is None
+        assert r["thumbnail"] is None
+    assert fd_written["703"]["addendum_redacted"] is True
+    assert fd_written["703"]["addendum_content_raw"] is None
+    cleaned_addendum = fd_written["704"]["addendum_content_raw"]
+    assert cleaned_addendum is not None
+    assert "Historical trust update." in cleaned_addendum
+    for leaked_token in ("555-234-5678", "spouse@example-firm.org", "personal@gmail.com", "123-45-6789", "1234 Oak Street"):
+        assert leaked_token not in cleaned_addendum
+
+    # Verify every one of the 8 AO-10 child tables.
+    for ds in sorted(module.AO10_CHILD_DATASETS):
+        c_spec = module.SPECS_BY_DATASET[ds]
+        c_stats = stats_by_table[c_spec.table]
+        assert c_stats["raw_rows"] == 4
+        assert c_stats["rows"] == 2
+        assert c_stats["withheld_living_judge_rows"] == 2
+        assert c_stats["blanked_redacted_rows"] == 1
+
+        c_tbl = pq.read_table(out_dir / c_spec.output)
+        assert c_tbl.schema.equals(c_spec.schema)
+        c_written = {r[c_spec.primary_key]: r for r in c_tbl.to_pylist()}
+        assert set(c_written) == {"3", "4"}
+
+        # Row 3 (redacted=True): ALL non-key fields strictly NULL; structural keys intact.
+        red_row = c_written["3"]
+        assert red_row["redacted"] is True
+        assert red_row["financial_disclosure_id"] == "703"
+        assert red_row["date_created"] is not None
+        assert red_row["date_modified"] is not None
+        for blanked_col in module._ao10_child_blanked_columns(c_spec):
+            assert red_row[blanked_col.name] is None, f"{c_spec.table} leaked {blanked_col.name} on redacted=TRUE"
+
+        # Row 4 (redacted=False): deceased judge non-redacted fields preserved.
+        pub_row = c_written["4"]
+        assert pub_row["redacted"] is False
+        assert pub_row["financial_disclosure_id"] == "704"
+        for blanked_col in module._ao10_child_blanked_columns(c_spec):
+            assert pub_row[blanked_col.name] is not None
+
+
+def test_anderl_fail_closed_missing_dependencies_ordering_and_zero_row_all_living(tmp_path):
+    """Fail closed when court_people or parent disclosures are missing, reorder safely, and allow 0-row all-living AO-10."""
+    bulk_dir = tmp_path / "bulk"
+    paths, _ = _build_fixture_pack(bulk_dir)
+
+    # 1. Refuses AO-10 build when people-db-people is omitted.
+    with pytest.raises(ValueError, match="requires 'people-db-people'"):
+        module.build_courtlistener_reference_tables(
+            {"financial-disclosures": paths["financial-disclosures"]},
+            tmp_path / "no-people",
+            datasets=["financial-disclosures"],
+        )
+
+    # 2. Refuses AO-10 child build when financial-disclosures is omitted.
+    with pytest.raises(ValueError, match="requires 'financial-disclosures'"):
+        module.build_courtlistener_reference_tables(
+            {
+                "people-db-people": paths["people-db-people"],
+                "financial-disclosure-investments": paths["financial-disclosure-investments"],
+            },
+            tmp_path / "no-parent",
+            datasets=["people-db-people", "financial-disclosure-investments"],
+        )
+
+    # 3. Direct build_reference_table calls on AO-10 tables fail closed without vital-status/parent sets.
+    with pytest.raises(ValueError, match="requires deceased_person_ids"):
+        module.build_reference_table("financial-disclosures", paths["financial-disclosures"], tmp_path / "direct-fd")
+    with pytest.raises(ValueError, match="requires retained_disclosure_ids"):
+        module.build_reference_table(
+            "financial-disclosure-investments",
+            paths["financial-disclosure-investments"],
+            tmp_path / "direct-inv",
+        )
+
+    # 4. Reversed dataset order still builds people -> disclosures -> child cleanly and preserves returned path order.
+    reversed_order = ["financial-disclosures-spousal-income", "financial-disclosures", "people-db-people"]
+    built_paths, _ = module.build_courtlistener_reference_tables(
+        {ds: paths[ds] for ds in reversed_order},
+        tmp_path / "reversed",
+        datasets=reversed_order,
+        piece_bytes=1 << 20,
+        parse_workers=2,
+        decompression_threads=2,
+    )
+    assert [p.name for p in built_paths] == [
+        "court_financial_disclosure_spousal_income.parquet",
+        "court_financial_disclosures.parquet",
+        "court_people.parquet",
+    ]
+
+    # 5. All-living court_people produces valid 0-row Parquet files with exact schemas across AO-10 tables.
+    p_spec = module.SPECS_BY_DATASET["people-db-people"]
+    all_living_rows = [_default_row(p_spec, 1), _default_row(p_spec, 2)]
+    all_living_rows[0]["id"], all_living_rows[0]["date_dod"] = "100", None
+    all_living_rows[1]["id"], all_living_rows[1]["date_dod"] = "200", None
+    living_people_path = tmp_path / "all-living-people.csv.bz2"
+    _write_pg_bz2(living_people_path, p_spec.source_columns, all_living_rows)
+
+    all_living_inputs = {**paths, "people-db-people": living_people_path}
+    zero_dir = tmp_path / "all-living-out"
+    _, zero_stats = module.build_courtlistener_reference_tables(
+        all_living_inputs,
+        zero_dir,
+        piece_bytes=1 << 20,
+        parse_workers=2,
+        decompression_threads=2,
+    )
+    for ds in module.AO10_DATASETS:
+        spec = module.SPECS_BY_DATASET[ds]
+        assert zero_stats[spec.table]["rows"] == 0
+        assert zero_stats[spec.table]["withheld_living_judge_rows"] == 2
+        tbl = pq.read_table(zero_dir / spec.output)
+        assert tbl.num_rows == 0
+        assert tbl.schema.equals(spec.schema)

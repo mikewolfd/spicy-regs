@@ -4,15 +4,15 @@
 
 **Financial disclosure reports filed by federal judges**
 
-Yearly financial reports filed by federal judges (Form AO-10), collected and read by CourtListener. The holdings, gifts and debts in each report are in separate datasets.
+Yearly financial reports filed by deceased federal judges (Form AO-10), collected and read by CourtListener. Filings for living judges are withheld under the Daniel Anderl Judicial Security and Privacy Act. The holdings, gifts and debts in each report are in separate datasets.
 
 **One row.** One report filed by one judge.
 
-**Technical notes.** Public search excludes all nine AO-10 tables, including the raw addendum, to protect judicial privacy. Header metadata for federal judicial AO-10 financial disclosure reports collected and parsed by Free Law Project / CourtListener, linking each filing (`financial_disclosure_id`) to `court_people.person_id`, filing year, report type, amendment flag, extraction status, and addendum text. Parent table for the eight AO-10 line-item tables (investments, agreements, debts, gifts, non-investment income, outside positions, reimbursements, and spousal income). Grain: One federal judge AO-10 financial disclosure filing in the pinned CourtListener bulk export (`financial_disclosure_id`).
+**Technical notes.** Public search excludes all nine AO-10 tables, including the raw addendum, to protect judicial privacy. Under the Daniel Anderl Judicial Security and Privacy Act (`28 U.S.C. § 451 note`), public builds fail closed and retain only disclosures whose `person_id` resolves to a verified deceased person in `court_people`; all living or unverified-vital-status judge filings are withheld to private custody. Raw PDF and thumbnail path fields (`download_filepath`, `filepath`, `thumbnail`) are always nulled publicly; `addendum_redacted=TRUE` nulls `addendum_content_raw`; non-redacted addenda on retained filings are scrubbed of emails, phone numbers, SSNs, and residential street addresses. Header metadata links each filing (`financial_disclosure_id`) to `court_people.person_id`, filing year, report type, amendment flag, and extraction status, and is the parent table for the eight AO-10 line-item tables (investments, agreements, debts, gifts, non-investment income, outside positions, reimbursements, and spousal income). Grain: One verified-deceased federal judge AO-10 financial disclosure filing in the pinned CourtListener bulk export (`financial_disclosure_id`).
 
-**Coverage.** Not a range. Complete CourtListener federal judicial AO-10 financial disclosure header index from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly. *(measured 2026-12-03)*
+**Coverage.** Not a range. Verified-deceased federal judicial AO-10 financial disclosure header index from the pinned quarterly CourtListener bulk export (`2026-09-30`), refreshed quarterly. Living and unverified-vital-status judge filings are withheld from public outputs under the Daniel Anderl Act. *(measured 2026-12-03)*
 
-**Data quality.** Measured 2026-12-03 across all 32,336 rows of the 2026-09-30 export: zero duplicate or NULL `financial_disclosure_id` keys, and all 3,392 distinct `person_id` values resolve 100% to `court_people.person_id`. Publisher signed sentinel `report_type = -1` and multiline `addendum_content_raw` text are preserved verbatim.
+**Data quality.** Measured 2026-12-03 across all 32,336 raw rows of the 2026-09-30 export: zero duplicate or NULL `financial_disclosure_id` keys, and all 3,392 distinct `person_id` values resolve 100% to `court_people.person_id`. Public builds withhold all living and unverified-vital-status judge filings, null `download_filepath`, `filepath`, and `thumbnail` on every retained row, null `addendum_content_raw` whenever `addendum_redacted` is `TRUE`, and redact contact/address tokens from non-redacted addenda; publisher signed sentinel `report_type = -1` is preserved verbatim.
 
 - **Parquet file:** `court_financial_disclosures.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -25,15 +25,15 @@ Yearly financial reports filed by federal judges (Form AO-10), collected and rea
 | `date_created` | `VARCHAR` | Timestamp string when CourtListener created the disclosure record (`VARCHAR`). |
 | `date_modified` | `VARCHAR` | Timestamp string when CourtListener last modified the disclosure record (`VARCHAR`). |
 | `year` | `BIGINT` | Disclosure calendar year (`BIGINT`). |
-| `download_filepath` | `VARCHAR` | CourtListener download path of the original AO-10 PDF (`VARCHAR`, nullable). |
-| `filepath` | `VARCHAR` | CourtListener local storage path of the AO-10 PDF (`VARCHAR`, nullable). |
-| `thumbnail` | `VARCHAR` | CourtListener thumbnail path for the AO-10 PDF (`VARCHAR`, nullable). |
+| `download_filepath` | `VARCHAR` | CourtListener download path of the original AO-10 PDF (`VARCHAR`, nullable; always nulled in public outputs under the Daniel Anderl Act). |
+| `filepath` | `VARCHAR` | CourtListener local storage path of the AO-10 PDF (`VARCHAR`, nullable; always nulled in public outputs under the Daniel Anderl Act). |
+| `thumbnail` | `VARCHAR` | CourtListener thumbnail path for the AO-10 PDF (`VARCHAR`, nullable; always nulled in public outputs under the Daniel Anderl Act). |
 | `thumbnail_status` | `BIGINT` | CourtListener thumbnail generation status code (`BIGINT`). |
 | `page_count` | `BIGINT` | Page count of the AO-10 PDF (`BIGINT`). |
 | `sha1` | `VARCHAR` | SHA-1 digest of the AO-10 PDF as recorded by CourtListener (`VARCHAR`, nullable). |
 | `report_type` | `BIGINT` | CourtListener AO-10 report type code (`BIGINT`; includes `-1` publisher sentinel). |
 | `is_amended` | `BOOLEAN` | Boolean flag indicating whether the disclosure is an amended filing. |
-| `addendum_content_raw` | `VARCHAR` | Raw multiline text of the filing's Part VIII addendum (`VARCHAR`). |
+| `addendum_content_raw` | `VARCHAR` | Part VIII addendum text (`VARCHAR`, nullable). Nulled when `addendum_redacted` is `TRUE`; personal emails, phone numbers, SSNs, and street addresses are scrubbed on retained non-redacted rows under the Daniel Anderl Act. |
 | `addendum_redacted` | `BOOLEAN` | Boolean flag indicating whether the addendum contains redacted content. |
 | `has_been_extracted` | `BOOLEAN` | Boolean flag indicating whether CourtListener extracted structured child rows from the PDF. |
 | `person_id` | `VARCHAR` | CourtListener person ID of the filing judge referencing `court_people.person_id` (`VARCHAR`). |

@@ -4,15 +4,15 @@
 
 **Trips paid for by others, reported by federal judges**
 
-Travel, meals and lodging paid for by outside groups, as judges listed them on their financial disclosure reports.
+Travel, meals and lodging paid for by outside groups, as deceased federal judges listed them on their financial disclosure reports. Filings for living judges are withheld under the Daniel Anderl Act.
 
 **One row.** One paid trip or event on one report.
 
-**Technical notes.** Privately funded travel, lodging, meal, and conference reimbursements disclosed by federal judges on AO-10 Part IV. Grain: One AO-10 Part IV travel or event reimbursement entry in the pinned CourtListener bulk export (`reimbursement_id`).
+**Technical notes.** Under the Daniel Anderl Judicial Security and Privacy Act (`28 U.S.C. § 451 note`), public builds retain only rows referencing verified-deceased filings in `court_financial_disclosures` and null all non-key fields whenever `redacted=TRUE`. Privately funded travel, lodging, meal, and conference reimbursements disclosed by federal judges on AO-10 Part IV. Grain: One AO-10 Part IV travel or event reimbursement entry in the pinned CourtListener bulk export (`reimbursement_id`).
 
-**Coverage.** Not a range. Complete CourtListener AO-10 Part IV judicial travel and event reimbursements table from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly. *(measured 2026-12-03)*
+**Coverage.** Not a range. Verified-deceased federal judge CourtListener AO-10 Part IV judicial travel and event reimbursements table from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly. Living and unverified-vital-status judge rows are withheld under the Daniel Anderl Act. *(measured 2026-12-03)*
 
-**Data quality.** Measured 2026-12-03 across all 33,472 rows of the 2026-09-30 export: zero duplicate or NULL `reimbursement_id` keys, and all 10,436 distinct `financial_disclosure_id` values resolve 100% to `court_financial_disclosures`.
+**Data quality.** Measured 2026-12-03 across all 33,472 raw rows of the 2026-09-30 export: zero duplicate or NULL `reimbursement_id` keys, and all 10,436 distinct `financial_disclosure_id` values resolve 100% to `court_financial_disclosures`. Public builds withhold living and unverified-vital-status judge rows and blank non-key columns when `redacted=TRUE`.
 
 - **Parquet file:** `court_financial_disclosure_reimbursements.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -24,12 +24,12 @@ Travel, meals and lodging paid for by outside groups, as judges listed them on t
 | `reimbursement_id` | `VARCHAR` | CourtListener reimbursement row ID (source column `id`, canonical integer text). Primary key. |
 | `date_created` | `VARCHAR` | Timestamp string when CourtListener created the row (`VARCHAR`). |
 | `date_modified` | `VARCHAR` | Timestamp string when CourtListener last modified the row (`VARCHAR`). |
-| `source` | `VARCHAR` | Sponsoring organization or reimbursement source (`VARCHAR`). |
-| `date_raw` | `VARCHAR` | Raw travel or event dates text from the AO-10 PDF (`VARCHAR`). |
-| `location` | `VARCHAR` | Travel or conference destination (`VARCHAR`). |
-| `purpose` | `VARCHAR` | Stated purpose of travel or attendance (`VARCHAR`). |
-| `items_paid_or_provided` | `VARCHAR` | Description of reimbursed expenses (transportation, lodging, meals; `VARCHAR`). |
-| `redacted` | `BOOLEAN` | Boolean flag indicating whether the reimbursement entry was redacted. |
+| `source` | `VARCHAR` | Sponsoring organization or reimbursement source (`VARCHAR`; nulled when `redacted` is `TRUE`). |
+| `date_raw` | `VARCHAR` | Raw travel or event dates text from the AO-10 PDF (`VARCHAR`; nulled when `redacted` is `TRUE`). |
+| `location` | `VARCHAR` | Travel or conference destination (`VARCHAR`; nulled when `redacted` is `TRUE`). |
+| `purpose` | `VARCHAR` | Stated purpose of travel or attendance (`VARCHAR`; nulled when `redacted` is `TRUE`). |
+| `items_paid_or_provided` | `VARCHAR` | Description of reimbursed expenses (transportation, lodging, meals; `VARCHAR`; nulled when `redacted` is `TRUE`). |
+| `redacted` | `BOOLEAN` | Boolean flag indicating whether the reimbursement entry was redacted; when `TRUE`, all non-key descriptive fields are nulled in public outputs. |
 | `financial_disclosure_id` | `VARCHAR` | Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`). |
 | `dump_date` | `VARCHAR` | CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`). |
 | `source_sha256` | `VARCHAR` | SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive. |

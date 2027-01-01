@@ -8,11 +8,11 @@ Names and basic biographies of federal and state judges and other court official
 
 **One row.** One person record.
 
-**Technical notes.** Public search includes judge names and excludes birth city and state. Biographical and identity records for federal, state, and specialized judges and judicial personnel in CourtListener (`person_id`), including names, birth/death dates with granularity codes, gender, religion, Follow The Money campaign-finance IDs, alias pointers, and `fjc_id`. Join from `court_opinions.author_id`, `court_opinion_cluster_panels.person_id`, `court_people_positions.person_id`, and `court_financial_disclosures.person_id`, and bridge to `fjc_judges.jid_raw` on `fjc_id`. Grain: One person record in the pinned CourtListener People Database bulk export (`person_id`).
+**Technical notes.** Under the Daniel Anderl Judicial Security and Privacy Act (`28 U.S.C. § 451 note`), public outputs null `date_dob`, `date_granularity_dob`, `dob_city`, `dob_state`, and `dob_country` for every living or unverified-vital-status person (retaining birth date and birth location only for persons with a verified non-future ISO `date_dod`, failing closed on missing, unparseable, future, implausible, or living-alias records). Public search includes judge names and excludes birth city and state. Biographical and identity records for federal, state, and specialized judges and judicial personnel in CourtListener (`person_id`), including names, birth/death dates with granularity codes, gender, religion, Follow The Money campaign-finance IDs, alias pointers, and `fjc_id`. Join from `court_opinions.author_id`, `court_opinion_cluster_panels.person_id`, `court_people_positions.person_id`, and `court_financial_disclosures.person_id`, and bridge to `fjc_judges.jid_raw` on `fjc_id`. Grain: One person record in the pinned CourtListener People Database bulk export (`person_id`).
 
 **Coverage.** Not a range. Complete CourtListener People Database judge and judicial personnel directory from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly alongside `court_opinions`. *(measured 2026-12-03)*
 
-**Data quality.** Measured 2026-12-03 across all 16,191 rows of the 2026-09-30 export: zero duplicate or NULL `person_id` keys, 361 of 361 `is_alias_of_id` pointers resolve internally, 100% of live `court_opinions.author_id` distinct keys (6,583 of 6,583, covering 1,242,050 opinion rows) resolve to `person_id`, and 3,710 of 3,711 non-null `fjc_id` values (99.97%) match `fjc_judges.jid_raw` (CourtListener stores legacy FJC `jid` for pre-2017 Article III judges and FJC `nid` for post-2017 appointees, matching `fjc_judges.jid_raw`; only unjoined ID `9288` is non-Article-III Magistrate Judge Page Kelley). Historical and clerical date outliers (e.g. `date_dob = '1697-09-17'`, `date_dod = '0031-01-01'`) and partial granularity markers (`%Y`, `%Y-%m`) are preserved verbatim as text.
+**Data quality.** Measured 2026-12-03 across all 16,191 rows of the 2026-09-30 export: zero duplicate or NULL `person_id` keys, 361 of 361 `is_alias_of_id` pointers resolve internally, 100% of live `court_opinions.author_id` distinct keys (6,583 of 6,583, covering 1,242,050 opinion rows) resolve to `person_id`, and 3,710 of 3,711 non-null `fjc_id` values (99.97%) match `fjc_judges.jid_raw` (CourtListener stores legacy FJC `jid` for pre-2017 Article III judges and FJC `nid` for post-2017 appointees, matching `fjc_judges.jid_raw`; only unjoined ID `9288` is non-Article-III Magistrate Judge Page Kelley). Under Daniel Anderl Act fail-closed scrubbing, `date_dob`, `date_granularity_dob`, `dob_city`, `dob_state`, and `dob_country` are nulled for living and unverified-vital-status persons; historical birth/death date outliers and partial granularity markers (`%Y`, `%Y-%m`) on verified deceased records are preserved verbatim as text.
 
 - **Parquet file:** `court_people.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -31,13 +31,13 @@ Names and basic biographies of federal and state judges and other court official
 | `name_middle` | `VARCHAR` | Middle name or initial (`VARCHAR`). |
 | `name_last` | `VARCHAR` | Last name (`VARCHAR`). |
 | `name_suffix` | `VARCHAR` | Generational or honorific name suffix (`VARCHAR`). |
-| `date_dob` | `VARCHAR` | Date of birth as literal ISO text (`VARCHAR`, nullable); interpret with `date_granularity_dob`. |
-| `date_granularity_dob` | `VARCHAR` | Precision format for `date_dob` (e.g. `%Y-%m-%d`, `%Y-%m`, `%Y`; `VARCHAR`). |
+| `date_dob` | `VARCHAR` | Date of birth as literal ISO text (`VARCHAR`, nullable); interpret with `date_granularity_dob`. Nulled in public outputs for living or unverified-vital-status persons under the Daniel Anderl Act. |
+| `date_granularity_dob` | `VARCHAR` | Precision format for `date_dob` (e.g. `%Y-%m-%d`, `%Y-%m`, `%Y`; `VARCHAR`). Nulled in public outputs for living or unverified-vital-status persons under the Daniel Anderl Act. |
 | `date_dod` | `VARCHAR` | Date of death as literal ISO text (`VARCHAR`, nullable); interpret with `date_granularity_dod`. |
 | `date_granularity_dod` | `VARCHAR` | Precision format for `date_dod` (e.g. `%Y-%m-%d`, `%Y-%m`, `%Y`; `VARCHAR`). |
-| `dob_city` | `VARCHAR` | City of birth (`VARCHAR`). |
-| `dob_state` | `VARCHAR` | State or territory of birth (`VARCHAR`). |
-| `dob_country` | `VARCHAR` | Country of birth (`VARCHAR`). |
+| `dob_city` | `VARCHAR` | City of birth (`VARCHAR`, nullable). Nulled in public outputs for living or unverified-vital-status persons under the Daniel Anderl Act. |
+| `dob_state` | `VARCHAR` | State or territory of birth (`VARCHAR`, nullable). Nulled in public outputs for living or unverified-vital-status persons under the Daniel Anderl Act. |
+| `dob_country` | `VARCHAR` | Country of birth (`VARCHAR`, nullable). Nulled in public outputs for living or unverified-vital-status persons under the Daniel Anderl Act. |
 | `dod_city` | `VARCHAR` | City of death (`VARCHAR`). |
 | `dod_state` | `VARCHAR` | State or territory of death (`VARCHAR`). |
 | `dod_country` | `VARCHAR` | Country of death (`VARCHAR`). |
