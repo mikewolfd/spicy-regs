@@ -278,6 +278,12 @@ FAMILY_CADENCE: dict[str, Cadence] = {
         release_lag=65,
         grace=30,
     ),
+    "usda-census-ag": Cadence(
+        "quinquennial USDA NASS Census of Agriculture retained archival releases refreshed via manual workflow_dispatch (refresh-usda-census-ag.yml)",
+        months=60,
+        release_lag=420,
+        grace=180,
+    ),
 }
 
 
@@ -286,7 +292,7 @@ def newest_release(cadence: Cadence, today: date) -> tuple[date, date]:
     assert cadence.months is not None
     year, month = today.year, today.month - today.month % cadence.months
     while True:
-        if month <= 0:
+        while month <= 0:
             year, month = year - 1, month + 12
         released = date(year, month, calendar.monthrange(year, month)[1]) + timedelta(days=cadence.release_lag)
         if released + timedelta(days=cadence.grace) <= today:

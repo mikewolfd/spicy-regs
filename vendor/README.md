@@ -38,7 +38,22 @@ name, so their digests are recorded here, hashed from the bytes at `000770ea`:
 | `spicy_docs-0.63.0-py3-none-any.whl` | `7e5786e93d2bd8dc9773313b6b4dcc5f8d96513da02de734f9011097b44d82e4` | 2,587,129 |
 | `spicy_docs-0.64.0-py3-none-any.whl` | `fbe34056c040b624c00b38117eb57f8b945e9ce5d188ec59de46454e2141ff0e` | 2,613,712 |
 
-- **Current reader provider** `spicy_docs-0.85.0+readers.20270101.1`, paired with
+- **Current reader provider** `spicy_docs-0.85.0+readers.20270101.2`, paired with
+  `spicy_docs_citations-1.2.3+ss.kew8.20270101.1` and `spicy_docs_persons-0.1.8`, comes from
+  `mikewolfd/spicy-docs` `main` commit `4b5810e53a907f057ba76ee96b6dcff0ed0a97f2` (tree
+  `ead2b94bbbafc791769c99ada93902a672ae2f1b`, `SOURCE_DATE_EPOCH=1700000000`). It adds the
+  Wave 2A USDA NASS Census of Agriculture streaming reader (`usda_nass_census`: QuickStats
+  projection bundle, CDP CD-118 profiles, Yi deterministic bounds, MacDonald midpoint,
+  AK/PR geo isolation, and forbidden direct NASS endpoint guard) atop `20270101.1`. All 681
+  reader files, 35 citations files, and 7 persons files have verified wheel `RECORD` hashes.
+  Reader `sha256:e54b1bf2...` (4,189,403 bytes), citations `sha256:f2633a2e...` (334,793 bytes),
+  persons `sha256:33cd0667...` (82,218 bytes). The parent commit holds the superseded `20270101.1`
+  reader wheel; its receipt remains here.
+  [Reader receipt](spicy_docs-0.85.0+readers.20270101.2.json) ·
+  [Citations receipt](spicy_docs_citations-1.2.3+ss.kew8.20270101.1.json) ·
+  [Persons receipt](spicy_docs_persons-0.1.8.json)
+
+- **Prior reader provider** `spicy_docs-0.85.0+readers.20270101.1`, paired with
   `spicy_docs_citations-1.2.3+ss.kew8.20270101.1` and `spicy_docs_persons-0.1.8`, comes from
   `mikewolfd/spicy-docs` `main` commit `89df28ab9bc2afa86cd9dc48d3c77a09b06da266` (tree
   `bc1ba91b06c5e90f6d28a8ae533a4658cb61848a`, `SOURCE_DATE_EPOCH=1700000000`). It adds the
@@ -201,9 +216,10 @@ name, so their digests are recorded here, hashed from the bytes at `000770ea`:
   `sha256:bfe8fcf87c64cd83b65b81aaea01017041c9a0f3f286ac647c48973b864ffbf1`, 708,624 bytes).
   `rdflib` is optional, so `pyproject.toml` asks for the `rdf` extra to keep the DCAT and graph
   exports. Paired RefSpec wheel
-  `refspec-0.1.0.dev32-py3-none-any.whl` (`sha256:1f1ea111...`, 2,530,714 bytes) is built
-  from `Formspec-Labs/RefSpec` `0053f9c8e5003ded2317695cbc85cb77cd95140d` with clean
-  Apache-2.0 + MIT `NOTICE` metadata (superseding `refspec-0.1.0.dev31`).
+  `refspec-0.1.0.dev33-py3-none-any.whl` (`sha256:aec482d3...`, 2,578,049 bytes) is built
+  with clean Apache-2.0 + MIT `NOTICE` metadata plus USDA NASS Alaska Ag Area / Puerto Rico
+  Ag Region / CD-118 definitions and county-succession helpers (superseding
+  `refspec-0.1.0.dev32`).
   Only the `ddk-bridge` extra and dependency group use `data-design-kit`.
 
 - **Selected OGE Integrity 278e & expanded public executive-disclosures reader provider** `spicy_docs-0.85.0+readers.20261128.8` is built from

@@ -459,6 +459,14 @@ FAMILY_TABLES: dict[str, tuple[str, ...]] = {
     ),
     "usaspending-recipients": ("usaspending_recipients",),
     "uscode-editions": ("uscode_edition_sections", "uscode_edition_structure", "uscode_editions"),
+    "usda-census-ag": (
+        "usda_coa_cd118_profiles",
+        "usda_coa_county_core",
+        "usda_coa_livestock_concentration",
+        "usda_coa_producer_demographics",
+        "usda_coa_state_series",
+        "usda_coa_suppression_ledger",
+    ),
     "usda-ers-context": (
         "usda_ers_county_typology_2025",
         "usda_ers_far_2020_zips",
@@ -622,6 +630,7 @@ FAMILY_DOMAIN_ASSIGNMENTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "treasury-fiscal": ("spicygov", ()),
     "unified-agenda": ("spicygov", ("RefSpec",)),
     "usaspending-awards": ("spicygov", ("SpicyEntities",)),
+    "usda-census-ag": ("spicygov", ("RefSpec",)),
     "usda-ers-context": ("RefSpec", ("spicygov",)),
     "usda-fns-nutrition": ("spicygov", ("SpicyEntities",)),
     "usda-rd-housing": ("spicygov", ("SpicyEntities",)),
@@ -719,6 +728,18 @@ _CONCEPT_DESCRIPTIONS = {
     ),
     "urn:ddk:geography:concept:census-tract-geoid": (
         "Eleven-digit zero-padded U.S. Census tract GEOID (state, county, and six-digit tract code)."
+    ),
+    "urn:ddk:usda:concept:nass-ak-ag-area": (
+        "Five-digit USDA NASS Alaska Agricultural Census Area code (02010, 02020, 02090, 02110, 02122), "
+        "isolated from U.S. Census Alaska borough/census-area FIPS codes."
+    ),
+    "urn:ddk:usda:concept:nass-geo-key": (
+        "Non-colliding lowercase USDA NASS county-level lookup key: five-digit 2020 county FIPS for 48 states, "
+        "DC, and Connecticut legacy counties, prefixed ak_ag:02xxx for Alaska Ag Areas, or pr_ag:72001..72008 for Puerto Rico Ag Regions."
+    ),
+    "urn:ddk:usda:concept:nass-pr-ag-region": (
+        "Five-digit USDA NASS Puerto Rico Agricultural Region code (72001 through 72008), "
+        "isolated from U.S. Census Puerto Rico municipio FIPS codes."
     ),
     "urn:ddk:gpo:concept:package-id": "GovInfo identifier for a Government Publishing Office content package.",
     "urn:ddk:healthcare:concept:ccn": "Centers for Medicare & Medicaid Services Certification Number identifying a certified provider or facility.",
@@ -1095,6 +1116,17 @@ _GEOGRAPHY_FIELDS = {
     ("irs527_related_entities", "entity_address_state"): "state-abbr",
     ("scorecard_member_links", "normalized_state"): "state-abbr",
     ("usaspending_transactions", "recipient_state_code"): "state-abbr",
+    ("usda_coa_cd118_profiles", "cd_geoid_118"): "cd-118",
+    ("usda_coa_cd118_profiles", "state_abbr"): "state-abbr",
+    ("usda_coa_cd118_profiles", "state_fips"): "state-fips",
+    ("usda_coa_county_core", "county_fips_2020"): "county-fips-2020",
+    ("usda_coa_county_core", "state_fips"): "state-fips",
+    ("usda_coa_livestock_concentration", "county_fips_2020"): "county-fips-2020",
+    ("usda_coa_livestock_concentration", "state_fips"): "state-fips",
+    ("usda_coa_producer_demographics", "county_fips_2020"): "county-fips-2020",
+    ("usda_coa_producer_demographics", "state_fips"): "state-fips",
+    ("usda_coa_suppression_ledger", "state_abbr"): "state-abbr",
+    ("usda_coa_suppression_ledger", "state_fips"): "state-fips",
     ("usda_ers_county_typology_2025", "county_fips_2020"): "county-fips-2020",
     ("usda_ers_county_typology_2025", "county_fips_2022"): "county-fips-2022",
     ("usda_ers_county_typology_2025", "state_abbr"): "state-abbr",
@@ -1357,6 +1389,48 @@ def resolve_refspec_mapping(
                 refspec_facet="urn:ref:facet:entity",
                 ddk_concept="urn:ddk:geography:concept:census-block-group-geoid",
                 pattern=r"^[0-9]{12}$",
+            ),
+            documented,
+        )
+    if column_name == "nass_ak_ag_area" and table_name in (
+        "usda_coa_county_core",
+        "usda_coa_producer_demographics",
+        "usda_coa_livestock_concentration",
+    ):
+        return (
+            RefSpecMapping(
+                refspec_urn=None,
+                refspec_facet="urn:ref:facet:entity",
+                ddk_concept="urn:ddk:usda:concept:nass-ak-ag-area",
+                pattern=r"^(?:02010|02020|02090|02110|02122)$",
+            ),
+            documented,
+        )
+    if column_name == "nass_pr_ag_region" and table_name in (
+        "usda_coa_county_core",
+        "usda_coa_producer_demographics",
+        "usda_coa_livestock_concentration",
+    ):
+        return (
+            RefSpecMapping(
+                refspec_urn=None,
+                refspec_facet="urn:ref:facet:entity",
+                ddk_concept="urn:ddk:usda:concept:nass-pr-ag-region",
+                pattern=r"^7200[1-8]$",
+            ),
+            documented,
+        )
+    if column_name == "county_geo_key" and table_name in (
+        "usda_coa_county_core",
+        "usda_coa_producer_demographics",
+        "usda_coa_livestock_concentration",
+    ):
+        return (
+            RefSpecMapping(
+                refspec_urn=None,
+                refspec_facet="urn:ref:facet:entity",
+                ddk_concept="urn:ddk:usda:concept:nass-geo-key",
+                pattern=r"^(?:[0-9]{5}|ak_ag:02[0-9]{3}|pr_ag:7200[1-8])$",
             ),
             documented,
         )

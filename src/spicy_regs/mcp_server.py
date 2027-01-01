@@ -482,6 +482,12 @@ TABLES = (
     "usda_fns_snap_state_monthly",
     "usda_fns_snap_retailers",
     "usda_fns_cacfp_sfsp_eligibility",
+    "usda_coa_county_core",
+    "usda_coa_cd118_profiles",
+    "usda_coa_producer_demographics",
+    "usda_coa_livestock_concentration",
+    "usda_coa_state_series",
+    "usda_coa_suppression_ledger",
 )
 TABLES = subject_tables((*TABLES, *ATTACHMENT_TABLES))
 
@@ -1763,6 +1769,12 @@ def _build_connection_inputs(con, publication):
         "usda_fns_snap_state_monthly",
         "usda_fns_snap_retailers",
         "usda_fns_cacfp_sfsp_eligibility",
+        "usda_coa_county_core",
+        "usda_coa_cd118_profiles",
+        "usda_coa_producer_demographics",
+        "usda_coa_livestock_concentration",
+        "usda_coa_state_series",
+        "usda_coa_suppression_ledger",
     }
     managed_names = [
         key.removesuffix(".parquet") for e in publication_index["families"].values() for key in e["tables"]

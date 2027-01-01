@@ -1,0 +1,183 @@
+name: Refresh — usda_census_ag
+# USDA NASS Census of Agriculture (6 curated tables) built strictly from retained private R2 archives.
+# HARD CUSTODY GUARD: Never scrapes nass.usda.gov or quickstats.nass.usda.gov; workflow_dispatch only.
+on:
+  workflow_dispatch:
+    inputs:
+      r2_raw_bucket:
+        description: 'Private R2 raw archive bucket name'
+        required: false
+        default: 'spicy-regs-raw'
+        type: string
+      r2_prefix:
+        description: 'Private R2 prefix containing retained NASS files (e.g. usda-pillar-20261231/nass)'
+        required: true
+        default: 'usda-pillar-20261231/nass'
+        type: string
+      quickstats_specs:
+        description: 'Space-separated QuickStats object stems or single .txt.gz keys under r2_prefix (multipart .part000.. auto-reassembled)'
+        required: true
+        default: 'qs.census2022.txt.gz'
+        type: string
+      cdp_key:
+        description: 'CDP 118th Congressional District Profile CSV filename under r2_prefix'
+        required: true
+        default: 'cdp_2022.csv'
+        type: string
+      skip_upload:
+        description: 'Build and dry-run without publishing to public R2'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refresh-usda-census-ag
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      SKIP_UPLOAD: ${{ github.ref != 'refs/heads/main' || inputs.skip_upload }}
+      R2_RAW_BUCKET: ${{ inputs.r2_raw_bucket }}
+      R2_PREFIX: ${{ inputs.r2_prefix }}
+      QUICKSTATS_SPECS: ${{ inputs.quickstats_specs }}
+      CDP_KEY: ${{ inputs.cdp_key }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          filter: blob:none
+
+      - name: Free preinstalled toolchains
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+
+      - name: Install pinned dependencies
+        run: uv sync --frozen --group source-readers
+
+      - name: Stream retained NASS archives from private R2 mirror
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+        run: |
+          set -euo pipefail
+          NASS="$RUNNER_TEMP/usda-nass"
+          mkdir -p "$NASS/qs" "$NASS/cdp" output
+          uv run --frozen python - "$NASS" <<'PY'
+          import hashlib, json, os, re, sys
+          from pathlib import Path
+          import boto3
+
+          out = Path(sys.argv[1])
+          bucket = os.environ["R2_RAW_BUCKET"]
+          prefix = os.environ["R2_PREFIX"].strip("/")
+          client = boto3.client(
+              "s3",
+              endpoint_url=os.environ["R2_ENDPOINT"],
+              aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"],
+              aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"],
+              region_name="auto",
+          )
+          part_re = re.compile(r"\.part(\d+)$")
+
+          def download_or_reassemble(rel_name: str, dest: Path) -> None:
+              key = f"{prefix}/{rel_name}"
+              paginator = client.get_paginator("list_objects_v2")
+              listed = [
+                  obj["Key"]
+                  for page in paginator.paginate(Bucket=bucket, Prefix=f"{key}.part")
+                  for obj in page.get("Contents", ())
+              ]
+              parts = sorted(
+                  (k for k in listed if part_re.search(k)),
+                  key=lambda k: int(part_re.search(k).group(1)),
+              )
+              manifest_key = f"{key}.parts.json"
+              expected_sha = None
+              if manifest_key in listed:
+                  manifest = json.loads(client.get_object(Bucket=bucket, Key=manifest_key)["Body"].read())
+                  expected_sha = manifest.get("original_sha256")
+              digest = hashlib.sha256()
+              with dest.open("wb") as handle:
+                  if parts:
+                      for part_key in parts:
+                          body = client.get_object(Bucket=bucket, Key=part_key)["Body"]
+                          for chunk in iter(lambda: body.read(8 * 1024 * 1024), b""):
+                              handle.write(chunk)
+                              digest.update(chunk)
+                  else:
+                      body = client.get_object(Bucket=bucket, Key=key)["Body"]
+                      for chunk in iter(lambda: body.read(8 * 1024 * 1024), b""):
+                          handle.write(chunk)
+                          digest.update(chunk)
+              if expected_sha and digest.hexdigest() != expected_sha:
+                  raise RuntimeError(f"Reassembled SHA-256 mismatch for {key}: {digest.hexdigest()} != {expected_sha}")
+
+          for spec in os.environ["QUICKSTATS_SPECS"].split():
+              download_or_reassemble(spec, out / "qs" / Path(spec).name)
+          cdp_name = os.environ["CDP_KEY"]
+          download_or_reassemble(cdp_name, out / "cdp" / Path(cdp_name).name)
+          PY
+
+      - name: Build generation
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP"
+          NASS="$RUNNER_TEMP/usda-nass"
+          ARGS=()
+          for f in "$NASS"/qs/*.txt.gz; do ARGS+=(--quickstats-gz "$f"); done
+          CDP_FILE="$NASS/cdp/$(basename "$CDP_KEY")"
+          SOURCE_URL="r2://${R2_RAW_BUCKET}/${R2_PREFIX}/"
+          uv run --frozen python -m spicy_regs.pipelines.usda_census_ag \
+            "${ARGS[@]}" \
+            --cdp-csv "$CDP_FILE" \
+            --source-url "$SOURCE_URL" \
+            --cdp-source-url "r2://${R2_RAW_BUCKET}/${R2_PREFIX}/${CDP_KEY}" \
+            --output-dir "$NASS/build" | tee output/build.json
+
+      - name: Dry run, then publish
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP"
+          NASS="$RUNNER_TEMP/usda-nass"
+          EVIDENCE=$(jq -r '.sourceEvidence' output/build.json)
+          ARGS=(--generation "$NASS/build/generation" --family usda-census-ag --evidence "$EVIDENCE" --require-odcs-contract)
+          uv run --frozen publish-local-generation "${ARGS[@]}" --dry-run --output "$NASS/dry-run"
+          cp "$NASS/dry-run/dry-run.json" output/
+          if [ "$SKIP_UPLOAD" = "true" ]; then exit 0; fi
+          uv run --frozen publish-local-generation "${ARGS[@]}" --output "$NASS/publish"
+          cp "$NASS/publish/receipt.json" output/
+
+      - name: Keep the receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: refresh-usda-census-ag-${{ github.run_id }}-${{ github.run_attempt }}
+          path: output/
+          if-no-files-found: ignore
+          retention-days: 30

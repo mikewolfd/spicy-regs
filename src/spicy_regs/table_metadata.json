@@ -61578,6 +61578,774 @@
       "block_group_fips"
     ]
   },
+  "usda_coa_county_core": {
+    "table": "usda_coa_county_core",
+    "label": "USDA Census of Agriculture County Farm Structure Core",
+    "summary": "Curated county and agricultural-area farm structure, acreage, sales, net cash farm income, government payments, ownership, labor, irrigation, broadband, and MacDonald midpoint farm-size metrics projected from retained USDA NASS Census of Agriculture QuickStats archives.",
+    "grain": "One Census of Agriculture vintage, county or NASS Alaska/Puerto Rico agricultural area, and curated farm-structure metric.",
+    "technical_notes": "Preserves NASS (D) disclosure suppression without zero coercion (value_num stays NULL with is_suppressed true) and adds deterministic Yi et al. 2021 interval bounds (bounds_lb, bounds_ub) where published size-class operation counts and state residuals tighten the range. Computes MacDonald acreage-weighted midpoint farm size across published area-operated bins, clamping open 2000-plus acre crossings at 2000.0 with value_sentinel lower_bound_ge_2000. Isolates Alaska NASS Agricultural Areas (ak_ag:02xxx) and Puerto Rico Agricultural Regions (pr_ag:72001 through pr_ag:72008) with county_fips_2020 NULL so they never collide with Census county FIPS codes; Connecticut retains legacy 2020 county codes; 2012 introduced capture-recapture coverage adjustment (coa_methodology_era). Excludes NASS 998 and 999 combined-other residuals.",
+    "coverage": "Window. Quinquennial Census of Agriculture vintages included in the pinned generation built from retained QuickStats archives.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "county_geo_key",
+        "column_type": "VARCHAR",
+        "description": "Non-colliding lowercase NASS lookup key (five-digit 2020 county FIPS, ak_ag:02xxx for Alaska Ag Areas, or pr_ag:72001..72008 for Puerto Rico Ag Regions)."
+      },
+      {
+        "column_name": "census_year",
+        "column_type": "SMALLINT",
+        "description": "Four-digit Census of Agriculture vintage year."
+      },
+      {
+        "column_name": "nass_geo_grain",
+        "column_type": "VARCHAR",
+        "description": "Geographic grain tag distinguishing county_2020, nass_ak_ag_area, and nass_pr_ag_region."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit zero-padded Census/ANSI state or territory FIPS code."
+      },
+      {
+        "column_name": "county_fips_2020",
+        "column_type": "VARCHAR",
+        "description": "Five-digit 2020-vintage county FIPS code for 48 states, DC, and legacy Connecticut counties (strictly NULL for Alaska and Puerto Rico NASS areas)."
+      },
+      {
+        "column_name": "nass_ak_ag_area",
+        "column_type": "VARCHAR",
+        "description": "Five-digit Alaska NASS Agricultural Census Area code (populated only when nass_geo_grain is nass_ak_ag_area)."
+      },
+      {
+        "column_name": "nass_pr_ag_region",
+        "column_type": "VARCHAR",
+        "description": "Five-digit Puerto Rico NASS Agricultural Region code (populated only when nass_geo_grain is nass_pr_ag_region)."
+      },
+      {
+        "column_name": "county_name",
+        "column_type": "VARCHAR",
+        "description": "County or NASS agricultural area display name reported in QuickStats."
+      },
+      {
+        "column_name": "coa_methodology_era",
+        "column_type": "VARCHAR",
+        "description": "Census coverage-adjustment era distinguishing 2002_2007_pre_cr from 2012_2022_capture_recapture."
+      },
+      {
+        "column_name": "nass_model_era",
+        "column_type": "VARCHAR",
+        "description": "NASS estimation-model era distinguishing pre_2020_asb from 2020_plus_bayesian_sae."
+      },
+      {
+        "column_name": "metric_group",
+        "column_type": "VARCHAR",
+        "description": "Curated analytical metric family such as farms, land_in_farms, macdonald_midpoint, sales, net_cash_income, govt_payments, ownership_legal_status, labor, irrigation, internet_broadband, size_class_distribution, or sales_class_distribution."
+      },
+      {
+        "column_name": "metric_code",
+        "column_type": "VARCHAR",
+        "description": "Stable snake_case identifier for the curated farm-structure or derived metric."
+      },
+      {
+        "column_name": "short_desc",
+        "column_type": "VARCHAR",
+        "description": "Verbatim NASS QuickStats SHORT_DESC label or explicit DERIVED label for MacDonald midpoint and bucket rollups."
+      },
+      {
+        "column_name": "domain_desc",
+        "column_type": "VARCHAR",
+        "description": "Verbatim NASS QuickStats DOMAIN_DESC classifier."
+      },
+      {
+        "column_name": "domaincat_desc",
+        "column_type": "VARCHAR",
+        "description": "Verbatim NASS QuickStats DOMAINCAT_DESC category label."
+      },
+      {
+        "column_name": "unit_desc",
+        "column_type": "VARCHAR",
+        "description": "Measurement unit such as OPERATIONS, ACRES, or dollars."
+      },
+      {
+        "column_name": "value_num",
+        "column_type": "DOUBLE",
+        "description": "Parsed numeric value (strictly NULL for (D) suppressed and non-numeric sentinel cells; clamped at 2000.0 for open-tail MacDonald midpoint crossings)."
+      },
+      {
+        "column_name": "value_raw",
+        "column_type": "VARCHAR",
+        "description": "Literal source VALUE string before numeric parsing (or formatted derived value)."
+      },
+      {
+        "column_name": "value_sentinel",
+        "column_type": "VARCHAR",
+        "description": "Value status code (numeric, D, Z, H, L, NA, blank, or lower_bound_ge_2000)."
+      },
+      {
+        "column_name": "is_suppressed",
+        "column_type": "BOOLEAN",
+        "description": "True when NASS withheld the cell for (D) disclosure avoidance."
+      },
+      {
+        "column_name": "cv_pct",
+        "column_type": "DOUBLE",
+        "description": "Published NASS coefficient of variation percentage when numeric."
+      },
+      {
+        "column_name": "cv_sentinel",
+        "column_type": "VARCHAR",
+        "description": "Coefficient of variation sentinel code (numeric, L, H, D, Z, NA, or blank)."
+      },
+      {
+        "column_name": "bounds_lb",
+        "column_type": "DOUBLE",
+        "description": "Deterministic clean-room Yi lower bound for (D) suppressed cells when published size-bin counts exist (NULL on published rows)."
+      },
+      {
+        "column_name": "bounds_ub",
+        "column_type": "DOUBLE",
+        "description": "Deterministic clean-room Yi upper bound tightened by state adding-up residual for (D) suppressed cells (NULL on published rows)."
+      },
+      {
+        "column_name": "is_derived_bound",
+        "column_type": "BOOLEAN",
+        "description": "True when bounds_lb and bounds_ub were deterministically derived for a (D) suppressed cell."
+      },
+      {
+        "column_name": "source_archive_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 hex digest of the retained QuickStats archive that produced the row."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "census_year",
+      "county_geo_key",
+      "metric_code"
+    ]
+  },
+  "usda_coa_cd118_profiles": {
+    "table": "usda_coa_cd118_profiles",
+    "label": "USDA Census of Agriculture 118th Congressional District Profiles",
+    "summary": "Farm structure, sales, acreage, demographic, and top-crop indicators for the 118th U.S. Congressional Districts from the retained USDA NASS Congressional District Profile release.",
+    "grain": "One 118th U.S. Congressional District and Census of Agriculture profile metric from the NASS Congressional District Profile release.",
+    "technical_notes": "Decodes the Windows-1252 NASS cdp.csv release after dynamically skipping its preamble banner, zero-pads four-character cd_geoid_118 keys, normalizes the six single-district at-large states (AK, DE, ND, SD, VT, WY) from NASS CD=1 to Census canonical 00 (0200 through 5600) per RefSpec cd-118, and preserves NASS explicit blank-represents-zero cells as value_sentinel blank_zero (value_num 0.0) strictly distinct from (D) disclosure suppression (value_num NULL). Flags AL, GA, LA, NC, and NY via is_retrojected_boundary_state because those five states underwent post-118th court-ordered redistricting.",
+    "coverage": "Not a range. Pinned Census of Agriculture 118th Congressional District Profile release covering voting U.S. Congressional Districts.",
+    "kind": "not_a_range",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "cd_geoid_118",
+        "column_type": "VARCHAR",
+        "description": "Four-character Census 118th Congressional District GEOID (two-digit state FIPS plus two-digit district code, using 00 for at-large states)."
+      },
+      {
+        "column_name": "census_year",
+        "column_type": "SMALLINT",
+        "description": "Four-digit Census of Agriculture vintage year."
+      },
+      {
+        "column_name": "congress_session",
+        "column_type": "SMALLINT",
+        "description": "U.S. Congress session number for the district boundaries (118)."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit zero-padded Census/ANSI state FIPS code."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Two-letter uppercase USPS state postal abbreviation."
+      },
+      {
+        "column_name": "cd_code",
+        "column_type": "VARCHAR",
+        "description": "Two-digit zero-padded congressional district number within the state (00 for at-large)."
+      },
+      {
+        "column_name": "district_label",
+        "column_type": "VARCHAR",
+        "description": "Human-readable district label such as IA-04 or WY-AL."
+      },
+      {
+        "column_name": "is_retrojected_boundary_state",
+        "column_type": "BOOLEAN",
+        "description": "True for AL, GA, LA, NC, and NY where post-118th court-ordered redistricting altered congressional district maps."
+      },
+      {
+        "column_name": "section_group",
+        "column_type": "VARCHAR",
+        "description": "NASS Congressional District Profile section heading."
+      },
+      {
+        "column_name": "metric_code",
+        "column_type": "VARCHAR",
+        "description": "Stable lowercase snake_case slug derived from the profile section and metric label."
+      },
+      {
+        "column_name": "metric_label",
+        "column_type": "VARCHAR",
+        "description": "Cleaned profile metric label within section_group."
+      },
+      {
+        "column_name": "unit_desc",
+        "column_type": "VARCHAR",
+        "description": "Measurement unit inferred from the profile label (COUNT, OPERATIONS, ACRES, PCT, or dollars)."
+      },
+      {
+        "column_name": "value_num",
+        "column_type": "DOUBLE",
+        "description": "Parsed numeric value (0.0 for blank_zero cells; strictly NULL for (D) suppressed cells)."
+      },
+      {
+        "column_name": "value_raw",
+        "column_type": "VARCHAR",
+        "description": "Literal cell string reported in cdp.csv before numeric parsing."
+      },
+      {
+        "column_name": "value_sentinel",
+        "column_type": "VARCHAR",
+        "description": "Value status code distinguishing numeric, blank_zero, D, Z, and NA."
+      },
+      {
+        "column_name": "is_suppressed",
+        "column_type": "BOOLEAN",
+        "description": "True when NASS withheld the cell for (D) disclosure avoidance."
+      },
+      {
+        "column_name": "source_archive_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 hex digest of the retained cdp.csv archive."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "census_year",
+      "cd_geoid_118",
+      "metric_code"
+    ]
+  },
+  "usda_coa_producer_demographics": {
+    "table": "usda_coa_producer_demographics",
+    "label": "USDA Census of Agriculture Producer Demographics",
+    "summary": "County and agricultural-area farm producer counts, farm counts, acreage, and market value sold disaggregated by race, ethnicity, sex, age/experience, and military service from retained USDA NASS Census of Agriculture QuickStats archives.",
+    "grain": "One Census of Agriculture vintage, county or NASS ag area, producer demographic group (OMB SPD 15 1997 vintage), and farm-operation or acreage metric.",
+    "technical_notes": "Tags every row with OMB SPD 15 1997 race-category vintage (race_schema_vintage spd15_1997) and producer_unit_basis distinguishing principal_operators (2002 through 2012) from all_producers (2017 and 2022, up to four producers per farm) alongside coa_methodology_era for the 2012 capture-recapture break. Isolates Alaska NASS Agricultural Areas and Puerto Rico Agricultural Regions with county_fips_2020 NULL and keeps (D) disclosure-suppressed cells NULL in value_num.",
+    "coverage": "Window. Quinquennial Census of Agriculture vintages included in the pinned generation built from retained QuickStats archives.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "county_geo_key",
+        "column_type": "VARCHAR",
+        "description": "Non-colliding lowercase NASS lookup key (five-digit 2020 county FIPS, ak_ag:02xxx, or pr_ag:72001..72008)."
+      },
+      {
+        "column_name": "census_year",
+        "column_type": "SMALLINT",
+        "description": "Four-digit Census of Agriculture vintage year."
+      },
+      {
+        "column_name": "nass_geo_grain",
+        "column_type": "VARCHAR",
+        "description": "Geographic grain tag distinguishing county_2020, nass_ak_ag_area, and nass_pr_ag_region."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit zero-padded Census/ANSI state or territory FIPS code."
+      },
+      {
+        "column_name": "county_fips_2020",
+        "column_type": "VARCHAR",
+        "description": "Five-digit 2020-vintage county FIPS code (strictly NULL for Alaska and Puerto Rico NASS areas)."
+      },
+      {
+        "column_name": "nass_ak_ag_area",
+        "column_type": "VARCHAR",
+        "description": "Five-digit Alaska NASS Agricultural Census Area code when applicable."
+      },
+      {
+        "column_name": "nass_pr_ag_region",
+        "column_type": "VARCHAR",
+        "description": "Five-digit Puerto Rico NASS Agricultural Region code when applicable."
+      },
+      {
+        "column_name": "county_name",
+        "column_type": "VARCHAR",
+        "description": "County or NASS agricultural area display name reported in QuickStats."
+      },
+      {
+        "column_name": "race_schema_vintage",
+        "column_type": "VARCHAR",
+        "description": "OMB race/ethnicity classification vintage (literal spd15_1997 prior to the 2027 Census of Agriculture)."
+      },
+      {
+        "column_name": "producer_unit_basis",
+        "column_type": "VARCHAR",
+        "description": "Producer counting basis distinguishing principal_operators (through 2012) from all_producers (2017 onward)."
+      },
+      {
+        "column_name": "coa_methodology_era",
+        "column_type": "VARCHAR",
+        "description": "Census coverage-adjustment era distinguishing 2002_2007_pre_cr from 2012_2022_capture_recapture."
+      },
+      {
+        "column_name": "demographic_dimension",
+        "column_type": "VARCHAR",
+        "description": "Demographic axis (race, ethnicity, sex, age_experience, or military)."
+      },
+      {
+        "column_name": "demographic_category",
+        "column_type": "VARCHAR",
+        "description": "Standardized producer demographic category within demographic_dimension."
+      },
+      {
+        "column_name": "metric_code",
+        "column_type": "VARCHAR",
+        "description": "Curated demographic metric code (producers_count, farms_count, acres_operated, or market_value_sold_usd)."
+      },
+      {
+        "column_name": "short_desc",
+        "column_type": "VARCHAR",
+        "description": "Verbatim NASS QuickStats SHORT_DESC label."
+      },
+      {
+        "column_name": "unit_desc",
+        "column_type": "VARCHAR",
+        "description": "Measurement unit such as PRODUCERS, OPERATIONS, ACRES, or dollars."
+      },
+      {
+        "column_name": "value_num",
+        "column_type": "DOUBLE",
+        "description": "Parsed numeric value (strictly NULL for (D) suppressed and non-numeric sentinel cells)."
+      },
+      {
+        "column_name": "value_raw",
+        "column_type": "VARCHAR",
+        "description": "Literal source VALUE string before numeric parsing."
+      },
+      {
+        "column_name": "value_sentinel",
+        "column_type": "VARCHAR",
+        "description": "Value status code (numeric, D, Z, H, L, NA, or blank)."
+      },
+      {
+        "column_name": "is_suppressed",
+        "column_type": "BOOLEAN",
+        "description": "True when NASS withheld the cell for (D) disclosure avoidance."
+      },
+      {
+        "column_name": "cv_pct",
+        "column_type": "DOUBLE",
+        "description": "Published NASS coefficient of variation percentage when numeric."
+      },
+      {
+        "column_name": "cv_sentinel",
+        "column_type": "VARCHAR",
+        "description": "Coefficient of variation sentinel code (numeric, L, H, D, Z, NA, or blank)."
+      },
+      {
+        "column_name": "source_archive_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 hex digest of the retained QuickStats archive."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "census_year",
+      "county_geo_key",
+      "demographic_dimension",
+      "demographic_category",
+      "metric_code"
+    ]
+  },
+  "usda_coa_livestock_concentration": {
+    "table": "usda_coa_livestock_concentration",
+    "label": "USDA Census of Agriculture Livestock Concentration",
+    "summary": "County and agricultural-area livestock and poultry inventories, sales headcounts, operation counts, large-tier concentration shares, and deterministic Yi suppression bounds from retained USDA NASS Census of Agriculture QuickStats archives.",
+    "grain": "One Census of Agriculture vintage, county or NASS ag area, livestock species, and headcount, operation-count, or large-tier concentration metric with deterministic bounds.",
+    "technical_notes": "Preserves (D) disclosure-suppressed headcount cells as NULL in value_num and derives clean-room Yi et al. 2021 deterministic interval bounds (bounds_lb, bounds_ub) from published herd-size operation counts tightened against state adding-up residuals. Isolates Alaska NASS Agricultural Areas and Puerto Rico Agricultural Regions with county_fips_2020 NULL and tags coa_methodology_era across the 2012 capture-recapture transition.",
+    "coverage": "Window. Quinquennial Census of Agriculture vintages included in the pinned generation built from retained QuickStats archives.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "county_geo_key",
+        "column_type": "VARCHAR",
+        "description": "Non-colliding lowercase NASS lookup key (five-digit 2020 county FIPS, ak_ag:02xxx, or pr_ag:72001..72008)."
+      },
+      {
+        "column_name": "census_year",
+        "column_type": "SMALLINT",
+        "description": "Four-digit Census of Agriculture vintage year."
+      },
+      {
+        "column_name": "nass_geo_grain",
+        "column_type": "VARCHAR",
+        "description": "Geographic grain tag distinguishing county_2020, nass_ak_ag_area, and nass_pr_ag_region."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit zero-padded Census/ANSI state or territory FIPS code."
+      },
+      {
+        "column_name": "county_fips_2020",
+        "column_type": "VARCHAR",
+        "description": "Five-digit 2020-vintage county FIPS code (strictly NULL for Alaska and Puerto Rico NASS areas)."
+      },
+      {
+        "column_name": "nass_ak_ag_area",
+        "column_type": "VARCHAR",
+        "description": "Five-digit Alaska NASS Agricultural Census Area code when applicable."
+      },
+      {
+        "column_name": "nass_pr_ag_region",
+        "column_type": "VARCHAR",
+        "description": "Five-digit Puerto Rico NASS Agricultural Region code when applicable."
+      },
+      {
+        "column_name": "county_name",
+        "column_type": "VARCHAR",
+        "description": "County or NASS agricultural area display name reported in QuickStats."
+      },
+      {
+        "column_name": "coa_methodology_era",
+        "column_type": "VARCHAR",
+        "description": "Census coverage-adjustment era distinguishing 2002_2007_pre_cr from 2012_2022_capture_recapture."
+      },
+      {
+        "column_name": "species",
+        "column_type": "VARCHAR",
+        "description": "Standardized livestock or poultry species key (cattle_all, cattle_beef_cows, cattle_milk_cows, cattle_on_feed, hogs_pigs, broilers, layers, or turkeys)."
+      },
+      {
+        "column_name": "metric_code",
+        "column_type": "VARCHAR",
+        "description": "Concentration metric code (inventory_head, sales_head, ops_total, ops_large_tier, head_large_tier, or large_tier_head_share_pct)."
+      },
+      {
+        "column_name": "large_tier_threshold_desc",
+        "column_type": "VARCHAR",
+        "description": "Species-specific large-operation size threshold label."
+      },
+      {
+        "column_name": "short_desc",
+        "column_type": "VARCHAR",
+        "description": "Verbatim NASS QuickStats SHORT_DESC label or explicit DERIVED large-tier label."
+      },
+      {
+        "column_name": "unit_desc",
+        "column_type": "VARCHAR",
+        "description": "Measurement unit such as HEAD, OPERATIONS, or PCT."
+      },
+      {
+        "column_name": "value_num",
+        "column_type": "DOUBLE",
+        "description": "Parsed numeric value (strictly NULL for (D) suppressed and non-numeric sentinel cells)."
+      },
+      {
+        "column_name": "value_raw",
+        "column_type": "VARCHAR",
+        "description": "Literal source VALUE string before numeric parsing."
+      },
+      {
+        "column_name": "value_sentinel",
+        "column_type": "VARCHAR",
+        "description": "Value status code (numeric, D, Z, H, L, NA, or blank)."
+      },
+      {
+        "column_name": "is_suppressed",
+        "column_type": "BOOLEAN",
+        "description": "True when NASS withheld the cell for (D) disclosure avoidance."
+      },
+      {
+        "column_name": "cv_pct",
+        "column_type": "DOUBLE",
+        "description": "Published NASS coefficient of variation percentage when numeric."
+      },
+      {
+        "column_name": "cv_sentinel",
+        "column_type": "VARCHAR",
+        "description": "Coefficient of variation sentinel code (numeric, L, H, D, Z, NA, or blank)."
+      },
+      {
+        "column_name": "bounds_lb",
+        "column_type": "DOUBLE",
+        "description": "Deterministic clean-room Yi lower bound for (D) suppressed cells when published size-bin operation counts exist (NULL on published rows)."
+      },
+      {
+        "column_name": "bounds_ub",
+        "column_type": "DOUBLE",
+        "description": "Deterministic clean-room Yi upper bound tightened by state adding-up residual for (D) suppressed cells (NULL on published rows)."
+      },
+      {
+        "column_name": "is_derived_bound",
+        "column_type": "BOOLEAN",
+        "description": "True when bounds_lb and bounds_ub were deterministically derived for a (D) suppressed cell."
+      },
+      {
+        "column_name": "source_archive_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 hex digest of the retained QuickStats archive."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "census_year",
+      "county_geo_key",
+      "species",
+      "metric_code"
+    ]
+  },
+  "usda_coa_state_series": {
+    "table": "usda_coa_state_series",
+    "label": "USDA Census of Agriculture National and State Longitudinal Series",
+    "summary": "U.S. national and state/territory Census of Agriculture longitudinal totals covering farm structure, sales, expenses, government payments, labor, livestock, and producer demographics from retained QuickStats archives.",
+    "grain": "One Census of Agriculture vintage (2002–2022), U.S. national or state/territory FIPS code, and longitudinal farm, livestock, labor, or demographic metric.",
+    "technical_notes": "Includes U.S. national rows under state_fips 00 (state_abbr US) alongside state and Puerto Rico series. Tags coa_methodology_era (2002_2007_pre_cr vs 2012_2022_capture_recapture) and nass_model_era (pre_2020_asb vs 2020_plus_bayesian_sae) so longitudinal comparisons account for the 2012 capture-recapture methodological break without coercing (D) cells to zero.",
+    "coverage": "Window. Quinquennial Census of Agriculture vintages included in the pinned generation built from retained QuickStats archives.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit state or territory FIPS code (00 for U.S. national totals)."
+      },
+      {
+        "column_name": "census_year",
+        "column_type": "SMALLINT",
+        "description": "Four-digit Census of Agriculture vintage year."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Two-letter uppercase USPS state abbreviation or US for national totals."
+      },
+      {
+        "column_name": "state_name",
+        "column_type": "VARCHAR",
+        "description": "State, territory, or United States display name reported in QuickStats."
+      },
+      {
+        "column_name": "coa_methodology_era",
+        "column_type": "VARCHAR",
+        "description": "Census coverage-adjustment era distinguishing 2002_2007_pre_cr from 2012_2022_capture_recapture."
+      },
+      {
+        "column_name": "nass_model_era",
+        "column_type": "VARCHAR",
+        "description": "NASS estimation-model era distinguishing pre_2020_asb from 2020_plus_bayesian_sae."
+      },
+      {
+        "column_name": "race_schema_vintage",
+        "column_type": "VARCHAR",
+        "description": "OMB race/ethnicity classification vintage (spd15_1997 on demographic metrics; NULL otherwise)."
+      },
+      {
+        "column_name": "metric_group",
+        "column_type": "VARCHAR",
+        "description": "Curated analytical metric family matching county core, livestock, or producer demographics."
+      },
+      {
+        "column_name": "metric_code",
+        "column_type": "VARCHAR",
+        "description": "Stable snake_case metric identifier."
+      },
+      {
+        "column_name": "short_desc",
+        "column_type": "VARCHAR",
+        "description": "Verbatim NASS QuickStats SHORT_DESC label."
+      },
+      {
+        "column_name": "domain_desc",
+        "column_type": "VARCHAR",
+        "description": "Verbatim NASS QuickStats DOMAIN_DESC classifier."
+      },
+      {
+        "column_name": "domaincat_desc",
+        "column_type": "VARCHAR",
+        "description": "Verbatim NASS QuickStats DOMAINCAT_DESC category label."
+      },
+      {
+        "column_name": "unit_desc",
+        "column_type": "VARCHAR",
+        "description": "Measurement unit such as OPERATIONS, ACRES, HEAD, or dollars."
+      },
+      {
+        "column_name": "value_num",
+        "column_type": "DOUBLE",
+        "description": "Parsed numeric value (strictly NULL for (D) suppressed and non-numeric sentinel cells)."
+      },
+      {
+        "column_name": "value_raw",
+        "column_type": "VARCHAR",
+        "description": "Literal source VALUE string before numeric parsing."
+      },
+      {
+        "column_name": "value_sentinel",
+        "column_type": "VARCHAR",
+        "description": "Value status code (numeric, D, Z, H, L, NA, or blank)."
+      },
+      {
+        "column_name": "is_suppressed",
+        "column_type": "BOOLEAN",
+        "description": "True when NASS withheld the cell for (D) disclosure avoidance."
+      },
+      {
+        "column_name": "cv_pct",
+        "column_type": "DOUBLE",
+        "description": "Published NASS coefficient of variation percentage when numeric."
+      },
+      {
+        "column_name": "cv_sentinel",
+        "column_type": "VARCHAR",
+        "description": "Coefficient of variation sentinel code (numeric, L, H, D, Z, NA, or blank)."
+      },
+      {
+        "column_name": "source_archive_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 hex digest of the retained QuickStats archive."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "census_year",
+      "state_fips",
+      "metric_code"
+    ]
+  },
+  "usda_coa_suppression_ledger": {
+    "table": "usda_coa_suppression_ledger",
+    "label": "USDA Census of Agriculture State-Level (D) Suppression Ledger",
+    "summary": "State-by-vintage disclosure suppression diagnostics summarizing county (D) suppression rates, suppressed farm-count shares, residual suppressed value shares, and Yi deterministic bounds coverage across core farm and livestock Census of Agriculture metrics.",
+    "grain": "One Census of Agriculture vintage, state, and commodity or farm metric summarizing county-level (D) disclosure suppression rates, suppressed farm-count share, and residual value share (Yi et al. 2021).",
+    "technical_notes": "Implements the missing-not-at-random (MNAR) county disclosure-avoidance diagnostics of Yi et al. 2021 by reconciling published county sums against state totals in usda_coa_state_series (excluding NASS 998 and 999 combined-other county residuals) and measuring the share of suppressed counties receiving deterministic [bounds_lb, bounds_ub] intervals.",
+    "coverage": "Window. Quinquennial Census of Agriculture vintages included in the pinned generation built from retained QuickStats archives.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit zero-padded Census/ANSI state or territory FIPS code."
+      },
+      {
+        "column_name": "census_year",
+        "column_type": "SMALLINT",
+        "description": "Four-digit Census of Agriculture vintage year."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Two-letter uppercase USPS state or territory postal abbreviation."
+      },
+      {
+        "column_name": "commodity_group",
+        "column_type": "VARCHAR",
+        "description": "Commodity or farm-structure group audited for county-level (D) suppression."
+      },
+      {
+        "column_name": "metric_code",
+        "column_type": "VARCHAR",
+        "description": "Curated metric code audited within commodity_group."
+      },
+      {
+        "column_name": "unit_desc",
+        "column_type": "VARCHAR",
+        "description": "Measurement unit for state_total_value and published_county_sum."
+      },
+      {
+        "column_name": "counties_reporting_ops",
+        "column_type": "INTEGER",
+        "description": "Number of counties or NASS agricultural areas with a record for this metric in the state."
+      },
+      {
+        "column_name": "counties_published",
+        "column_type": "INTEGER",
+        "description": "Number of counties with a published numeric value."
+      },
+      {
+        "column_name": "counties_suppressed_d",
+        "column_type": "INTEGER",
+        "description": "Number of counties withheld under NASS (D) disclosure avoidance."
+      },
+      {
+        "column_name": "suppressed_county_share",
+        "column_type": "DOUBLE",
+        "description": "Share of reporting counties withheld under (D) disclosure avoidance."
+      },
+      {
+        "column_name": "operations_total_state",
+        "column_type": "BIGINT",
+        "description": "Published state total farm or livestock operations count when available."
+      },
+      {
+        "column_name": "operations_in_suppressed_counties",
+        "column_type": "BIGINT",
+        "description": "Sum of published operation counts across (D) suppressed counties when available."
+      },
+      {
+        "column_name": "suppressed_farm_share",
+        "column_type": "DOUBLE",
+        "description": "Share of state operations located in (D) suppressed counties (Yi et al. 2021 MNAR diagnostic)."
+      },
+      {
+        "column_name": "state_total_value",
+        "column_type": "DOUBLE",
+        "description": "Published state-level total value from usda_coa_state_series when available."
+      },
+      {
+        "column_name": "published_county_sum",
+        "column_type": "DOUBLE",
+        "description": "Sum of published numeric county values within the state."
+      },
+      {
+        "column_name": "suppressed_residual_value",
+        "column_type": "DOUBLE",
+        "description": "Non-negative residual between state_total_value and published_county_sum attributable to suppressed counties."
+      },
+      {
+        "column_name": "suppressed_value_share",
+        "column_type": "DOUBLE",
+        "description": "Share of state_total_value accounted for by suppressed_residual_value."
+      },
+      {
+        "column_name": "counties_with_derived_bounds",
+        "column_type": "INTEGER",
+        "description": "Count of (D) suppressed counties assigned deterministic Yi [bounds_lb, bounds_ub] intervals."
+      },
+      {
+        "column_name": "bounds_coverage_share",
+        "column_type": "DOUBLE",
+        "description": "Fraction of (D) suppressed counties covered by deterministic Yi interval bounds."
+      },
+      {
+        "column_name": "source_archive_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 hex digest of the retained QuickStats archive."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "census_year",
+      "state_fips",
+      "commodity_group",
+      "metric_code"
+    ]
+  },
   "comment_attachments": {
     "table": "comment_attachments",
     "label": "Files attached to older public comments",

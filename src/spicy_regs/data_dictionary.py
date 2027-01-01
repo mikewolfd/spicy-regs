@@ -810,6 +810,12 @@ TABLES: tuple[str, ...] = (
     "usda_fns_snap_state_monthly",
     "usda_fns_snap_retailers",
     "usda_fns_cacfp_sfsp_eligibility",
+    "usda_coa_county_core",
+    "usda_coa_cd118_profiles",
+    "usda_coa_producer_demographics",
+    "usda_coa_livestock_concentration",
+    "usda_coa_state_series",
+    "usda_coa_suppression_ledger",
 )
 
 
@@ -1086,6 +1092,12 @@ MCP_QUERYABLE: frozenset[str] = frozenset(
         "usda_fns_snap_state_monthly",
         "usda_fns_snap_retailers",
         "usda_fns_cacfp_sfsp_eligibility",
+        "usda_coa_county_core",
+        "usda_coa_cd118_profiles",
+        "usda_coa_producer_demographics",
+        "usda_coa_livestock_concentration",
+        "usda_coa_state_series",
+        "usda_coa_suppression_ledger",
         *RULEMAKING_TABLES,
         *CONTRACT_TABLES,
     }
@@ -1400,6 +1412,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
     from spicy_regs.transforms.build_cbo_data import SCHEMAS as CBO_DATA_SCHEMAS
     from spicy_regs.transforms.build_cbo_eval_projections import SCHEMAS as CBO_EVAL_SCHEMAS
     from spicy_regs.transforms.build_usaspending_awards import SCHEMAS as USASPENDING_AWARD_SCHEMAS
+    from spicy_regs.transforms.build_usda_census_ag import SCHEMAS as USDA_CENSUS_AG_SCHEMAS
     from spicy_regs.transforms.build_usda_ers_context import SCHEMAS as USDA_ERS_CONTEXT_SCHEMAS
     from spicy_regs.transforms.build_usda_fns_nutrition import SCHEMAS as USDA_FNS_NUTRITION_SCHEMAS
     from spicy_regs.transforms.build_usda_rd_housing import SCHEMAS as USDA_RD_HOUSING_SCHEMAS
@@ -1576,6 +1589,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
         **CBO_DATA_SCHEMAS,
         **CBO_EVAL_SCHEMAS,
         **USASPENDING_AWARD_SCHEMAS,
+        **USDA_CENSUS_AG_SCHEMAS,
         **USDA_ERS_CONTEXT_SCHEMAS,
         **USDA_FNS_NUTRITION_SCHEMAS,
         **USDA_RD_HOUSING_SCHEMAS,

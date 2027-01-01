@@ -1,0 +1,3012 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:usda-census-ag",
+  "version": "1.0.0",
+  "name": "spicy-regs usda-census-ag",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'usda-census-ag' (6 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:RefSpec",
+    "family:usda-census-ag",
+    "subject:reference"
+  ],
+  "schema": [
+    {
+      "id": "usda_coa_cd118_profiles",
+      "name": "usda_coa_cd118_profiles",
+      "physicalName": "usda_coa_cd118_profiles.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "USDA Census of Agriculture 118th Congressional District Profiles",
+      "description": "Farm structure, sales, acreage, demographic, and top-crop indicators for the 118th U.S. Congressional Districts from the retained USDA NASS Congressional District Profile release.",
+      "properties": [
+        {
+          "name": "cd_geoid_118",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:cd-118"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Four-character Census TIGER/Line 118th U.S. Congressional District GEOID (STATE + CD, e.g. 0101, 0200, 0902, 1198, 17ZZ)."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Four-character Census 118th Congressional District GEOID (two-digit state FIPS plus two-digit district code, using 00 for at-large states).",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{2}(?:[0-9]{2}|ZZ)$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/technical-documentation/complete-technical-documentation/tiger-geo-line.html"
+            }
+          ]
+        },
+        {
+          "name": "census_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Four-digit Census of Agriculture vintage year."
+        },
+        {
+          "name": "congress_session",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "U.S. Congress session number for the district boundaries (118)."
+        },
+        {
+          "name": "state_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-fips"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-digit zero-padded Census/ANSI INCITS 38 state, District of Columbia, or territory FIPS code, e.g. 01, 09, 48, 72."
+            }
+          ],
+          "description": "Two-digit zero-padded Census/ANSI state FIPS code.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "state_abbr",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-abbr"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-letter uppercase USPS/ANSI postal abbreviation for a U.S. state, District of Columbia, territory, or freely associated area, e.g. AL, CT, DC, PR."
+            }
+          ],
+          "description": "Two-letter uppercase USPS state postal abbreviation.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://pe.usps.com/text/pub28/28apb.htm"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "cd_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Two-digit zero-padded congressional district number within the state (00 for at-large)."
+        },
+        {
+          "name": "district_label",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Human-readable district label such as IA-04 or WY-AL."
+        },
+        {
+          "name": "is_retrojected_boundary_state",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True for AL, GA, LA, NC, and NY where post-118th court-ordered redistricting altered congressional district maps."
+        },
+        {
+          "name": "section_group",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "NASS Congressional District Profile section heading."
+        },
+        {
+          "name": "metric_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Stable lowercase snake_case slug derived from the profile section and metric label."
+        },
+        {
+          "name": "metric_label",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Cleaned profile metric label within section_group."
+        },
+        {
+          "name": "unit_desc",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Measurement unit inferred from the profile label (COUNT, OPERATIONS, ACRES, PCT, or dollars)."
+        },
+        {
+          "name": "value_num",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Parsed numeric value (0.0 for blank_zero cells; strictly NULL for (D) suppressed cells)."
+        },
+        {
+          "name": "value_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal cell string reported in cdp.csv before numeric parsing."
+        },
+        {
+          "name": "value_sentinel",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Value status code distinguishing numeric, blank_zero, D, Z, and NA."
+        },
+        {
+          "name": "is_suppressed",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True when NASS withheld the cell for (D) disclosure avoidance."
+        },
+        {
+          "name": "source_archive_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 hex digest of the retained cdp.csv archive."
+        }
+      ],
+      "dataGranularityDescription": "One 118th U.S. Congressional District and Census of Agriculture profile metric from the NASS Congressional District Profile release.",
+      "tags": [
+        "subject:reference",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-usda_coa_cd118_profiles-cd_geoid_118-to-census_acs_congressional_district_observations-district_geoid",
+          "type": "foreignKey",
+          "from": "usda_coa_cd118_profiles.cd_geoid_118",
+          "to": "census_acs_congressional_district_observations.district_geoid",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "census-acs"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "118th Congress NASS profiles join Census ACS congressional districts on 4-char district_geoid; AL, GA, LA, NC, and NY underwent post-118th court-ordered redistricting (flagged via is_retrojected_boundary_state)."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "71e226da946a2add3a852737dc25d14ac8927a4f2fa481ffa6a5d8fcd591a38d"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Decodes the Windows-1252 NASS cdp.csv release after dynamically skipping its preamble banner, zero-pads four-character cd_geoid_118 keys, normalizes the six single-district at-large states (AK, DE, ND, SD, VT, WY) from NASS CD=1 to Census canonical 00 (0200 through 5600) per RefSpec cd-118, and preserves NASS explicit blank-represents-zero cells as value_sentinel blank_zero (value_num 0.0) strictly distinct from (D) disclosure suppression (value_num NULL). Flags AL, GA, LA, NC, and NY via is_retrojected_boundary_state because those five states underwent post-118th court-ordered redistricting."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "census_year",
+            "cd_geoid_118",
+            "metric_code"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "usda_coa_county_core",
+      "name": "usda_coa_county_core",
+      "physicalName": "usda_coa_county_core.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "USDA Census of Agriculture County Farm Structure Core",
+      "description": "Curated county and agricultural-area farm structure, acreage, sales, net cash farm income, government payments, ownership, labor, irrigation, broadband, and MacDonald midpoint farm-size metrics projected from retained USDA NASS Census of Agriculture QuickStats archives.",
+      "properties": [
+        {
+          "name": "county_geo_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:usda:concept:nass-geo-key"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Non-colliding lowercase USDA NASS county-level lookup key: five-digit 2020 county FIPS for 48 states, DC, and Connecticut legacy counties, prefixed ak_ag:02xxx for Alaska Ag Areas, or pr_ag:72001..72008 for Puerto Rico Ag Regions."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Non-colliding lowercase NASS lookup key (five-digit 2020 county FIPS, ak_ag:02xxx for Alaska Ag Areas, or pr_ag:72001..72008 for Puerto Rico Ag Regions).",
+          "logicalTypeOptions": {
+            "pattern": "^(?:[0-9]{5}|ak_ag:02[0-9]{3}|pr_ag:7200[1-8])$"
+          }
+        },
+        {
+          "name": "census_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Four-digit Census of Agriculture vintage year."
+        },
+        {
+          "name": "nass_geo_grain",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Geographic grain tag distinguishing county_2020, nass_ak_ag_area, and nass_pr_ag_region."
+        },
+        {
+          "name": "state_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-fips"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-digit zero-padded Census/ANSI INCITS 38 state, District of Columbia, or territory FIPS code, e.g. 01, 09, 48, 72."
+            }
+          ],
+          "description": "Two-digit zero-padded Census/ANSI state or territory FIPS code.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "county_fips_2020",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:county-fips-2020"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Five-digit zero-padded Census 2020 vintage county or county-equivalent FIPS GEOID (STATE + COUNTY), e.g. 01001, 09001, 48201."
+            }
+          ],
+          "description": "Five-digit 2020-vintage county FIPS code for 48 states, DC, and legacy Connecticut counties (strictly NULL for Alaska and Puerto Rico NASS areas).",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{5}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "nass_ak_ag_area",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:usda:concept:nass-ak-ag-area"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Five-digit USDA NASS Alaska Agricultural Census Area code (02010, 02020, 02090, 02110, 02122), isolated from U.S. Census Alaska borough/census-area FIPS codes."
+            }
+          ],
+          "description": "Five-digit Alaska NASS Agricultural Census Area code (populated only when nass_geo_grain is nass_ak_ag_area).",
+          "logicalTypeOptions": {
+            "pattern": "^(?:02010|02020|02090|02110|02122)$"
+          }
+        },
+        {
+          "name": "nass_pr_ag_region",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:usda:concept:nass-pr-ag-region"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Five-digit USDA NASS Puerto Rico Agricultural Region code (72001 through 72008), isolated from U.S. Census Puerto Rico municipio FIPS codes."
+            }
+          ],
+          "description": "Five-digit Puerto Rico NASS Agricultural Region code (populated only when nass_geo_grain is nass_pr_ag_region).",
+          "logicalTypeOptions": {
+            "pattern": "^7200[1-8]$"
+          }
+        },
+        {
+          "name": "county_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "County or NASS agricultural area display name reported in QuickStats."
+        },
+        {
+          "name": "coa_methodology_era",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Census coverage-adjustment era distinguishing 2002_2007_pre_cr from 2012_2022_capture_recapture."
+        },
+        {
+          "name": "nass_model_era",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "NASS estimation-model era distinguishing pre_2020_asb from 2020_plus_bayesian_sae."
+        },
+        {
+          "name": "metric_group",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Curated analytical metric family such as farms, land_in_farms, macdonald_midpoint, sales, net_cash_income, govt_payments, ownership_legal_status, labor, irrigation, internet_broadband, size_class_distribution, or sales_class_distribution."
+        },
+        {
+          "name": "metric_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Stable snake_case identifier for the curated farm-structure or derived metric."
+        },
+        {
+          "name": "short_desc",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Verbatim NASS QuickStats SHORT_DESC label or explicit DERIVED label for MacDonald midpoint and bucket rollups."
+        },
+        {
+          "name": "domain_desc",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Verbatim NASS QuickStats DOMAIN_DESC classifier."
+        },
+        {
+          "name": "domaincat_desc",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Verbatim NASS QuickStats DOMAINCAT_DESC category label."
+        },
+        {
+          "name": "unit_desc",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Measurement unit such as OPERATIONS, ACRES, or dollars."
+        },
+        {
+          "name": "value_num",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Parsed numeric value (strictly NULL for (D) suppressed and non-numeric sentinel cells; clamped at 2000.0 for open-tail MacDonald midpoint crossings)."
+        },
+        {
+          "name": "value_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal source VALUE string before numeric parsing (or formatted derived value)."
+        },
+        {
+          "name": "value_sentinel",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Value status code (numeric, D, Z, H, L, NA, blank, or lower_bound_ge_2000)."
+        },
+        {
+          "name": "is_suppressed",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True when NASS withheld the cell for (D) disclosure avoidance."
+        },
+        {
+          "name": "cv_pct",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Published NASS coefficient of variation percentage when numeric."
+        },
+        {
+          "name": "cv_sentinel",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Coefficient of variation sentinel code (numeric, L, H, D, Z, NA, or blank)."
+        },
+        {
+          "name": "bounds_lb",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Deterministic clean-room Yi lower bound for (D) suppressed cells when published size-bin counts exist (NULL on published rows)."
+        },
+        {
+          "name": "bounds_ub",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Deterministic clean-room Yi upper bound tightened by state adding-up residual for (D) suppressed cells (NULL on published rows)."
+        },
+        {
+          "name": "is_derived_bound",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True when bounds_lb and bounds_ub were deterministically derived for a (D) suppressed cell."
+        },
+        {
+          "name": "source_archive_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 hex digest of the retained QuickStats archive that produced the row."
+        }
+      ],
+      "dataGranularityDescription": "One Census of Agriculture vintage, county or NASS Alaska/Puerto Rico agricultural area, and curated farm-structure metric.",
+      "tags": [
+        "subject:reference",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-usda_coa_county_core-county_fips_2020-to-census_acs_county_observations-county_geoid",
+          "type": "foreignKey",
+          "from": "usda_coa_county_core.county_fips_2020",
+          "to": "census_acs_county_observations.county_geoid",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "census-acs"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Non-null county_fips_2020 rows join 48-state + DC + CT-legacy counties to Census ACS; AK NASS Ag Areas and PR NASS Ag Regions keep county_fips_2020=NULL to prevent FIPS collisions, and CT uses 2020 legacy counties requiring RefSpec county-succession when joining 2022+ Planning Regions."
+            }
+          ]
+        },
+        {
+          "id": "fk-usda_coa_county_core-census_year_state_fips-to-usda_coa_state_series-census_year_state_fips",
+          "type": "foreignKey",
+          "from": [
+            "usda_coa_county_core.census_year",
+            "usda_coa_county_core.state_fips"
+          ],
+          "to": [
+            "usda_coa_state_series.census_year",
+            "usda_coa_state_series.state_fips"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "usda-census-ag"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Every county/ag-area row rolls up to its (census_year, state_fips) state panel in usda_coa_state_series."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "89f74bb838bc187cc68f9d5828bc644f3c797873eca16eade76317186b542fc7"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Preserves NASS (D) disclosure suppression without zero coercion (value_num stays NULL with is_suppressed true) and adds deterministic Yi et al. 2021 interval bounds (bounds_lb, bounds_ub) where published size-class operation counts and state residuals tighten the range. Computes MacDonald acreage-weighted midpoint farm size across published area-operated bins, clamping open 2000-plus acre crossings at 2000.0 with value_sentinel lower_bound_ge_2000. Isolates Alaska NASS Agricultural Areas (ak_ag:02xxx) and Puerto Rico Agricultural Regions (pr_ag:72001 through pr_ag:72008) with county_fips_2020 NULL so they never collide with Census county FIPS codes; Connecticut retains legacy 2020 county codes; 2012 introduced capture-recapture coverage adjustment (coa_methodology_era). Excludes NASS 998 and 999 combined-other residuals."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "census_year",
+            "county_geo_key",
+            "metric_code"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "usda_coa_livestock_concentration",
+      "name": "usda_coa_livestock_concentration",
+      "physicalName": "usda_coa_livestock_concentration.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "USDA Census of Agriculture Livestock Concentration",
+      "description": "County and agricultural-area livestock and poultry inventories, sales headcounts, operation counts, large-tier concentration shares, and deterministic Yi suppression bounds from retained USDA NASS Census of Agriculture QuickStats archives.",
+      "properties": [
+        {
+          "name": "county_geo_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:usda:concept:nass-geo-key"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Non-colliding lowercase USDA NASS county-level lookup key: five-digit 2020 county FIPS for 48 states, DC, and Connecticut legacy counties, prefixed ak_ag:02xxx for Alaska Ag Areas, or pr_ag:72001..72008 for Puerto Rico Ag Regions."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Non-colliding lowercase NASS lookup key (five-digit 2020 county FIPS, ak_ag:02xxx, or pr_ag:72001..72008).",
+          "logicalTypeOptions": {
+            "pattern": "^(?:[0-9]{5}|ak_ag:02[0-9]{3}|pr_ag:7200[1-8])$"
+          }
+        },
+        {
+          "name": "census_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Four-digit Census of Agriculture vintage year."
+        },
+        {
+          "name": "nass_geo_grain",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Geographic grain tag distinguishing county_2020, nass_ak_ag_area, and nass_pr_ag_region."
+        },
+        {
+          "name": "state_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-fips"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-digit zero-padded Census/ANSI INCITS 38 state, District of Columbia, or territory FIPS code, e.g. 01, 09, 48, 72."
+            }
+          ],
+          "description": "Two-digit zero-padded Census/ANSI state or territory FIPS code.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "county_fips_2020",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:county-fips-2020"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Five-digit zero-padded Census 2020 vintage county or county-equivalent FIPS GEOID (STATE + COUNTY), e.g. 01001, 09001, 48201."
+            }
+          ],
+          "description": "Five-digit 2020-vintage county FIPS code (strictly NULL for Alaska and Puerto Rico NASS areas).",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{5}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "nass_ak_ag_area",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:usda:concept:nass-ak-ag-area"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Five-digit USDA NASS Alaska Agricultural Census Area code (02010, 02020, 02090, 02110, 02122), isolated from U.S. Census Alaska borough/census-area FIPS codes."
+            }
+          ],
+          "description": "Five-digit Alaska NASS Agricultural Census Area code when applicable.",
+          "logicalTypeOptions": {
+            "pattern": "^(?:02010|02020|02090|02110|02122)$"
+          }
+        },
+        {
+          "name": "nass_pr_ag_region",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:usda:concept:nass-pr-ag-region"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Five-digit USDA NASS Puerto Rico Agricultural Region code (72001 through 72008), isolated from U.S. Census Puerto Rico municipio FIPS codes."
+            }
+          ],
+          "description": "Five-digit Puerto Rico NASS Agricultural Region code when applicable.",
+          "logicalTypeOptions": {
+            "pattern": "^7200[1-8]$"
+          }
+        },
+        {
+          "name": "county_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "County or NASS agricultural area display name reported in QuickStats."
+        },
+        {
+          "name": "coa_methodology_era",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Census coverage-adjustment era distinguishing 2002_2007_pre_cr from 2012_2022_capture_recapture."
+        },
+        {
+          "name": "species",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Standardized livestock or poultry species key (cattle_all, cattle_beef_cows, cattle_milk_cows, cattle_on_feed, hogs_pigs, broilers, layers, or turkeys)."
+        },
+        {
+          "name": "metric_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 4,
+          "description": "Concentration metric code (inventory_head, sales_head, ops_total, ops_large_tier, head_large_tier, or large_tier_head_share_pct)."
+        },
+        {
+          "name": "large_tier_threshold_desc",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Species-specific large-operation size threshold label."
+        },
+        {
+          "name": "short_desc",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Verbatim NASS QuickStats SHORT_DESC label or explicit DERIVED large-tier label."
+        },
+        {
+          "name": "unit_desc",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Measurement unit such as HEAD, OPERATIONS, or PCT."
+        },
+        {
+          "name": "value_num",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Parsed numeric value (strictly NULL for (D) suppressed and non-numeric sentinel cells)."
+        },
+        {
+          "name": "value_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal source VALUE string before numeric parsing."
+        },
+        {
+          "name": "value_sentinel",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Value status code (numeric, D, Z, H, L, NA, or blank)."
+        },
+        {
+          "name": "is_suppressed",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True when NASS withheld the cell for (D) disclosure avoidance."
+        },
+        {
+          "name": "cv_pct",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Published NASS coefficient of variation percentage when numeric."
+        },
+        {
+          "name": "cv_sentinel",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Coefficient of variation sentinel code (numeric, L, H, D, Z, NA, or blank)."
+        },
+        {
+          "name": "bounds_lb",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Deterministic clean-room Yi lower bound for (D) suppressed cells when published size-bin operation counts exist (NULL on published rows)."
+        },
+        {
+          "name": "bounds_ub",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Deterministic clean-room Yi upper bound tightened by state adding-up residual for (D) suppressed cells (NULL on published rows)."
+        },
+        {
+          "name": "is_derived_bound",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True when bounds_lb and bounds_ub were deterministically derived for a (D) suppressed cell."
+        },
+        {
+          "name": "source_archive_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 hex digest of the retained QuickStats archive."
+        }
+      ],
+      "dataGranularityDescription": "One Census of Agriculture vintage, county or NASS ag area, livestock species, and headcount, operation-count, or large-tier concentration metric with deterministic bounds.",
+      "tags": [
+        "subject:reference",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-usda_coa_livestock_concentration-census_year_county_geo_key-to-usda_coa_county_core-census_year_county_geo_key",
+          "type": "foreignKey",
+          "from": [
+            "usda_coa_livestock_concentration.census_year",
+            "usda_coa_livestock_concentration.county_geo_key"
+          ],
+          "to": [
+            "usda_coa_county_core.census_year",
+            "usda_coa_county_core.county_geo_key"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "usda-census-ag"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "County livestock concentration rows link to the matching (census_year, county_geo_key) core farm profile."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "370bc5767864bc0a7f78899b80fe2e11b111fde7e9bbfac9e9b8cd7faa3cae00"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Preserves (D) disclosure-suppressed headcount cells as NULL in value_num and derives clean-room Yi et al. 2021 deterministic interval bounds (bounds_lb, bounds_ub) from published herd-size operation counts tightened against state adding-up residuals. Isolates Alaska NASS Agricultural Areas and Puerto Rico Agricultural Regions with county_fips_2020 NULL and tags coa_methodology_era across the 2012 capture-recapture transition."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "census_year",
+            "county_geo_key",
+            "species",
+            "metric_code"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "usda_coa_producer_demographics",
+      "name": "usda_coa_producer_demographics",
+      "physicalName": "usda_coa_producer_demographics.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "USDA Census of Agriculture Producer Demographics",
+      "description": "County and agricultural-area farm producer counts, farm counts, acreage, and market value sold disaggregated by race, ethnicity, sex, age/experience, and military service from retained USDA NASS Census of Agriculture QuickStats archives.",
+      "properties": [
+        {
+          "name": "county_geo_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:usda:concept:nass-geo-key"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Non-colliding lowercase USDA NASS county-level lookup key: five-digit 2020 county FIPS for 48 states, DC, and Connecticut legacy counties, prefixed ak_ag:02xxx for Alaska Ag Areas, or pr_ag:72001..72008 for Puerto Rico Ag Regions."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Non-colliding lowercase NASS lookup key (five-digit 2020 county FIPS, ak_ag:02xxx, or pr_ag:72001..72008).",
+          "logicalTypeOptions": {
+            "pattern": "^(?:[0-9]{5}|ak_ag:02[0-9]{3}|pr_ag:7200[1-8])$"
+          }
+        },
+        {
+          "name": "census_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Four-digit Census of Agriculture vintage year."
+        },
+        {
+          "name": "nass_geo_grain",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Geographic grain tag distinguishing county_2020, nass_ak_ag_area, and nass_pr_ag_region."
+        },
+        {
+          "name": "state_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-fips"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-digit zero-padded Census/ANSI INCITS 38 state, District of Columbia, or territory FIPS code, e.g. 01, 09, 48, 72."
+            }
+          ],
+          "description": "Two-digit zero-padded Census/ANSI state or territory FIPS code.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "county_fips_2020",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:county-fips-2020"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Five-digit zero-padded Census 2020 vintage county or county-equivalent FIPS GEOID (STATE + COUNTY), e.g. 01001, 09001, 48201."
+            }
+          ],
+          "description": "Five-digit 2020-vintage county FIPS code (strictly NULL for Alaska and Puerto Rico NASS areas).",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{5}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "nass_ak_ag_area",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:usda:concept:nass-ak-ag-area"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Five-digit USDA NASS Alaska Agricultural Census Area code (02010, 02020, 02090, 02110, 02122), isolated from U.S. Census Alaska borough/census-area FIPS codes."
+            }
+          ],
+          "description": "Five-digit Alaska NASS Agricultural Census Area code when applicable.",
+          "logicalTypeOptions": {
+            "pattern": "^(?:02010|02020|02090|02110|02122)$"
+          }
+        },
+        {
+          "name": "nass_pr_ag_region",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:usda:concept:nass-pr-ag-region"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Five-digit USDA NASS Puerto Rico Agricultural Region code (72001 through 72008), isolated from U.S. Census Puerto Rico municipio FIPS codes."
+            }
+          ],
+          "description": "Five-digit Puerto Rico NASS Agricultural Region code when applicable.",
+          "logicalTypeOptions": {
+            "pattern": "^7200[1-8]$"
+          }
+        },
+        {
+          "name": "county_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "County or NASS agricultural area display name reported in QuickStats."
+        },
+        {
+          "name": "race_schema_vintage",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "OMB race/ethnicity classification vintage (literal spd15_1997 prior to the 2027 Census of Agriculture)."
+        },
+        {
+          "name": "producer_unit_basis",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Producer counting basis distinguishing principal_operators (through 2012) from all_producers (2017 onward)."
+        },
+        {
+          "name": "coa_methodology_era",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Census coverage-adjustment era distinguishing 2002_2007_pre_cr from 2012_2022_capture_recapture."
+        },
+        {
+          "name": "demographic_dimension",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Demographic axis (race, ethnicity, sex, age_experience, or military)."
+        },
+        {
+          "name": "demographic_category",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 4,
+          "description": "Standardized producer demographic category within demographic_dimension."
+        },
+        {
+          "name": "metric_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 5,
+          "description": "Curated demographic metric code (producers_count, farms_count, acres_operated, or market_value_sold_usd)."
+        },
+        {
+          "name": "short_desc",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Verbatim NASS QuickStats SHORT_DESC label."
+        },
+        {
+          "name": "unit_desc",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Measurement unit such as PRODUCERS, OPERATIONS, ACRES, or dollars."
+        },
+        {
+          "name": "value_num",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Parsed numeric value (strictly NULL for (D) suppressed and non-numeric sentinel cells)."
+        },
+        {
+          "name": "value_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal source VALUE string before numeric parsing."
+        },
+        {
+          "name": "value_sentinel",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Value status code (numeric, D, Z, H, L, NA, or blank)."
+        },
+        {
+          "name": "is_suppressed",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True when NASS withheld the cell for (D) disclosure avoidance."
+        },
+        {
+          "name": "cv_pct",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Published NASS coefficient of variation percentage when numeric."
+        },
+        {
+          "name": "cv_sentinel",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Coefficient of variation sentinel code (numeric, L, H, D, Z, NA, or blank)."
+        },
+        {
+          "name": "source_archive_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 hex digest of the retained QuickStats archive."
+        }
+      ],
+      "dataGranularityDescription": "One Census of Agriculture vintage, county or NASS ag area, producer demographic group (OMB SPD 15 1997 vintage), and farm-operation or acreage metric.",
+      "tags": [
+        "subject:reference",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-usda_coa_producer_demographics-census_year_county_geo_key-to-usda_coa_county_core-census_year_county_geo_key",
+          "type": "foreignKey",
+          "from": [
+            "usda_coa_producer_demographics.census_year",
+            "usda_coa_producer_demographics.county_geo_key"
+          ],
+          "to": [
+            "usda_coa_county_core.census_year",
+            "usda_coa_county_core.county_geo_key"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "usda-census-ag"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Producer demographic breakdowns link to the matching (census_year, county_geo_key) core farm profile."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "d7ae4078d4ea1d4aae8c3e52dacae653497af8ba6954923f1f74ec213d16c15a"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Tags every row with OMB SPD 15 1997 race-category vintage (race_schema_vintage spd15_1997) and producer_unit_basis distinguishing principal_operators (2002 through 2012) from all_producers (2017 and 2022, up to four producers per farm) alongside coa_methodology_era for the 2012 capture-recapture break. Isolates Alaska NASS Agricultural Areas and Puerto Rico Agricultural Regions with county_fips_2020 NULL and keeps (D) disclosure-suppressed cells NULL in value_num."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "census_year",
+            "county_geo_key",
+            "demographic_dimension",
+            "demographic_category",
+            "metric_code"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "usda_coa_state_series",
+      "name": "usda_coa_state_series",
+      "physicalName": "usda_coa_state_series.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "USDA Census of Agriculture National and State Longitudinal Series",
+      "description": "U.S. national and state/territory Census of Agriculture longitudinal totals covering farm structure, sales, expenses, government payments, labor, livestock, and producer demographics from retained QuickStats archives.",
+      "properties": [
+        {
+          "name": "state_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Two-digit state or territory FIPS code (00 for U.S. national totals)."
+        },
+        {
+          "name": "census_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Four-digit Census of Agriculture vintage year."
+        },
+        {
+          "name": "state_abbr",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Two-letter uppercase USPS state abbreviation or US for national totals."
+        },
+        {
+          "name": "state_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "State, territory, or United States display name reported in QuickStats."
+        },
+        {
+          "name": "coa_methodology_era",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Census coverage-adjustment era distinguishing 2002_2007_pre_cr from 2012_2022_capture_recapture."
+        },
+        {
+          "name": "nass_model_era",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "NASS estimation-model era distinguishing pre_2020_asb from 2020_plus_bayesian_sae."
+        },
+        {
+          "name": "race_schema_vintage",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "OMB race/ethnicity classification vintage (spd15_1997 on demographic metrics; NULL otherwise)."
+        },
+        {
+          "name": "metric_group",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Curated analytical metric family matching county core, livestock, or producer demographics."
+        },
+        {
+          "name": "metric_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Stable snake_case metric identifier."
+        },
+        {
+          "name": "short_desc",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Verbatim NASS QuickStats SHORT_DESC label."
+        },
+        {
+          "name": "domain_desc",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Verbatim NASS QuickStats DOMAIN_DESC classifier."
+        },
+        {
+          "name": "domaincat_desc",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Verbatim NASS QuickStats DOMAINCAT_DESC category label."
+        },
+        {
+          "name": "unit_desc",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Measurement unit such as OPERATIONS, ACRES, HEAD, or dollars."
+        },
+        {
+          "name": "value_num",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Parsed numeric value (strictly NULL for (D) suppressed and non-numeric sentinel cells)."
+        },
+        {
+          "name": "value_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal source VALUE string before numeric parsing."
+        },
+        {
+          "name": "value_sentinel",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Value status code (numeric, D, Z, H, L, NA, or blank)."
+        },
+        {
+          "name": "is_suppressed",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True when NASS withheld the cell for (D) disclosure avoidance."
+        },
+        {
+          "name": "cv_pct",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Published NASS coefficient of variation percentage when numeric."
+        },
+        {
+          "name": "cv_sentinel",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Coefficient of variation sentinel code (numeric, L, H, D, Z, NA, or blank)."
+        },
+        {
+          "name": "source_archive_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 hex digest of the retained QuickStats archive."
+        }
+      ],
+      "dataGranularityDescription": "One Census of Agriculture vintage (2002–2022), U.S. national or state/territory FIPS code, and longitudinal farm, livestock, labor, or demographic metric.",
+      "tags": [
+        "subject:reference",
+        "coverage:window"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "b02e47c756e28c38204fa6d9cd38ac5ff70c27b689265030606696794f0915c5"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Includes U.S. national rows under state_fips 00 (state_abbr US) alongside state and Puerto Rico series. Tags coa_methodology_era (2002_2007_pre_cr vs 2012_2022_capture_recapture) and nass_model_era (pre_2020_asb vs 2020_plus_bayesian_sae) so longitudinal comparisons account for the 2012 capture-recapture methodological break without coercing (D) cells to zero."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "census_year",
+            "state_fips",
+            "metric_code"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "usda_coa_suppression_ledger",
+      "name": "usda_coa_suppression_ledger",
+      "physicalName": "usda_coa_suppression_ledger.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "USDA Census of Agriculture State-Level (D) Suppression Ledger",
+      "description": "State-by-vintage disclosure suppression diagnostics summarizing county (D) suppression rates, suppressed farm-count shares, residual suppressed value shares, and Yi deterministic bounds coverage across core farm and livestock Census of Agriculture metrics.",
+      "properties": [
+        {
+          "name": "state_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-fips"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-digit zero-padded Census/ANSI INCITS 38 state, District of Columbia, or territory FIPS code, e.g. 01, 09, 48, 72."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Two-digit zero-padded Census/ANSI state or territory FIPS code.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "census_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Four-digit Census of Agriculture vintage year."
+        },
+        {
+          "name": "state_abbr",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-abbr"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-letter uppercase USPS/ANSI postal abbreviation for a U.S. state, District of Columbia, territory, or freely associated area, e.g. AL, CT, DC, PR."
+            }
+          ],
+          "description": "Two-letter uppercase USPS state or territory postal abbreviation.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://pe.usps.com/text/pub28/28apb.htm"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "commodity_group",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Commodity or farm-structure group audited for county-level (D) suppression."
+        },
+        {
+          "name": "metric_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 4,
+          "description": "Curated metric code audited within commodity_group."
+        },
+        {
+          "name": "unit_desc",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Measurement unit for state_total_value and published_county_sum."
+        },
+        {
+          "name": "counties_reporting_ops",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Number of counties or NASS agricultural areas with a record for this metric in the state."
+        },
+        {
+          "name": "counties_published",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Number of counties with a published numeric value."
+        },
+        {
+          "name": "counties_suppressed_d",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Number of counties withheld under NASS (D) disclosure avoidance."
+        },
+        {
+          "name": "suppressed_county_share",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Share of reporting counties withheld under (D) disclosure avoidance."
+        },
+        {
+          "name": "operations_total_state",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Published state total farm or livestock operations count when available."
+        },
+        {
+          "name": "operations_in_suppressed_counties",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Sum of published operation counts across (D) suppressed counties when available."
+        },
+        {
+          "name": "suppressed_farm_share",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Share of state operations located in (D) suppressed counties (Yi et al. 2021 MNAR diagnostic)."
+        },
+        {
+          "name": "state_total_value",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Published state-level total value from usda_coa_state_series when available."
+        },
+        {
+          "name": "published_county_sum",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Sum of published numeric county values within the state."
+        },
+        {
+          "name": "suppressed_residual_value",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Non-negative residual between state_total_value and published_county_sum attributable to suppressed counties."
+        },
+        {
+          "name": "suppressed_value_share",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Share of state_total_value accounted for by suppressed_residual_value."
+        },
+        {
+          "name": "counties_with_derived_bounds",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Count of (D) suppressed counties assigned deterministic Yi [bounds_lb, bounds_ub] intervals."
+        },
+        {
+          "name": "bounds_coverage_share",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Fraction of (D) suppressed counties covered by deterministic Yi interval bounds."
+        },
+        {
+          "name": "source_archive_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 hex digest of the retained QuickStats archive."
+        }
+      ],
+      "dataGranularityDescription": "One Census of Agriculture vintage, state, and commodity or farm metric summarizing county-level (D) disclosure suppression rates, suppressed farm-count share, and residual value share (Yi et al. 2021).",
+      "tags": [
+        "subject:reference",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-usda_coa_suppression_ledger-census_year_state_fips-to-usda_coa_state_series-census_year_state_fips",
+          "type": "foreignKey",
+          "from": [
+            "usda_coa_suppression_ledger.census_year",
+            "usda_coa_suppression_ledger.state_fips"
+          ],
+          "to": [
+            "usda_coa_state_series.census_year",
+            "usda_coa_state_series.state_fips"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "usda-census-ag"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each state-vintage (D) suppression ledger entry links to its parent (census_year, state_fips) state series."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "c44dd0514687885442ed517e2f343cd388ac450df91d0d91a2b6f0f4eb2ab052"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Implements the missing-not-at-random (MNAR) county disclosure-avoidance diagnostics of Yi et al. 2021 by reconciling published county sums against state totals in usda_coa_state_series (excluding NASS 998 and 999 combined-other county residuals) and measuring the share of suppressed counties receiving deterministic [bounds_lb, bounds_ub] intervals."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "census_year",
+            "state_fips",
+            "commodity_group",
+            "metric_code"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "RefSpec"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "usda-census-ag"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "4583a9e55a136f2eb8d1574b4c79d2f8d60beabb3f39df0b39d37c64c041334e"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "88b9fcf39b8c439734e611f8b042fc2de78ead658afabfed3bbfac4f14e8feea"
+    }
+  ]
+}

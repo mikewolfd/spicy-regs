@@ -701,6 +701,13 @@
       "url": "https://www.fns.usda.gov/pd/supplemental-nutrition-assistance-program-snap",
       "kind": "government",
       "note": "SNAP historical monthly participation and benefit ZIP workbooks (fns-prod.azureedge.us) and FNS ArcGIS FeatureServer layers for authorized retailers and CACFP/SFSP area eligibility, stamped with June 24, 2026 FNS-to-FNA agency succession."
+    },
+    "usda-nass-coa": {
+      "id": "usda-nass-coa",
+      "name": "USDA National Agricultural Statistics Service (NASS) Census of Agriculture (retained archives)",
+      "url": "https://www.nass.usda.gov/AgCensus/",
+      "kind": "government",
+      "note": "Curated six-table projection built strictly from retained archival Census of Agriculture QuickStats bulk files and 118th Congressional District Profile CSVs (direct automated scraping of nass.usda.gov and quickstats.nass.usda.gov is forbidden). Preserves (D) disclosure suppression without zero coercion, computes Yi deterministic bounds and MacDonald midpoint farm sizes, and isolates Alaska Agricultural Areas and Puerto Rico Agricultural Regions from Census county FIPS codes."
     }
   },
   "families": {
@@ -1475,6 +1482,10 @@
     "usda-fns-nutrition": {
       "sources": ["usda-fns-snap"],
       "evidence": "src/spicy_regs/pipelines/usda_fns_nutrition.py"
+    },
+    "usda-census-ag": {
+      "sources": ["usda-nass-coa"],
+      "evidence": "src/spicy_regs/pipelines/usda_census_ag.py"
     }
   },
   "tables": {
@@ -2601,6 +2612,24 @@
     },
     "usda_fns_cacfp_sfsp_eligibility": {
       "sources": ["usda-fns-snap"]
+    },
+    "usda_coa_county_core": {
+      "sources": ["usda-nass-coa"]
+    },
+    "usda_coa_cd118_profiles": {
+      "sources": ["usda-nass-coa"]
+    },
+    "usda_coa_producer_demographics": {
+      "sources": ["usda-nass-coa"]
+    },
+    "usda_coa_livestock_concentration": {
+      "sources": ["usda-nass-coa"]
+    },
+    "usda_coa_state_series": {
+      "sources": ["usda-nass-coa"]
+    },
+    "usda_coa_suppression_ledger": {
+      "sources": ["usda-nass-coa"]
     }
   }
 }

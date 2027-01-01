@@ -17262,6 +17262,122 @@
       "floor_pct": null,
       "expected_cardinality": "many",
       "measurement": null
+    },
+    {
+      "child": "usda_coa_county_core",
+      "child_columns": [
+        "census_year",
+        "state_fips"
+      ],
+      "parent": "usda_coa_state_series",
+      "parent_columns": [
+        "census_year",
+        "state_fips"
+      ],
+      "kind": "unmeasured",
+      "reason": "Every county/ag-area row rolls up to its (census_year, state_fips) state panel in usda_coa_state_series.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_coa_county_core",
+      "child_columns": [
+        "county_fips_2020"
+      ],
+      "parent": "census_acs_county_observations",
+      "parent_columns": [
+        "county_geoid"
+      ],
+      "kind": "unmeasured",
+      "reason": "Non-null county_fips_2020 rows join 48-state + DC + CT-legacy counties to Census ACS; AK NASS Ag Areas and PR NASS Ag Regions keep county_fips_2020=NULL to prevent FIPS collisions, and CT uses 2020 legacy counties requiring RefSpec county-succession when joining 2022+ Planning Regions.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_coa_cd118_profiles",
+      "child_columns": [
+        "cd_geoid_118"
+      ],
+      "parent": "census_acs_congressional_district_observations",
+      "parent_columns": [
+        "district_geoid"
+      ],
+      "kind": "unmeasured",
+      "reason": "118th Congress NASS profiles join Census ACS congressional districts on 4-char district_geoid; AL, GA, LA, NC, and NY underwent post-118th court-ordered redistricting (flagged via is_retrojected_boundary_state).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_coa_producer_demographics",
+      "child_columns": [
+        "census_year",
+        "county_geo_key"
+      ],
+      "parent": "usda_coa_county_core",
+      "parent_columns": [
+        "census_year",
+        "county_geo_key"
+      ],
+      "kind": "unmeasured",
+      "reason": "Producer demographic breakdowns link to the matching (census_year, county_geo_key) core farm profile.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_coa_livestock_concentration",
+      "child_columns": [
+        "census_year",
+        "county_geo_key"
+      ],
+      "parent": "usda_coa_county_core",
+      "parent_columns": [
+        "census_year",
+        "county_geo_key"
+      ],
+      "kind": "unmeasured",
+      "reason": "County livestock concentration rows link to the matching (census_year, county_geo_key) core farm profile.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_coa_suppression_ledger",
+      "child_columns": [
+        "census_year",
+        "state_fips"
+      ],
+      "parent": "usda_coa_state_series",
+      "parent_columns": [
+        "census_year",
+        "state_fips"
+      ],
+      "kind": "unmeasured",
+      "reason": "Each state-vintage (D) suppression ledger entry links to its parent (census_year, state_fips) state series.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
     }
   ],
   "processing_joins": [
@@ -26007,6 +26123,78 @@
         "parent_table": "usda_ers_ruca_2020_tracts",
         "parent_columns": [
           "tract_fips_2020"
+        ]
+      }
+    ],
+    "usda_coa_county_core": [
+      {
+        "child_columns": [
+          "census_year",
+          "state_fips"
+        ],
+        "parent_table": "usda_coa_state_series",
+        "parent_columns": [
+          "census_year",
+          "state_fips"
+        ]
+      },
+      {
+        "child_columns": [
+          "county_fips_2020"
+        ],
+        "parent_table": "census_acs_county_observations",
+        "parent_columns": [
+          "county_geoid"
+        ]
+      }
+    ],
+    "usda_coa_cd118_profiles": [
+      {
+        "child_columns": [
+          "cd_geoid_118"
+        ],
+        "parent_table": "census_acs_congressional_district_observations",
+        "parent_columns": [
+          "district_geoid"
+        ]
+      }
+    ],
+    "usda_coa_producer_demographics": [
+      {
+        "child_columns": [
+          "census_year",
+          "county_geo_key"
+        ],
+        "parent_table": "usda_coa_county_core",
+        "parent_columns": [
+          "census_year",
+          "county_geo_key"
+        ]
+      }
+    ],
+    "usda_coa_livestock_concentration": [
+      {
+        "child_columns": [
+          "census_year",
+          "county_geo_key"
+        ],
+        "parent_table": "usda_coa_county_core",
+        "parent_columns": [
+          "census_year",
+          "county_geo_key"
+        ]
+      }
+    ],
+    "usda_coa_suppression_ledger": [
+      {
+        "child_columns": [
+          "census_year",
+          "state_fips"
+        ],
+        "parent_table": "usda_coa_state_series",
+        "parent_columns": [
+          "census_year",
+          "state_fips"
         ]
       }
     ]

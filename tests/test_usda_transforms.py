@@ -1155,7 +1155,7 @@ def test_four_stage_a_usda_families_enrolled_cleanly():
     # Confirm all 16 Stage-A USDA joins are registered and free of home paths.
     from spicy_regs.source_evidence import _LOCAL_PATH
 
-    usda_joins = [j for j in table_joins.JOINS if j.child.startswith("usda_")]
+    usda_joins = [j for j in table_joins.JOINS if j.child in all_tables]
     assert len(usda_joins) == 16
     for join in usda_joins:
         assert not _LOCAL_PATH.search(join.reason)

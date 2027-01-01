@@ -98,6 +98,7 @@ _LAYER_FAMILIES = {
         "executive-disclosures", "federal-register-typed", "house-allowance-formula",
         "house-allowance-summary", "house-disbursement-pages", "house-financial-summary",
         "house-mailing-summary", "senate-disbursements", "senate-financial-summary",
+        "usda-census-ag",
     ),
     TableLayerClassification("linked", "derived", "rule"): (
         "state-program-approvals",
@@ -545,6 +546,24 @@ _DERIVATIONS = (
         "downstream": "usda_rd_mfh_tenant_summary",
         "label": "RD property metadata",
         "meaning": "Align k>=11 disclosure-controlled property tenant summaries with active Section 515/514 project identifiers.",
+    },
+    {
+        "upstream": "usda_coa_county_core",
+        "downstream": "usda_coa_suppression_ledger",
+        "label": "County core suppression accounting",
+        "meaning": "Summarize county-level (D) disclosure suppression rates, suppressed farm shares, and Yi deterministic bounds coverage per state and Census vintage.",
+    },
+    {
+        "upstream": "usda_coa_livestock_concentration",
+        "downstream": "usda_coa_suppression_ledger",
+        "label": "Livestock suppression accounting",
+        "meaning": "Summarize species-level county (D) disclosure suppression rates, residual headcount shares, and Yi bounds coverage per state and Census vintage.",
+    },
+    {
+        "upstream": "usda_coa_state_series",
+        "downstream": "usda_coa_suppression_ledger",
+        "label": "State adding-up totals",
+        "meaning": "Provide state-level published totals to compute county suppression residuals and Yi deterministic interval bounds.",
     },
 )
 
@@ -1088,6 +1107,74 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
             "caseloads are not reported in this series."
         ),
     },
+    "usda_coa_county_core": {
+        "usage": (
+            "Check is_suppressed and value_sentinel before aggregating; NASS (D) disclosure-suppressed cells "
+            "stay NULL in value_num (never zero) with deterministic Yi interval bounds in bounds_lb/bounds_ub "
+            "when published size-class operation counts exist. Join to Census ACS counties strictly on "
+            "non-null county_fips_2020 (never county_geo_key)."
+        ),
+        "limitations": (
+            "Alaska NASS Agricultural Areas (ak_ag:02xxx) and Puerto Rico Agricultural Regions (pr_ag:72001..72008) "
+            "do not correspond to Census boroughs or municipios and keep county_fips_2020 NULL. Connecticut uses "
+            "legacy 2020 counties; 2012 introduced capture-recapture coverage adjustment (coa_methodology_era); "
+            "MacDonald midpoint farm size clamps open 2000+ acre crossings at 2000.0 with value_sentinel='lower_bound_ge_2000'."
+        ),
+    },
+    "usda_coa_cd118_profiles": {
+        "usage": (
+            "Join on 4-character cd_geoid_118 for 118th Congress district farm profiles. Distinguish "
+            "value_sentinel='blank_zero' (NASS explicit blank-represents-zero convention, value_num=0.0) "
+            "from (D) disclosure suppression (value_num=NULL)."
+        ),
+        "limitations": (
+            "Covers the 435 voting 118th Congressional Districts only. AL, GA, LA, NC, and NY underwent "
+            "post-118th court-ordered redistricting and are flagged via is_retrojected_boundary_state=true."
+        ),
+    },
+    "usda_coa_producer_demographics": {
+        "usage": (
+            "Segment longitudinal analyses by producer_unit_basis: 2002-2012 report principal_operators while "
+            "2017-2022 report all_producers (up to four producers per farm). Join Census ACS strictly on "
+            "non-null county_fips_2020."
+        ),
+        "limitations": (
+            "Race and ethnicity categories follow the OMB SPD 15 1997 vintage (race_schema_vintage='spd15_1997'). "
+            "Alaska and Puerto Rico NASS areas keep county_fips_2020 NULL; (D) suppressed cells remain NULL."
+        ),
+    },
+    "usda_coa_livestock_concentration": {
+        "usage": (
+            "Use is_suppressed alongside bounds_lb/bounds_ub (Yi deterministic bounds) when analyzing "
+            "county livestock headcount concentration; large_tier_threshold_desc documents the species-specific "
+            "large-operation cutoff."
+        ),
+        "limitations": (
+            "County livestock headcounts are frequently disclosure-suppressed (D) in concentrated counties; "
+            "do not substitute zero for NULL. Alaska and Puerto Rico NASS areas keep county_fips_2020 NULL."
+        ),
+    },
+    "usda_coa_state_series": {
+        "usage": (
+            "Filter by census_year and check coa_methodology_era (2002_2007_pre_cr vs 2012_2022_capture_recapture) "
+            "and nass_model_era before comparing across Census vintages; state_fips='00' records U.S. national totals."
+        ),
+        "limitations": (
+            "2012 capture-recapture coverage adjustment creates a structural series break against 2002 and 2007. "
+            "Demographic rows reflect OMB SPD 15 1997 categories."
+        ),
+    },
+    "usda_coa_suppression_ledger": {
+        "usage": (
+            "Inspect suppressed_county_share, suppressed_farm_share, and suppressed_value_share (Yi et al. 2021) "
+            "before interpreting county-level Census of Agriculture averages or rankings."
+        ),
+        "limitations": (
+            "Summarizes county-level (D) disclosure suppression against state totals excluding NASS 998/999 "
+            "combined-other residuals; bounds_coverage_share reports the fraction of suppressed counties with "
+            "deterministic interval bounds."
+        ),
+    },
 }
 
 _LOOKUP_KEYS: tuple[_LookupKeySpec, ...] = (
@@ -1234,6 +1321,42 @@ _LOOKUP_KEYS: tuple[_LookupKeySpec, ...] = (
         "fields": ["county_fips"],
         "cardinality": "one-to-many",
         "meaning": "Five-digit county FIPS ('00000' if unresolved) sorted for direct lookup of SNAP-authorized food retailers.",
+    },
+    {
+        "dataset": "usda_coa_county_core",
+        "fields": ["county_geo_key"],
+        "cardinality": "one-to-many",
+        "meaning": "Non-colliding lowercase NASS county/ag-area key (5-digit county FIPS, ak_ag:02xxx, or pr_ag:7200x) sorted for direct Census of Agriculture lookup.",
+    },
+    {
+        "dataset": "usda_coa_cd118_profiles",
+        "fields": ["cd_geoid_118"],
+        "cardinality": "one-to-many",
+        "meaning": "Four-character 118th U.S. Congressional District GEOID sorted for direct lookup of NASS Congressional District agricultural profiles.",
+    },
+    {
+        "dataset": "usda_coa_producer_demographics",
+        "fields": ["county_geo_key"],
+        "cardinality": "one-to-many",
+        "meaning": "Non-colliding lowercase NASS county/ag-area key sorted for direct lookup of producer demographic breakdowns.",
+    },
+    {
+        "dataset": "usda_coa_livestock_concentration",
+        "fields": ["county_geo_key"],
+        "cardinality": "one-to-many",
+        "meaning": "Non-colliding lowercase NASS county/ag-area key sorted for direct lookup of species headcount and large-tier concentration metrics.",
+    },
+    {
+        "dataset": "usda_coa_state_series",
+        "fields": ["state_fips"],
+        "cardinality": "one-to-many",
+        "meaning": "Two-digit state/territory FIPS ('00' for U.S. national total) sorted for longitudinal Census of Agriculture lookup.",
+    },
+    {
+        "dataset": "usda_coa_suppression_ledger",
+        "fields": ["state_fips"],
+        "cardinality": "one-to-many",
+        "meaning": "Two-digit state/territory FIPS sorted for direct lookup of county-level (D) disclosure suppression diagnostics.",
     },
 )
 
