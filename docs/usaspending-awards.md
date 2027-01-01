@@ -127,10 +127,14 @@ ORDER BY fiscal_year, net_obligations DESC;
   When a non-aggregate assistance award carries both `'2'` (organization) and `'3'`
   (PII-redacted individual) actions across modifications (observed in USDA NRCS conservation
   and RD rental-assistance awards), `usaspending_transactions` keeps each action's literal
-  `record_type_code` while `usaspending_awards` conservatively records `'3'` and suppresses
-  `recipient_zip` to `NULL` so queries filtered to `record_type_code = '2'` never silently mix
-  in awards with individual-recipient history. Full archives refuse `correction_delete_indicator_code = 'D'`
-  rows because USAspending reserves delete indicators for delta archives requiring stateful reconciliation.
+  `record_type_code` while fail-closed scrubbing unredacted sibling rows on that award
+  (`recipient_name = 'REDACTED DUE TO PII'`, `recipient_zip = NULL`, `recipient_uei = NULL`,
+  `raw_cells_json = NULL`), and `usaspending_awards` conservatively records `'3'` with
+  `recipient_zip = NULL` and `recipient_uei = NULL` so neither table leaks personal PII from a
+  mis-coded sibling modification and queries filtered to `record_type_code = '2'` never silently
+  mix in awards with individual-recipient history. Full archives refuse
+  `correction_delete_indicator_code = 'D'` rows because USAspending reserves delete indicators for
+  delta archives requiring stateful reconciliation.
 - A recipient's Unique Entity Identifier (`recipient_uei`) can match several levels in
   `usaspending_recipients.uei`. Check the level and uniqueness before adding any amounts.
   `recipient_zip` describes the recipient address. `place_of_performance_cd` describes the

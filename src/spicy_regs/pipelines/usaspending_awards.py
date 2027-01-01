@@ -188,11 +188,25 @@ def _retain_zip(evidence, archive, transport):
     return {"sha256": receipt.sha256, "bytes": receipt.byte_size}
 
 
-def capture(evidence, *, agency_id, agency_code, fiscal_year, award_family, file_name, transport=None):
+def capture(
+    evidence,
+    *,
+    agency_id,
+    agency_code,
+    fiscal_year,
+    award_family,
+    file_name,
+    transport=None,
+    min_free_bytes: int | None = None,
+    disk_usage: Callable[[Path], Any] | None = None,
+):
     """Retain one reviewed full ZIP directly in the raw store. No automatic choice among revisions."""
     all_selected = agency_id == "all"
     if all_selected != is_all_agency(agency_code):
         raise ValueError("All-agency ID and agency code must agree")
+    effective_min_free = MIN_BUILD_FREE_BYTES if (min_free_bytes is None and transport is None) else min_free_bytes
+    if effective_min_free is not None:
+        require_free_disk_headroom(evidence.store.root, min_free_bytes=effective_min_free, disk_usage=disk_usage)
     descriptor_code = "All" if all_selected else agency_code
     canonical_code = "all" if all_selected else agency_code
     observed = evidence.transport(transport, stage="usaspending-inventory", max_bytes=MONTHLY_FILES_MAX_BYTES)
@@ -251,10 +265,22 @@ def _custom_item(selection, captures):
     return {"file_name": finished.file_name, "url": finished.url, "updated_date": captures[-1].observed_at}
 
 
-def capture_subawards(evidence, *, directory: AgencyDirectory, agency_code: str, job: SubawardJob, transport=None):
+def capture_subawards(
+    evidence,
+    *,
+    directory: AgencyDirectory,
+    agency_code: str,
+    job: SubawardJob,
+    transport=None,
+    min_free_bytes: int | None = None,
+    disk_usage: Callable[[Path], Any] | None = None,
+):
     """Retain a finished agency-specific custom export. The caller owns submission and polling."""
     if job.status != "finished" or job.last_check is None:
         raise ValueError("Custom subaward job has not finished")
+    effective_min_free = MIN_BUILD_FREE_BYTES if (min_free_bytes is None and transport is None) else min_free_bytes
+    if effective_min_free is not None:
+        require_free_disk_headroom(evidence.store.root, min_free_bytes=effective_min_free, disk_usage=disk_usage)
     captures = (directory.capture, job.submission, job.last_check)
     selection: dict[str, Any] = {
         "schema": CUSTOM,
@@ -488,8 +514,8 @@ def merge_selections(
     """Compose multi-agency cohorts without dropping or silently overwriting existing agencies.
 
     Every ``(fiscal_year, agency_code, award_family)`` cohort in ``existing`` is preserved.
-    An identical ``(url, sha256)`` in ``additions`` is idempotent; replacing an existing
-    cohort with a different archive requires ``replace_existing=True``.
+    An identical selection pin (schema, agency_id, URL, SHA-256, bytes, updated_date) in
+    ``additions`` is idempotent; replacing an existing cohort requires ``replace_existing=True``.
     """
     base = _cohort(_selection_list(existing))
     incoming = _cohort(_selection_list(additions))
@@ -498,23 +524,43 @@ def merge_selections(
         key = _selection_key(item)
         prior = merged.get(key)
         if prior is not None:
-            prior_pin = (prior["archive"]["url"], prior["archive"]["sha256"])
-            new_pin = (item["archive"]["url"], item["archive"]["sha256"])
+            prior_pin = (
+                prior["schema"],
+                prior["agency_id"],
+                prior["archive"]["url"],
+                prior["archive"]["sha256"],
+                prior["archive"].get("bytes"),
+                prior["archive"].get("updated_date"),
+            )
+            new_pin = (
+                item["schema"],
+                item["agency_id"],
+                item["archive"]["url"],
+                item["archive"]["sha256"],
+                item["archive"].get("bytes"),
+                item["archive"].get("updated_date"),
+            )
             if prior_pin == new_pin:
                 continue
             if not replace_existing:
                 raise ValueError(
-                    f"Existing cohort {key} already pins {prior_pin[1]}; pass replace_existing=True to update it"
+                    f"Existing cohort {key} already pins {prior_pin[3]}; pass replace_existing=True to update it"
                 )
         merged[key] = item
     return _cohort(list(merged.values()))
 
 
 def require_preserved_agencies(selections, required_agencies: Iterable[str]) -> None:
-    """Fail closed if any required awarding agency code is absent from the built cohort."""
-    required = sorted({code.strip() for code in required_agencies if isinstance(code, str) and code.strip()})
-    if not required:
+    """Fail closed if any required awarding agency code is invalid or absent from the built cohort."""
+    required_set: set[str] = set()
+    for raw in required_agencies:
+        if not isinstance(raw, str) or not raw.strip():
+            raise ValueError("Preserved awarding agency codes must be non-empty strings")
+        stripped = raw.strip()
+        required_set.add("all" if is_all_agency(stripped) else stripped)
+    if not required_set:
         return
+    required = sorted(required_set)
     present = {"all" if is_all_agency(s["agency_code"]) else s["agency_code"] for s in selections}
     missing = [code for code in required if code not in present]
     if missing:

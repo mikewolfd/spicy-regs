@@ -653,6 +653,8 @@ def _transaction(raw, base, *, enclave_writer: EnclaveParquetWriter | None = Non
     if limit_zip:
         # Defense in depth if the upstream column allowlist ever expands to include names or addresses.
         raw_cells = {k: v for k, v in raw_cells.items() if not _is_raw_pii_key(k)}
+    if is_individual:
+        raw_cells = {k: v for k, v in raw_cells.items() if k not in {"recipient_uei", "recipient_parent_uei"}}
     return {
         **base,
         "awarding_agency_code": awarding_agency_code,
@@ -665,7 +667,7 @@ def _transaction(raw, base, *, enclave_writer: EnclaveParquetWriter | None = Non
         ),
         "publisher_overall_award_outlayed_amount": money(raw["total_outlayed_amount_for_overall_award"]),
         **{column: _blank_to_none(raw.get(column)) for column, _ in PRIME_IDS},
-        "recipient_uei": _blank_to_none(raw["recipient_uei"]),
+        "recipient_uei": None if is_individual else _blank_to_none(raw["recipient_uei"]),
         "recipient_name": REDACTED_RECIPIENT_NAME if is_individual else _blank_to_none(raw["recipient_name"]),
         "recipient_state_code": _blank_to_none(raw["recipient_state_code"]),
         "recipient_zip": postal,
@@ -782,8 +784,84 @@ def _records(archive, base, members, *, enclave_writer: EnclaveParquetWriter | N
         }
 
 
+def _scrub_redacted_award_siblings(db: duckdb.DuckDBPyConnection, transactions: Path) -> bool:
+    """Scrub unredacted sibling transactions on any award containing a redacted or ``rt='3'`` row.
+
+    Preserves literal ``record_type_code`` while scrubbing ``recipient_name``, ``recipient_zip``,
+    ``recipient_uei``, and ``raw_cells_json`` on unredacted siblings so a mis-coded ``rt='2'``
+    modification can never leak personal PII alongside its corrected ``rt='3'`` sibling.
+    """
+    from spicy_regs.parquet_layout import BufferedParquetWriter
+
+    unredacted_expr = (
+        f"NOT (coalesce(a.recipient_name = '{REDACTED_RECIPIENT_NAME}', FALSE) "
+        "AND a.recipient_zip IS NULL AND a.recipient_uei IS NULL)"
+    )
+    redacted_cte = f"""
+        WITH redacted_awards AS (
+            SELECT archive_sha256, award_key
+            FROM actions
+            GROUP BY archive_sha256, award_key
+            HAVING coalesce(bool_or(recipient_name = '{REDACTED_RECIPIENT_NAME}' OR record_type_code = '3'), FALSE)
+        )
+    """
+    needs_scrub = db.execute(
+        f"""
+        {redacted_cte}
+        SELECT 1
+        FROM actions a
+        SEMI JOIN redacted_awards r USING (archive_sha256, award_key)
+        WHERE {unredacted_expr}
+        LIMIT 1
+        """
+    ).fetchone()
+    if not needs_scrub:
+        return False
+
+    select_exprs = []
+    for col in SCHEMAS[TRANSACTIONS].names:
+        if col == "recipient_name":
+            select_exprs.append(
+                f"CASE WHEN r.award_key IS NOT NULL AND {unredacted_expr} "
+                f"THEN '{REDACTED_RECIPIENT_NAME}' ELSE a.recipient_name END AS recipient_name"
+            )
+        elif col in {"recipient_zip", "recipient_uei", "raw_cells_json"}:
+            select_exprs.append(
+                f"CASE WHEN r.award_key IS NOT NULL AND {unredacted_expr} "
+                f"THEN NULL ELSE a.{col} END AS {col}"
+            )
+        else:
+            select_exprs.append(f"a.{col}")
+    scrub_query = f"""
+        {redacted_cte}
+        SELECT {", ".join(select_exprs)}
+        FROM actions a
+        LEFT JOIN redacted_awards r USING (archive_sha256, award_key)
+    """
+    staged = transactions.with_name("." + transactions.name + ".scrubbed.parquet")
+    try:
+        wrote = False
+        with BufferedParquetWriter(
+            staged,
+            SCHEMAS[TRANSACTIONS],
+            compression="zstd",
+            layout=_TRANSACTIONS_LAYOUT,
+        ) as writer:
+            for batch in db.execute(scrub_query).to_arrow_reader(_TRANSACTIONS_LAYOUT.row_group_rows):
+                if batch.num_rows:
+                    writer.write_table(pa.Table.from_batches([batch]).cast(SCHEMAS[TRANSACTIONS]))
+                    wrote = True
+            if not wrote:
+                writer.write_table(SCHEMAS[TRANSACTIONS].empty_table())
+        staged.replace(transactions)
+    except BaseException:
+        staged.unlink(missing_ok=True)
+        raise
+    return True
+
+
 def _summarize(transactions: Path, awards: Path, *, memory_limit: str | None = None):
-    """Group only the narrow prime columns. Spill under the system temp directory when needed."""
+    """Group only the narrow prime columns. Spill beside ``awards`` so volume headroom checks cover spill."""
     if memory_limit is not None:
         effective_memory_limit = validated_memory_limit(memory_limit, "memory_limit")
     else:
@@ -791,8 +869,9 @@ def _summarize(transactions: Path, awards: Path, *, memory_limit: str | None = N
             os.environ.get(SUMMARY_MEMORY_LIMIT_ENV) or DEFAULT_SUMMARY_MEMORY_LIMIT,
             SUMMARY_MEMORY_LIMIT_ENV,
         )
+    awards.parent.mkdir(parents=True, exist_ok=True)
     with (
-        TemporaryDirectory() as spill,
+        TemporaryDirectory(dir=awards.parent) as spill,
         duckdb.connect(config={
             "memory_limit": effective_memory_limit,
             "max_temp_directory_size": max_temp_directory_size(),
@@ -810,7 +889,7 @@ def _summarize(transactions: Path, awards: Path, *, memory_limit: str | None = N
         # Contract snapshots may change on each action. Assistance totals and outlays must agree.
         # Aggregate assistance (record_type_code='1', URI) can never mix with non-aggregate awards ('2'/'3', FAIN).
         # Real USDA NRCS/RD non-aggregate awards can transition between '2' (entity) and '3' (individual) across
-        # modifications; preserve literal codes on transactions and conservatively mark the summary award '3'.
+        # modifications; preserve literal codes on transactions, scrub unredacted siblings, and mark summary '3'.
         strict_prime_ids = [item for item in PRIME_IDS if item[0] != "record_type_code"]
         strict_columns = [
             ("awarding_agency_code", TEXT),
@@ -819,8 +898,8 @@ def _summarize(transactions: Path, awards: Path, *, memory_limit: str | None = N
         strict_checks = [f"min({c}) <> max({c}) OR count({c}) NOT IN (0, count(*))" for c, _ in strict_columns]
         strict_checks.append(
             "(count(record_type_code) NOT IN (0, count(*)) "
-            "OR (coalesce(bool_or(record_type_code = '1'), FALSE) "
-            "AND coalesce(bool_or(record_type_code <> '1'), FALSE)))"
+            "OR (min(record_type_code) <> max(record_type_code) "
+            "AND coalesce(bool_or(record_type_code NOT IN ('2', '3') OR award_family <> 'assistance'), FALSE)))"
         )
         strict_checks.append(
             "(min(award_family) = 'assistance' AND ("
@@ -832,6 +911,8 @@ def _summarize(transactions: Path, awards: Path, *, memory_limit: str | None = N
             f"SELECT 1 FROM actions GROUP BY archive_sha256, award_key HAVING {conflicts} LIMIT 1"
         ).fetchone():
             raise ValueError("Award-wide totals or identifiers disagree across transactions")
+        if _scrub_redacted_award_siblings(db, transactions):
+            db.read_parquet(str(transactions), hive_partitioning=False).create_view("actions", replace=True)
         # Order cumulative snapshots by action, never by dollars (deobligations reduce the total).
         # Compare numeric suffixes numerically, including P2 vs P10. The unique key breaks exact ties.
         # arg_max skips blank amounts. Apply the same filter to the selected transaction key.
@@ -850,7 +931,7 @@ def _summarize(transactions: Path, awards: Path, *, memory_limit: str | None = N
             "AS obligation_transaction_key",
         ]
         for c, _ in JOINS:
-            if c == "recipient_zip":
+            if c in {"recipient_zip", "recipient_uei"}:
                 stable_exprs.append(
                     "CASE WHEN coalesce(bool_or(is_redacted_recipient), FALSE) THEN NULL "
                     f"WHEN count({c}) > 0 AND min({c}) = max({c}) THEN min({c}) END AS {c}"

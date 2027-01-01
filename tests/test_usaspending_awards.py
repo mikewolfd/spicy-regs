@@ -1591,7 +1591,7 @@ def test_usda_012_record_types_1_2_3_mixed_2_3_delete_and_planted_pii(tmp_path, 
             "business_types_code": "A",
             "business_types_description": "STATE GOVERNMENT",
         },
-        # record_type_code=3: individual recipient with planted PII.
+        # record_type_code=3: individual recipient with planted PII + UEI.
         {
             **base_usda,
             "assistance_transaction_unique_key": "USDA-IND-1",
@@ -1601,13 +1601,14 @@ def test_usda_012_record_types_1_2_3_mixed_2_3_delete_and_planted_pii(tmp_path, 
             "assistance_type_code": "11",
             "federal_action_obligation": "-3072.06",
             "total_obligated_amount": "10000.00",
+            "recipient_uei": "INDUEI000001",
             "recipient_name": "Planted Individual Farmer",
             "recipient_state_code": "MO",
             "recipient_zip_code": "652019876",
             "business_types_code": "P",
             "business_types_description": "INDIVIDUAL",
         },
-        # Real USDA NRCS pattern: same non-aggregate award transitions between rt=3 (individual) and rt=2 (farm LLC).
+        # Real USDA NRCS pattern: same non-aggregate award transitions between rt=3 (individual) and rt=2 (entity with UEI).
         {
             **base_usda,
             "assistance_transaction_unique_key": "USDA-MIX-NRCS-0",
@@ -1637,11 +1638,50 @@ def test_usda_012_record_types_1_2_3_mixed_2_3_delete_and_planted_pii(tmp_path, 
             "federal_action_obligation": "-4836.00",
             "total_obligated_amount": "20000.95",
             "total_outlayed_amount_for_overall_award": "4000.00",
+            "recipient_uei": "MIXEDUEI0001",
             "recipient_name": "PRAIRIE CREEK FARMS LLC",
             "recipient_state_code": "MO",
             "recipient_zip_code": "652012222",
             "business_types_code": "Q",
             "business_types_description": "FOR-PROFIT ORGANIZATION (OTHER THAN SMALL BUSINESS)",
+        },
+        # Planted negative control: Mod 1 mis-coded rt=2 with BLANK business_types + real human name/ZIP/UEI,
+        # Mod 2 corrected to rt=3 -> sibling scrub MUST remove ALL unredacted PII from BOTH tables!
+        {
+            **base_usda,
+            "assistance_transaction_unique_key": "USDA-MISCODED-1",
+            "assistance_award_unique_key": "ASST_NON_MISCODED_012",
+            "award_id_fain": "MISCODED-FAIN-1",
+            "action_date": "2025-01-15",
+            "record_type_code": "2",
+            "assistance_type_code": "10",
+            "modification_number": "0000",
+            "federal_action_obligation": "12500.00",
+            "total_obligated_amount": "15000.00",
+            "recipient_uei": "HUMUEI000099",
+            "recipient_name": "Evelyn Q. Homestead",
+            "recipient_state_code": "MT",
+            "recipient_zip_code": "590019999",
+            "business_types_code": "",
+            "business_types_description": "",
+        },
+        {
+            **base_usda,
+            "assistance_transaction_unique_key": "USDA-MISCODED-2",
+            "assistance_award_unique_key": "ASST_NON_MISCODED_012",
+            "award_id_fain": "MISCODED-FAIN-1",
+            "action_date": "2025-04-20",
+            "record_type_code": "3",
+            "assistance_type_code": "10",
+            "modification_number": "0001",
+            "federal_action_obligation": "2500.00",
+            "total_obligated_amount": "15000.00",
+            "recipient_uei": "",
+            "recipient_name": "REDACTED DUE TO PII",
+            "recipient_state_code": "MT",
+            "recipient_zip_code": "590019999",
+            "business_types_code": "P",
+            "business_types_description": "INDIVIDUAL",
         },
         # Real USDA RD 10.427 pattern: mod 0511 mis-coded rt=2 with bt_code=P + planted PII, corrected to rt=3 on 0512.
         {
@@ -1705,18 +1745,48 @@ def test_usda_012_record_types_1_2_3_mixed_2_3_delete_and_planted_pii(tmp_path, 
     assert aw_by_key["ASST_AGG_COUNTY01_012"]["award_id_fain"] is None
     assert aw_by_key["ASST_NON_254NY744W5003_012"]["record_type_code"] == "2"
     assert aw_by_key["ASST_NON_254NY744W5003_012"]["recipient_zip"] == "122371234"
+    assert aw_by_key["ASST_NON_254NY744W5003_012"]["recipient_uei"] == "STATEGOV0001"
     assert aw_by_key["ASST_NON_0000740211230P6_012"]["record_type_code"] == "3"
     assert aw_by_key["ASST_NON_0000740211230P6_012"]["recipient_zip"] is None
+    assert aw_by_key["ASST_NON_0000740211230P6_012"]["recipient_uei"] is None
 
-    # Mixed 2/3 awards preserve literal transaction codes and fail closed to rt=3 + NULL ZIP at award grain.
+    # Mixed 2/3 awards preserve literal transaction codes, scrub unredacted siblings, and fail closed to rt=3 + NULL ZIP/UEI.
     assert tx_by_key["USDA-MIX-NRCS-0"]["record_type_code"] == "3"
     assert tx_by_key["USDA-MIX-NRCS-0"]["recipient_name"] == REDACTED_RECIPIENT_NAME
     assert tx_by_key["USDA-MIX-NRCS-0"]["recipient_zip"] is None
+    assert tx_by_key["USDA-MIX-NRCS-0"]["recipient_uei"] is None
     assert tx_by_key["USDA-MIX-NRCS-1"]["record_type_code"] == "2"
-    assert tx_by_key["USDA-MIX-NRCS-1"]["recipient_name"] == "PRAIRIE CREEK FARMS LLC"
+    assert tx_by_key["USDA-MIX-NRCS-1"]["recipient_name"] == REDACTED_RECIPIENT_NAME
+    assert tx_by_key["USDA-MIX-NRCS-1"]["recipient_zip"] is None
+    assert tx_by_key["USDA-MIX-NRCS-1"]["recipient_uei"] is None
+    assert tx_by_key["USDA-MIX-NRCS-1"]["raw_cells_json"] is None
     assert aw_by_key["ASST_NON_0000816424251ZR_012"]["record_type_code"] == "3"
     assert aw_by_key["ASST_NON_0000816424251ZR_012"]["recipient_zip"] is None
+    assert aw_by_key["ASST_NON_0000816424251ZR_012"]["recipient_uei"] is None
     assert aw_by_key["ASST_NON_0000816424251ZR_012"]["selected_fy_obligations"] == Decimal("15164.00")
+
+    # Mis-coded rt=2 sibling with blank business_types + real human name/ZIP/UEI is completely scrubbed in BOTH tables.
+    miscoded_tx = tx_by_key["USDA-MISCODED-1"]
+    assert miscoded_tx["record_type_code"] == "2"
+    assert miscoded_tx["recipient_name"] == REDACTED_RECIPIENT_NAME
+    assert miscoded_tx["recipient_zip"] is None
+    assert miscoded_tx["recipient_uei"] is None
+    assert miscoded_tx["raw_cells_json"] is None
+    miscoded_aw = aw_by_key["ASST_NON_MISCODED_012"]
+    assert miscoded_aw["record_type_code"] == "3"
+    assert miscoded_aw["recipient_zip"] is None
+    assert miscoded_aw["recipient_uei"] is None
+    assert miscoded_aw["selected_fy_obligations"] == Decimal("15000.00")
+    all_serialized = json.dumps([tx_by_key, aw_by_key], default=str)
+    for forbidden in ("Evelyn Q. Homestead", "590019999", "HUMUEI000099", "INDUEI000001", "MIXEDUEI0001"):
+        assert forbidden not in all_serialized
+
+    # Sibling-scrubbed transactions Parquet preserves _TRANSACTIONS_LAYOUT omitted statistics.
+    tx_meta = pq.read_metadata(tx_path)
+    tx_schema_names = pq.read_schema(tx_path).names
+    for omitted in ("raw_cells_json", "transaction_key", "award_key"):
+        col_idx = tx_schema_names.index(omitted)
+        assert not tx_meta.row_group(0).column(col_idx).is_stats_set
 
     # Planted PII never appears in public transactions or raw_cells_json.
     for key, planted_name, planted_zip in (
@@ -1725,11 +1795,13 @@ def test_usda_012_record_types_1_2_3_mixed_2_3_delete_and_planted_pii(tmp_path, 
     ):
         assert tx_by_key[key]["recipient_name"] == REDACTED_RECIPIENT_NAME
         assert tx_by_key[key]["recipient_zip"] is None
+        assert tx_by_key[key]["recipient_uei"] is None
         assert planted_name not in tx_by_key[key]["raw_cells_json"]
         assert planted_zip not in tx_by_key[key]["raw_cells_json"]
         assert "742 Prairie Rd" not in tx_by_key[key]["raw_cells_json"]
     assert aw_by_key["ASST_NON_AMAS000000020084_012"]["record_type_code"] == "3"
     assert aw_by_key["ASST_NON_AMAS000000020084_012"]["recipient_zip"] is None
+    assert aw_by_key["ASST_NON_AMAS000000020084_012"]["recipient_uei"] is None
 
     # Negative control: mixing aggregate rt=1 with non-aggregate rt=2 or rt=3 on one award_key MUST refuse.
     mixed_agg = [
@@ -1818,8 +1890,19 @@ def test_multi_agency_preservation_adds_usda_012_without_dropping_seven_live_age
     assert merge_selections(merged, [usda_sel]) == merged
     with pytest.raises(ValueError, match="replace_existing"):
         merge_selections(merged, [usda_updated])
+    with pytest.raises(ValueError, match="replace_existing"):
+        merge_selections(merged, [{**usda_sel, "agency_id": 999}])
     replaced = merge_selections(merged, [usda_updated], replace_existing=True)
     assert len(replaced) == 8
+
+    # require_preserved_agencies normalizes 'ALL' via is_all_agency and rejects blank/non-string entries fail-closed.
+    from typing import Any, cast
+
+    all_sel = {**usda_sel, "agency_id": "all", "agency_code": "all"}
+    require_preserved_agencies([all_sel], [" ALL "])
+    for invalid in ("", "   ", 123):
+        with pytest.raises(ValueError, match="non-empty strings"):
+            require_preserved_agencies(merged, cast(Any, [invalid]))
 
     # Building USDA-only while preserving the 7 live agencies MUST fail closed.
     preserved_codes = tuple(code for code, _, _ in live_seven)
@@ -1887,6 +1970,32 @@ def test_build_streams_over_eight_mib_with_hash_only_and_enforces_disk_headroom(
 
     raw = tmp_path / "raw"
     evidence = CaptureEvidence(tmp_path / "acquire", FAMILY, archive_root=raw)
+
+    # capture() enforces free disk headroom on archive_root before downloading (explicit or live transport=None).
+    with pytest.raises(ValueError, match="Insufficient free disk headroom"):
+        capture(
+            evidence,
+            agency_id=14,
+            agency_code="012",
+            fiscal_year=2025,
+            award_family="assistance",
+            file_name=offer["file_name"],
+            transport=httpx.MockTransport(handler),
+            min_free_bytes=MIN_BUILD_FREE_BYTES,
+            disk_usage=lambda _: Usage(100 * 1024**3, 50 * 1024**3, 50 * 1024**3),
+        )
+    with pytest.raises(ValueError, match="Insufficient free disk headroom"):
+        capture(
+            evidence,
+            agency_id=14,
+            agency_code="012",
+            fiscal_year=2025,
+            award_family="assistance",
+            file_name=offer["file_name"],
+            transport=None,
+            disk_usage=lambda _: Usage(100 * 1024**3, 50 * 1024**3, 50 * 1024**3),
+        )
+
     selected = capture(
         evidence,
         agency_id=14,
@@ -1895,6 +2004,8 @@ def test_build_streams_over_eight_mib_with_hash_only_and_enforces_disk_headroom(
         award_family="assistance",
         file_name=offer["file_name"],
         transport=httpx.MockTransport(handler),
+        min_free_bytes=MIN_BUILD_FREE_BYTES,
+        disk_usage=lambda _: Usage(200 * 1024**3, 100 * 1024**3, 100 * 1024**3),
     )
     evidence.finish()
 
@@ -1932,12 +2043,83 @@ def test_build_streams_over_eight_mib_with_hash_only_and_enforces_disk_headroom(
     assert all(m["sha256"] != digest(large_zip) for m in members_manifest["members"])
 
 
+def test_summarize_rejects_disallowed_record_type_code_mixes(tmp_path):
+    """Isolated _summarize() negative controls with matching IDs/totals reject ('1','2'), (None,'2'), ('2','4'), and non-assistance mixes."""
+    from datetime import date
+
+    import pyarrow as pa
+
+    from spicy_regs.transforms.build_usaspending_awards import SCHEMAS, TRANSACTIONS, _summarize
+
+    base_row = {
+        "archive_sha256": "sha256:" + "a" * 64,
+        "archive_url": URL,
+        "archive_version": "2026-12-06",
+        "award_family": "assistance",
+        "fiscal_year": 2025,
+        "awarding_agency_code": "012",
+        "transaction_key": "T1",
+        "award_key": "AWD-1",
+        "action_date": date(2025, 5, 1),
+        "federal_action_obligation": Decimal("100.00"),
+        "publisher_overall_award_obligated_amount": Decimal("200.00"),
+        "publisher_overall_award_outlayed_amount": Decimal("50.00"),
+        "award_id_piid": None,
+        "award_id_fain": "FAIN-SAME",
+        "award_id_uri": None,
+        "record_type_code": "2",
+        "recipient_uei": "UEI000000001",
+        "funding_agency_code": "012",
+        "naics_code": None,
+        "recipient_zip": "12345",
+        "place_of_performance_cd": "IA-01",
+        "recipient_name": "EXAMPLE ORG",
+        "recipient_state_code": "IA",
+        "place_of_performance_state_name": "IOWA",
+        "award_type_code": "04",
+        "modification_number": "0",
+        "last_modified_date": "2025-05-01",
+        "correction_delete_indicator_code": None,
+        "source_member": "records.csv",
+        "source_member_sha256": "sha256:" + "b" * 64,
+        "record_number": 1,
+        "line_start": 2,
+        "line_end": 2,
+        "raw_cells_json": "{}",
+        "transaction_number": "1",
+    }
+
+    for idx, (family, rt_a, rt_b) in enumerate(
+        (
+            ("assistance", "1", "2"),
+            ("assistance", None, "2"),
+            ("assistance", "2", "4"),
+            ("contracts", "2", "3"),
+        )
+    ):
+        case_dir = tmp_path / f"case-{idx}"
+        case_dir.mkdir()
+        tx_path = case_dir / "tx.parquet"
+        aw_path = case_dir / "aw.parquet"
+        rows = [
+            {**base_row, "award_family": family, "transaction_key": "T1", "record_type_code": rt_a},
+            {**base_row, "award_family": family, "transaction_key": "T2", "record_type_code": rt_b, "record_number": 2},
+        ]
+        pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMAS[TRANSACTIONS]), tx_path)
+        with pytest.raises(ValueError, match="disagree"):
+            _summarize(tx_path, aw_path)
+        assert not aw_path.exists()
+
+
 def test_cli_base_selection_composes_without_dropping_agencies(tmp_path, monkeypatch):
-    """CLI --base-selection merges additions onto existing agencies and enforces --preserve-agency."""
+    """CLI exercises --base-selection, --preserve-agency, --replace-existing, --discover conflicts, and --min-free-bytes."""
+    import shutil
     import sys
+    from collections import namedtuple
 
     from spicy_regs.pipelines import usaspending_awards as pipeline
 
+    Usage = namedtuple("Usage", ["total", "used", "free"])
     raw = tmp_path / "raw"
     evidence = CaptureEvidence(tmp_path / "acquire", pipeline.FAMILY, archive_root=raw)
     base_sel = _retain_agency(
@@ -1967,14 +2149,40 @@ def test_cli_base_selection_composes_without_dropping_agencies(tmp_path, monkeyp
         agency_id=14,
         agency_name="Department of Agriculture",
     )
+    usda_updated = _retain_agency(
+        evidence,
+        [
+            {
+                **ROW,
+                "assistance_transaction_unique_key": "T-USDA",
+                "assistance_award_unique_key": "A-USDA",
+                "award_id_fain": "USDA-01",
+                "awarding_agency_code": "012",
+                "funding_agency_code": "012",
+                "federal_action_obligation": "300.00",
+                "total_obligated_amount": "300.00",
+            }
+        ],
+        "assistance",
+        2025,
+        "012",
+        agency_id=14,
+        agency_name="Department of Agriculture",
+    )
     evidence.finish()
 
     base_path = tmp_path / "base.json"
     add_path = tmp_path / "usda.json"
+    updated_path = tmp_path / "usda-updated.json"
+    merged_path = tmp_path / "merged.json"
     base_path.write_text(json.dumps([base_sel]))
     add_path.write_text(json.dumps([usda_sel]))
+    updated_path.write_text(json.dumps([usda_updated]))
+    merged_path.write_text(json.dumps([base_sel, usda_sel]))
 
     monkeypatch.setenv("SPICYGOV_RAW_ROOT", str(raw))
+
+    # 1. --base-selection + --selection + --preserve-agency succeeds.
     out_dir = tmp_path / "cli-out"
     monkeypatch.setattr(
         sys,
@@ -1985,6 +2193,8 @@ def test_cli_base_selection_composes_without_dropping_agencies(tmp_path, monkeyp
             str(base_path),
             "--selection",
             str(add_path),
+            "--preserve-agency",
+            "513",
             "--min-free-bytes",
             "0",
             "--output",
@@ -1999,3 +2209,96 @@ def test_cli_base_selection_composes_without_dropping_agencies(tmp_path, monkeyp
         ).read().to_pylist()
     }
     assert codes == {"012", "513"}
+
+    # 2. --preserve-agency fails closed when an agency is omitted.
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "usaspending_awards",
+            "--selection",
+            str(add_path),
+            "--preserve-agency",
+            "513",
+            "--min-free-bytes",
+            "0",
+            "--output",
+            str(tmp_path / "cli-drop"),
+        ],
+    )
+    with pytest.raises(ValueError, match="drops preserved awarding agencies"):
+        pipeline.main()
+    assert not (tmp_path / "cli-drop" / "generation").exists()
+
+    # 3. Replacing an existing cohort in --base-selection refuses without --replace-existing, succeeds with it.
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "usaspending_awards",
+            "--base-selection",
+            str(merged_path),
+            "--selection",
+            str(updated_path),
+            "--min-free-bytes",
+            "0",
+            "--output",
+            str(tmp_path / "cli-noreplace"),
+        ],
+    )
+    with pytest.raises(ValueError, match="replace_existing"):
+        pipeline.main()
+
+    out_replaced = tmp_path / "cli-replaced"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "usaspending_awards",
+            "--base-selection",
+            str(merged_path),
+            "--selection",
+            str(updated_path),
+            "--replace-existing",
+            "--min-free-bytes",
+            "0",
+            "--output",
+            str(out_replaced),
+        ],
+    )
+    pipeline.main()
+    replaced_awards = {
+        r["awarding_agency_code"]: r["selected_fy_obligations"]
+        for r in pq.ParquetFile(
+            out_replaced / "generation/usaspending_awards/fiscal_year=2025/part-000000.parquet"
+        ).read().to_pylist()
+    }
+    assert replaced_awards == {"012": Decimal("300.00"), "513": Decimal("100.01")}
+
+    # 4. Invalid CLI flag combinations exit with parser error.
+    for bad_argv in (
+        ["usaspending_awards", "--selection", str(add_path), "--replace-existing", "--output", str(tmp_path / "bad1")],
+        ["usaspending_awards", "--discover", "--base-selection", str(base_path), "--output", str(tmp_path / "bad2")],
+    ):
+        monkeypatch.setattr(sys, "argv", bad_argv)
+        with pytest.raises(SystemExit):
+            pipeline.main()
+
+    # 5. --min-free-bytes fails closed when disk_usage reports insufficient headroom.
+    monkeypatch.setattr(shutil, "disk_usage", lambda _: Usage(100 * 1024**3, 80 * 1024**3, 20 * 1024**3))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "usaspending_awards",
+            "--selection",
+            str(add_path),
+            "--min-free-bytes",
+            str(pipeline.MIN_BUILD_FREE_BYTES),
+            "--output",
+            str(tmp_path / "cli-low-disk"),
+        ],
+    )
+    with pytest.raises(ValueError, match="Insufficient free disk headroom"):
+        pipeline.main()
+    assert not (tmp_path / "cli-low-disk" / "generation").exists()
