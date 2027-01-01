@@ -4,13 +4,13 @@
 
 **USDA ERS 2020 Frontier and Remote (FAR) Area Codes**
 
-Frontier and Remote (FAR) geographic remoteness levels 1 through 4 for five-digit ZIP/ZCTA areas from the 2020 USDA ERS release.
+Frontier and Remote (FAR) geographic remoteness levels 1 through 4 for five-digit ZIP areas from the 2020 USDA ERS release. ZIP area joins can omit PO Box and General Delivery ZIPs and undercount voters in Indian Country and frontier communities. Use residential tracts when available.
 
-**One row.** One five-digit ZIP/ZCTA area with 2020 ERS Frontier and Remote (FAR) Area levels 1 through 4.
+**One row.** One five-digit ERS ZIP area with 2020 Frontier and Remote (FAR) Area levels 1 through 4.
 
 **Technical notes.** Exposes each nested FAR level indicator (far_level_1 through far_level_4) alongside highest_far_level (0 for non-FAR areas through 4 for most remote).
 
-**Coverage.** Not a range. Pinned 2020 USDA ERS Frontier and Remote Area ZIP/ZCTA classifications. *(measured 2027-01-01)*
+**Coverage.** Not a range. Pinned 2020 USDA ERS Frontier and Remote Area ZIP classifications. *(measured 2027-01-01)*
 
 - **Parquet file:** `usda_ers_far_2020_zips.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -19,7 +19,7 @@ Frontier and Remote (FAR) geographic remoteness levels 1 through 4 for five-digi
 
 | Column | Type | Description |
 | --- | --- | --- |
-| `zcta5` | `VARCHAR` | Five-digit zero-padded Census ZCTA/ZIP area code. |
+| `zcta5` | `VARCHAR` | Five-digit ERS ZIP area code. Includes synthetic areas. Census ZIP Code Tabulation Areas can differ. |
 | `state_abbr` | `VARCHAR` | Two-letter uppercase USPS state postal abbreviation. |
 | `far_level_1` | `BOOLEAN` | Whether the area qualifies as Frontier and Remote Level 1. |
 | `far_level_2` | `BOOLEAN` | Whether the area qualifies as Frontier and Remote Level 2. |

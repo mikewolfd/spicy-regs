@@ -1,0 +1,112 @@
+{
+  "date": "2027-01-01",
+  "scope": "Source availability and local transform checks. The official FSIS and AFIDA files were unavailable. No production refresh or publication occurred.",
+  "method": "HTTP GET with the USDA reader user agent and a 45-second timeout. Each UTC time marks the request start. Hashes cover decoded response bodies, including denial pages and count responses.",
+  "requests": [
+    {
+      "utc": "2027-01-01T16:13:26+00:00",
+      "label": "AFIDA mirror",
+      "url": "https://services8.arcgis.com/5vMtpwj1mnc06Rmi/arcgis/rest/services/AFIDA_YR2023_Holdings_Data/FeatureServer/0/query?f=json&where=1%3D1&returnGeometry=false&returnCountOnly=true",
+      "http": 200,
+      "mime": "application/json; charset=utf-8",
+      "bytes": 15,
+      "sha256": "e04c3a405d252ed899a1e82c0c67fd26fa70eccc87169f073cfca0d19754bcd3",
+      "rows": 47043
+    },
+    {
+      "utc": "2027-01-01T16:13:26+00:00",
+      "label": "ERS RUCA",
+      "url": "https://www.ers.usda.gov/media/5444/2020-rural-urban-commuting-area-codes-zip-codes.csv",
+      "http": 200,
+      "mime": "text/csv; charset=utf-8",
+      "bytes": 1775609,
+      "sha256": "b7fce586b30bc89aee4219cd06cf319c35186773250297b0a83efdedfd79b095",
+      "rows": 41146,
+      "unique": 41146,
+      "types": {
+        "ZIP Code Area": 32294,
+        "Post Office or large volume customer": 8852
+      }
+    },
+    {
+      "utc": "2027-01-01T16:14:11+00:00",
+      "label": "FSA document",
+      "url": "https://www.fsa.usda.gov/documents/afida-yr2024-holdings-data",
+      "error": "ReadTimeout"
+    },
+    {
+      "utc": "2027-01-01T16:13:26+00:00",
+      "label": "FSA index",
+      "url": "https://www.fsa.usda.gov/resources/economic-policy-analysis/afida/annual-reports-underlying-data",
+      "error": "ReadTimeout"
+    },
+    {
+      "utc": "2027-01-01T16:14:56+00:00",
+      "label": "FSA spreadsheet",
+      "url": "https://www.fsa.usda.gov/sites/default/files/2026-01/AFIDACurrentHoldingsYR2024.xlsx",
+      "error": "RemoteProtocolError"
+    },
+    {
+      "utc": "2027-01-01T16:13:26+00:00",
+      "label": "FSIS CSV",
+      "url": "https://www.fsis.usda.gov/sites/default/files/media_file/documents/MPI_Directory_by_Establishment_Number.csv",
+      "http": 403,
+      "mime": "text/html",
+      "bytes": 501,
+      "sha256": "7c7bdf8d11a28daec3a29993ed93aca35feace44136d39f1709869116c343729"
+    },
+    {
+      "utc": "2027-01-01T16:13:26+00:00",
+      "label": "FSIS index",
+      "url": "https://www.fsis.usda.gov/inspection/establishments/meat-poultry-and-egg-product-inspection-directory",
+      "http": 403,
+      "mime": "text/html",
+      "bytes": 482,
+      "sha256": "85ddf00487420629b1449143a59e0ad03b88a6d2d3e4c26bd04c3054411614de"
+    },
+    {
+      "utc": "2027-01-01T16:13:26+00:00",
+      "label": "FSIS mirror",
+      "url": "https://services7.arcgis.com/oJjaf7K4zWYp3Bct/arcgis/rest/services/FSIS_Meat_Inspection_Fall_2026/FeatureServer/0/query?f=json&where=1%3D1&returnGeometry=false&returnCountOnly=true",
+      "http": 200,
+      "mime": "application/json; charset=utf-8",
+      "bytes": 14,
+      "sha256": "d3eac14cc59e91873abab11ccc6d455f550e01de40dab8dddd4c2ac52470a6e9",
+      "rows": 7246
+    }
+  ],
+  "mirror_checks": {
+    "scope": "Separate scale checks used selected fields from the Fall 2026 FSIS and 2023 AFIDA mirrors. Neither mirror feeds the refresh workflow. These checks cannot establish official release coverage or name redaction.",
+    "method": "Read features in object ID order in pages of 1000, without geometry. Check unique object IDs against each count. Convert headings to spaces and supply an empty FSIS establishment name. Build both ZSTD tables and run verify_source_blocks_layout.",
+    "tables": {
+      "afida_foreign_land_county": {
+        "source": "AFIDA mirror",
+        "fields": "State,County,FIPS,Country_Code,Number_of_Acres,Current_Value,Crop,Pasture,Forest,Other_Agriculture,Other_Non_Ag",
+        "input_rows": 47043,
+        "selected_csv_sha256": "30875d69b861fb52d44ede220be031da758c4c525a665f67cdc224ea384f9ab4",
+        "parquet_sha256": "9bfbd223a3990f953cba6c4560e836c07a0c15b5718fac4b537ef157c01a9816",
+        "layout": {
+          "rows": 8730,
+          "row_groups": 9,
+          "avg_rg_bytes": 14171,
+          "max_rg_bytes": 15890
+        },
+        "limits": "Rows group filings by county and investor country. One group had incomplete dollar values. Reported interests can overlap."
+      },
+      "fsis_mpi_establishments": {
+        "source": "FSIS mirror",
+        "fields": "establishment_number,state,zip,activities,size,county,fips_code",
+        "input_rows": 7246,
+        "selected_csv_sha256": "63431dda7707dd6c43f4a6f0f1f3adb450abdf29958a3affe05551fd15915ede",
+        "parquet_sha256": "2bf71a9f5d77a4815bfe8426c01d305bad1b7be4d49d828f589f96a04de5c889",
+        "layout": {
+          "rows": 7246,
+          "row_groups": 8,
+          "avg_rg_bytes": 20627,
+          "max_rg_bytes": 22939
+        },
+        "limits": "One grant number was withheld and 105 rows lacked county codes."
+      }
+    }
+  }
+}

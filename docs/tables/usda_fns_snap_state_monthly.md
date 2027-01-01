@@ -4,7 +4,7 @@
 
 **USDA FNS/FNA SNAP Monthly Participation and Benefits (State)**
 
-Monthly national, state, and territory Supplemental Nutrition Assistance Program (SNAP) household participation, person participation, and benefit issuance from official USDA FNS/FNA workbooks.
+Monthly national, state, and territory Supplemental Nutrition Assistance Program (SNAP) household participation, person participation, and benefit issuance from official USDA FNS/FNA workbooks. The Food and Nutrition Service (FNS) rebranded as the Food and Nutrition Administration (FNA). This series uses the Federal Register transition on 2026-06-24.
 
 **One row.** One state or territory and calendar month of USDA FNS/FNA SNAP participation, household counts, and benefit issuance (FY1969–FY2026), preserving NAP block-grant '--' sentinels.
 

@@ -4,7 +4,7 @@
 
 **USDA FNS/FNA SNAP-Authorized Food Retailers**
 
-Active SNAP-authorized retail food stores from the FNS ArcGIS FeatureServer with standardized store-type categories, normalized street addresses, and date-scoped FNS/FNA agency lineage.
+Active SNAP-authorized retail food stores from the FNS ArcGIS FeatureServer with standardized store-type categories, normalized street addresses, and date-scoped FNS/FNA agency lineage. The Food and Nutrition Service (FNS) rebranded as the Food and Nutrition Administration (FNA). This series uses the Federal Register transition on 2026-06-24. Count authorized storefronts only. The file provides no redemption dollars. See 7 U.S.C. § 2018(c) for limits on disclosure of applicant information.
 
 **One row.** One active SNAP-authorized retail food store from FNS ArcGIS with standardized store-type category and normalized street address.
 

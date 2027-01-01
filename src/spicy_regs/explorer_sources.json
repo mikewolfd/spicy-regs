@@ -702,6 +702,20 @@
       "kind": "government",
       "note": "SNAP historical monthly participation and benefit ZIP workbooks (fns-prod.azureedge.us) and FNS ArcGIS FeatureServer layers for authorized retailers and CACFP/SFSP area eligibility, stamped with June 24, 2026 FNS-to-FNA agency succession."
     },
+    "usda-fsis-mpi": {
+      "id": "usda-fsis-mpi",
+      "name": "USDA Food Safety and Inspection Service (FSIS) inspection directory",
+      "url": "https://www.fsis.usda.gov/inspection/establishments/meat-poultry-and-egg-product-inspection-directory",
+      "kind": "government",
+      "note": "Inspection grants and activities for meat, poultry and egg establishments. Operator names require a corporate designation."
+    },
+    "usda-fsa-afida": {
+      "id": "usda-fsa-afida",
+      "name": "USDA Farm Service Agency (FSA) agricultural foreign investment disclosures",
+      "url": "https://www.fsa.usda.gov/resources/economic-policy-analysis/afida/annual-reports-underlying-data",
+      "kind": "government",
+      "note": "Annual Agricultural Foreign Investment Disclosure Act (AFIDA) reported land interests by county and investor country code."
+    },
     "usda-nass-coa": {
       "id": "usda-nass-coa",
       "name": "USDA National Agricultural Statistics Service (NASS) Census of Agriculture (retained archives)",
@@ -1482,6 +1496,10 @@
     "usda-fns-nutrition": {
       "sources": ["usda-fns-snap"],
       "evidence": "src/spicy_regs/pipelines/usda_fns_nutrition.py"
+    },
+    "usda-fsis-afida": {
+      "sources": ["usda-fsis-mpi", "usda-fsa-afida"],
+      "evidence": "src/spicy_regs/pipelines/usda_fsis_afida.py"
     },
     "usda-census-ag": {
       "sources": ["usda-nass-coa"],
@@ -2558,6 +2576,12 @@
       "sources": [
         "fjc-idb"
       ]
+    },
+    "fsis_mpi_establishments": {
+      "sources": ["usda-fsis-mpi"]
+    },
+    "afida_foreign_land_county": {
+      "sources": ["usda-fsa-afida"]
     },
     "usda_ers_county_typology_2025": {
       "sources": ["usda-ers"]

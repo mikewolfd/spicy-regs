@@ -157,6 +157,7 @@ USDA_ERS_FARM_INCOME_SCHEMA = pa.schema([
     pa.field("state_fips", pa.string(), nullable=False),
     pa.field("state_abbr", pa.string(), nullable=False),
     pa.field("year", pa.int16(), nullable=False),
+    pa.field("is_forecast", pa.bool_(), nullable=False),
     pa.field("variable_code", pa.string(), nullable=False),
     pa.field("variable_description", pa.string(), nullable=False),
     pa.field("chain_type_basis", pa.string(), nullable=False),
@@ -550,6 +551,8 @@ def transform_snap_policy(
                 f"ERS SNAP Policy row year_month={year_month!r} exceeds official coverage ceiling "
                 f"{SNAP_POLICY_COVERAGE_END_YEARMONTH!r}; do not extrapolate 2020 rules"
             )
+        if not 1 <= int(rec["month"]) <= 12 or year_month != f"{int(rec['year']):04d}{int(rec['month']):02d}":
+            raise ValueError("ERS SNAP policy year/month conflicts with yearmonth")
         state_fips = str(rec["state_fips"]).strip().zfill(2)
         state_abbr = (rec.get("state_abbr") or STATE_FIPS_TO_INFO.get(state_fips, ("", ""))[0] or "").upper()
         policies = dict(rec.get("policies") or {})
@@ -606,6 +609,8 @@ def transform_farm_income(
             "state_fips": state_fips,
             "state_abbr": state_abbr,
             "year": int(rec["year"]),
+            # Conservative screen for the pinned December 2026 ERS vintage.
+            "is_forecast": int(rec["year"]) in (2025, 2026),
             "variable_code": str(rec["artificial_key"]).strip(),
             "variable_description": var_desc,
             "chain_type_basis": chain_basis,

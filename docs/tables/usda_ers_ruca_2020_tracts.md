@@ -4,7 +4,7 @@
 
 **USDA ERS 2020 RUCA Codes (Census Tracts)**
 
-Rural-Urban Commuting Area (RUCA) primary and secondary classifications for 2020 U.S. Census tracts with dual 2020 and 2023 county FIPS crosswalks.
+Rural-Urban Commuting Area (RUCA) primary and secondary classifications for 2020 U.S. Census tracts with dual 2020 and 2023 county FIPS crosswalks. Raw RUCA codes alone cannot establish rural eligibility under the Health Resources and Services Administration’s Federal Office of Rural Health Policy (HRSA FORHP) or Medicare. Check the program and year.
 
 **One row.** One 2020 U.S. Census tract with 2020 Rural-Urban Commuting Area (RUCA) primary and secondary codes and dual 2020/2023 county FIPS.
 

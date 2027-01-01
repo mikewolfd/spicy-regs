@@ -212,7 +212,7 @@ def _build_synthetic_quickstats_gz(*, year: int = 2022) -> bytes:
     ])
 
     # IA County 19169 (Story): suppressed (D) land_in_farms + published bin ops -> Yi bounds,
-    # PLUS open-ended 2,000+ MacDonald clamp!
+    # Open-ended 2,000+ acre MacDonald bin without published detail.
     rows.extend([
         _qs_row(
             year=year, agg_level="COUNTY", state_fips="19", state_alpha="IA", state_name="IOWA",
@@ -443,7 +443,7 @@ def test_retained_r2_and_wayback_id_urls_accepted():
 
 # ---------------------------------------------------------------------------
 # 2. Planted Negative Controls #2–#5: AK/PR isolation, (D) conservation,
-#    Yi bounds, MacDonald midpoint + clamp, cdp blank_zero vs (D), & layout
+#    Yi bounds, MacDonald midpoint + top-bin basis, cdp blank_zero vs (D), & layout
 # ---------------------------------------------------------------------------
 
 
@@ -552,7 +552,7 @@ def test_build_usda_census_ag_invariants_and_layout(tmp_path: Path):
     assert polk_hogs["is_derived_bound"] is False
     assert polk_hogs["bounds_lb"] is None and polk_hogs["bounds_ub"] is None
 
-    # Verify MacDonald midpoint: interior interpolation (Polk=749.5) AND >=2000 clamp (Story=2000.0)!
+    # Verify MacDonald midpoint: interior interpolation (Polk=749.5) AND explicit lower bound (Story=2000.0)!
     polk_mid = next(
         r for r in core_rows
         if r["census_year"] == 2022 and r["county_geo_key"] == "19153" and r["metric_code"] == "macdonald_midpoint_acres"
@@ -565,6 +565,8 @@ def test_build_usda_census_ag_invariants_and_layout(tmp_path: Path):
         if r["census_year"] == 2022 and r["county_geo_key"] == "19169" and r["metric_code"] == "macdonald_midpoint_acres"
     )
     assert story_mid["value_sentinel"] == "lower_bound_ge_2000"
+    assert polk_mid["macdonald_top_bin_basis"] is None
+    assert story_mid["macdonald_top_bin_basis"] == "lower_bound_ge_2000"
     assert story_mid["value_num"] == pytest.approx(2000.0)
     assert story_mid["is_suppressed"] is False
 
@@ -1041,3 +1043,31 @@ def test_usda_census_ag_odcs_parity_local_pub_and_ddk_bridge_dry_run(tmp_path: P
         assert summary["schema_parity_total"] == 6
         assert summary["parquet_upload_count"] == 0
         assert summary["families"] == [coa_mod.FAMILY]
+
+
+@pytest.mark.parametrize(
+    ("count", "basis", "expected"),
+    [("3", "county_mean", 10_000), ("(D)", "state_mean", 4_500), ("0", "state_mean", 4_500)],
+)
+def test_macdonald_open_bin_uses_only_published_same_year_cells(count, basis, expected):
+    raw = gzip.decompress(_build_synthetic_quickstats_gz())
+    for level, unit, measure, value in [
+        ("COUNTY", "OPERATIONS", "NUMBER OF OPERATIONS", count),
+        ("STATE", "ACRES", "ACRES OPERATED", "45,000"),
+        ("STATE", "OPERATIONS", "NUMBER OF OPERATIONS", "10"),
+    ]:
+        row = _qs_row(
+            year=2022, agg_level=level, state_fips="19", state_alpha="IA", state_name="IOWA",
+            county_code="169" if level == "COUNTY" else "", county_name="STORY" if level == "COUNTY" else "",
+            short_desc=f"FARM OPERATIONS - {measure}", domain_desc="AREA OPERATED",
+            domaincat_desc="AREA OPERATED: (2,000 OR MORE ACRES)", unit_desc=unit, value=value,
+        )
+        raw += (row + "\n").encode()
+    sources = [gzip.compress(raw), _build_synthetic_quickstats_gz(year=2007)]
+    result = coa_mod.transform_quickstats_projections([(src, _sha256_bytes(src)) for src in sources])
+    mids = {r["census_year"]: r for r in result.county_core
+            if r["county_geo_key"] == "19169" and r["metric_code"] == "macdonald_midpoint_acres"}
+    assert mids[2022]["macdonald_top_bin_basis"] == basis
+    assert mids[2022]["value_num"] == expected
+    assert mids[2022]["value_sentinel"] == "numeric"
+    assert mids[2007]["macdonald_top_bin_basis"] == "lower_bound_ge_2000"

@@ -237,7 +237,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Federal awards by fiscal year",
-      "description": "Compare how much agencies committed to each contract or assistance award in a fiscal year. The same award can appear in several years.",
+      "description": "Compare how much agencies committed to each contract or assistance award in a fiscal year. The same award can appear in several years. USAspending agency 012 (USDA) can include Rural Development loan face values, even for loans later repaid. Keep principal separate from grants and net federal cost.",
       "properties": [
         {
           "name": "archive_sha256",
@@ -1225,7 +1225,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Federal contract and assistance actions",
-      "description": "See what a federal agency committed to a recipient, including cuts and zero-dollar changes. Covers 7 of 112 federal agencies in FY2025 and FY2026 so far, not the whole government. Check the recipient ZIP and the district where the work takes place separately.",
+      "description": "See what a federal agency committed to a recipient, including cuts and zero-dollar changes. Covers 7 of 112 federal agencies in FY2025 and FY2026 so far, not the whole government. Check the recipient ZIP and the district where the work takes place separately. USAspending agency 012 (USDA) can include Rural Development loan face values, even for loans later repaid. Keep principal separate from grants and net federal cost.",
       "properties": [
         {
           "name": "archive_sha256",
@@ -1968,12 +1968,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "b3d6d84a9c41e2163e1f07146947c4879736cb8e6ae36039ea8353b9d8879339"
+      "value": "b5c54c69f98a1032678405f554c0df4aec54a328a95423b9f84d1d3c8dd750a9"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "88b9fcf39b8c439734e611f8b042fc2de78ead658afabfed3bbfac4f14e8feea"
+      "value": "81b7769c316fef367b6d278ac3c529b1b2b7b80522f17627c7922f0ff7beedd2"
     }
   ]
 }

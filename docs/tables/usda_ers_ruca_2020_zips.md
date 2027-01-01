@@ -2,15 +2,15 @@
 
 # `usda_ers_ruca_2020_zips`
 
-**USDA ERS 2020 RUCA Codes (ZIP/ZCTA Areas)**
+**USDA ERS 2020 RUCA Codes (ZIP areas and postal points)**
 
-Rural-Urban Commuting Area (RUCA) classifications for five-digit ZIP/ZCTA areas from the 2020 USDA ERS release.
+Rural-Urban Commuting Area (RUCA) classifications for five-digit ZIP codes. Use the ZIP type to distinguish areas from post offices and large-volume customers. ZIP area joins can omit PO Box and General Delivery ZIPs and undercount voters in Indian Country and frontier communities. A post office location cannot establish a voter's residence.
 
-**One row.** One five-digit ZIP/ZCTA area with 2020 ERS Rural-Urban Commuting Area (RUCA) codes.
+**One row.** One five-digit ERS ZIP code with Rural-Urban Commuting Area (RUCA) codes.
 
-**Technical notes.** Zero-pads five-digit ZIP/ZCTA keys and converts sentinel code 99 and N/A values to NULL with explicit ruca_sentinel status tags.
+**Technical notes.** The 2020 edition uses June 2024 ZIP codes and 2017–21 commuting data. Territory codes use urbanization alone. Converts 99 and N/A to NULL with explicit ruca_sentinel status tags.
 
-**Coverage.** Not a range. Pinned 2020 USDA ERS Rural-Urban Commuting Area ZIP/ZCTA classifications. *(measured 2027-01-01)*
+**Coverage.** Not a range. Pinned 2020 USDA ERS Rural-Urban Commuting Area ZIP classifications. *(measured 2027-01-01)*
 
 - **Parquet file:** `usda_ers_ruca_2020_zips.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -19,7 +19,7 @@ Rural-Urban Commuting Area (RUCA) classifications for five-digit ZIP/ZCTA areas 
 
 | Column | Type | Description |
 | --- | --- | --- |
-| `zcta5` | `VARCHAR` | Five-digit zero-padded Census ZCTA/ZIP area code. |
+| `zcta5` | `VARCHAR` | Five-digit ERS ZIP code. Includes postal points and synthetic areas. Census ZIP Code Tabulation Areas can differ. |
 | `state_abbr` | `VARCHAR` | Two-letter uppercase USPS state or territory postal abbreviation. |
 | `zip_type` | `VARCHAR` | Publisher ZIP code classification label when reported. |
 | `primary_ruca` | `SMALLINT` | Primary RUCA integer code 1 through 10 (NULL on sentinel code 99 or N/A). |

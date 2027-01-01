@@ -1,4 +1,4 @@
-"""Comprehensive tests and planted negative controls for Wave 2B-1 USDA families (18 tables)."""
+"""USDA transform controls and cross-family publication checks."""
 
 from __future__ import annotations
 
@@ -28,6 +28,7 @@ from spicy_regs import (
 from spicy_regs.pipelines import (
     usda_ers_context as ers_pipeline,
     usda_fns_nutrition as fns_pipeline,
+    usda_fsis_afida as inspection_pipeline,
     usda_rd_housing as rd_pipeline,
     usda_rma_insurance as rma_pipeline,
 )
@@ -253,6 +254,7 @@ def _write_ers_fixtures(root: Path) -> dict[str, Path]:
     ruca_zips.write_text(
         "ZIPCode,State,ZIPCodeType,POName,PrimaryRUCA,SecondaryRUCA\n"
         "01001,MA,Zip Code Area,Agawam,1,1.0\n"
+        "01002,MA,Post Office or large volume customer,Test point,2,2.0\n"
         "00601,PR,Zip Code Area,Adjuntas,99,99\n",
         encoding="utf-8",
     )
@@ -344,6 +346,13 @@ def test_usda_ers_context_pipeline_and_negative_controls(tmp_path: Path):
         assert stats["rows"] >= 2
         assert stats["max_rg_bytes"] <= SPICYDASH_MAX_BLOCK_BYTES
 
+    # An area-only match must not silently erase or reclassify a postal point.
+    zips = pq.read_table(gen_dir / "usda_ers_ruca_2020_zips.parquet").to_pylist()
+    assert {r["zcta5"] for r in zips if r["zip_type"] == "Post Office or large volume customer"} == {"01002"}
+    for table in ("usda_ers_ruca_2020_zips", "usda_ers_far_2020_zips"):
+        mapping, _ = odcs_contracts.resolve_refspec_mapping(table, "zcta5", {})
+        assert mapping.ddk_concept == "urn:ddk:usda:concept:ers-zip"
+
     # Planted negative control #1: corrupt CT row quarantined!
     pov_rows = {r["tract_fips_2023"]: r for r in pq.read_table(gen_dir / "usda_ers_poverty_area_2025.parquet").to_pylist()}
     corrupt_ct = pov_rows["09190010101"]
@@ -363,6 +372,12 @@ def test_usda_ers_context_pipeline_and_negative_controls(tmp_path: Path):
     # Farm Income NBSP strip, US "00" aggregate, and P1 #4 nominal-with-deflator guard.
     fi_rows = {r["variable_code"]: r for r in pq.read_table(gen_dir / "usda_ers_farm_income.parquet").to_pylist()}
     assert fi_rows["NFI_TOTAL"]["state_fips"] == "00"
+    assert fi_rows["NFI_TOTAL"]["is_forecast"] is True
+    vintages = ers_mod.transform_farm_income(
+        [{"state_abbr": "IA", "year": y, "artificial_key": "NFI"} for y in (2024, 2025, 2026)],
+        source_sha256="a" * 64,
+    )
+    assert [r["is_forecast"] for r in vintages] == [False, True, True]
     assert fi_rows["NFI_TOTAL"]["unit_desc"] == "$1,000"
     assert "\xa0" not in fi_rows["NFI_TOTAL"]["unit_desc"]
     assert fi_rows["NFI_TOTAL"]["chain_type_basis"] == "nominal"
@@ -440,6 +455,44 @@ def _col_line(
     return "|".join(cols)
 
 
+def test_rma_complete_settled_windows_only(tmp_path: Path):
+    # A gap plus a duplicate commodity must not masquerade as ten settled years.
+    sob = []
+    for year in range(2014, 2027):
+        for county in ("153", "169", "113"):
+            if county == "169" and year == 2017:
+                continue
+            premium = "0" if county == "113" else ("200" if year == 2024 else "100")
+            for crop in (["0041", "0081"] if year == 2020 else ["0041"]):
+                sob.append(_sob_line(year, "19", "IA", county, "County", crop, "CORN", "Acres",
+                                     "10", "1000", premium, "0", "50" if year <= 2024 else "99999"))
+    col = [_col_line(y, "19", "IA", "153", "Polk", "11", "Drought", "7", "JUL", "100", "40", "60", "50")
+           for y in (2024, 2025, 2026)]
+    rma_mod.build_usda_rma_insurance(
+        sobcov_sources=[(_make_zip_bytes({"sobcov.txt": "\n".join(sob).encode()}), "a" * 64)],
+        colsom_sources=[(_make_zip_bytes({"colsom.txt": "\n".join(col).encode()}), "b" * 64)],
+        output_dir=tmp_path,
+    )
+    for table in rma_mod.SCHEMAS:
+        rows = pq.read_table(tmp_path / f"{table}.parquet").to_pylist()
+        assert rows
+        for row in rows:
+            settled = row["commodity_year"] <= 2024
+            assert row["is_settled_crop_year"] is settled
+            assert row["settlement_status"] == ("settled" if settled else "preliminary")
+    summary = {(r["county_fips"], r["commodity_year"]): r
+               for r in pq.read_table(tmp_path / f"{rma_mod.SUMMARY_TABLE}.parquet").to_pylist()}
+    assert summary["19153", 2024]["loss_ratio_10yr_rolling"] == pytest.approx(550 / 1200)
+    assert summary["19153", 2024]["loss_ratio_5yr_rolling"] == pytest.approx(300 / 700)
+    assert summary["19169", 2024]["n_years_in_window"] == 9
+    assert summary["19169", 2024]["loss_ratio_10yr_rolling"] is None
+    assert summary["19113", 2024]["loss_ratio_10yr_rolling"] is None
+    for y in (2025, 2026):
+        assert summary["19153", y]["n_years_in_window"] == 2034 - y
+        assert summary["19153", y]["loss_ratio_10yr_rolling"] is None
+        assert summary["19153", y]["loss_ratio_5yr_rolling"] is None
+
+
 def test_usda_rma_insurance_pipeline_and_negative_controls(tmp_path: Path):
     # Planted negative controls:
     # 1. # of Clams (311,300,000) MUST keep insured_acres = None (never inflate acreage!)
@@ -511,14 +564,15 @@ def test_usda_rma_insurance_pipeline_and_negative_controls(tmp_path: Path):
     assert sum_rows[(2023, "12075")]["insured_acres"] is None
     polk_2023 = sum_rows[(2023, "19153")]
     assert polk_2023["producer_paid_premium_usd"] == Decimal("40000.00")
-    assert polk_2023["net_farmer_benefit_usd"] == Decimal("10000.00")
+    assert polk_2023["indemnity_minus_producer_premium_usd"] == Decimal("10000.00")
     assert polk_2023["top_cause_of_loss_code"] == "11"
     assert polk_2023["top_cause_indemnity_share"] == pytest.approx(0.8)
     polk_2024 = sum_rows[(2024, "19153")]
-    # 2023 + 2024 cumulative: (50k + 150k) / (100k + 100k) = 1.0
+    # Two observations cannot fill either rolling window.
     assert polk_2024["loss_ratio_1yr"] == pytest.approx(1.5)
-    assert polk_2024["loss_ratio_5yr_rolling"] == pytest.approx(1.0)
-    assert polk_2024["loss_ratio_10yr_rolling"] == pytest.approx(1.0)
+    assert polk_2024["loss_ratio_5yr_rolling"] is None
+    assert polk_2024["loss_ratio_10yr_rolling"] is None
+    assert polk_2024["n_years_in_window"] == 2
 
     # P2 #8: COL uses net_determined_quantity (never net_determined_acres), $0-indemnity top cause is None,
     # and missing/non-numeric state_code or county_code fails closed.
@@ -1161,12 +1215,48 @@ def test_four_stage_a_usda_families_enrolled_cleanly():
         assert not _LOCAL_PATH.search(join.reason)
 
 
-def test_all_four_usda_families_pass_odcs_parity_local_pub_and_ddk_bridge_dry_run(tmp_path: Path):
-    """End-to-end: build all 4 families, verify ODCS v3.2.0 Parquet parity, local pub dry-run, and DDK bridge dry-run."""
+def test_usda_scope_warnings_reach_contract_and_bridge_readers():
+    # Check the exported text, since column notes alone do not reach catalog readers.
+    zip_gaps = ("PO Box", "General Delivery", "Indian Country", "frontier")
+    warnings = {
+        "usda_ers_ruca_2020_tracts": ("HRSA FORHP", "Medicare"),
+        "usda_ers_ruca_2020_zips": zip_gaps,
+        "usda_ers_far_2020_zips": zip_gaps,
+        "usda_ers_snap_policy": ("Pre-2021 Historical Baseline Only", "202012"),
+        "usda_ers_farm_income": ("ERS forecasts", "2025", "2026"),
+        "usda_ers_sram_2025": ("Supplemental Nutrition Assistance Program", "Retailer Access Map"),
+        "usda_fns_snap_retailers": ("storefronts", "redemption dollars", "2018(c)"),
+        "usda_fns_snap_state_monthly": ("Food and Nutrition Administration", "2026-06-24"),
+        "usda_rma_cause_of_loss_monthly": ("non-additive", "months", "perils"),
+        "usda_coa_county_core": ("farm-payroll jobs", "never divide payroll", "WRP", "ACEP-WRE"),
+        "usda_coa_cd118_profiles": ("modeled estimates", "superseded", "AL, GA, LA, NC and NY"),
+        "usda_coa_livestock_concentration": ("122.23(b)(4)", "poultry sales", "inventory"),
+        "usaspending_awards": ("012", "loan face values", "repaid"),
+    }
+    contracts = odcs_contracts.DEFAULT_ODCS_DIR / "families"
+    schemas = {
+        schema["name"]: schema
+        for family in {odcs_contracts.family_for_table(t) for t in warnings}
+        for schema in json.loads((contracts / f"{family}.odcs.json").read_bytes())["schema"]
+    }
+    assert any(
+        prop["name"] == "is_forecast" and prop["logicalType"] == "boolean"
+        for prop in schemas["usda_ers_farm_income"]["properties"]
+    )
+    assert "is_forecast" in ddk_bridge._TABLE_SCOPE_GUIDANCE["usda_ers_farm_income"]["usage"]
+    for name, phrases in warnings.items():
+        guidance = " ".join(ddk_bridge._TABLE_SCOPE_GUIDANCE[name].values()).casefold()
+        for phrase in phrases:
+            assert phrase.casefold() in schemas[name]["description"].casefold(), (name, phrase)
+            assert phrase.casefold() in guidance, (name, phrase)
+
+
+def test_usda_families_pass_odcs_parity_local_pub_and_ddk_bridge_dry_run(tmp_path: Path):
+    """End-to-end: build all five families, verify ODCS v3.2.0 Parquet parity, local pub dry-run, and DDK bridge dry-run."""
     from spicy_regs.sources import publication
     from tests.test_ddk_bridge import _LoopbackR2Server
 
-    # 1. Build all 4 USDA families from realistic fixtures.
+    # 1. Build USDA families from realistic fixtures.
     ers_fixtures = _write_ers_fixtures(tmp_path / "ers_in")
     ers_dir = tmp_path / "ers_out"
     ers_art, ers_ev = ers_pipeline.build(
@@ -1251,14 +1341,24 @@ def test_all_four_usda_families_pass_odcs_parity_local_pub_and_ddk_bridge_dry_ru
         output_dir=fns_dir,
     )
 
+    mpi_path, afida_path = tmp_path / "mpi.csv", tmp_path / "holdings.csv"
+    mpi_path.write_text("EstNumber,Company,FIPS Code,State,Zip,Activities\nM1,Blue River Foods LLC,19153,IA,50301,Meat Processing\n")
+    afida_path.write_text("FIPS,Country Code,Number of Acres\n19153,124,150.5\n")
+    inspection_dir = tmp_path / "inspection"
+    inspection_art, inspection_ev = inspection_pipeline.build(
+        fsis_path=mpi_path, afida_path=afida_path, output_dir=inspection_dir,
+        fsis_url="https://www.fsis.usda.gov/sites/default/files/media_file/documents/MPI_Directory_by_Establishment_Number.csv",
+        afida_url="https://www.fsa.usda.gov/documents/afida-yr2024-holdings-data", report_year=2024,
+    )
     built = (
+        ("usda-fsis-afida", inspection_dir / "generation", inspection_art, inspection_ev),
         ("usda-ers-context", ers_dir / "generation", ers_art, ers_ev),
         ("usda-rma-insurance", rma_dir / "generation", rma_art, rma_ev),
         ("usda-rd-housing", rd_dir / "generation", rd_art, rd_ev),
         ("usda-fns-nutrition", fns_dir / "generation", fns_art, fns_ev),
     )
 
-    # 2. Verify ODCS v3.2.0 Arrow parity + publish-local-generation --dry-run --require-odcs-contract for all 4 families.
+    # 2. Verify ODCS v3.2.0 Arrow parity + publish-local-generation --dry-run --require-odcs-contract for every family.
     live_index = tmp_path / "publication.v2.json"
     live_index.write_text(json.dumps(publication.empty_index()), encoding="utf-8")
 
@@ -1321,12 +1421,12 @@ def test_all_four_usda_families_pass_odcs_parity_local_pub_and_ddk_bridge_dry_ru
         }
         srv.seed("publication.v2.json", json.dumps(pub_index).encode(), content_type="application/json")
 
-        # 3. Run publish-ddk-bridge --dry-run across all 4 Stage-A USDA families!
+        # 3. Run publish-ddk-bridge --dry-run across all five USDA families.
         bridge_out = tmp_path / "bridge-dry-run.json"
         rc = ddk_bridge.main([
             "--dry-run",
             "--families",
-            "usda-ers-context,usda-rma-insurance,usda-rd-housing,usda-fns-nutrition",
+            ",".join(pub_families),
             "--public-base-url",
             srv.base_url,
             "--allow-insecure-http",
@@ -1336,12 +1436,13 @@ def test_all_four_usda_families_pass_odcs_parity_local_pub_and_ddk_bridge_dry_ru
         assert rc == 0
         summary = json.loads(bridge_out.read_text(encoding="utf-8"))
         assert summary["status"] == "ok"
-        assert summary["tables"] == 18
-        assert summary["schema_parity_passed"] == 18
-        assert summary["schema_parity_total"] == 18
+        assert summary["tables"] == 20
+        assert summary["schema_parity_passed"] == 20
+        assert summary["schema_parity_total"] == 20
         assert summary["parquet_upload_count"] == 0
         assert set(summary["families"]) == {
             "usda-ers-context",
+            "usda-fsis-afida",
             "usda-rma-insurance",
             "usda-rd-housing",
             "usda-fns-nutrition",

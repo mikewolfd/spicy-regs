@@ -4,11 +4,11 @@
 
 **USDA Census of Agriculture County Farm Structure Core**
 
-Curated county and agricultural-area farm structure, acreage, sales, net cash farm income, government payments, ownership, labor, irrigation, broadband, and MacDonald midpoint farm-size metrics projected from retained USDA NASS Census of Agriculture QuickStats archives.
+Curated county and agricultural-area farm structure, acreage, sales, net cash farm income, government payments, ownership, labor, irrigation, broadband, and MacDonald midpoint farm-size metrics projected from retained USDA NASS Census of Agriculture QuickStats archives. Hired labor totals count farm-payroll jobs. A worker can appear on several payrolls. Never divide payroll by this count to estimate pay per worker. The 2014 Farm Bill folded the Wetlands Reserve Program (WRP) into the Agricultural Conservation Easement Program – Wetland Reserve Easements (ACEP-WRE).
 
 **One row.** One Census of Agriculture vintage, county or NASS Alaska/Puerto Rico agricultural area, and curated farm-structure metric.
 
-**Technical notes.** Preserves NASS (D) disclosure suppression without zero coercion (value_num stays NULL with is_suppressed true) and adds deterministic Yi et al. 2021 interval bounds (bounds_lb, bounds_ub) where published size-class operation counts and state residuals tighten the range. Computes MacDonald acreage-weighted midpoint farm size across published area-operated bins, clamping open 2000-plus acre crossings at 2000.0 with value_sentinel lower_bound_ge_2000. Isolates Alaska NASS Agricultural Areas (ak_ag:02xxx) and Puerto Rico Agricultural Regions (pr_ag:72001 through pr_ag:72008) with county_fips_2020 NULL so they never collide with Census county FIPS codes; Connecticut retains legacy 2020 county codes; 2012 introduced capture-recapture coverage adjustment (coa_methodology_era). Excludes NASS 998 and 999 combined-other residuals.
+**Technical notes.** Preserves NASS (D) disclosure suppression without zero coercion (value_num stays NULL with is_suppressed true) and adds deterministic Yi et al. 2021 interval bounds (bounds_lb, bounds_ub) where published size-class operation counts and state residuals tighten the range. Computes the MacDonald acreage-weighted midpoint across published bins. For an open bin of at least 2,000 acres, estimate size from published acres divided by operations in that bin for the same county and year, then the state if necessary. A flagged lower bound is the last resort. Isolates Alaska NASS Agricultural Areas (ak_ag:02xxx) and Puerto Rico Agricultural Regions (pr_ag:72001 through pr_ag:72008) with county_fips_2020 NULL so they never collide with Census county FIPS codes; Connecticut retains legacy 2020 county codes; 2012 introduced capture-recapture coverage adjustment (coa_methodology_era). Excludes NASS 998 and 999 combined-other residuals.
 
 **Coverage.** Window. Quinquennial Census of Agriculture vintages included in the pinned generation built from retained QuickStats archives. *(measured 2027-01-01)*
 
@@ -35,7 +35,8 @@ Curated county and agricultural-area farm structure, acreage, sales, net cash fa
 | `domain_desc` | `VARCHAR` | Verbatim NASS QuickStats DOMAIN_DESC classifier. |
 | `domaincat_desc` | `VARCHAR` | Verbatim NASS QuickStats DOMAINCAT_DESC category label. |
 | `unit_desc` | `VARCHAR` | Measurement unit such as OPERATIONS, ACRES, or dollars. |
-| `value_num` | `DOUBLE` | Parsed numeric value (strictly NULL for (D) suppressed and non-numeric sentinel cells; clamped at 2000.0 for open-tail MacDonald midpoint crossings). |
+| `macdonald_top_bin_basis` | `VARCHAR` | Open-bin estimate basis (county_mean, state_mean or lower_bound_ge_2000). NULL outside open-bin crossings. |
+| `value_num` | `DOUBLE` | Published or derived value. NULL for suppressed (D) and non-numeric cells. Check macdonald_top_bin_basis for open-bin estimates. |
 | `value_raw` | `VARCHAR` | Literal source VALUE string before numeric parsing (or formatted derived value). |
 | `value_sentinel` | `VARCHAR` | Value status code (numeric, D, Z, H, L, NA, blank, or lower_bound_ge_2000). |
 | `is_suppressed` | `BOOLEAN` | True when NASS withheld the cell for (D) disclosure avoidance. |

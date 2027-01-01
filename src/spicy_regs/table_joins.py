@@ -26,8 +26,8 @@ from spicy_regs.subject_catalog import descriptors as _policy_descriptors
 
 RECORD = Path(__file__).with_name("table_joins.json")
 RECORD_FORMAT = "spicy-regs-table-joins"
-#: A path on a maintainer's machine (``~/…`` or an absolute ``/dir/…``), which means nothing to a reader of a
-#: record the server ships. A repository-relative path, a URL and a token such as ``/002`` do not match.
+#: Exclude paths rooted on a maintainer's machine from public join notes.
+#: Repository-relative paths, URLs and tokens such as ``/002`` do not match.
 _MAINTAINER_PATH = re.compile(r"(?<![\w/.~])(?:~|/[A-Za-z][\w.-]*)/[^`\s]*")
 BASELINE_DATE = "2026-09-26"
 BASELINE_RECEIPTS = (
@@ -2805,7 +2805,7 @@ JOINS += (
           expected_cardinality="one"),
     _join("usda_ers_far_2020_zips", "zcta5",
           "usda_ers_ruca_2020_zips", "zcta5", 0, 0, "unmeasured",
-          "2020 ERS Frontier and Remote (FAR) ZIP areas link to 2020 ERS RUCA ZIP classifications on 5-digit zcta5.",
+          "Match ERS ZIP areas by zcta5. Check RUCA zip_type. Postal points can lack a FAR area, and neither file establishes Census boundaries.",
           expected_cardinality="one"),
     _join("usda_rma_sob_county_crop", ("commodity_year", "county_fips"),
           "usda_rma_county_year_summary", ("commodity_year", "county_fips"), 0, 0, "unmeasured",
@@ -2813,11 +2813,11 @@ JOINS += (
           expected_cardinality="one"),
     _join("usda_rma_cause_of_loss_monthly", ("commodity_year", "county_fips"),
           "usda_rma_county_year_summary", ("commodity_year", "county_fips"), 0, 0, "unmeasured",
-          "Every RMA monthly cause-of-loss row rolls up into its (commodity_year, county_fips) summary row.",
+          "Match monthly loss records by crop year and county. Use annual Summary of Business totals to avoid counting exposure across months or perils twice.",
           expected_cardinality="one"),
     _join("usda_rma_county_year_summary", "county_fips_2022",
           "census_acs_county_observations", "county_geoid", 0, 0, "unmeasured",
-          "2024+ non-residual RMA county summaries (excluding COUNTY_CODE='999') join 2020-2024 Census ACS counties; pre-2024 rows use county_fips_2020.",
+          "From 2024, RMA county summaries match 2020–2024 ACS counties. Exclude residual code 999. Earlier years use county_fips_2020.",
           expected_cardinality="many"),
     _join("usda_rd_mfh_program_exits", ("project_mfis_id", "snapshot_date"),
           "usda_rd_mfh_active_projects", ("project_mfis_id", "snapshot_date"), 0, 0, "unmeasured",
@@ -2850,6 +2850,26 @@ JOINS += (
     _join("usda_fns_cacfp_sfsp_eligibility", "tract_fips",
           "usda_ers_ruca_2020_tracts", "tract_fips_2020", 0, 0, "unmeasured",
           "CACFP/SFSP block-group eligibility rolls up via 11-digit tract_fips to 2020 ERS RUCA tracts (FY27 truncated erratum rows keep tract_fips=NULL).",
+          expected_cardinality="many"),
+    # Compare geographic context only. Neither TRI nor USAspending supplies a county FIPS here.
+    _join("fsis_mpi_establishments", "county_fips_2022",
+          "census_acs_county_observations", "county_geoid", 0, 0, "unmeasured",
+          "Modern facility county to Census ACS county context. Missing and legacy Connecticut keys stay NULL.",
+          expected_cardinality="many"),
+    _join("fsis_mpi_establishments", ("state_abbr", "zip5"),
+          "epa_tri_facilities", ("state", "zip5"), 0, 0, "unmeasured",
+          "Filter TRI naics_primary to meatpacking (3116 prefix) and aggregate by year, state and ZIP. "
+          "Shared ZIPs do not identify plants. Live-animal operations (NAICS 112) are outside ordinary TRI coverage.",
+          expected_cardinality="many"),
+    _join("fsis_mpi_establishments", "zip5",
+          "usaspending_awards", "recipient_zip", 0, 0, "unmeasured",
+          "Aggregate awards with NAICS 3116 prefixes by recipient ZIP first. A shared mailing ZIP does not "
+          "identify the plant, its owner or the place of performance.",
+          expected_cardinality="many", parent_transforms=("zip5",)),
+    _join("afida_foreign_land_county", "county_fips_2020",
+          "usda_coa_county_core", "county_fips_2020", 0, 0, "unmeasured",
+          "Group AFIDA by county for one report year and select one Census vintage and metric first. "
+          "Exclude modern Connecticut regions and non-county NASS areas. Land interests can overlap.",
           expected_cardinality="many"),
     # Wave 2B-2: USDA NASS Census of Agriculture (usda-census-ag) joins (NEVER join county_geo_key to census_acs!).
     _join("usda_coa_county_core", ("census_year", "state_fips"),

@@ -98,7 +98,7 @@ _LAYER_FAMILIES = {
         "executive-disclosures", "federal-register-typed", "house-allowance-formula",
         "house-allowance-summary", "house-disbursement-pages", "house-financial-summary",
         "house-mailing-summary", "senate-disbursements", "senate-financial-summary",
-        "usda-census-ag",
+        "usda-census-ag", "usda-fsis-afida",
     ),
     TableLayerClassification("linked", "derived", "rule"): (
         "state-program-approvals",
@@ -158,6 +158,12 @@ _LAYER_TABLES = {
         "bill_summaries", "diff_summaries",
     ),
 }
+# An explicit family request always requires a published generation. Only automatic
+# cohort selection can omit these families before their first publication.
+_PRE_RELEASE_FAMILIES = frozenset({
+    "state-program-approvals", "accountability-wave-b1", "usda-census-ag",
+    "usda-ers-context", "usda-fns-nutrition", "usda-fsis-afida", "usda-rd-housing", "usda-rma-insurance",
+})
 _SOURCE_LAYER = TableLayerClassification("source", "source_record", "publisher")
 _FAMILY_LAYERS = {family: cls for cls, families in _LAYER_FAMILIES.items() for family in families}
 TABLE_LAYERS: Mapping[str, TableLayerClassification] = {
@@ -952,12 +958,17 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
         "limitations": (
             "Covers only the selected awarding agencies, fiscal years, and award families in this release, "
             "not the entire federal government. Check usaspending_archive_members for the agencies and "
-            "fiscal years included."
+            "fiscal years included. USDA (012) can include Rural Development loan face values, even for loans "
+            "later repaid. Keep principal separate from grants and net federal cost."
         ),
     },
     "usaspending_transactions": {
         "usage": "Join actions to awards using both archive_sha256 and award_key. Keep cuts and zero-dollar changes.",
-        "limitations": "Each file covers one awarding agency, fiscal year and prime award family.",
+        "limitations": (
+            "Each file covers one awarding agency, fiscal year and prime award family. USDA (012) can include "
+            "Rural Development loan face values, even for loans later repaid. Keep principal separate from "
+            "grants and net federal cost."
+        ),
     },
     "usaspending_subawards": {
         "usage": "Use parent_award_key to trace first-tier reports. Keep these amounts separate from prime obligations.",
@@ -1046,6 +1057,63 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
             "and are never scored."
         ),
     },
+    "usda_ers_ruca_2020_tracts": {
+        "usage": "Use tract-level commuting patterns for geographic context.",
+        "limitations": (
+            "Raw RUCA codes alone cannot establish HRSA FORHP or Medicare rural eligibility. Check the specific "
+            "program rules."
+        ),
+    },
+    "usda_ers_ruca_2020_zips": {
+        "usage": "Distinguish ZIP areas from post office points before matching voters.",
+        "limitations": (
+            "ZIP area joins can omit PO Box and General Delivery ZIPs and undercount voters in Indian Country "
+            "and frontier communities."
+        ),
+    },
+    "usda_ers_far_2020_zips": {
+        "usage": "Compare remoteness levels across ZIP areas.",
+        "limitations": (
+            "ZIP area joins can omit PO Box and General Delivery ZIPs and undercount voters in Indian Country "
+            "and frontier communities."
+        ),
+    },
+    "usda_ers_farm_income": {
+        "usage": "Check release_date and is_forecast before comparing years.",
+        "limitations": "Treat 2025–2026 as ERS forecasts in this vintage.",
+    },
+    "usda_ers_sram_2025": {
+        "usage": (
+            "Use the Supplemental Nutrition Assistance Program (SNAP)–authorized Retailer Access Map (SRAM) to "
+            "compare tract access."
+        ),
+        "limitations": "Distance to stores does not measure benefit redemption.",
+    },
+    "usda_fns_snap_retailers": {
+        "usage": "Count authorized storefronts as of snapshot_date.",
+        "limitations": "Store counts cannot measure redemption dollars. See 7 U.S.C. § 2018(c) on applicant information.",
+    },
+    "usda_rma_cause_of_loss_monthly": {
+        "usage": "Use the Summary of Business for annual exposure.",
+        "limitations": "Non-additive across months and perils within a crop year. Crop loss is not a worker heat measure.",
+    },
+    "fsis_mpi_establishments": {
+        "usage": "Use establishment_key for lookup and fsis_est_number for valid inspection grants.",
+        "limitations": (
+            "Compare NAICS 3116 meatpacking by geography only. Shared ZIP codes cannot establish a common "
+            "facility, owner or federal award."
+        ),
+    },
+    "afida_foreign_land_county": {
+        "usage": (
+            "Compare reported interests by county, report year and investor country code. Match county vintages "
+            "before joining."
+        ),
+        "limitations": (
+            "Disclosures can include leases and partial interests. Reported acres can overlap. Values reflect "
+            "filings, not current appraisals."
+        ),
+    },
     "usda_ers_poverty_area_2025": {
         "usage": (
             "Filter upstream_erratum_flag = false before rolling up to counties. Corrupt Connecticut tract "
@@ -1062,14 +1130,15 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
             "(series_end_month = 202012)."
         ),
         "limitations": (
-            "The ERS SNAP Policy Database ends in December 2020. Do not extrapolate 2020 eligibility or "
+            "Pre-2021 Historical Baseline Only (<= 202012). Do not extrapolate 2020 eligibility or "
             "reporting rules into later years."
         ),
     },
     "usda_rma_sob_county_crop": {
         "usage": (
             "Use insured_acres for acreage totals; it is populated only when quantity_type is Acres. "
-            "Keep subsidy_amount_usd, producer_paid_premium_usd, and indemnity_amount_usd separate."
+            "Read indemnity_minus_producer_premium_usd alongside liability_amount_usd, "
+            "producer_paid_premium_usd and loss_ratio. Filter on is_settled_crop_year."
         ),
         "limitations": (
             "Residual COUNTY_CODE 999 rows combine small counties into state residuals (county_fips_2020 "
@@ -1079,7 +1148,7 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
     "usda_rma_county_year_summary": {
         "usage": (
             "Use for county-year crop insurance premiums, federal subsidies, indemnities, rolling 5- and "
-            "10-year loss ratios, and top weather cause of loss."
+            "10-year loss ratios, and leading cause of loss. Both windows require complete settled years through 2024."
         ),
         "limitations": (
             "Excludes non-acre commodities such as clams, trees, and vines from insured_acres. State 999 "
@@ -1100,7 +1169,8 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
         "usage": (
             "Check program_status before summing caseloads; Puerto Rico, American Samoa, and CNMI operate "
             "NAP block grants recorded as NULL rather than zero. Use agency_slug and fr_agency_id to track "
-            "the June 24, 2026 FNS to FNA reorganization."
+            "the Food and Nutrition Service (FNS) rebrand to Food and Nutrition Administration (FNA) "
+            "in the Federal Register on 2026-06-24."
         ),
         "limitations": (
             "Covers monthly SNAP participation and issuance from official FNS workbooks; sub-state county "
@@ -1117,8 +1187,12 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
         "limitations": (
             "Alaska NASS Agricultural Areas (ak_ag:02xxx) and Puerto Rico Agricultural Regions (pr_ag:72001..72008) "
             "do not correspond to Census boroughs or municipios and keep county_fips_2020 NULL. Connecticut uses "
-            "legacy 2020 counties; 2012 introduced capture-recapture coverage adjustment (coa_methodology_era); "
-            "MacDonald midpoint farm size clamps open 2000+ acre crossings at 2000.0 with value_sentinel='lower_bound_ge_2000'."
+            "legacy 2020 counties; 2012 introduced capture-recapture coverage adjustment (coa_methodology_era). "
+            "Check macdonald_top_bin_basis for the county or state mean or the 2,000-acre lower bound. "
+            "hired_labor_workers counts farm-payroll jobs. One worker can appear on multiple payrolls. "
+            "Never divide payroll by this count to estimate pay per worker. The 2014 Farm Bill folded the "
+            "Wetlands Reserve Program (WRP) into the Agricultural Conservation Easement Program – "
+            "Wetland Reserve Easements (ACEP-WRE)."
         ),
     },
     "usda_coa_cd118_profiles": {
@@ -1128,8 +1202,8 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
             "from (D) disclosure suppression (value_num=NULL)."
         ),
         "limitations": (
-            "Covers the 435 voting 118th Congressional Districts only. AL, GA, LA, NC, and NY underwent "
-            "post-118th court-ordered redistricting and are flagged via is_retrojected_boundary_state=true."
+            "Modeled estimates for 435 voting districts. AL, GA, LA, NC and NY boundaries were superseded by "
+            "redistricting. Check is_retrojected_boundary_state=true."
         ),
     },
     "usda_coa_producer_demographics": {
@@ -1150,8 +1224,10 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
             "large-operation cutoff."
         ),
         "limitations": (
-            "County livestock headcounts are frequently disclosure-suppressed (D) in concentrated counties; "
-            "do not substitute zero for NULL. Alaska and Puerto Rico NASS areas keep county_fips_2020 NULL."
+            "NASS large-tier cutoffs differ from EPA Large CAFO (concentrated animal feeding operation) thresholds "
+            "under 40 CFR § 122.23(b)(4). Annual poultry sales measure flow. Inventory counts birds on a date. "
+            "County livestock headcounts are frequently disclosure-suppressed (D) in concentrated counties. "
+            "Do not substitute zero for NULL. Alaska and Puerto Rico NASS areas keep county_fips_2020 NULL."
         ),
     },
     "usda_coa_state_series": {
@@ -1279,6 +1355,18 @@ _LOOKUP_KEYS: tuple[_LookupKeySpec, ...] = (
         "fields": ["bioguide_id"],
         "cardinality": "partial",
         "meaning": "Exact resolved congressional BioGuide member identifier when identity resolution succeeded.",
+    },
+    {
+        "dataset": "fsis_mpi_establishments",
+        "fields": ["fsis_est_number"],
+        "cardinality": "partial",
+        "meaning": "Canonical FSIS facility grant number. Quarantined identifiers remain NULL.",
+    },
+    {
+        "dataset": "afida_foreign_land_county",
+        "fields": ["county_fips"],
+        "cardinality": "one-to-many",
+        "meaning": "County FIPS across investor country codes for the reporting year.",
     },
     {
         "dataset": "usda_ers_county_typology_2025",
@@ -4403,9 +4491,8 @@ def collect_pilot_external_tables(
             # Pre-first-release declarations can precede their first publication. Only the automatic
             # selection can omit them, and only if there is no entry at all.
             if all_scope:
-                for pre_release in ("state-program-approvals", "accountability-wave-b1"):
-                    if pre_release not in pub_v2["families"]:
-                        selected_families = tuple(f for f in selected_families if f != pre_release)
+                pending = _PRE_RELEASE_FAMILIES.difference(pub_v2["families"])
+                selected_families = tuple(f for f in selected_families if f not in pending)
                 standard_families = [f for f in selected_families if f != "rulemaking"]
             live_families = odcs_contracts.published_family_tables(pub_v2).keys() | {"rulemaking"}
             if live_families != set(selected_families):
@@ -5889,7 +5976,9 @@ def verify_live_bridge_readback(
             live = odcs_contracts.published_family_tables(index)
             for table in absent:
                 family = odcs_contracts.family_for_table(table)
-                if family in live and table not in live[family]:
+                if family in _PRE_RELEASE_FAMILIES and family not in index["families"]:
+                    del eff_schemas[table]
+                elif family in live and table not in live[family]:
                     del eff_schemas[table]
         if daily in eff_schemas and daily not in selection.tables:
             # The prior release must pin the same historical comments generation for both files.

@@ -4,7 +4,7 @@
 
 **USDA RMA Crop Insurance County-Year Summary**
 
-County-year rollup of USDA RMA crop insurance liabilities, premiums, federal subsidies, indemnities, Acres-only insured acreage, 5- and 10-year rolling loss ratios, and top cause of loss.
+County-year rollup of USDA RMA crop insurance liabilities, premiums, federal subsidies, indemnities, Acres-only insured acreage, 5- and 10-year rolling loss ratios, and top cause of loss. Rolling ratios require complete settled windows. Years after 2024 are preliminary. Read indemnities less producer premiums alongside liability, producer premiums and the loss ratio.
 
 **One row.** One reinsurance year and county rollup combining RMA Summary of Business premiums, federal subsidies, indemnities, insured acres (Acres-only), and 5- and 10-year rolling loss ratios.
 
@@ -21,6 +21,8 @@ County-year rollup of USDA RMA crop insurance liabilities, premiums, federal sub
 | --- | --- | --- |
 | `county_fips` | `VARCHAR` | Five-digit state-plus-county code (including state '999' residual) sorted for direct lookup. |
 | `commodity_year` | `SMALLINT` | Four-digit federal crop insurance reinsurance year. |
+| `is_settled_crop_year` | `BOOLEAN` | True through 2024. Claims for 2025 and later remain preliminary in this release. |
+| `settlement_status` | `VARCHAR` | Crop-year maturity, either settled or preliminary. |
 | `state_fips` | `VARCHAR` | Two-digit zero-padded Census/ANSI state FIPS code. |
 | `state_abbr` | `VARCHAR` | Two-letter uppercase USPS state postal abbreviation. |
 | `county_name` | `VARCHAR` | County or residual display name. |
@@ -36,10 +38,11 @@ County-year rollup of USDA RMA crop insurance liabilities, premiums, federal sub
 | `subsidy_amount_usd` | `DECIMAL(18,2)` | Total federal premium subsidies in exact USD. |
 | `producer_paid_premium_usd` | `DECIMAL(18,2)` | Total producer-paid premiums in exact USD. |
 | `indemnity_amount_usd` | `DECIMAL(18,2)` | Total crop insurance indemnities paid in exact USD. |
-| `net_farmer_benefit_usd` | `DECIMAL(18,2)` | Total net farmer benefit (indemnities minus producer-paid premiums) in exact USD. |
+| `indemnity_minus_producer_premium_usd` | `DECIMAL(18,2)` | Indemnities less producer-paid premiums in USD. This difference does not measure farm profit or total subsidies. |
 | `loss_ratio_1yr` | `DOUBLE` | Single-year ratio of indemnity_amount_usd to total_premium_usd. |
-| `loss_ratio_5yr_rolling` | `DOUBLE` | Trailing five-year cumulative indemnity divided by five-year total premium. |
-| `loss_ratio_10yr_rolling` | `DOUBLE` | Trailing ten-year cumulative indemnity divided by ten-year total premium. |
+| `loss_ratio_5yr_rolling` | `DOUBLE` | Sum of indemnities divided by total premium. NULL unless all five years are settled and total premium is positive. |
+| `n_years_in_window` | `SMALLINT` | Count of distinct settled crop years in the trailing ten calendar years, including this year. |
+| `loss_ratio_10yr_rolling` | `DOUBLE` | Sum of indemnities divided by total premium. NULL unless all ten years are settled and total premium is positive. |
 | `top_cause_of_loss_code` | `VARCHAR` | Cause-of-loss code accounting for the largest county-year indemnity payout (NULL when total indemnity is zero). |
 | `top_cause_of_loss_desc` | `VARCHAR` | Description of the leading cause of loss for the county-year (NULL when total indemnity is zero). |
 | `top_cause_indemnity_usd` | `DECIMAL(18,2)` | Indemnity dollars paid for the leading cause of loss in exact USD (NULL when total indemnity is zero). |

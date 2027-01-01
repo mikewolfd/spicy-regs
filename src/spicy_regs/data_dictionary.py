@@ -800,6 +800,8 @@ TABLES: tuple[str, ...] = (
     "usda_ers_sram_2025",
     "usda_ers_snap_policy",
     "usda_ers_farm_income",
+    "afida_foreign_land_county",
+    "fsis_mpi_establishments",
     "usda_rma_sob_county_crop",
     "usda_rma_cause_of_loss_monthly",
     "usda_rma_county_year_summary",
@@ -1082,6 +1084,8 @@ MCP_QUERYABLE: frozenset[str] = frozenset(
         "usda_ers_sram_2025",
         "usda_ers_snap_policy",
         "usda_ers_farm_income",
+        "afida_foreign_land_county",
+        "fsis_mpi_establishments",
         "usda_rma_sob_county_crop",
         "usda_rma_cause_of_loss_monthly",
         "usda_rma_county_year_summary",
@@ -1416,6 +1420,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
     from spicy_regs.transforms.build_usda_ers_context import SCHEMAS as USDA_ERS_CONTEXT_SCHEMAS
     from spicy_regs.transforms.build_usda_fns_nutrition import SCHEMAS as USDA_FNS_NUTRITION_SCHEMAS
     from spicy_regs.transforms.build_usda_rd_housing import SCHEMAS as USDA_RD_HOUSING_SCHEMAS
+    from spicy_regs.transforms.build_usda_fsis_afida import SCHEMAS as USDA_FSIS_AFIDA_SCHEMAS
     from spicy_regs.transforms.build_usda_rma_insurance import SCHEMAS as USDA_RMA_INSURANCE_SCHEMAS
     from spicy_regs.transforms.build_grants_opportunities import SCHEMA as GRANTS_SCHEMA
     from spicy_regs.transforms.build_fara import SCHEMAS as FARA_SCHEMAS
@@ -1593,6 +1598,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
         **USDA_ERS_CONTEXT_SCHEMAS,
         **USDA_FNS_NUTRITION_SCHEMAS,
         **USDA_RD_HOUSING_SCHEMAS,
+        **USDA_FSIS_AFIDA_SCHEMAS,
         **USDA_RMA_INSURANCE_SCHEMAS,
         "grants_opportunity_observations": GRANTS_SCHEMA,
         **FARA_SCHEMAS,

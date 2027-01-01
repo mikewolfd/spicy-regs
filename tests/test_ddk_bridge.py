@@ -4519,7 +4519,9 @@ def test_a_family_with_unpublished_tables_does_not_hold_back_the_catalog(monkeyp
     families = (
         "dockets", "documents", "federal-register", "fr-docket-links", "irs-form990", "rulemaking", "unified-agenda",
     )
-    monkeypatch.setattr(odcs_contracts, "FAMILY_TABLES", {f: odcs_contracts.FAMILY_TABLES[f] for f in families})
+    # This declared family has no generation yet. Only automatic selection can skip it.
+    declared = (*families, "usda-fsis-afida")
+    monkeypatch.setattr(odcs_contracts, "FAMILY_TABLES", {f: odcs_contracts.FAMILY_TABLES[f] for f in declared})
     waiting = ["irs990_pf_grants", "irs990_schedule_c"]
     index_key = ddk_bridge.pub.INDEX_V2_KEY
 
@@ -4534,6 +4536,8 @@ def test_a_family_with_unpublished_tables_does_not_hold_back_the_catalog(monkeyp
         adapter = ddk_bridge.Boto3BridgeStorageAdapter(srv, bucket="spicy-regs")
 
         # Naming the family is a request for all of it, so that stays strict.
+        with pytest.raises(ddk_bridge.BridgeError, match="usda-fsis-afida.*missing from"):
+            ddk_bridge.collect_pilot_external_tables(families=["usda-fsis-afida"], **options)
         with pytest.raises(ddk_bridge.BridgeError, match="ODCS tables disagree.*irs990_schedule_c"):
             ddk_bridge.collect_pilot_external_tables(families=["irs-form990"], **options)
 
@@ -4543,6 +4547,7 @@ def test_a_family_with_unpublished_tables_does_not_hold_back_the_catalog(monkeyp
         assert first["unpublished_tables"] == {"irs-form990": waiting}
         read = ddk_bridge.verify_live_bridge_readback(families=("all",), **options)
         assert "irs990_filings" in read["verified_schemas"]
+        assert not set(odcs_contracts.FAMILY_TABLES["usda-fsis-afida"]) & read["verified_schemas"].keys()
         assert not set(waiting) & read["verified_schemas"].keys()
 
         # The tables join the catalog once their generation is published.

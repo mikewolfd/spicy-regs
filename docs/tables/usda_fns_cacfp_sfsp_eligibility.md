@@ -4,7 +4,7 @@
 
 **USDA FNS/FNA CACFP and SFSP Area Eligibility (Block Groups)**
 
-Census block-group area eligibility for USDA Child and Adult Care Food Program (CACFP) and Summer Food Service Program (SFSP) meal sites, with FY27 county-truncation erratum flagging.
+Census block-group area eligibility for USDA Child and Adult Care Food Program (CACFP) and Summer Food Service Program (SFSP) meal sites, with FY27 county-truncation erratum flagging. The Food and Nutrition Service (FNS) rebranded as the Food and Nutrition Administration (FNA). This series uses the Federal Register transition on 2026-06-24.
 
 **One row.** One fiscal year and 12-digit Census block group of USDA CACFP and SFSP child-nutrition area eligibility with FY27 truncation erratum flagging.
 

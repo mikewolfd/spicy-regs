@@ -422,7 +422,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "USDA ERS 2020 Frontier and Remote (FAR) Area Codes",
-      "description": "Frontier and Remote (FAR) geographic remoteness levels 1 through 4 for five-digit ZIP/ZCTA areas from the 2020 USDA ERS release.",
+      "description": "Frontier and Remote (FAR) geographic remoteness levels 1 through 4 for five-digit ZIP areas from the 2020 USDA ERS release. ZIP area joins can omit PO Box and General Delivery ZIPs and undercount voters in Indian Country and frontier communities. Use residential tracts when available.",
       "properties": [
         {
           "name": "zcta5",
@@ -442,7 +442,7 @@
             {
               "vendor": "ddk",
               "property": "concept",
-              "value": "urn:ddk:geography:concept:zcta5"
+              "value": "urn:ddk:usda:concept:ers-zip"
             },
             {
               "vendor": "ddk",
@@ -452,25 +452,15 @@
             {
               "vendor": "ddk",
               "property": "conceptDescription",
-              "value": "Five-digit zero-padded U.S. Census Bureau ZIP Code Tabulation Area (ZCTA5) identifier, e.g. 00601, 01001, 20746."
+              "value": "Five-digit ERS ZIP code. The source includes synthetic areas and RUCA also includes postal points. A matching code does not establish a Census ZIP Code Tabulation Area."
             }
           ],
           "primaryKey": true,
           "primaryKeyPosition": 1,
-          "description": "Five-digit zero-padded Census ZCTA/ZIP area code.",
+          "description": "Five-digit ERS ZIP area code. Includes synthetic areas. Census ZIP Code Tabulation Areas can differ.",
           "logicalTypeOptions": {
             "pattern": "^[0-9]{5}$"
-          },
-          "authoritativeDefinitions": [
-            {
-              "type": "canonicalUrl",
-              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
-            },
-            {
-              "type": "canonicalUrl",
-              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-areas/zctas.html"
-            }
-          ]
+          }
         },
         {
           "name": "state_abbr",
@@ -616,7 +606,7 @@
           "description": "SHA-256 hex digest of the retained original ERS FAR ZIP archive."
         }
       ],
-      "dataGranularityDescription": "One five-digit ZIP/ZCTA area with 2020 ERS Frontier and Remote (FAR) Area levels 1 through 4.",
+      "dataGranularityDescription": "One five-digit ERS ZIP area with 2020 Frontier and Remote (FAR) Area levels 1 through 4.",
       "tags": [
         "subject:reference",
         "coverage:not_a_range"
@@ -656,7 +646,7 @@
             {
               "vendor": "spicy-regs",
               "property": "reason",
-              "value": "2020 ERS Frontier and Remote (FAR) ZIP areas link to 2020 ERS RUCA ZIP classifications on 5-digit zcta5."
+              "value": "Match ERS ZIP areas by zcta5. Check RUCA zip_type. Postal points can lack a FAR area, and neither file establishes Census boundaries."
             }
           ]
         }
@@ -698,7 +688,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "USDA ERS Farm Income and Wealth Statistics",
-      "description": "Annual national and state farm cash receipts, production expenses, government payments, net farm income, and balance-sheet wealth series from 1910 onward.",
+      "description": "Annual national and state farm cash receipts, production expenses, government payments, net farm income, and balance-sheet wealth series from 1910 onward. ERS forecasts cover 2025–2026 in this release. Check the forecast flag and compare figures from the same release.",
       "properties": [
         {
           "name": "state_fips",
@@ -745,6 +735,19 @@
           "primaryKey": true,
           "primaryKeyPosition": 2,
           "description": "Four-digit calendar year of the farm income observation."
+        },
+        {
+          "name": "is_forecast",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True for 2025 and 2026 in this release. Exclude both years from historical totals."
         },
         {
           "name": "variable_code",
@@ -857,7 +860,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "144ee503a981d473d5cc3f804e645455d6f4471eb0af449eb8c42d3a366f1e3e"
+          "value": "d0c377ed3a1944de684605c999cf69cf7755d197fdd546c6031b35fcfa15b2c9"
         },
         {
           "vendor": "spicy-regs",
@@ -1251,7 +1254,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "USDA ERS 2020 RUCA Codes (Census Tracts)",
-      "description": "Rural-Urban Commuting Area (RUCA) primary and secondary classifications for 2020 U.S. Census tracts with dual 2020 and 2023 county FIPS crosswalks.",
+      "description": "Rural-Urban Commuting Area (RUCA) primary and secondary classifications for 2020 U.S. Census tracts with dual 2020 and 2023 county FIPS crosswalks. Raw RUCA codes alone cannot establish rural eligibility under the Health Resources and Services Administration’s Federal Office of Rural Health Policy (HRSA FORHP) or Medicare. Check the program and year.",
       "properties": [
         {
           "name": "tract_fips_2020",
@@ -1689,8 +1692,8 @@
       "physicalName": "usda_ers_ruca_2020_zips.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "USDA ERS 2020 RUCA Codes (ZIP/ZCTA Areas)",
-      "description": "Rural-Urban Commuting Area (RUCA) classifications for five-digit ZIP/ZCTA areas from the 2020 USDA ERS release.",
+      "businessName": "USDA ERS 2020 RUCA Codes (ZIP areas and postal points)",
+      "description": "Rural-Urban Commuting Area (RUCA) classifications for five-digit ZIP codes. Use the ZIP type to distinguish areas from post offices and large-volume customers. ZIP area joins can omit PO Box and General Delivery ZIPs and undercount voters in Indian Country and frontier communities. A post office location cannot establish a voter's residence.",
       "properties": [
         {
           "name": "zcta5",
@@ -1710,7 +1713,7 @@
             {
               "vendor": "ddk",
               "property": "concept",
-              "value": "urn:ddk:geography:concept:zcta5"
+              "value": "urn:ddk:usda:concept:ers-zip"
             },
             {
               "vendor": "ddk",
@@ -1720,25 +1723,15 @@
             {
               "vendor": "ddk",
               "property": "conceptDescription",
-              "value": "Five-digit zero-padded U.S. Census Bureau ZIP Code Tabulation Area (ZCTA5) identifier, e.g. 00601, 01001, 20746."
+              "value": "Five-digit ERS ZIP code. The source includes synthetic areas and RUCA also includes postal points. A matching code does not establish a Census ZIP Code Tabulation Area."
             }
           ],
           "primaryKey": true,
           "primaryKeyPosition": 1,
-          "description": "Five-digit zero-padded Census ZCTA/ZIP area code.",
+          "description": "Five-digit ERS ZIP code. Includes postal points and synthetic areas. Census ZIP Code Tabulation Areas can differ.",
           "logicalTypeOptions": {
             "pattern": "^[0-9]{5}$"
-          },
-          "authoritativeDefinitions": [
-            {
-              "type": "canonicalUrl",
-              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
-            },
-            {
-              "type": "canonicalUrl",
-              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-areas/zctas.html"
-            }
-          ]
+          }
         },
         {
           "name": "state_abbr",
@@ -1874,7 +1867,7 @@
           "description": "SHA-256 hex digest of the retained original ERS RUCA ZIP CSV file."
         }
       ],
-      "dataGranularityDescription": "One five-digit ZIP/ZCTA area with 2020 ERS Rural-Urban Commuting Area (RUCA) codes.",
+      "dataGranularityDescription": "One five-digit ERS ZIP code with Rural-Urban Commuting Area (RUCA) codes.",
       "tags": [
         "subject:reference",
         "coverage:not_a_range"
@@ -1898,7 +1891,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "Zero-pads five-digit ZIP/ZCTA keys and converts sentinel code 99 and N/A values to NULL with explicit ruca_sentinel status tags."
+          "value": "The 2020 edition uses June 2024 ZIP codes and 2017–21 commuting data. Territory codes use urbanization alone. Converts 99 and N/A to NULL with explicit ruca_sentinel status tags."
         },
         {
           "vendor": "ddk",
@@ -1915,8 +1908,8 @@
       "physicalName": "usda_ers_snap_policy.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "USDA ERS SNAP Policy Database (Monthly State Rules)",
-      "description": "Monthly state-level SNAP administrative eligibility, broad-based categorical eligibility (BBCE), recertification, and access rules from January 1996 through December 2020.",
+      "businessName": "USDA ERS SNAP Policy Database — Pre-2021 Historical Baseline Only (<= 202012)",
+      "description": "Pre-2021 Historical Baseline Only (<= 202012). Monthly state-level SNAP administrative eligibility, broad-based categorical eligibility (BBCE), recertification, and access rules from January 1996 through December 2020.",
       "properties": [
         {
           "name": "state_fips",
@@ -2277,8 +2270,8 @@
       "physicalName": "usda_ers_sram_2025.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "USDA ERS 2025 SNAP Retailer Access Map (SRAM)",
-      "description": "Tract-level SNAP-authorized retailer counts, store-format mix, and low-access indicators from the 2025 USDA ERS SNAP Retailer Access Map.",
+      "businessName": "USDA ERS 2025 SNAP-authorized Retailer Access Map (SRAM)",
+      "description": "Tract-level SNAP-authorized retailer counts, store-format mix, and low-access indicators from the 2025 USDA ERS Supplemental Nutrition Assistance Program (SNAP)–authorized Retailer Access Map (SRAM).",
       "properties": [
         {
           "name": "tract_fips_2020",
@@ -2689,12 +2682,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "b3d6d84a9c41e2163e1f07146947c4879736cb8e6ae36039ea8353b9d8879339"
+      "value": "b5c54c69f98a1032678405f554c0df4aec54a328a95423b9f84d1d3c8dd750a9"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "88b9fcf39b8c439734e611f8b042fc2de78ead658afabfed3bbfac4f14e8feea"
+      "value": "81b7769c316fef367b6d278ac3c529b1b2b7b80522f17627c7922f0ff7beedd2"
     }
   ]
 }

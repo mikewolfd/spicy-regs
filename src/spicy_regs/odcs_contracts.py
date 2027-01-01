@@ -32,7 +32,7 @@ import yaml
 from spicy_regs.disbursement_summary_tables import FAMILY_TABLES as DISBURSEMENT_SUMMARY_FAMILIES
 from spicy_regs.transforms.build_cbo_data import SCHEMAS as CBO_DATA_SCHEMAS
 from spicy_regs.transforms.build_cbo_eval_projections import SCHEMAS as CBO_EVAL_SCHEMAS
-from spicy_regs.identifiers import RIN_PATTERN
+from spicy_regs.identifiers import FSIS_EST_NUMBER_PATTERN, RIN_PATTERN
 from spicy_regs.native_types import arrow_type as parse_duckdb_arrow_type
 from spicy_regs.schemas.senate_disbursements import TABLES as SENATE_DISBURSEMENT_TABLES
 from spicy_regs.table_joins import NOT_IN_CATALOG
@@ -482,6 +482,7 @@ FAMILY_TABLES: dict[str, tuple[str, ...]] = {
         "usda_fns_snap_retailers",
         "usda_fns_snap_state_monthly",
     ),
+    "usda-fsis-afida": ("afida_foreign_land_county", "fsis_mpi_establishments"),
     "usda-rd-housing": (
         "usda_rd_mfh_active_projects",
         "usda_rd_mfh_program_exits",
@@ -634,6 +635,7 @@ FAMILY_DOMAIN_ASSIGNMENTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "usda-ers-context": ("RefSpec", ("spicygov",)),
     "usda-fns-nutrition": ("spicygov", ("SpicyEntities",)),
     "usda-rd-housing": ("spicygov", ("SpicyEntities",)),
+    "usda-fsis-afida": ("spicygov", ("RefSpec",)),
     "usda-rma-insurance": ("spicygov", ()),
     "white-house-actions": ("spicygov", ()),
 }
@@ -728,6 +730,13 @@ _CONCEPT_DESCRIPTIONS = {
     ),
     "urn:ddk:geography:concept:census-tract-geoid": (
         "Eleven-digit zero-padded U.S. Census tract GEOID (state, county, and six-digit tract code)."
+    ),
+    "urn:ddk:usda:concept:ers-zip": (
+        "Five-digit ERS ZIP code. The source includes synthetic areas and RUCA also includes postal points. "
+        "A matching code does not establish a Census ZIP Code Tabulation Area."
+    ),
+    "urn:ddk:usda:concept:fsis-est-number": (
+        "USDA FSIS establishment number with inspection grants joined by plus signs. Identifies a facility only."
     ),
     "urn:ddk:usda:concept:nass-ak-ag-area": (
         "Five-digit USDA NASS Alaska Agricultural Census Area code (02010, 02020, 02090, 02110, 02122), "
@@ -1116,6 +1125,9 @@ _GEOGRAPHY_FIELDS = {
     ("irs527_related_entities", "entity_address_state"): "state-abbr",
     ("scorecard_member_links", "normalized_state"): "state-abbr",
     ("usaspending_transactions", "recipient_state_code"): "state-abbr",
+    ("afida_foreign_land_county", "county_fips_2020"): "county-fips-2020",
+    ("fsis_mpi_establishments", "county_fips_2022"): "county-fips-2022",
+    ("fsis_mpi_establishments", "state_abbr"): "state-abbr",
     ("usda_coa_cd118_profiles", "cd_geoid_118"): "cd-118",
     ("usda_coa_cd118_profiles", "state_abbr"): "state-abbr",
     ("usda_coa_cd118_profiles", "state_fips"): "state-fips",
@@ -1132,7 +1144,6 @@ _GEOGRAPHY_FIELDS = {
     ("usda_ers_county_typology_2025", "state_abbr"): "state-abbr",
     ("usda_ers_county_typology_2025", "state_fips"): "state-fips",
     ("usda_ers_far_2020_zips", "state_abbr"): "state-abbr",
-    ("usda_ers_far_2020_zips", "zcta5"): "zcta5",
     ("usda_ers_poverty_area_2025", "county_fips_2022"): "county-fips-2022",
     ("usda_ers_poverty_area_2025", "state_fips"): "state-fips",
     ("usda_ers_ruca_2020_tracts", "county_fips_2020"): "county-fips-2020",
@@ -1140,7 +1151,6 @@ _GEOGRAPHY_FIELDS = {
     ("usda_ers_ruca_2020_tracts", "state_abbr"): "state-abbr",
     ("usda_ers_ruca_2020_tracts", "state_fips"): "state-fips",
     ("usda_ers_ruca_2020_zips", "state_abbr"): "state-abbr",
-    ("usda_ers_ruca_2020_zips", "zcta5"): "zcta5",
     ("usda_ers_snap_policy", "state_abbr"): "state-abbr",
     ("usda_ers_snap_policy", "state_fips"): "state-fips",
     ("usda_ers_sram_2025", "county_fips_2020"): "county-fips-2020",
@@ -1389,6 +1399,27 @@ def resolve_refspec_mapping(
                 refspec_facet="urn:ref:facet:entity",
                 ddk_concept="urn:ddk:geography:concept:census-block-group-geoid",
                 pattern=r"^[0-9]{12}$",
+            ),
+            documented,
+        )
+    # Keep the legacy column spelling without asserting Census boundaries or postal delivery.
+    if column_name == "zcta5" and table_name in ("usda_ers_far_2020_zips", "usda_ers_ruca_2020_zips"):
+        return (
+            RefSpecMapping(
+                refspec_urn=None,
+                refspec_facet="urn:ref:facet:entity",
+                ddk_concept="urn:ddk:usda:concept:ers-zip",
+                pattern=r"^[0-9]{5}$",
+            ),
+            documented,
+        )
+    if table_name == "fsis_mpi_establishments" and column_name == "fsis_est_number":
+        return (
+            RefSpecMapping(
+                refspec_urn=None,
+                refspec_facet="urn:ref:facet:entity",
+                ddk_concept="urn:ddk:usda:concept:fsis-est-number",
+                pattern=FSIS_EST_NUMBER_PATTERN,
             ),
             documented,
         )

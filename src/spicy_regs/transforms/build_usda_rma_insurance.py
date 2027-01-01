@@ -20,6 +20,13 @@ from spicy_regs.transforms.usda_parquet import (
 )
 
 FAMILY = "usda-rma-insurance"
+# Advance only after reviewing claim maturity. Never infer settlement from the clock.
+LAST_SETTLED_CROP_YEAR = 2024
+CROP_YEAR_FIELDS = (
+    pa.field("commodity_year", pa.int16(), nullable=False),
+    pa.field("is_settled_crop_year", pa.bool_(), nullable=False),
+    pa.field("settlement_status", pa.string(), nullable=False),
+)
 
 SOB_TABLE = "usda_rma_sob_county_crop"
 COL_TABLE = "usda_rma_cause_of_loss_monthly"
@@ -27,7 +34,7 @@ SUMMARY_TABLE = "usda_rma_county_year_summary"
 
 USDA_RMA_SOB_COUNTY_CROP_SCHEMA = pa.schema([
     pa.field("county_fips", pa.string(), nullable=False),
-    pa.field("commodity_year", pa.int16(), nullable=False),
+    *CROP_YEAR_FIELDS,
     pa.field("state_fips", pa.string(), nullable=False),
     pa.field("state_abbr", pa.string(), nullable=False),
     pa.field("county_code", pa.string(), nullable=False),
@@ -60,14 +67,14 @@ USDA_RMA_SOB_COUNTY_CROP_SCHEMA = pa.schema([
     pa.field("additional_subsidy_usd", pa.decimal128(18, 2), nullable=True),
     pa.field("efa_premium_discount_usd", pa.decimal128(18, 2), nullable=True),
     pa.field("indemnity_amount_usd", pa.decimal128(18, 2), nullable=True),
-    pa.field("net_farmer_benefit_usd", pa.decimal128(18, 2), nullable=True),
+    pa.field("indemnity_minus_producer_premium_usd", pa.decimal128(18, 2), nullable=True),
     pa.field("loss_ratio", pa.float64(), nullable=True),
     pa.field("source_archive_sha256", pa.string(), nullable=False),
 ])
 
 USDA_RMA_CAUSE_OF_LOSS_MONTHLY_SCHEMA = pa.schema([
     pa.field("county_fips", pa.string(), nullable=False),
-    pa.field("commodity_year", pa.int16(), nullable=False),
+    *CROP_YEAR_FIELDS,
     pa.field("month_of_loss", pa.int16(), nullable=True),
     pa.field("month_of_loss_name", pa.string(), nullable=True),
     pa.field("state_fips", pa.string(), nullable=False),
@@ -105,7 +112,7 @@ USDA_RMA_CAUSE_OF_LOSS_MONTHLY_SCHEMA = pa.schema([
 
 USDA_RMA_COUNTY_YEAR_SUMMARY_SCHEMA = pa.schema([
     pa.field("county_fips", pa.string(), nullable=False),
-    pa.field("commodity_year", pa.int16(), nullable=False),
+    *CROP_YEAR_FIELDS,
     pa.field("state_fips", pa.string(), nullable=False),
     pa.field("state_abbr", pa.string(), nullable=False),
     pa.field("county_name", pa.string(), nullable=False),
@@ -121,9 +128,10 @@ USDA_RMA_COUNTY_YEAR_SUMMARY_SCHEMA = pa.schema([
     pa.field("subsidy_amount_usd", pa.decimal128(18, 2), nullable=False),
     pa.field("producer_paid_premium_usd", pa.decimal128(18, 2), nullable=False),
     pa.field("indemnity_amount_usd", pa.decimal128(18, 2), nullable=False),
-    pa.field("net_farmer_benefit_usd", pa.decimal128(18, 2), nullable=False),
+    pa.field("indemnity_minus_producer_premium_usd", pa.decimal128(18, 2), nullable=False),
     pa.field("loss_ratio_1yr", pa.float64(), nullable=True),
     pa.field("loss_ratio_5yr_rolling", pa.float64(), nullable=True),
+    pa.field("n_years_in_window", pa.int16(), nullable=False),
     pa.field("loss_ratio_10yr_rolling", pa.float64(), nullable=True),
     pa.field("top_cause_of_loss_code", pa.string(), nullable=True),
     pa.field("top_cause_of_loss_desc", pa.string(), nullable=True),
@@ -139,6 +147,15 @@ SCHEMAS: dict[str, pa.Schema] = {
 }
 
 _DECIMAL_2 = Decimal("0.01")
+
+
+def _crop_year_fields(year: int) -> dict[str, Any]:
+    settled = year <= LAST_SETTLED_CROP_YEAR
+    return {
+        "commodity_year": year,
+        "is_settled_crop_year": settled,
+        "settlement_status": "settled" if settled else "preliminary",
+    }
 
 
 def _q2(value: Decimal | None) -> Decimal | None:
@@ -212,15 +229,12 @@ def iter_sob_rows(
                 - (efa_disc or Decimal(0))
             )
         indemnity = _q2(rec.get("indemnity_amount"))
-        net_benefit = _q2(rec.get("net_farmer_benefit"))
-        if net_benefit is None and indemnity is not None and producer_paid is not None:
-            net_benefit = _q2(indemnity - producer_paid)
 
         cov_level = rec.get("coverage_level")
         loss_ratio = rec.get("loss_ratio")
         yield {
             "county_fips": county_fips,
-            "commodity_year": year,
+            **_crop_year_fields(year),
             "state_fips": state_fips,
             "state_abbr": str(rec.get("state_abbr") or "").strip().upper(),
             "county_code": county_code,
@@ -253,7 +267,9 @@ def iter_sob_rows(
             "additional_subsidy_usd": add_sub,
             "efa_premium_discount_usd": efa_disc,
             "indemnity_amount_usd": indemnity,
-            "net_farmer_benefit_usd": net_benefit,
+            "indemnity_minus_producer_premium_usd": (
+                indemnity - producer_paid if indemnity is not None and producer_paid is not None else None
+            ),
             "loss_ratio": float(loss_ratio) if loss_ratio is not None else None,
             "source_archive_sha256": source_archive_sha256,
         }
@@ -276,7 +292,7 @@ def iter_col_rows(
         loss_ratio = rec.get("loss_ratio")
         yield {
             "county_fips": county_fips,
-            "commodity_year": year,
+            **_crop_year_fields(year),
             "month_of_loss": rec.get("month_of_loss"),
             "month_of_loss_name": rec.get("month_of_loss_name"),
             "state_fips": state_fips,
@@ -342,6 +358,8 @@ def build_county_year_summary(
                 SELECT
                     county_fips,
                     commodity_year,
+                    bool_and(is_settled_crop_year) AS is_settled_crop_year,
+                    any_value(settlement_status) AS settlement_status,
                     any_value(state_fips) AS state_fips,
                     any_value(state_abbr) AS state_abbr,
                     min(county_name) AS county_name,
@@ -356,8 +374,7 @@ def build_county_year_summary(
                     CAST(COALESCE(SUM(total_premium_usd), 0) AS DECIMAL(18, 2)) AS total_premium_usd,
                     CAST(COALESCE(SUM(subsidy_amount_usd), 0) AS DECIMAL(18, 2)) AS subsidy_amount_usd,
                     CAST(COALESCE(SUM(producer_paid_premium_usd), 0) AS DECIMAL(18, 2)) AS producer_paid_premium_usd,
-                    CAST(COALESCE(SUM(indemnity_amount_usd), 0) AS DECIMAL(18, 2)) AS indemnity_amount_usd,
-                    CAST(COALESCE(SUM(net_farmer_benefit_usd), 0) AS DECIMAL(18, 2)) AS net_farmer_benefit_usd
+                    CAST(COALESCE(SUM(indemnity_amount_usd), 0) AS DECIMAL(18, 2)) AS indemnity_amount_usd
                 FROM read_parquet(?)
                 GROUP BY county_fips, commodity_year
             ),
@@ -367,11 +384,15 @@ def build_county_year_summary(
                     CASE WHEN total_premium_usd > 0
                          THEN CAST(indemnity_amount_usd AS DOUBLE) / CAST(total_premium_usd AS DOUBLE)
                          ELSE NULL END AS loss_ratio_1yr,
-                    CASE WHEN SUM(total_premium_usd) OVER w5 > 0
+                    -- One row per county-year. RANGE excludes older years that could mask a gap.
+                    CASE WHEN COUNT(*) FILTER (WHERE is_settled_crop_year) OVER w5 = 5
+                              AND SUM(total_premium_usd) OVER w5 > 0
                          THEN CAST(SUM(indemnity_amount_usd) OVER w5 AS DOUBLE)
                               / CAST(SUM(total_premium_usd) OVER w5 AS DOUBLE)
                          ELSE NULL END AS loss_ratio_5yr_rolling,
-                    CASE WHEN SUM(total_premium_usd) OVER w10 > 0
+                    COUNT(*) FILTER (WHERE is_settled_crop_year) OVER w10 AS n_years_in_window,
+                    CASE WHEN COUNT(*) FILTER (WHERE is_settled_crop_year) OVER w10 = 10
+                              AND SUM(total_premium_usd) OVER w10 > 0
                          THEN CAST(SUM(indemnity_amount_usd) OVER w10 AS DOUBLE)
                               / CAST(SUM(total_premium_usd) OVER w10 AS DOUBLE)
                          ELSE NULL END AS loss_ratio_10yr_rolling
@@ -416,6 +437,8 @@ def build_county_year_summary(
             SELECT
                 s.county_fips,
                 s.commodity_year,
+                s.is_settled_crop_year,
+                s.settlement_status,
                 s.state_fips,
                 s.state_abbr,
                 s.county_name,
@@ -431,9 +454,10 @@ def build_county_year_summary(
                 s.subsidy_amount_usd,
                 s.producer_paid_premium_usd,
                 s.indemnity_amount_usd,
-                s.net_farmer_benefit_usd,
+                s.indemnity_amount_usd - s.producer_paid_premium_usd AS indemnity_minus_producer_premium_usd,
                 s.loss_ratio_1yr,
                 s.loss_ratio_5yr_rolling,
+                s.n_years_in_window,
                 s.loss_ratio_10yr_rolling,
                 c.top_cause_of_loss_code,
                 c.top_cause_of_loss_desc,

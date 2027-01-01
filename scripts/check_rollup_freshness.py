@@ -280,6 +280,12 @@ FAMILY_CADENCE: dict[str, Cadence] = {
         release_lag=65,
         grace=30,
     ),
+    "usda-fsis-afida": Cadence(
+        "Monthly FSIS inspection directory and annual AFIDA holdings check (refresh-usda-fsis-afida.yml)",
+        months=1,
+        release_lag=7,
+        grace=30,
+    ),
     "usda-census-ag": Cadence(
         "quinquennial USDA NASS Census of Agriculture retained archival releases refreshed via manual workflow_dispatch (refresh-usda-census-ag.yml)",
         months=60,

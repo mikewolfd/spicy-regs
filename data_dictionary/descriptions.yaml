@@ -19038,6 +19038,8 @@ tables:
       See what a federal agency committed to a recipient, including cuts and zero-dollar changes.
       Covers 7 of 112 federal agencies in FY2025 and FY2026 so far, not the whole government. Check the
       recipient ZIP and the district where the work takes place separately.
+      USAspending agency 012 (USDA) can include Rural Development loan face values, even for loans later
+      repaid. Keep principal separate from grants and net federal cost.
     technical_notes: >-
       Use archive_sha256 and award_key together to find the matching award summary. Only
       federal_action_obligation measures this action.
@@ -19106,6 +19108,8 @@ tables:
     summary: >-
       Compare how much agencies committed to each contract or assistance award in a fiscal year. The same
       award can appear in several years.
+      USAspending agency 012 (USDA) can include Rural Development loan face values, even for loans later
+      repaid. Keep principal separate from grants and net federal cost.
     technical_notes: >-
       Sum signed prime actions within each selected full archive. Lifetime obligations and outlays can repeat
       across years. A join field stays null when actions disagree.
@@ -22355,6 +22359,65 @@ tables:
       transfer_date: Case transfer date string preserved in original source format.
       trial_start_date: Trial start date string preserved in original source format.
       trial_end_date: Trial end date string preserved in original source format.
+  fsis_mpi_establishments:
+    label: USDA FSIS meat, poultry and egg inspection directory
+    summary: >-
+      The Food Safety and Inspection Service (FSIS) lists inspected establishments and their activities.
+      Compare meatpacking (NAICS 3116) by geography. A shared ZIP code cannot identify an owner or award.
+    technical_notes: >-
+      The Meat, Poultry and Egg Product Inspection (MPI) Directory identifies establishments by inspection
+      grants. Slaughter and processing include voluntary inspections. Unrecognized grants keep a
+      snapshot-local key and a NULL grant number. Only operators with corporate designations pass
+      both name checks. Trade names, contacts and street addresses are omitted.
+    coverage: Not a range. One snapshot of the USDA FSIS inspection directory.
+    measured_on: '2027-01-01'
+    subject: reference
+    grain: One inspected establishment in the directory snapshot.
+    identity_columns:
+    - establishment_key
+    columns:
+      establishment_key: Lowercase grant number or snapshot-local unparsed key for an invalid identifier.
+      fsis_est_number: Canonical FSIS grant number, including combined grants separated by plus signs. NULL when invalid.
+      company: Screened corporate operator name. NULL for personal or ambiguous names.
+      state_abbr: Two-letter state or territory code when reported.
+      county_fips: Five-digit county code supplied by FSIS. NULL when missing.
+      county_fips_2022: County key for 2022 geography. Excludes legacy Connecticut counties.
+      zip5: Five-digit postal ZIP code of the establishment when available.
+      size_class: Published size category (very small, small or large) when known.
+      is_meat_slaughter: Whether listed activities include meat slaughter.
+      is_poultry_slaughter: Whether listed activities include poultry slaughter.
+      is_meat_processing: Whether listed activities include meat processing.
+      is_poultry_processing: Whether listed activities include poultry processing.
+      is_egg_product: Whether an egg inspection grant or egg-product activity appears.
+      source_sha256: SHA-256 digest of the directory source file.
+
+  afida_foreign_land_county:
+    label: USDA AFIDA foreign agricultural land interests by county
+    summary: >-
+      The Farm Service Agency reports land interests under the Agricultural Foreign Investment
+      Disclosure Act (AFIDA). Holdings include leases and partial interests. Reported acres can overlap
+      and do not measure a unique land footprint.
+    technical_notes: >-
+      Group filings by county FIPS and published investor country code within a single annual release.
+      Values reflect filings and can include nonagricultural land. Use a single Census of Agriculture
+      metric and year before joining. Owner names, contact information and parcel identifiers are excluded.
+    coverage: Not a range. One annual USDA AFIDA holdings release identified by report_year.
+    measured_on: '2027-01-01'
+    subject: reference
+    grain: One report year, county and investor country code or county total when countries are unavailable.
+    identity_columns:
+    - holding_key
+    columns:
+      holding_key: County FIPS and investor country code separated by a colon, with all for a county total.
+      report_year: Calendar year ending on the holdings report date.
+      county_fips: Five-digit county FIPS code including leading zeros.
+      county_fips_2020: County code for comparison to agricultural census data. Excludes Connecticut planning regions.
+      investor_country_code: Three-digit source country code, including USDA residual categories. NULL for county totals.
+      filing_rows: Contributing source rows. Several filings can cover the same property.
+      acres: Sum of acres reported for these land interests, including any nonagricultural acreage.
+      value_usd: Sum of values reported at filing in USD, rounded to cents. NULL if any component is missing.
+      source_sha256: SHA-256 digest of the annual holdings file.
+
   usda_ers_county_typology_2025:
     label: USDA ERS 2025 County Typology Codes
     summary: >-
@@ -22392,6 +22455,9 @@ tables:
     summary: >-
       Rural-Urban Commuting Area (RUCA) primary and secondary classifications for 2020 U.S. Census tracts
       with dual 2020 and 2023 county FIPS crosswalks.
+      Raw RUCA codes alone cannot establish rural eligibility under the Health Resources and Services
+      Administration’s Federal Office of Rural Health Policy (HRSA FORHP) or Medicare. Check the program
+      and year.
     technical_notes: >-
       Maps publisher code 99 (zero-population and water-only tracts) and literal N/A cells to NULL with
       explicit ruca_sentinel tags so averages never mix sentinel codes with real RUCA values.
@@ -22418,21 +22484,23 @@ tables:
       source_sha256: SHA-256 hex digest of the retained original ERS RUCA tracts CSV file.
 
   usda_ers_ruca_2020_zips:
-    label: USDA ERS 2020 RUCA Codes (ZIP/ZCTA Areas)
+    label: USDA ERS 2020 RUCA Codes (ZIP areas and postal points)
     summary: >-
-      Rural-Urban Commuting Area (RUCA) classifications for five-digit ZIP/ZCTA areas from the 2020 USDA
-      ERS release.
+      Rural-Urban Commuting Area (RUCA) classifications for five-digit ZIP codes. Use the ZIP type to
+      distinguish areas from post offices and large-volume customers.
+      ZIP area joins can omit PO Box and General Delivery ZIPs and undercount voters in Indian Country
+      and frontier communities. A post office location cannot establish a voter's residence.
     technical_notes: >-
-      Zero-pads five-digit ZIP/ZCTA keys and converts sentinel code 99 and N/A values to NULL with explicit
-      ruca_sentinel status tags.
-    coverage: Not a range. Pinned 2020 USDA ERS Rural-Urban Commuting Area ZIP/ZCTA classifications.
+      The 2020 edition uses June 2024 ZIP codes and 2017–21 commuting data. Territory codes use
+      urbanization alone. Converts 99 and N/A to NULL with explicit ruca_sentinel status tags.
+    coverage: Not a range. Pinned 2020 USDA ERS Rural-Urban Commuting Area ZIP classifications.
     measured_on: '2027-01-01'
     subject: reference
-    grain: One five-digit ZIP/ZCTA area with 2020 ERS Rural-Urban Commuting Area (RUCA) codes.
+    grain: One five-digit ERS ZIP code with Rural-Urban Commuting Area (RUCA) codes.
     identity_columns:
     - zcta5
     columns:
-      zcta5: Five-digit zero-padded Census ZCTA/ZIP area code.
+      zcta5: Five-digit ERS ZIP code. Includes postal points and synthetic areas. Census ZIP Code Tabulation Areas can differ.
       state_abbr: Two-letter uppercase USPS state or territory postal abbreviation.
       zip_type: Publisher ZIP code classification label when reported.
       primary_ruca: Primary RUCA integer code 1 through 10 (NULL on sentinel code 99 or N/A).
@@ -22444,19 +22512,21 @@ tables:
   usda_ers_far_2020_zips:
     label: USDA ERS 2020 Frontier and Remote (FAR) Area Codes
     summary: >-
-      Frontier and Remote (FAR) geographic remoteness levels 1 through 4 for five-digit ZIP/ZCTA areas from
+      Frontier and Remote (FAR) geographic remoteness levels 1 through 4 for five-digit ZIP areas from
       the 2020 USDA ERS release.
+      ZIP area joins can omit PO Box and General Delivery ZIPs and undercount voters in Indian Country
+      and frontier communities. Use residential tracts when available.
     technical_notes: >-
       Exposes each nested FAR level indicator (far_level_1 through far_level_4) alongside highest_far_level
       (0 for non-FAR areas through 4 for most remote).
-    coverage: Not a range. Pinned 2020 USDA ERS Frontier and Remote Area ZIP/ZCTA classifications.
+    coverage: Not a range. Pinned 2020 USDA ERS Frontier and Remote Area ZIP classifications.
     measured_on: '2027-01-01'
     subject: reference
-    grain: One five-digit ZIP/ZCTA area with 2020 ERS Frontier and Remote (FAR) Area levels 1 through 4.
+    grain: One five-digit ERS ZIP area with 2020 Frontier and Remote (FAR) Area levels 1 through 4.
     identity_columns:
     - zcta5
     columns:
-      zcta5: Five-digit zero-padded Census ZCTA/ZIP area code.
+      zcta5: Five-digit ERS ZIP area code. Includes synthetic areas. Census ZIP Code Tabulation Areas can differ.
       state_abbr: Two-letter uppercase USPS state postal abbreviation.
       far_level_1: Whether the area qualifies as Frontier and Remote Level 1.
       far_level_2: Whether the area qualifies as Frontier and Remote Level 2.
@@ -22498,10 +22568,10 @@ tables:
       source_sha256: SHA-256 hex digest of the retained original ERS Poverty Area Measures CSV file.
 
   usda_ers_sram_2025:
-    label: USDA ERS 2025 SNAP Retailer Access Map (SRAM)
+    label: USDA ERS 2025 SNAP-authorized Retailer Access Map (SRAM)
     summary: >-
       Tract-level SNAP-authorized retailer counts, store-format mix, and low-access indicators from the 2025
-      USDA ERS SNAP Retailer Access Map.
+      USDA ERS Supplemental Nutrition Assistance Program (SNAP)–authorized Retailer Access Map (SRAM).
     technical_notes: >-
       Decodes cp1252 county names cleanly into UTF-8 (preserving accents such as Doña Ana), repairs
       leading-zero-stripped 11-digit tract_fips_2020 keys, and preserves all additional SRAM metrics in
@@ -22530,9 +22600,9 @@ tables:
       source_sha256: SHA-256 hex digest of the retained original ERS SRAM ZIP archive.
 
   usda_ers_snap_policy:
-    label: USDA ERS SNAP Policy Database (Monthly State Rules)
+    label: USDA ERS SNAP Policy Database — Pre-2021 Historical Baseline Only (<= 202012)
     summary: >-
-      Monthly state-level SNAP administrative eligibility, broad-based categorical eligibility (BBCE),
+      Pre-2021 Historical Baseline Only (<= 202012). Monthly state-level SNAP administrative eligibility, broad-based categorical eligibility (BBCE),
       recertification, and access rules from January 1996 through December 2020.
     technical_notes: >-
       Maps publisher -9 not-applicable sentinels to NULL inside typed columns and policy_fields_json, and
@@ -22569,6 +22639,8 @@ tables:
     summary: >-
       Annual national and state farm cash receipts, production expenses, government payments, net farm
       income, and balance-sheet wealth series from 1910 onward.
+      ERS forecasts cover 2025–2026 in this release. Check the forecast flag and compare figures
+      from the same release.
     technical_notes: >-
       Decodes cp1252 descriptions and strips non-breaking space padding from unit_desc. State FIPS 00
       represents the U.S. national total; District of Columbia is absent from ERS Farm Income releases.
@@ -22584,6 +22656,7 @@ tables:
       state_fips: Two-digit state FIPS code (00 for U.S. national total; 50 states only, DC absent).
       state_abbr: Two-letter uppercase USPS state abbreviation or US for national total.
       year: Four-digit calendar year of the farm income observation.
+      is_forecast: True for 2025 and 2026 in this release. Exclude both years from historical totals.
       variable_code: ERS artificialKey identifier for the financial line item.
       variable_description: Full UTF-8 cleaned financial variable description.
       chain_type_basis: Valuation basis distinguishing nominal dollars from real_chained_dollars.
@@ -22597,6 +22670,8 @@ tables:
     summary: >-
       Reinsurance-year county and crop federal crop insurance participation, liabilities, total premiums,
       federal premium subsidies, producer-paid premiums, and indemnities from USDA RMA.
+      Subtract producer premiums from indemnities to measure the difference in cash flows. This
+      difference excludes other expenses and cannot measure farm profit. Years after 2024 are preliminary.
     technical_notes: >-
       Enforces an Acres-only firewall: insured_acres is populated strictly when quantity_type is Acres and
       left NULL for clams, trees, vines, colonies, and other non-acre units. Residual COUNTY_CODE 999 rows
@@ -22617,6 +22692,8 @@ tables:
     columns:
       county_fips: Five-digit state-plus-county code (including state '999' All Other Counties residual) used for block-sorted lookup.
       commodity_year: Four-digit federal crop insurance reinsurance year.
+      is_settled_crop_year: True through 2024. Claims for 2025 and later remain preliminary in this release.
+      settlement_status: Crop-year maturity, either settled or preliminary.
       state_fips: Two-digit zero-padded Census/ANSI state FIPS code.
       state_abbr: Two-letter uppercase USPS state postal abbreviation.
       county_code: Three-digit RMA county code ('999' denotes state residual All Other Counties).
@@ -22649,7 +22726,7 @@ tables:
       additional_subsidy_usd: Additional federal premium subsidy in exact USD when applicable.
       efa_premium_discount_usd: Enterprise/beginning-farmer or EFA premium discount in exact USD.
       indemnity_amount_usd: Total indemnity claims paid to producers in exact USD.
-      net_farmer_benefit_usd: Derived net farmer benefit (indemnity_amount_usd minus producer_paid_premium_usd) in exact USD.
+      indemnity_minus_producer_premium_usd: Indemnities less producer-paid premiums in USD. This difference does not measure farm profit or total subsidies.
       loss_ratio: Reported ratio of indemnities to total premiums.
       source_archive_sha256: SHA-256 hex digest of the retained original RMA SOBCOV ZIP archive.
 
@@ -22658,6 +22735,8 @@ tables:
     summary: >-
       Monthly county, crop, and weather/peril cause-of-loss indemnity filings from USDA RMA Cause of Loss
       Summary of Business archives.
+      These rows are non-additive across months and perils within a crop year. Use Summary of Business
+      totals for annual exposure. Crop losses do not measure worker heat exposure.
     technical_notes: >-
       Preserves publisher producer_paid_premium_usd separately from subsidy_amount_usd and
       indemnity_amount_usd, flags residual COUNTY_CODE 999 rows, and splits county_fips_2020 vs
@@ -22677,6 +22756,8 @@ tables:
     columns:
       county_fips: Five-digit state-plus-county code (including state '999' residual) used for block-sorted lookup.
       commodity_year: Four-digit federal crop insurance reinsurance year.
+      is_settled_crop_year: True through 2024. Claims for 2025 and later remain preliminary in this release.
+      settlement_status: Crop-year maturity, either settled or preliminary.
       month_of_loss: Calendar month of loss 1 through 12 (NULL when blank in RMA source).
       month_of_loss_name: Uppercase month abbreviation reported by RMA.
       state_fips: Two-digit zero-padded Census/ANSI state FIPS code.
@@ -22716,6 +22797,8 @@ tables:
     summary: >-
       County-year rollup of USDA RMA crop insurance liabilities, premiums, federal subsidies, indemnities,
       Acres-only insured acreage, 5- and 10-year rolling loss ratios, and top cause of loss.
+      Rolling ratios require complete settled windows. Years after 2024 are preliminary. Read indemnities
+      less producer premiums alongside liability, producer premiums and the loss ratio.
     technical_notes: >-
       Derived deterministically from usda_rma_sob_county_crop and usda_rma_cause_of_loss_monthly. Sums
       insured_acres strictly over Acres rows and computes trailing 5- and 10-year cumulative loss ratios per
@@ -22730,6 +22813,8 @@ tables:
     columns:
       county_fips: Five-digit state-plus-county code (including state '999' residual) sorted for direct lookup.
       commodity_year: Four-digit federal crop insurance reinsurance year.
+      is_settled_crop_year: True through 2024. Claims for 2025 and later remain preliminary in this release.
+      settlement_status: Crop-year maturity, either settled or preliminary.
       state_fips: Two-digit zero-padded Census/ANSI state FIPS code.
       state_abbr: Two-letter uppercase USPS state postal abbreviation.
       county_name: County or residual display name.
@@ -22745,10 +22830,11 @@ tables:
       subsidy_amount_usd: Total federal premium subsidies in exact USD.
       producer_paid_premium_usd: Total producer-paid premiums in exact USD.
       indemnity_amount_usd: Total crop insurance indemnities paid in exact USD.
-      net_farmer_benefit_usd: Total net farmer benefit (indemnities minus producer-paid premiums) in exact USD.
+      indemnity_minus_producer_premium_usd: Indemnities less producer-paid premiums in USD. This difference does not measure farm profit or total subsidies.
       loss_ratio_1yr: Single-year ratio of indemnity_amount_usd to total_premium_usd.
-      loss_ratio_5yr_rolling: Trailing five-year cumulative indemnity divided by five-year total premium.
-      loss_ratio_10yr_rolling: Trailing ten-year cumulative indemnity divided by ten-year total premium.
+      loss_ratio_5yr_rolling: Sum of indemnities divided by total premium. NULL unless all five years are settled and total premium is positive.
+      n_years_in_window: Count of distinct settled crop years in the trailing ten calendar years, including this year.
+      loss_ratio_10yr_rolling: Sum of indemnities divided by total premium. NULL unless all ten years are settled and total premium is positive.
       top_cause_of_loss_code: Cause-of-loss code accounting for the largest county-year indemnity payout (NULL when total indemnity is zero).
       top_cause_of_loss_desc: Description of the leading cause of loss for the county-year (NULL when total indemnity is zero).
       top_cause_indemnity_usd: Indemnity dollars paid for the leading cause of loss in exact USD (NULL when total indemnity is zero).
@@ -22921,6 +23007,8 @@ tables:
     summary: >-
       Monthly national, state, and territory Supplemental Nutrition Assistance Program (SNAP) household
       participation, person participation, and benefit issuance from official USDA FNS/FNA workbooks.
+      The Food and Nutrition Service (FNS) rebranded as the Food and Nutrition Administration (FNA). This
+      series uses the Federal Register transition on 2026-06-24.
     technical_notes: >-
       Uses header-text column resolution plus a benefit_cost / households cross-check to guard against the
       FY14 to FY15 column-order swap. Preserves NAP block-grant '--' territories (Puerto Rico, American
@@ -22961,6 +23049,10 @@ tables:
     summary: >-
       Active SNAP-authorized retail food stores from the FNS ArcGIS FeatureServer with standardized
       store-type categories, normalized street addresses, and date-scoped FNS/FNA agency lineage.
+      The Food and Nutrition Service (FNS) rebranded as the Food and Nutrition Administration (FNA). This
+      series uses the Federal Register transition on 2026-06-24.
+      Count authorized storefronts only. The file provides no redemption dollars. See 7 U.S.C. § 2018(c)
+      for limits on disclosure of applicant information.
     technical_notes: >-
       Normalizes the upstream ArcGIS Additonal_Address spelling typo, maps heterogeneous publisher store
       types into store_type_group categories, and stamps date-scoped agency_slug and fr_agency_id across
@@ -23001,6 +23093,8 @@ tables:
     summary: >-
       Census block-group area eligibility for USDA Child and Adult Care Food Program (CACFP) and Summer
       Food Service Program (SFSP) meal sites, with FY27 county-truncation erratum flagging.
+      The Food and Nutrition Service (FNS) rebranded as the Food and Nutrition Administration (FNA). This
+      series uses the Federal Register transition on 2026-06-24.
     technical_notes: >-
       Validates 12-digit block_group_fips keys and flags upstream truncation or prefix-mismatch errata
       (such as FY27 truncated Connecticut 09130 county names or truncated GEOIDs) by setting
@@ -23034,12 +23128,17 @@ tables:
       Curated county and agricultural-area farm structure, acreage, sales, net cash farm income,
       government payments, ownership, labor, irrigation, broadband, and MacDonald midpoint farm-size
       metrics projected from retained USDA NASS Census of Agriculture QuickStats archives.
+      Hired labor totals count farm-payroll jobs. A worker can appear on several payrolls. Never
+      divide payroll by this count to estimate pay per worker. The 2014 Farm Bill folded the Wetlands
+      Reserve Program (WRP) into the Agricultural Conservation Easement Program – Wetland Reserve Easements
+      (ACEP-WRE).
     technical_notes: >-
       Preserves NASS (D) disclosure suppression without zero coercion (value_num stays NULL with
       is_suppressed true) and adds deterministic Yi et al. 2021 interval bounds (bounds_lb, bounds_ub)
       where published size-class operation counts and state residuals tighten the range. Computes
-      MacDonald acreage-weighted midpoint farm size across published area-operated bins, clamping open
-      2000-plus acre crossings at 2000.0 with value_sentinel lower_bound_ge_2000. Isolates Alaska NASS
+      the MacDonald acreage-weighted midpoint across published bins. For an open bin of at least
+      2,000 acres, estimate size from published acres divided by operations in that bin for the same
+      county and year, then the state if necessary. A flagged lower bound is the last resort. Isolates Alaska NASS
       Agricultural Areas (ak_ag:02xxx) and Puerto Rico Agricultural Regions (pr_ag:72001 through
       pr_ag:72008) with county_fips_2020 NULL so they never collide with Census county FIPS codes;
       Connecticut retains legacy 2020 county codes; 2012 introduced capture-recapture coverage
@@ -23069,7 +23168,8 @@ tables:
       domain_desc: Verbatim NASS QuickStats DOMAIN_DESC classifier.
       domaincat_desc: Verbatim NASS QuickStats DOMAINCAT_DESC category label.
       unit_desc: Measurement unit such as OPERATIONS, ACRES, or dollars.
-      value_num: Parsed numeric value (strictly NULL for (D) suppressed and non-numeric sentinel cells; clamped at 2000.0 for open-tail MacDonald midpoint crossings).
+      macdonald_top_bin_basis: Open-bin estimate basis (county_mean, state_mean or lower_bound_ge_2000). NULL outside open-bin crossings.
+      value_num: Published or derived value. NULL for suppressed (D) and non-numeric cells. Check macdonald_top_bin_basis for open-bin estimates.
       value_raw: Literal source VALUE string before numeric parsing (or formatted derived value).
       value_sentinel: Value status code (numeric, D, Z, H, L, NA, blank, or lower_bound_ge_2000).
       is_suppressed: True when NASS withheld the cell for (D) disclosure avoidance.
@@ -23085,6 +23185,8 @@ tables:
     summary: >-
       Farm structure, sales, acreage, demographic, and top-crop indicators for the 118th U.S.
       Congressional Districts from the retained USDA NASS Congressional District Profile release.
+      These modeled estimates use district boundaries superseded in AL, GA, LA, NC and NY. Do not assign
+      them to current districts.
     technical_notes: >-
       Decodes the Windows-1252 NASS cdp.csv release after dynamically skipping its preamble banner,
       zero-pads four-character cd_geoid_118 keys, normalizes the six single-district at-large states
@@ -23173,6 +23275,8 @@ tables:
       County and agricultural-area livestock and poultry inventories, sales headcounts, operation counts,
       large-tier concentration shares, and deterministic Yi suppression bounds from retained USDA NASS
       Census of Agriculture QuickStats archives.
+      NASS large-tier cutoffs differ from EPA Large CAFO (concentrated animal feeding operation)
+      thresholds under 40 CFR § 122.23(b)(4). Annual poultry sales measure flow, not inventory.
     technical_notes: >-
       Preserves (D) disclosure-suppressed headcount cells as NULL in value_num and derives clean-room
       Yi et al. 2021 deterministic interval bounds (bounds_lb, bounds_ub) from published herd-size
@@ -23220,6 +23324,10 @@ tables:
       U.S. national and state/territory Census of Agriculture longitudinal totals covering farm structure,
       sales, expenses, government payments, labor, livestock, and producer demographics from retained
       QuickStats archives.
+      Hired labor totals count farm-payroll jobs. A worker can appear on several payrolls. Never
+      divide payroll by this count to estimate pay per worker. The 2014 Farm Bill folded the Wetlands
+      Reserve Program (WRP) into the Agricultural Conservation Easement Program – Wetland Reserve Easements
+      (ACEP-WRE).
     technical_notes: >-
       Includes U.S. national rows under state_fips 00 (state_abbr US) alongside state and Puerto Rico
       series. Tags coa_methodology_era (2002_2007_pre_cr vs 2012_2022_capture_recapture) and

@@ -25,7 +25,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "USDA Census of Agriculture 118th Congressional District Profiles",
-      "description": "Farm structure, sales, acreage, demographic, and top-crop indicators for the 118th U.S. Congressional Districts from the retained USDA NASS Congressional District Profile release.",
+      "description": "Farm structure, sales, acreage, demographic, and top-crop indicators for the 118th U.S. Congressional Districts from the retained USDA NASS Congressional District Profile release. These modeled estimates use district boundaries superseded in AL, GA, LA, NC and NY. Do not assign them to current districts.",
       "properties": [
         {
           "name": "cd_geoid_118",
@@ -447,7 +447,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "USDA Census of Agriculture County Farm Structure Core",
-      "description": "Curated county and agricultural-area farm structure, acreage, sales, net cash farm income, government payments, ownership, labor, irrigation, broadband, and MacDonald midpoint farm-size metrics projected from retained USDA NASS Census of Agriculture QuickStats archives.",
+      "description": "Curated county and agricultural-area farm structure, acreage, sales, net cash farm income, government payments, ownership, labor, irrigation, broadband, and MacDonald midpoint farm-size metrics projected from retained USDA NASS Census of Agriculture QuickStats archives. Hired labor totals count farm-payroll jobs. A worker can appear on several payrolls. Never divide payroll by this count to estimate pay per worker. The 2014 Farm Bill folded the Wetlands Reserve Program (WRP) into the Agricultural Conservation Easement Program – Wetland Reserve Easements (ACEP-WRE).",
       "properties": [
         {
           "name": "county_geo_key",
@@ -802,6 +802,19 @@
           "description": "Measurement unit such as OPERATIONS, ACRES, or dollars."
         },
         {
+          "name": "macdonald_top_bin_basis",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Open-bin estimate basis (county_mean, state_mean or lower_bound_ge_2000). NULL outside open-bin crossings."
+        },
+        {
           "name": "value_num",
           "logicalType": "number",
           "logicalTypeOptions": {
@@ -815,7 +828,7 @@
               "value": "DOUBLE"
             }
           ],
-          "description": "Parsed numeric value (strictly NULL for (D) suppressed and non-numeric sentinel cells; clamped at 2000.0 for open-tail MacDonald midpoint crossings)."
+          "description": "Published or derived value. NULL for suppressed (D) and non-numeric cells. Check macdonald_top_bin_basis for open-bin estimates."
         },
         {
           "name": "value_raw",
@@ -1042,7 +1055,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "89f74bb838bc187cc68f9d5828bc644f3c797873eca16eade76317186b542fc7"
+          "value": "0003cd22344b8ba00f504526231758fcca0b2788908f580ee0bdc78b7c4d045e"
         },
         {
           "vendor": "spicy-regs",
@@ -1052,7 +1065,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "Preserves NASS (D) disclosure suppression without zero coercion (value_num stays NULL with is_suppressed true) and adds deterministic Yi et al. 2021 interval bounds (bounds_lb, bounds_ub) where published size-class operation counts and state residuals tighten the range. Computes MacDonald acreage-weighted midpoint farm size across published area-operated bins, clamping open 2000-plus acre crossings at 2000.0 with value_sentinel lower_bound_ge_2000. Isolates Alaska NASS Agricultural Areas (ak_ag:02xxx) and Puerto Rico Agricultural Regions (pr_ag:72001 through pr_ag:72008) with county_fips_2020 NULL so they never collide with Census county FIPS codes; Connecticut retains legacy 2020 county codes; 2012 introduced capture-recapture coverage adjustment (coa_methodology_era). Excludes NASS 998 and 999 combined-other residuals."
+          "value": "Preserves NASS (D) disclosure suppression without zero coercion (value_num stays NULL with is_suppressed true) and adds deterministic Yi et al. 2021 interval bounds (bounds_lb, bounds_ub) where published size-class operation counts and state residuals tighten the range. Computes the MacDonald acreage-weighted midpoint across published bins. For an open bin of at least 2,000 acres, estimate size from published acres divided by operations in that bin for the same county and year, then the state if necessary. A flagged lower bound is the last resort. Isolates Alaska NASS Agricultural Areas (ak_ag:02xxx) and Puerto Rico Agricultural Regions (pr_ag:72001 through pr_ag:72008) with county_fips_2020 NULL so they never collide with Census county FIPS codes; Connecticut retains legacy 2020 county codes; 2012 introduced capture-recapture coverage adjustment (coa_methodology_era). Excludes NASS 998 and 999 combined-other residuals."
         },
         {
           "vendor": "ddk",
@@ -1072,7 +1085,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "USDA Census of Agriculture Livestock Concentration",
-      "description": "County and agricultural-area livestock and poultry inventories, sales headcounts, operation counts, large-tier concentration shares, and deterministic Yi suppression bounds from retained USDA NASS Census of Agriculture QuickStats archives.",
+      "description": "County and agricultural-area livestock and poultry inventories, sales headcounts, operation counts, large-tier concentration shares, and deterministic Yi suppression bounds from retained USDA NASS Census of Agriculture QuickStats archives. NASS large-tier cutoffs differ from EPA Large CAFO (concentrated animal feeding operation) thresholds under 40 CFR § 122.23(b)(4). Annual poultry sales measure flow, not inventory.",
       "properties": [
         {
           "name": "county_geo_key",
@@ -2184,7 +2197,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "USDA Census of Agriculture National and State Longitudinal Series",
-      "description": "U.S. national and state/territory Census of Agriculture longitudinal totals covering farm structure, sales, expenses, government payments, labor, livestock, and producer demographics from retained QuickStats archives.",
+      "description": "U.S. national and state/territory Census of Agriculture longitudinal totals covering farm structure, sales, expenses, government payments, labor, livestock, and producer demographics from retained QuickStats archives. Hired labor totals count farm-payroll jobs. A worker can appear on several payrolls. Never divide payroll by this count to estimate pay per worker. The 2014 Farm Bill folded the Wetlands Reserve Program (WRP) into the Agricultural Conservation Easement Program – Wetland Reserve Easements (ACEP-WRE).",
       "properties": [
         {
           "name": "state_fips",
@@ -3001,12 +3014,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "b3d6d84a9c41e2163e1f07146947c4879736cb8e6ae36039ea8353b9d8879339"
+      "value": "b5c54c69f98a1032678405f554c0df4aec54a328a95423b9f84d1d3c8dd750a9"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "88b9fcf39b8c439734e611f8b042fc2de78ead658afabfed3bbfac4f14e8feea"
+      "value": "81b7769c316fef367b6d278ac3c529b1b2b7b80522f17627c7922f0ff7beedd2"
     }
   ]
 }

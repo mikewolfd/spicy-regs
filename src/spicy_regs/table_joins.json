@@ -17045,7 +17045,7 @@
         "zcta5"
       ],
       "kind": "unmeasured",
-      "reason": "2020 ERS Frontier and Remote (FAR) ZIP areas link to 2020 ERS RUCA ZIP classifications on 5-digit zcta5.",
+      "reason": "Match ERS ZIP areas by zcta5. Check RUCA zip_type. Postal points can lack a FAR area, and neither file establishes Census boundaries.",
       "measured_via": null,
       "baseline_keys": 0,
       "baseline_missing": 0,
@@ -17085,7 +17085,7 @@
         "county_fips"
       ],
       "kind": "unmeasured",
-      "reason": "Every RMA monthly cause-of-loss row rolls up into its (commodity_year, county_fips) summary row.",
+      "reason": "Match monthly loss records by crop year and county. Use annual Summary of Business totals to avoid counting exposure across months or perils twice.",
       "measured_via": null,
       "baseline_keys": 0,
       "baseline_missing": 0,
@@ -17103,7 +17103,7 @@
         "county_geoid"
       ],
       "kind": "unmeasured",
-      "reason": "2024+ non-residual RMA county summaries (excluding COUNTY_CODE='999') join 2020-2024 Census ACS counties; pre-2024 rows use county_fips_2020.",
+      "reason": "From 2024, RMA county summaries match 2020–2024 ACS counties. Exclude residual code 999. Earlier years use county_fips_2020.",
       "measured_via": null,
       "baseline_keys": 0,
       "baseline_missing": 0,
@@ -17256,6 +17256,88 @@
       ],
       "kind": "unmeasured",
       "reason": "CACFP/SFSP block-group eligibility rolls up via 11-digit tract_fips to 2020 ERS RUCA tracts (FY27 truncated erratum rows keep tract_fips=NULL).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "fsis_mpi_establishments",
+      "child_columns": [
+        "county_fips_2022"
+      ],
+      "parent": "census_acs_county_observations",
+      "parent_columns": [
+        "county_geoid"
+      ],
+      "kind": "unmeasured",
+      "reason": "Modern facility county to Census ACS county context. Missing and legacy Connecticut keys stay NULL.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "fsis_mpi_establishments",
+      "child_columns": [
+        "state_abbr",
+        "zip5"
+      ],
+      "parent": "epa_tri_facilities",
+      "parent_columns": [
+        "state",
+        "zip5"
+      ],
+      "kind": "unmeasured",
+      "reason": "Filter TRI naics_primary to meatpacking (3116 prefix) and aggregate by year, state and ZIP. Shared ZIPs do not identify plants. Live-animal operations (NAICS 112) are outside ordinary TRI coverage.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "fsis_mpi_establishments",
+      "child_columns": [
+        "zip5"
+      ],
+      "parent": "usaspending_awards",
+      "parent_columns": [
+        "recipient_zip"
+      ],
+      "kind": "unmeasured",
+      "reason": "Aggregate awards with NAICS 3116 prefixes by recipient ZIP first. A shared mailing ZIP does not identify the plant, its owner or the place of performance.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "identity"
+        ],
+        "parent_transforms": [
+          "zip5"
+        ]
+      }
+    },
+    {
+      "child": "afida_foreign_land_county",
+      "child_columns": [
+        "county_fips_2020"
+      ],
+      "parent": "usda_coa_county_core",
+      "parent_columns": [
+        "county_fips_2020"
+      ],
+      "kind": "unmeasured",
+      "reason": "Group AFIDA by county for one report year and select one Census vintage and metric first. Exclude modern Connecticut regions and non-county NASS areas. Land interests can overlap.",
       "measured_via": null,
       "baseline_keys": 0,
       "baseline_missing": 0,
@@ -26123,6 +26205,48 @@
         "parent_table": "usda_ers_ruca_2020_tracts",
         "parent_columns": [
           "tract_fips_2020"
+        ]
+      }
+    ],
+    "fsis_mpi_establishments": [
+      {
+        "child_columns": [
+          "county_fips_2022"
+        ],
+        "parent_table": "census_acs_county_observations",
+        "parent_columns": [
+          "county_geoid"
+        ]
+      },
+      {
+        "child_columns": [
+          "state_abbr",
+          "zip5"
+        ],
+        "parent_table": "epa_tri_facilities",
+        "parent_columns": [
+          "state",
+          "zip5"
+        ]
+      },
+      {
+        "child_columns": [
+          "zip5"
+        ],
+        "parent_table": "usaspending_awards",
+        "parent_columns": [
+          "recipient_zip"
+        ]
+      }
+    ],
+    "afida_foreign_land_county": [
+      {
+        "child_columns": [
+          "county_fips_2020"
+        ],
+        "parent_table": "usda_coa_county_core",
+        "parent_columns": [
+          "county_fips_2020"
         ]
       }
     ],

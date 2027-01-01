@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from math import isfinite
 from pathlib import Path
 import re
 from typing import Any, cast
@@ -79,6 +80,7 @@ USDA_COA_COUNTY_CORE_SCHEMA = pa.schema([
     pa.field("domain_desc", pa.string(), nullable=False),
     pa.field("domaincat_desc", pa.string(), nullable=False),
     pa.field("unit_desc", pa.string(), nullable=False),
+    pa.field("macdonald_top_bin_basis", pa.string(), nullable=True),
     pa.field("value_num", pa.float64(), nullable=True),
     pa.field("value_raw", pa.string(), nullable=True),
     pa.field("value_sentinel", pa.string(), nullable=False),
@@ -528,6 +530,37 @@ def validate_suppression_ledger_rows(rows: Iterable[Mapping[str, Any]]) -> list[
     return list(seen.values())
 
 
+def _resolve_top_bin_midpoints(
+    counties: dict[tuple[Any, ...], dict[str, Any]],
+    states: dict[tuple[Any, ...], dict[str, Any]],
+) -> None:
+    """Refine only the reader's open-bin crossings using published same-year cells."""
+    for (year, county, metric), row in counties.items():
+        if metric != "macdonald_midpoint_acres" or row["value_sentinel"] != "lower_bound_ge_2000":
+            continue
+        row["macdonald_top_bin_basis"] = "lower_bound_ge_2000"
+        for source, geo, basis in (
+            (counties, county, "county_mean"),
+            (states, row["state_fips"], "state_mean"),
+        ):
+            acres = source.get((year, geo, "acres_2000_plus_farms"))
+            farms = source.get((year, geo, "ops_2000_plus_acres"))
+            if acres is None or farms is None:
+                continue
+            if any(
+                cell["is_suppressed"] or cell["value_sentinel"] != "numeric"
+                or cell["value_num"] is None or not isfinite(cell["value_num"])
+                for cell in (acres, farms)
+            ):
+                continue
+            if farms["value_num"] <= 0:
+                continue
+            mean = acres["value_num"] / farms["value_num"]
+            if isfinite(mean) and mean >= 2000:
+                row.update(value_num=mean, value_raw=f"{mean:.2f}", value_sentinel="numeric", macdonald_top_bin_basis=basis)
+                break
+
+
 def transform_quickstats_projections(
     quickstats_sources: Sequence[QuickStatsSourceLike],
 ) -> CoaProjectionBundle:
@@ -595,6 +628,7 @@ def transform_quickstats_projections(
         _validate_suppression_ledger_rows_into(bundle.suppression_ledger, ledger_seen)
         bundle.suppression_ledger.clear()
 
+    _resolve_top_bin_midpoints(county_core_seen, state_seen)
     county_core = list(county_core_seen.values())
     county_core_seen.clear()
     demographics = list(demo_seen.values())

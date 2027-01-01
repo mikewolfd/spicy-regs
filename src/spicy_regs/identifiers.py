@@ -11,6 +11,10 @@ from spicy_docs_citations import DASH_SPELLINGS as USC_DASH_SPELLINGS
 RIN_PATTERN = PUBLISHED_RIN.replace(r"\d", "[0-9]")
 
 
+# RefSpec fsis-est-number is a facility identifier, never a corporate merge key.
+FSIS_EST_NUMBER_PATTERN = r"^[GMPVI][1-9][0-9]{0,5}[A-Z]{0,2}(?:\+[GMPVI][1-9][0-9]{0,5}[A-Z]{0,2})*$"
+
+
 def normalize_rin(value: object) -> str | None:
     """Return the canonical RIN a value states, or ``None`` when it states none."""
     text = str(value or "").strip()

@@ -103,6 +103,7 @@ LOCAL_FAMILIES = frozenset({
     "usda-census-ag",
     "usda-ers-context",
     "usda-fns-nutrition",
+    "usda-fsis-afida",
     "usda-rd-housing",
     "usda-rma-insurance",
     "white-house-actions",
@@ -297,6 +298,9 @@ def _family_schemas(family: str) -> Mapping | None:
         return SCHEMAS
     if family == "usda-fns-nutrition":
         from spicy_regs.transforms.build_usda_fns_nutrition import SCHEMAS
+        return SCHEMAS
+    if family == "usda-fsis-afida":
+        from spicy_regs.transforms.build_usda_fsis_afida import SCHEMAS
         return SCHEMAS
     if family == "usda-rd-housing":
         from spicy_regs.transforms.build_usda_rd_housing import SCHEMAS

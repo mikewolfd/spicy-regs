@@ -2,9 +2,9 @@
 
 # `usda_ers_sram_2025`
 
-**USDA ERS 2025 SNAP Retailer Access Map (SRAM)**
+**USDA ERS 2025 SNAP-authorized Retailer Access Map (SRAM)**
 
-Tract-level SNAP-authorized retailer counts, store-format mix, and low-access indicators from the 2025 USDA ERS SNAP Retailer Access Map.
+Tract-level SNAP-authorized retailer counts, store-format mix, and low-access indicators from the 2025 USDA ERS Supplemental Nutrition Assistance Program (SNAP)–authorized Retailer Access Map (SRAM).
 
 **One row.** One 2020 Census tract with 2025 ERS SNAP Retailer Access Map (SRAM) store-access indicators and distance metrics.
 

@@ -4,7 +4,7 @@
 
 **USDA Census of Agriculture Livestock Concentration**
 
-County and agricultural-area livestock and poultry inventories, sales headcounts, operation counts, large-tier concentration shares, and deterministic Yi suppression bounds from retained USDA NASS Census of Agriculture QuickStats archives.
+County and agricultural-area livestock and poultry inventories, sales headcounts, operation counts, large-tier concentration shares, and deterministic Yi suppression bounds from retained USDA NASS Census of Agriculture QuickStats archives. NASS large-tier cutoffs differ from EPA Large CAFO (concentrated animal feeding operation) thresholds under 40 CFR § 122.23(b)(4). Annual poultry sales measure flow, not inventory.
 
 **One row.** One Census of Agriculture vintage, county or NASS ag area, livestock species, and headcount, operation-count, or large-tier concentration metric with deterministic bounds.
 

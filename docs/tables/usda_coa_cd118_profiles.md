@@ -4,7 +4,7 @@
 
 **USDA Census of Agriculture 118th Congressional District Profiles**
 
-Farm structure, sales, acreage, demographic, and top-crop indicators for the 118th U.S. Congressional Districts from the retained USDA NASS Congressional District Profile release.
+Farm structure, sales, acreage, demographic, and top-crop indicators for the 118th U.S. Congressional Districts from the retained USDA NASS Congressional District Profile release. These modeled estimates use district boundaries superseded in AL, GA, LA, NC and NY. Do not assign them to current districts.
 
 **One row.** One 118th U.S. Congressional District and Census of Agriculture profile metric from the NASS Congressional District Profile release.
 

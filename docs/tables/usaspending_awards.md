@@ -4,7 +4,7 @@
 
 **Federal awards by fiscal year**
 
-Compare how much agencies committed to each contract or assistance award in a fiscal year. The same award can appear in several years.
+Compare how much agencies committed to each contract or assistance award in a fiscal year. The same award can appear in several years. USAspending agency 012 (USDA) can include Rural Development loan face values, even for loans later repaid. Keep principal separate from grants and net federal cost.
 
 **One row.** One native award key in one fiscal-year archive.
 

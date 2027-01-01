@@ -2,9 +2,9 @@
 
 # `usda_ers_snap_policy`
 
-**USDA ERS SNAP Policy Database (Monthly State Rules)**
+**USDA ERS SNAP Policy Database — Pre-2021 Historical Baseline Only (<= 202012)**
 
-Monthly state-level SNAP administrative eligibility, broad-based categorical eligibility (BBCE), recertification, and access rules from January 1996 through December 2020.
+Pre-2021 Historical Baseline Only (<= 202012). Monthly state-level SNAP administrative eligibility, broad-based categorical eligibility (BBCE), recertification, and access rules from January 1996 through December 2020.
 
 **One row.** One state and calendar month (199601–202012) of ERS SNAP Policy Database state administrative eligibility and burden rules.
 

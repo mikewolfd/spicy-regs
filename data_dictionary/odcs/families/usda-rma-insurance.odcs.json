@@ -24,7 +24,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "USDA RMA Crop Insurance Cause of Loss (Monthly)",
-      "description": "Monthly county, crop, and weather/peril cause-of-loss indemnity filings from USDA RMA Cause of Loss Summary of Business archives.",
+      "description": "Monthly county, crop, and weather/peril cause-of-loss indemnity filings from USDA RMA Cause of Loss Summary of Business archives. These rows are non-additive across months and perils within a crop year. Use Summary of Business totals for annual exposure. Crop losses do not measure worker heat exposure.",
       "properties": [
         {
           "name": "county_fips",
@@ -58,6 +58,32 @@
           "primaryKey": true,
           "primaryKeyPosition": 1,
           "description": "Four-digit federal crop insurance reinsurance year."
+        },
+        {
+          "name": "is_settled_crop_year",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True through 2024. Claims for 2025 and later remain preliminary in this release."
+        },
+        {
+          "name": "settlement_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Crop-year maturity, either settled or preliminary."
         },
         {
           "name": "month_of_loss",
@@ -689,7 +715,7 @@
             {
               "vendor": "spicy-regs",
               "property": "reason",
-              "value": "Every RMA monthly cause-of-loss row rolls up into its (commodity_year, county_fips) summary row."
+              "value": "Match monthly loss records by crop year and county. Use annual Summary of Business totals to avoid counting exposure across months or perils twice."
             }
           ]
         }
@@ -703,7 +729,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "333b0bb0c1bad3e29fbd177cdd6dc5370ed7eaecc43031f0b209d93a29908e59"
+          "value": "4c5891d1e64c75d670bbefe23414feade53e4d8263f83a3aae8e5126ee27651f"
         },
         {
           "vendor": "spicy-regs",
@@ -737,7 +763,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "USDA RMA Crop Insurance County-Year Summary",
-      "description": "County-year rollup of USDA RMA crop insurance liabilities, premiums, federal subsidies, indemnities, Acres-only insured acreage, 5- and 10-year rolling loss ratios, and top cause of loss.",
+      "description": "County-year rollup of USDA RMA crop insurance liabilities, premiums, federal subsidies, indemnities, Acres-only insured acreage, 5- and 10-year rolling loss ratios, and top cause of loss. Rolling ratios require complete settled windows. Years after 2024 are preliminary. Read indemnities less producer premiums alongside liability, producer premiums and the loss ratio.",
       "properties": [
         {
           "name": "county_fips",
@@ -771,6 +797,32 @@
           "primaryKey": true,
           "primaryKeyPosition": 1,
           "description": "Four-digit federal crop insurance reinsurance year."
+        },
+        {
+          "name": "is_settled_crop_year",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True through 2024. Claims for 2025 and later remain preliminary in this release."
+        },
+        {
+          "name": "settlement_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Crop-year maturity, either settled or preliminary."
         },
         {
           "name": "state_fips",
@@ -1106,7 +1158,7 @@
           "description": "Total crop insurance indemnities paid in exact USD."
         },
         {
-          "name": "net_farmer_benefit_usd",
+          "name": "indemnity_minus_producer_premium_usd",
           "logicalType": "number",
           "physicalType": "decimal128(18,2)",
           "customProperties": [
@@ -1116,7 +1168,7 @@
               "value": "DECIMAL(18,2)"
             }
           ],
-          "description": "Total net farmer benefit (indemnities minus producer-paid premiums) in exact USD."
+          "description": "Indemnities less producer-paid premiums in USD. This difference does not measure farm profit or total subsidies."
         },
         {
           "name": "loss_ratio_1yr",
@@ -1148,7 +1200,23 @@
               "value": "DOUBLE"
             }
           ],
-          "description": "Trailing five-year cumulative indemnity divided by five-year total premium."
+          "description": "Sum of indemnities divided by total premium. NULL unless all five years are settled and total premium is positive."
+        },
+        {
+          "name": "n_years_in_window",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "Count of distinct settled crop years in the trailing ten calendar years, including this year."
         },
         {
           "name": "loss_ratio_10yr_rolling",
@@ -1164,7 +1232,7 @@
               "value": "DOUBLE"
             }
           ],
-          "description": "Trailing ten-year cumulative indemnity divided by ten-year total premium."
+          "description": "Sum of indemnities divided by total premium. NULL unless all ten years are settled and total premium is positive."
         },
         {
           "name": "top_cause_of_loss_code",
@@ -1275,7 +1343,7 @@
             {
               "vendor": "spicy-regs",
               "property": "reason",
-              "value": "2024+ non-residual RMA county summaries (excluding COUNTY_CODE='999') join 2020-2024 Census ACS counties; pre-2024 rows use county_fips_2020."
+              "value": "From 2024, RMA county summaries match 2020–2024 ACS counties. Exclude residual code 999. Earlier years use county_fips_2020."
             }
           ]
         }
@@ -1289,7 +1357,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "70d62624b6c89ddf04bf7e9744b5e5b6feab9e697e3819c8d47b19f51ff55903"
+          "value": "e02cb58716b303badaeb835b92424eb3e707af4f3e48986608ead771cb8a0a62"
         },
         {
           "vendor": "spicy-regs",
@@ -1318,7 +1386,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "USDA RMA Crop Insurance Summary of Business (County-Crop)",
-      "description": "Reinsurance-year county and crop federal crop insurance participation, liabilities, total premiums, federal premium subsidies, producer-paid premiums, and indemnities from USDA RMA.",
+      "description": "Reinsurance-year county and crop federal crop insurance participation, liabilities, total premiums, federal premium subsidies, producer-paid premiums, and indemnities from USDA RMA. Subtract producer premiums from indemnities to measure the difference in cash flows. This difference excludes other expenses and cannot measure farm profit. Years after 2024 are preliminary.",
       "properties": [
         {
           "name": "county_fips",
@@ -1352,6 +1420,32 @@
           "primaryKey": true,
           "primaryKeyPosition": 1,
           "description": "Four-digit federal crop insurance reinsurance year."
+        },
+        {
+          "name": "is_settled_crop_year",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True through 2024. Claims for 2025 and later remain preliminary in this release."
+        },
+        {
+          "name": "settlement_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Crop-year maturity, either settled or preliminary."
         },
         {
           "name": "state_fips",
@@ -1930,7 +2024,7 @@
           "description": "Total indemnity claims paid to producers in exact USD."
         },
         {
-          "name": "net_farmer_benefit_usd",
+          "name": "indemnity_minus_producer_premium_usd",
           "logicalType": "number",
           "physicalType": "decimal128(18,2)",
           "customProperties": [
@@ -1940,7 +2034,7 @@
               "value": "DECIMAL(18,2)"
             }
           ],
-          "description": "Derived net farmer benefit (indemnity_amount_usd minus producer_paid_premium_usd) in exact USD."
+          "description": "Indemnities less producer-paid premiums in USD. This difference does not measure farm profit or total subsidies."
         },
         {
           "name": "loss_ratio",
@@ -2032,7 +2126,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "7a7d0f4a03516229f3acd56bfd13d6fac2fccab2ecf33847ff02c23fb24c9f6b"
+          "value": "dfa3d4ca6fceaf1caaacbed238eaf6e4ff3df604e8672649075e6374c6c3091d"
         },
         {
           "vendor": "spicy-regs",
@@ -2089,12 +2183,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "b3d6d84a9c41e2163e1f07146947c4879736cb8e6ae36039ea8353b9d8879339"
+      "value": "b5c54c69f98a1032678405f554c0df4aec54a328a95423b9f84d1d3c8dd750a9"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "88b9fcf39b8c439734e611f8b042fc2de78ead658afabfed3bbfac4f14e8feea"
+      "value": "81b7769c316fef367b6d278ac3c529b1b2b7b80522f17627c7922f0ff7beedd2"
     }
   ]
 }

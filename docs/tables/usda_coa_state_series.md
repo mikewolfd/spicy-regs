@@ -4,7 +4,7 @@
 
 **USDA Census of Agriculture National and State Longitudinal Series**
 
-U.S. national and state/territory Census of Agriculture longitudinal totals covering farm structure, sales, expenses, government payments, labor, livestock, and producer demographics from retained QuickStats archives.
+U.S. national and state/territory Census of Agriculture longitudinal totals covering farm structure, sales, expenses, government payments, labor, livestock, and producer demographics from retained QuickStats archives. Hired labor totals count farm-payroll jobs. A worker can appear on several payrolls. Never divide payroll by this count to estimate pay per worker. The 2014 Farm Bill folded the Wetlands Reserve Program (WRP) into the Agricultural Conservation Easement Program – Wetland Reserve Easements (ACEP-WRE).
 
 **One row.** One Census of Agriculture vintage (2002–2022), U.S. national or state/territory FIPS code, and longitudinal farm, livestock, labor, or demographic metric.
 

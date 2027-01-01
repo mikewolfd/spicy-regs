@@ -4,7 +4,7 @@
 
 **USDA ERS Farm Income and Wealth Statistics**
 
-Annual national and state farm cash receipts, production expenses, government payments, net farm income, and balance-sheet wealth series from 1910 onward.
+Annual national and state farm cash receipts, production expenses, government payments, net farm income, and balance-sheet wealth series from 1910 onward. ERS forecasts cover 2025–2026 in this release. Check the forecast flag and compare figures from the same release.
 
 **One row.** One state or U.S. total, calendar year (1910–2026), and ERS Farm Income and Wealth Statistics financial line item.
 
@@ -22,6 +22,7 @@ Annual national and state farm cash receipts, production expenses, government pa
 | `state_fips` | `VARCHAR` | Two-digit state FIPS code (00 for U.S. national total; 50 states only, DC absent). |
 | `state_abbr` | `VARCHAR` | Two-letter uppercase USPS state abbreviation or US for national total. |
 | `year` | `SMALLINT` | Four-digit calendar year of the farm income observation. |
+| `is_forecast` | `BOOLEAN` | True for 2025 and 2026 in this release. Exclude both years from historical totals. |
 | `variable_code` | `VARCHAR` | ERS artificialKey identifier for the financial line item. |
 | `variable_description` | `VARCHAR` | Full UTF-8 cleaned financial variable description. |
 | `chain_type_basis` | `VARCHAR` | Valuation basis distinguishing nominal dollars from real_chained_dollars. |

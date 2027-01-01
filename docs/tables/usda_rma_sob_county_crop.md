@@ -4,7 +4,7 @@
 
 **USDA RMA Crop Insurance Summary of Business (County-Crop)**
 
-Reinsurance-year county and crop federal crop insurance participation, liabilities, total premiums, federal premium subsidies, producer-paid premiums, and indemnities from USDA RMA.
+Reinsurance-year county and crop federal crop insurance participation, liabilities, total premiums, federal premium subsidies, producer-paid premiums, and indemnities from USDA RMA. Subtract producer premiums from indemnities to measure the difference in cash flows. This difference excludes other expenses and cannot measure farm profit. Years after 2024 are preliminary.
 
 **One row.** One reinsurance year, county (or state '999' residual), commodity, insurance plan, coverage category, delivery type, and coverage level from RMA Summary of Business.
 
@@ -21,6 +21,8 @@ Reinsurance-year county and crop federal crop insurance participation, liabiliti
 | --- | --- | --- |
 | `county_fips` | `VARCHAR` | Five-digit state-plus-county code (including state '999' All Other Counties residual) used for block-sorted lookup. |
 | `commodity_year` | `SMALLINT` | Four-digit federal crop insurance reinsurance year. |
+| `is_settled_crop_year` | `BOOLEAN` | True through 2024. Claims for 2025 and later remain preliminary in this release. |
+| `settlement_status` | `VARCHAR` | Crop-year maturity, either settled or preliminary. |
 | `state_fips` | `VARCHAR` | Two-digit zero-padded Census/ANSI state FIPS code. |
 | `state_abbr` | `VARCHAR` | Two-letter uppercase USPS state postal abbreviation. |
 | `county_code` | `VARCHAR` | Three-digit RMA county code ('999' denotes state residual All Other Counties). |
@@ -53,6 +55,6 @@ Reinsurance-year county and crop federal crop insurance participation, liabiliti
 | `additional_subsidy_usd` | `DECIMAL(18,2)` | Additional federal premium subsidy in exact USD when applicable. |
 | `efa_premium_discount_usd` | `DECIMAL(18,2)` | Enterprise/beginning-farmer or EFA premium discount in exact USD. |
 | `indemnity_amount_usd` | `DECIMAL(18,2)` | Total indemnity claims paid to producers in exact USD. |
-| `net_farmer_benefit_usd` | `DECIMAL(18,2)` | Derived net farmer benefit (indemnity_amount_usd minus producer_paid_premium_usd) in exact USD. |
+| `indemnity_minus_producer_premium_usd` | `DECIMAL(18,2)` | Indemnities less producer-paid premiums in USD. This difference does not measure farm profit or total subsidies. |
 | `loss_ratio` | `DOUBLE` | Reported ratio of indemnities to total premiums. |
 | `source_archive_sha256` | `VARCHAR` | SHA-256 hex digest of the retained original RMA SOBCOV ZIP archive. |

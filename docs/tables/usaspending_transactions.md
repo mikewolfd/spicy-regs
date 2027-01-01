@@ -4,7 +4,7 @@
 
 **Federal contract and assistance actions**
 
-See what a federal agency committed to a recipient, including cuts and zero-dollar changes. Covers 7 of 112 federal agencies in FY2025 and FY2026 so far, not the whole government. Check the recipient ZIP and the district where the work takes place separately.
+See what a federal agency committed to a recipient, including cuts and zero-dollar changes. Covers 7 of 112 federal agencies in FY2025 and FY2026 so far, not the whole government. Check the recipient ZIP and the district where the work takes place separately. USAspending agency 012 (USDA) can include Rural Development loan face values, even for loans later repaid. Keep principal separate from grants and net federal cost.
 
 **One row.** One prime action in a selected fiscal-year archive.
 

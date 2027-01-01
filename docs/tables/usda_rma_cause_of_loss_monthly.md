@@ -4,7 +4,7 @@
 
 **USDA RMA Crop Insurance Cause of Loss (Monthly)**
 
-Monthly county, crop, and weather/peril cause-of-loss indemnity filings from USDA RMA Cause of Loss Summary of Business archives.
+Monthly county, crop, and weather/peril cause-of-loss indemnity filings from USDA RMA Cause of Loss Summary of Business archives. These rows are non-additive across months and perils within a crop year. Use Summary of Business totals for annual exposure. Crop losses do not measure worker heat exposure.
 
 **One row.** One reinsurance year, loss month, county (or '999' residual), commodity, plan, cause of loss, and crop stage from RMA Cause of Loss monthly files.
 
@@ -21,6 +21,8 @@ Monthly county, crop, and weather/peril cause-of-loss indemnity filings from USD
 | --- | --- | --- |
 | `county_fips` | `VARCHAR` | Five-digit state-plus-county code (including state '999' residual) used for block-sorted lookup. |
 | `commodity_year` | `SMALLINT` | Four-digit federal crop insurance reinsurance year. |
+| `is_settled_crop_year` | `BOOLEAN` | True through 2024. Claims for 2025 and later remain preliminary in this release. |
+| `settlement_status` | `VARCHAR` | Crop-year maturity, either settled or preliminary. |
 | `month_of_loss` | `SMALLINT` | Calendar month of loss 1 through 12 (NULL when blank in RMA source). |
 | `month_of_loss_name` | `VARCHAR` | Uppercase month abbreviation reported by RMA. |
 | `state_fips` | `VARCHAR` | Two-digit zero-padded Census/ANSI state FIPS code. |
