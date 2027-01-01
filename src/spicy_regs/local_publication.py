@@ -25,6 +25,7 @@ import shutil
 from tempfile import TemporaryDirectory
 from typing import Any
 
+from spicy_regs.dol_tables import FAMILY_TABLES as DOL_FAMILIES
 from spicy_regs.catalog_refresh_request import REQUEST_ENV
 from spicy_regs.disbursement_summary_tables import (
     FAMILY_TABLES as DISBURSEMENT_SUMMARY_FAMILIES,
@@ -100,6 +101,7 @@ LOCAL_FAMILIES = frozenset({
     "usac-erate",
     "usaspending-awards",
     "uscode-editions",
+    *DOL_FAMILIES,
     "usda-census-ag",
     "usda-ers-context",
     "usda-fns-nutrition",
@@ -289,6 +291,9 @@ def _family_schemas(family: str) -> Mapping | None:
     if family == "uscode-editions":
         from spicy_regs.sources.uscode_editions import SCHEMAS
         return SCHEMAS
+    if family in DOL_FAMILIES:
+        from spicy_regs.transforms.dol_schemas import schemas_for
+        return schemas_for(family)
     if family == "usda-census-ag":
         from spicy_regs.transforms.build_usda_census_ag import SCHEMAS
         return SCHEMAS

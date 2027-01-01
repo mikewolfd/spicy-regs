@@ -41,6 +41,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from spicy_regs import key_index, odcs_contracts, publisher_terms, table_joins
+from spicy_regs.dol_tables import FAMILY_TABLES as DOL_FAMILIES
 from spicy_regs.sources import cloudflare, publication as pub, r2
 from spicy_regs.transforms.search_hygiene import PRIVATE_SEARCH_FIELDS, PRIVATE_SOURCE_FIELDS
 
@@ -98,6 +99,7 @@ _LAYER_FAMILIES = {
         "executive-disclosures", "federal-register-typed", "house-allowance-formula",
         "house-allowance-summary", "house-disbursement-pages", "house-financial-summary",
         "house-mailing-summary", "senate-disbursements", "senate-financial-summary",
+        *DOL_FAMILIES,
         "usda-census-ag",
     ),
     TableLayerClassification("linked", "derived", "rule"): (
@@ -546,6 +548,12 @@ _DERIVATIONS = (
         "downstream": "usda_rd_mfh_tenant_summary",
         "label": "RD property metadata",
         "meaning": "Align k>=11 disclosure-controlled property tenant summaries with active Section 515/514 project identifiers.",
+    },
+    {
+        "upstream": "nlrb_case_members",
+        "downstream": "nlrb_cases",
+        "label": "Consolidated NLRB dockets",
+        "meaning": "Group members by lead case number. Only the observed lead supplies the lead disposition.",
     },
     {
         "upstream": "usda_coa_county_core",
@@ -1107,6 +1115,90 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
             "caseloads are not reported in this series."
         ),
     },
+    "dol_osha_farm_rider": {
+        "usage": "Check the applicable annual appropriations law, maximum nonfamily workforce and temporary labor camp history.",
+        "limitations": "The FY1977 reference describes a funding restriction. It does not decide jurisdiction or prove continuing authority for a later fiscal year.",
+    },
+    "dol_osha_inspections": {
+        "usage": "Find inspected establishments and their reporting offices. Check the state plan before comparing enforcement.",
+        "limitations": "Inspection counts depend on jurisdiction and funding limits. A farm industry code alone cannot establish an exemption.",
+    },
+    "dol_osha_ita_300a": {
+        "usage": "Use reported employee hours only with visible outcomes and consistent reporting requirements.",
+        "limitations": "Small establishments and outcomes with a small complementary count are suppressed at k >= 11. Missing reports do not establish safe workplaces.",
+    },
+    "dol_osha_ita_cases": {
+        "usage": "Compare broad injury codes within the selected case detail releases. The 2024 filing cycle includes 2023 incidents.",
+        "limitations": "Designated higher hazard establishments with peak employment of at least 100 report details. Employer identifiers, narratives and exact dates are withheld.",
+    },
+    "dol_osha_sir": {
+        "usage": "Review reported injuries by year and broad industry. Check federal reporting coverage before mapping them.",
+        "limitations": "Comprehensive state plans generally fall outside federal reporting. Missing federal rows cannot establish zero injuries. Narratives and employer details are withheld.",
+    },
+    "dol_osha_state_plans": {
+        "usage": "Check federal coverage of private sector employers before counting severe injury reports.",
+        "limitations": "The matrix summarizes general jurisdiction. Check the applicable plan for historical boundaries, federal enclaves and industry exceptions.",
+    },
+    "dol_osha_violations": {
+        "usage": "Compare initial and current penalties together with contest and abatement status.",
+        "limitations": "Check deletion flags and order dates. A reduction alone does not establish a settlement or payment.",
+    },
+    "dol_legal_status_overlay": {
+        "usage": "Filter by when a status took effect and when it was recorded. Check which parties and provisions the cited authority covers.",
+        "limitations": "Selected events can overlap. An injunction may apply only to named parties or provisions. Check later orders and bulletins before relying on a rule.",
+    },
+    "dol_whd_debarments": {
+        "usage": "Check dated H-2A and H-2B debarments and separate registered and revoked farm labor contractor records.",
+        "limitations": "A missing entry cannot establish eligibility or revocation. Verify identity and dates against SAM exclusions. Redacted entries remain separate.",
+    },
+    "dol_whd_enforcement": {
+        "usage": "Count affected workers once per case and report the back wages employers agreed to pay.",
+        "limitations": "Statutory subsets overlap. The same person can appear in other cases. Agreed wages may remain uncollected. Findings dates describe the lookback period and recent observations may lag.",
+    },
+    "dol_oflc_h2a": {
+        "usage": "Filter to certified determinations for historical certified slots. Compare the basic rate only within the reported pay unit. Keep positions on the case and consult additional worksites for itineraries.",
+        "limitations": "Applications and certified positions differ from visas and unique workers. Payroll counts in the Census of Agriculture can include the same person on multiple farms. The primary county cannot allocate a mobile crew. Keep domestic Section 514 housing separate.",
+    },
+    "dol_oflc_h2b": {
+        "usage": "Filter to certified determinations for historical certified slots. Compare the basic rate only within the reported pay unit. Keep positions on the case and consult additional worksites for itineraries.",
+        "limitations": "Applications and certified positions differ from visas and unique workers. Payroll counts in the Census of Agriculture can include the same person on multiple farms. The primary county cannot allocate a mobile crew.",
+    },
+    "dol_oflc_lca": {
+        "usage": "Count determinations by status. Requested positions cannot establish certified positions. Compare the basic rate only within the reported pay unit.",
+        "limitations": "Applications and certified positions differ from visas and unique workers. Payroll counts in the Census of Agriculture can include the same person on multiple farms.",
+    },
+    "dol_oflc_perm": {
+        "usage": "Count determinations by status. Requested positions cannot establish certified positions. Compare the basic rate only within the reported pay unit.",
+        "limitations": "Applications and certified positions differ from visas and unique workers. Payroll counts in the Census of Agriculture can include the same person on multiple farms.",
+    },
+    "dol_oflc_worksites": {
+        "usage": "Use a semi-join on program, fiscal year and case number to find cases present in a county.",
+        "limitations": "Never sum case totals after expanding an itinerary. A worksite records presence only. Several worksites can share a county.",
+    },
+    "dol_olms_persuaders": {
+        "usage": "Compare disclosed agreements, payments and receipts by form and reporting date.",
+        "limitations": "A filing can cover multiple activities. A shared employer name is a lead for review. It cannot prove a payment affected a particular election.",
+    },
+    "dol_olms_union_financials": {
+        "usage": "Use report ID for a filing and file number for the organization. Select one applicable version for totals.",
+        "limitations": "Covers LM-2 reports only. Smaller unions can use other forms. Personal contact and payee fields are excluded.",
+    },
+    "nlrb_case_members": {
+        "usage": "Read each docket’s own reported disposition and join by lead case number for consolidated totals.",
+        "limitations": "A filed charge is an allegation. Charging-party names and case captions are excluded. Consolidated members can have different outcomes.",
+    },
+    "nlrb_cases": {
+        "usage": "Count leads once and inspect member dockets for their individual outcomes.",
+        "limitations": "Filing a charge does not establish merit or liability. A missing lead has unknown disposition. No member outcome is transferred to the lead.",
+    },
+    "nlrb_elections": {
+        "usage": "Review RC, RD and RM tallies by voting unit. Select one relevant tally per contest.",
+        "limitations": "Revised tallies can replace earlier results. The first listed union may be one of several choices. A tally alone does not establish certification.",
+    },
+    "nlrb_gc_memos": {
+        "usage": "Check rescission date and successor memorandum before citing guidance.",
+        "limitations": "Active means explicitly active or unmarked on the selected index page when captured. Later actions and omitted pages can change this assessment.",
+    },
     "usda_coa_county_core": {
         "usage": (
             "Check is_suppressed and value_sentinel before aggregating; NASS (D) disclosure-suppressed cells "
@@ -1178,6 +1270,19 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
 }
 
 _LOOKUP_KEYS: tuple[_LookupKeySpec, ...] = (
+    *(
+        {"dataset": table, "fields": [key], "cardinality": "one-to-many", "meaning": meaning}
+        for table, key, meaning in (
+            ("dol_osha_violations", "activity_nr", "An OSHA inspection can have multiple citations."),
+            ("dol_whd_debarments", "program", "Program entries can differ in status and applicable period."),
+            ("dol_legal_status_overlay", "instrument_id", "Orders can differ by date, parties and provision."),
+            ("dol_oflc_worksites", "case_number", "Additional sites indicate presence. Count workers on cases only."),
+            ("dol_olms_persuaders", "file_number", "A filer can submit multiple reports."),
+            ("dol_olms_union_financials", "file_number", "A filer can submit multiple years and amendments."),
+            ("nlrb_case_members", "lead_case_number", "Each member retains its own procedural stage."),
+            ("nlrb_elections", "case_number", "A docket can have multiple units and revised tallies."),
+        )
+    ),
     {
         "dataset": "oira_reviews",
         "fields": ["rin"],

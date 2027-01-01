@@ -687,12 +687,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "b3d6d84a9c41e2163e1f07146947c4879736cb8e6ae36039ea8353b9d8879339"
+      "value": "70bee30db604a6403ce0319d8729da3beeac193897eb0f882a1e0531659371c9"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "88b9fcf39b8c439734e611f8b042fc2de78ead658afabfed3bbfac4f14e8feea"
+      "value": "8f20eb102af5e214b926638094ac380f5347334704354eab28cd27fb1b75392e"
     }
   ]
 }

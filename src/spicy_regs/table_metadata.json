@@ -61578,6 +61578,1938 @@
       "block_group_fips"
     ]
   },
+  "dol_osha_farm_rider": {
+    "table": "dol_osha_farm_rider",
+    "label": "OSHA small farm appropriations rider",
+    "summary": "Check the applicable annual appropriations law, maximum nonfamily workforce and temporary labor camp history.",
+    "grain": "One record for a historical appropriations provision.",
+    "technical_notes": "The FY1977 reference describes a funding restriction. It does not decide jurisdiction or prove continuing authority for a later fiscal year.",
+    "coverage": "Not a range. Selected agency reference statements and their stated dates.",
+    "kind": "not_a_range",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Unique lowercase lookup key within the selected generation."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained input, canonical reference rows or member Parquet used for consolidated leads."
+      },
+      {
+        "column_name": "source_row",
+        "column_type": "BIGINT",
+        "description": "One-based record ordinal in the selected reader output. OFLC uses the worksheet or CSV row including its header."
+      },
+      {
+        "column_name": "first_fiscal_year",
+        "column_type": "BIGINT",
+        "description": "First fiscal year of the recurring funding restriction."
+      },
+      {
+        "column_name": "max_nonfamily_employees",
+        "column_type": "BIGINT",
+        "description": "Maximum nonfamily workforce threshold for the small farm screen."
+      },
+      {
+        "column_name": "camp_lookback_months",
+        "column_type": "BIGINT",
+        "description": "Lookback for a temporary labor camp. A camp can defeat the restriction."
+      },
+      {
+        "column_name": "annual_appropriations",
+        "column_type": "BOOLEAN",
+        "description": "True when the restriction depends on the applicable annual funding law."
+      },
+      {
+        "column_name": "source_url",
+        "column_type": "VARCHAR",
+        "description": "Public agency reference for this rule or coverage statement."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "dol_osha_inspections": {
+    "table": "dol_osha_inspections",
+    "label": "OSHA inspections",
+    "summary": "Find inspected establishments and their reporting offices. Check the state plan before comparing enforcement.",
+    "grain": "One record for an OSHA inspection.",
+    "technical_notes": "Inspection counts depend on jurisdiction and funding limits. A farm industry code alone cannot establish an exemption.",
+    "coverage": "Window. Files, pages and reporting periods supplied in this generation. A missing record does not establish absence.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Unique lowercase lookup key within the selected generation."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained input, canonical reference rows or member Parquet used for consolidated leads."
+      },
+      {
+        "column_name": "source_row",
+        "column_type": "BIGINT",
+        "description": "One-based record ordinal in the selected reader output. OFLC uses the worksheet or CSV row including its header."
+      },
+      {
+        "column_name": "activity_nr",
+        "column_type": "VARCHAR",
+        "description": "OSHA inspection identifier. Compare it only within the OSHA namespace."
+      },
+      {
+        "column_name": "reporting_id",
+        "column_type": "VARCHAR",
+        "description": "Reporting office identifier as published, retaining leading zeros."
+      },
+      {
+        "column_name": "state_flag",
+        "column_type": "VARCHAR",
+        "description": "Publisher flag for state enforcement activity."
+      },
+      {
+        "column_name": "estab_name",
+        "column_type": "VARCHAR",
+        "description": "Establishment name retained only for recognized institutions."
+      },
+      {
+        "column_name": "state",
+        "column_type": "VARCHAR",
+        "description": "Postal abbreviation for the reported state or territory."
+      },
+      {
+        "column_name": "naics_code",
+        "column_type": "VARCHAR",
+        "description": "North American Industry Classification System code. Injury case records retain at most the first four digits."
+      },
+      {
+        "column_name": "open_date",
+        "column_type": "VARCHAR",
+        "description": "Date the inspection opened."
+      },
+      {
+        "column_name": "close_case_date",
+        "column_type": "VARCHAR",
+        "description": "Date the inspection case closed, when stated."
+      },
+      {
+        "column_name": "federal_sir_covered",
+        "column_type": "BOOLEAN",
+        "description": "General federal severe injury reporting coverage for private employers. False marks a comprehensive state plan."
+      },
+      {
+        "column_name": "small_farm_rider_possible",
+        "column_type": "BOOLEAN",
+        "description": "Industry screen for potential farm rider review. Workforce and camp facts must be verified."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "dol_osha_ita_300a": {
+    "table": "dol_osha_ita_300a",
+    "label": "OSHA Form 300A establishment summaries",
+    "summary": "Use reported employee hours only with visible outcomes and consistent reporting requirements.",
+    "grain": "One record for an annual establishment summary.",
+    "technical_notes": "Small establishments and outcomes with a small complementary count are suppressed at k >= 11. Missing reports do not establish safe workplaces.",
+    "coverage": "Window. Files, pages and reporting periods supplied in this generation. A missing record does not establish absence.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Unique lowercase lookup key within the selected generation."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained input, canonical reference rows or member Parquet used for consolidated leads."
+      },
+      {
+        "column_name": "source_row",
+        "column_type": "BIGINT",
+        "description": "Record ordinal withheld to avoid linking to individual or suppressed source details."
+      },
+      {
+        "column_name": "record_id",
+        "column_type": "VARCHAR",
+        "description": "Annual summary identifier, replaced with a digest when suppressed."
+      },
+      {
+        "column_name": "year",
+        "column_type": "BIGINT",
+        "description": "Reporting year for the underlying injuries or summary."
+      },
+      {
+        "column_name": "state",
+        "column_type": "VARCHAR",
+        "description": "Postal abbreviation for the reported state or territory."
+      },
+      {
+        "column_name": "naics_code",
+        "column_type": "VARCHAR",
+        "description": "North American Industry Classification System code. Injury case records retain at most the first four digits."
+      },
+      {
+        "column_name": "establishment_id",
+        "column_type": "VARCHAR",
+        "description": "Identifier for a reporting establishment when disclosure rules permit."
+      },
+      {
+        "column_name": "establishment_name",
+        "column_type": "VARCHAR",
+        "description": "Institutional establishment name after disclosure screening."
+      },
+      {
+        "column_name": "annual_average_employees",
+        "column_type": "BIGINT",
+        "description": "Mean reported employment during the year. Peak employment can differ."
+      },
+      {
+        "column_name": "total_hours_worked",
+        "column_type": "BIGINT",
+        "description": "Reported hours worked during the summary year."
+      },
+      {
+        "column_name": "total_deaths",
+        "column_type": "BIGINT",
+        "description": "Disclosed work-related deaths in the summary."
+      },
+      {
+        "column_name": "total_dafw_cases",
+        "column_type": "BIGINT",
+        "description": "Disclosed cases with days away from work."
+      },
+      {
+        "column_name": "total_djtr_cases",
+        "column_type": "BIGINT",
+        "description": "Disclosed cases with job transfer or restricted work."
+      },
+      {
+        "column_name": "total_other_cases",
+        "column_type": "BIGINT",
+        "description": "Other disclosed recordable cases."
+      },
+      {
+        "column_name": "suppressed",
+        "column_type": "BOOLEAN",
+        "description": "True when identifying details or outcome cells are withheld. Preserve missing values."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "dol_osha_ita_cases": {
+    "table": "dol_osha_ita_cases",
+    "label": "OSHA Forms 300 and 301 injury cases",
+    "summary": "Compare broad injury codes within the selected case detail releases. The 2024 filing cycle includes 2023 incidents.",
+    "grain": "One record for a reported injury or illness case.",
+    "technical_notes": "Designated higher hazard establishments with peak employment of at least 100 report details. Employer identifiers, narratives and exact dates are withheld.",
+    "coverage": "Window. Files, pages and reporting periods supplied in this generation. A missing record does not establish absence.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Unique lowercase lookup key within the selected generation."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained input, canonical reference rows or member Parquet used for consolidated leads."
+      },
+      {
+        "column_name": "source_row",
+        "column_type": "BIGINT",
+        "description": "Record ordinal withheld to avoid linking to individual or suppressed source details."
+      },
+      {
+        "column_name": "incident_key",
+        "column_type": "VARCHAR",
+        "description": "Digest scoped to report series, year and numeric record ID. No worker identifiers enter this key."
+      },
+      {
+        "column_name": "year",
+        "column_type": "BIGINT",
+        "description": "Reporting year for the underlying injuries or summary."
+      },
+      {
+        "column_name": "state",
+        "column_type": "VARCHAR",
+        "description": "Postal abbreviation for the reported state or territory."
+      },
+      {
+        "column_name": "naics_code",
+        "column_type": "VARCHAR",
+        "description": "North American Industry Classification System code. Injury case records retain at most the first four digits."
+      },
+      {
+        "column_name": "nature_code",
+        "column_type": "VARCHAR",
+        "description": "Broad occupational injury or illness nature code."
+      },
+      {
+        "column_name": "part_code",
+        "column_type": "VARCHAR",
+        "description": "Broad affected body part code."
+      },
+      {
+        "column_name": "event_code",
+        "column_type": "VARCHAR",
+        "description": "Broad event or exposure code."
+      },
+      {
+        "column_name": "suppressed",
+        "column_type": "BOOLEAN",
+        "description": "True when identifying details or outcome cells are withheld. Preserve missing values."
+      },
+      {
+        "column_name": "size",
+        "column_type": "VARCHAR",
+        "description": "OSHA peak establishment employment band code. Codes 22 and 3 indicate at least 100 employees."
+      },
+      {
+        "column_name": "incident_outcome",
+        "column_type": "VARCHAR",
+        "description": "Coded case outcome when disclosure rules permit."
+      },
+      {
+        "column_name": "type_of_incident",
+        "column_type": "VARCHAR",
+        "description": "Reported injury or illness category code."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "dol_osha_sir": {
+    "table": "dol_osha_sir",
+    "label": "Federal OSHA severe injury reports",
+    "summary": "Review reported injuries by year and broad industry. Check federal reporting coverage before mapping them.",
+    "grain": "One record for a federal severe injury report.",
+    "technical_notes": "Comprehensive state plans generally fall outside federal reporting. Missing federal rows cannot establish zero injuries. Narratives and employer details are withheld.",
+    "coverage": "Window. Files, pages and reporting periods supplied in this generation. A missing record does not establish absence.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Unique lowercase lookup key within the selected generation."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained input, canonical reference rows or member Parquet used for consolidated leads."
+      },
+      {
+        "column_name": "source_row",
+        "column_type": "BIGINT",
+        "description": "Record ordinal withheld to avoid linking to individual or suppressed source details."
+      },
+      {
+        "column_name": "incident_key",
+        "column_type": "VARCHAR",
+        "description": "Digest scoped to report series, year and numeric record ID. No worker identifiers enter this key."
+      },
+      {
+        "column_name": "year",
+        "column_type": "BIGINT",
+        "description": "Reporting year for the underlying injuries or summary."
+      },
+      {
+        "column_name": "state",
+        "column_type": "VARCHAR",
+        "description": "Postal abbreviation for the reported state or territory."
+      },
+      {
+        "column_name": "naics_code",
+        "column_type": "VARCHAR",
+        "description": "North American Industry Classification System code. Injury case records retain at most the first four digits."
+      },
+      {
+        "column_name": "nature_code",
+        "column_type": "VARCHAR",
+        "description": "Broad occupational injury or illness nature code."
+      },
+      {
+        "column_name": "part_code",
+        "column_type": "VARCHAR",
+        "description": "Broad affected body part code."
+      },
+      {
+        "column_name": "event_code",
+        "column_type": "VARCHAR",
+        "description": "Broad event or exposure code."
+      },
+      {
+        "column_name": "suppressed",
+        "column_type": "BOOLEAN",
+        "description": "True when identifying details or outcome cells are withheld. Preserve missing values."
+      },
+      {
+        "column_name": "federal_sir_covered",
+        "column_type": "BOOLEAN",
+        "description": "General federal severe injury reporting coverage for private employers. False marks a comprehensive state plan."
+      },
+      {
+        "column_name": "hospitalized",
+        "column_type": "BIGINT",
+        "description": "Reported hospitalizations on this severe injury record."
+      },
+      {
+        "column_name": "amputation",
+        "column_type": "BIGINT",
+        "description": "Reported amputations on this severe injury record."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "dol_osha_state_plans": {
+    "table": "dol_osha_state_plans",
+    "label": "OSHA jurisdiction by state and territory",
+    "summary": "Check federal coverage of private sector employers before counting severe injury reports.",
+    "grain": "One record for a jurisdiction in the OSHA reference matrix.",
+    "technical_notes": "The matrix summarizes general jurisdiction. Check the applicable plan for historical boundaries, federal enclaves and industry exceptions.",
+    "coverage": "Not a range. Selected agency reference statements and their stated dates.",
+    "kind": "not_a_range",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Unique lowercase lookup key within the selected generation."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained input, canonical reference rows or member Parquet used for consolidated leads."
+      },
+      {
+        "column_name": "source_row",
+        "column_type": "BIGINT",
+        "description": "One-based record ordinal in the selected reader output. OFLC uses the worksheet or CSV row including its header."
+      },
+      {
+        "column_name": "state",
+        "column_type": "VARCHAR",
+        "description": "Postal abbreviation for the reported state or territory."
+      },
+      {
+        "column_name": "plan_type",
+        "column_type": "VARCHAR",
+        "description": "Comprehensive, public sector only or federal jurisdiction."
+      },
+      {
+        "column_name": "federal_sir_covered",
+        "column_type": "BOOLEAN",
+        "description": "General federal severe injury reporting coverage for private employers. False marks a comprehensive state plan."
+      },
+      {
+        "column_name": "source_url",
+        "column_type": "VARCHAR",
+        "description": "Public agency reference for this rule or coverage statement."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "dol_osha_violations": {
+    "table": "dol_osha_violations",
+    "label": "OSHA citations and penalty changes",
+    "summary": "Compare initial and current penalties together with contest and abatement status.",
+    "grain": "One record for an inspection and citation.",
+    "technical_notes": "Check deletion flags and order dates. A reduction alone does not establish a settlement or payment.",
+    "coverage": "Window. Files, pages and reporting periods supplied in this generation. A missing record does not establish absence.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Unique lowercase lookup key within the selected generation."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained input, canonical reference rows or member Parquet used for consolidated leads."
+      },
+      {
+        "column_name": "source_row",
+        "column_type": "BIGINT",
+        "description": "One-based record ordinal in the selected reader output. OFLC uses the worksheet or CSV row including its header."
+      },
+      {
+        "column_name": "activity_nr",
+        "column_type": "VARCHAR",
+        "description": "OSHA inspection identifier. Compare it only within the OSHA namespace."
+      },
+      {
+        "column_name": "citation_id",
+        "column_type": "VARCHAR",
+        "description": "Citation identifier within an OSHA inspection."
+      },
+      {
+        "column_name": "delete_flag",
+        "column_type": "VARCHAR",
+        "description": "Source deletion flag. Check before counting active citations."
+      },
+      {
+        "column_name": "standard",
+        "column_type": "VARCHAR",
+        "description": "OSHA standard code as reported."
+      },
+      {
+        "column_name": "viol_type",
+        "column_type": "VARCHAR",
+        "description": "Reported violation type or severity code."
+      },
+      {
+        "column_name": "issuance_date",
+        "column_type": "VARCHAR",
+        "description": "Citation issue date."
+      },
+      {
+        "column_name": "initial_penalty",
+        "column_type": "DECIMAL(20,2)",
+        "description": "Initial proposed penalty in nominal dollars. Compare with current_penalty."
+      },
+      {
+        "column_name": "current_penalty",
+        "column_type": "DECIMAL(20,2)",
+        "description": "Current penalty in nominal dollars after any reported changes. Collections are unknown."
+      },
+      {
+        "column_name": "contest_date",
+        "column_type": "VARCHAR",
+        "description": "Date a contest was recorded."
+      },
+      {
+        "column_name": "contest_status",
+        "column_type": "VARCHAR",
+        "description": "Source contest code or indication of a recorded contest date."
+      },
+      {
+        "column_name": "abatement_status",
+        "column_type": "VARCHAR",
+        "description": "Reported correction or abatement status."
+      },
+      {
+        "column_name": "final_order_date",
+        "column_type": "VARCHAR",
+        "description": "Date of the final order when provided."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "dol_legal_status_overlay": {
+    "table": "dol_legal_status_overlay",
+    "label": "Labor rule and bulletin status history",
+    "summary": "Filter by when a status took effect and when it was recorded. Check which parties and provisions the cited authority covers.",
+    "grain": "One record for an authority event within its stated scope and observation date.",
+    "technical_notes": "Selected events can overlap. An injunction may apply only to named parties or provisions. Check later orders and bulletins before relying on a rule.",
+    "coverage": "Not a range. Selected agency reference statements and their stated dates.",
+    "kind": "not_a_range",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Unique lowercase lookup key within the selected generation."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained input, canonical reference rows or member Parquet used for consolidated leads."
+      },
+      {
+        "column_name": "source_row",
+        "column_type": "BIGINT",
+        "description": "One-based record ordinal in the selected reader output. OFLC uses the worksheet or CSV row including its header."
+      },
+      {
+        "column_name": "instrument_id",
+        "column_type": "VARCHAR",
+        "description": "Stable reference for the dated rule or guidance series."
+      },
+      {
+        "column_name": "agency",
+        "column_type": "VARCHAR",
+        "description": "Issuing Labor Department agency."
+      },
+      {
+        "column_name": "instrument_type",
+        "column_type": "VARCHAR",
+        "description": "Final rule or Field Assistance Bulletin."
+      },
+      {
+        "column_name": "legal_status",
+        "column_type": "VARCHAR",
+        "description": "Status recorded for this specific authority event and scope."
+      },
+      {
+        "column_name": "court_or_authority_citation",
+        "column_type": "VARCHAR",
+        "description": "Court, docket or issuing authority supporting the event."
+      },
+      {
+        "column_name": "scope",
+        "column_type": "VARCHAR",
+        "description": "Parties, jurisdictions, provisions or agency actions affected."
+      },
+      {
+        "column_name": "effective_as_of",
+        "column_type": "VARCHAR",
+        "description": "Date the reported legal effect begins."
+      },
+      {
+        "column_name": "recorded_at",
+        "column_type": "VARCHAR",
+        "description": "Date the event entered this evidence ledger."
+      },
+      {
+        "column_name": "source_url",
+        "column_type": "VARCHAR",
+        "description": "Public agency reference for this rule or coverage statement."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "dol_whd_debarments": {
+    "table": "dol_whd_debarments",
+    "label": "Labor debarments and farm contractor registrations",
+    "summary": "Check dated H-2A and H-2B debarments and separate registered and revoked farm labor contractor records.",
+    "grain": "One record for a supplied list entry for one program.",
+    "technical_notes": "A missing entry cannot establish eligibility or revocation. Verify identity and dates against SAM exclusions. Redacted entries remain separate.",
+    "coverage": "Window. Files, pages and reporting periods supplied in this generation. A missing record does not establish absence.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Unique lowercase lookup key within the selected generation."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained input, canonical reference rows or member Parquet used for consolidated leads."
+      },
+      {
+        "column_name": "source_row",
+        "column_type": "BIGINT",
+        "description": "One-based list ordinal withheld when the institutional name fails screening."
+      },
+      {
+        "column_name": "program",
+        "column_type": "VARCHAR",
+        "description": "Source labor program, kept distinct across registers and application series."
+      },
+      {
+        "column_name": "registry_status",
+        "column_type": "VARCHAR",
+        "description": "Affirmative list observation of debarment, registration or revocation."
+      },
+      {
+        "column_name": "employer_name",
+        "column_type": "VARCHAR",
+        "description": "Institutional employer name after screening. Verify independently before linking firms."
+      },
+      {
+        "column_name": "state",
+        "column_type": "VARCHAR",
+        "description": "Postal abbreviation for the reported state or territory."
+      },
+      {
+        "column_name": "start_date",
+        "column_type": "VARCHAR",
+        "description": "Start of the status interval when stated."
+      },
+      {
+        "column_name": "end_date",
+        "column_type": "VARCHAR",
+        "description": "End or expiration date when stated. Missing dates alone cannot show permanence."
+      },
+      {
+        "column_name": "permanent",
+        "column_type": "BOOLEAN",
+        "description": "Explicit permanent debarment indication."
+      },
+      {
+        "column_name": "uei",
+        "column_type": "VARCHAR",
+        "description": "Source-supplied Unique Entity Identifier for an institutional subject. Never inferred from a name."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "dol_whd_enforcement": {
+    "table": "dol_whd_enforcement",
+    "label": "Wage and Hour Division enforcement cases",
+    "summary": "Count affected workers once per case and report the back wages employers agreed to pay.",
+    "grain": "One record for a concluded WHISARD case.",
+    "technical_notes": "Statutory subsets overlap. The same person can appear in other cases. Agreed wages may remain uncollected. Findings dates describe the lookback period and recent observations may lag.",
+    "coverage": "Window. Files, pages and reporting periods supplied in this generation. A missing record does not establish absence.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Unique lowercase lookup key within the selected generation."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained input, canonical reference rows or member Parquet used for consolidated leads."
+      },
+      {
+        "column_name": "source_row",
+        "column_type": "BIGINT",
+        "description": "One-based record ordinal in the selected reader output. OFLC uses the worksheet or CSV row including its header."
+      },
+      {
+        "column_name": "case_id",
+        "column_type": "VARCHAR",
+        "description": "WHISARD investigation identifier within the Wage and Hour Division."
+      },
+      {
+        "column_name": "legal_name",
+        "column_type": "VARCHAR",
+        "description": "Employer legal name after institutional screening."
+      },
+      {
+        "column_name": "trade_nm",
+        "column_type": "VARCHAR",
+        "description": "Employer trade name after institutional screening."
+      },
+      {
+        "column_name": "state",
+        "column_type": "VARCHAR",
+        "description": "Postal abbreviation for the reported state or territory."
+      },
+      {
+        "column_name": "naics_code",
+        "column_type": "VARCHAR",
+        "description": "North American Industry Classification System code. Injury case records retain at most the first four digits."
+      },
+      {
+        "column_name": "findings_start_date",
+        "column_type": "VARCHAR",
+        "description": "Start of the period covered by findings."
+      },
+      {
+        "column_name": "findings_end_date",
+        "column_type": "VARCHAR",
+        "description": "End of the findings window. Case closure may occur later."
+      },
+      {
+        "column_name": "as_of",
+        "column_type": "VARCHAR",
+        "description": "Pinned observation date for the lag screen."
+      },
+      {
+        "column_name": "recent_18m_lag_caution",
+        "column_type": "BOOLEAN",
+        "description": "True within the latest 18 months of findings end dates. Concluded investigations can lag."
+      },
+      {
+        "column_name": "ee_violtd_cnt",
+        "column_type": "BIGINT",
+        "description": "Only deduplicated worker count within this case. Never add statutory employee subsets."
+      },
+      {
+        "column_name": "back_wages_agreed_to_pay",
+        "column_type": "DECIMAL(20,2)",
+        "description": "Nominal dollars the employer agreed to pay from bw_atp_amt. Collection and distribution remain unknown."
+      },
+      {
+        "column_name": "cmp_assd",
+        "column_type": "DECIMAL(20,2)",
+        "description": "Civil money penalties assessed in nominal dollars."
+      },
+      {
+        "column_name": "case_violtn_cnt",
+        "column_type": "BIGINT",
+        "description": "Violations reported for the case across applicable statutes."
+      },
+      {
+        "column_name": "flsa_cl_cmp_assd_amt",
+        "column_type": "DECIMAL(20,2)",
+        "description": "Child labor civil money penalties assessed in nominal dollars."
+      },
+      {
+        "column_name": "flsa_cl_minor_cnt",
+        "column_type": "BIGINT",
+        "description": "Reported minors in the child labor subset. This can overlap the case worker count."
+      },
+      {
+        "column_name": "flsa_violtn_cnt",
+        "column_type": "BIGINT",
+        "description": "Reported Fair Labor Standards Act violations. Counts describe violations and can overlap across statutes."
+      },
+      {
+        "column_name": "flsa_cl_violtn_cnt",
+        "column_type": "BIGINT",
+        "description": "Reported child labor violations. Counts describe violations and can overlap across statutes."
+      },
+      {
+        "column_name": "h2a_violtn_cnt",
+        "column_type": "BIGINT",
+        "description": "Reported H-2A violations. Counts describe violations and can overlap across statutes."
+      },
+      {
+        "column_name": "h2b_violtn_cnt",
+        "column_type": "BIGINT",
+        "description": "Reported H-2B violations. Counts describe violations and can overlap across statutes."
+      },
+      {
+        "column_name": "mspa_violtn_cnt",
+        "column_type": "BIGINT",
+        "description": "Reported Migrant and Seasonal Agricultural Worker Protection Act violations. Counts describe violations and can overlap across statutes."
+      },
+      {
+        "column_name": "dbra_violtn_cnt",
+        "column_type": "BIGINT",
+        "description": "Reported Davis-Bacon and Related Acts violations. Counts describe violations and can overlap across statutes."
+      },
+      {
+        "column_name": "sca_violtn_cnt",
+        "column_type": "BIGINT",
+        "description": "Reported Service Contract Act violations. Counts describe violations and can overlap across statutes."
+      },
+      {
+        "column_name": "fmla_violtn_cnt",
+        "column_type": "BIGINT",
+        "description": "Reported Family and Medical Leave Act violations. Counts describe violations and can overlap across statutes."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "dol_oflc_h2a": {
+    "table": "dol_oflc_h2a",
+    "label": "H-2A agricultural applications",
+    "summary": "Filter to certified determinations for historical certified slots. Compare the basic rate only within the reported pay unit. Keep positions on the case and consult additional worksites for itineraries.",
+    "grain": "One record for an application in a disclosure fiscal year.",
+    "technical_notes": "Applications and certified positions differ from visas and unique workers. Payroll counts in the Census of Agriculture can include the same person on multiple farms. The primary county cannot allocate a mobile crew. Keep domestic Section 514 housing separate.",
+    "coverage": "Window. Files, pages and reporting periods supplied in this generation. A missing record does not establish absence.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Unique lowercase lookup key within the selected generation."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained input, canonical reference rows or member Parquet used for consolidated leads."
+      },
+      {
+        "column_name": "source_row",
+        "column_type": "BIGINT",
+        "description": "One-based record ordinal in the selected reader output. OFLC uses the worksheet or CSV row including its header."
+      },
+      {
+        "column_name": "program",
+        "column_type": "VARCHAR",
+        "description": "Source labor program, kept distinct across registers and application series."
+      },
+      {
+        "column_name": "fiscal_year",
+        "column_type": "BIGINT",
+        "description": "Fiscal year of the disclosure file, independent of acquisition date."
+      },
+      {
+        "column_name": "case_number",
+        "column_type": "VARCHAR",
+        "description": "OFLC application number within a program and fiscal year."
+      },
+      {
+        "column_name": "worksite_state",
+        "column_type": "VARCHAR",
+        "description": "State reported for this worksite."
+      },
+      {
+        "column_name": "worksite_county",
+        "column_type": "VARCHAR",
+        "description": "Reported county or equivalent after validation. No inference from ZIP codes."
+      },
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Verified five-digit 2020 county code when unambiguous. USDA agricultural areas remain separate."
+      },
+      {
+        "column_name": "worksite_count_per_case",
+        "column_type": "BIGINT",
+        "description": "Count of additional itinerary records supplied for this case. The primary location is separate."
+      },
+      {
+        "column_name": "allocation_basis",
+        "column_type": "VARCHAR",
+        "description": "case_only holds positions once. presence_only records a location without allocating any workers."
+      },
+      {
+        "column_name": "case_status",
+        "column_type": "VARCHAR",
+        "description": "Normalized application determination including withdrawals and denials."
+      },
+      {
+        "column_name": "visa_class",
+        "column_type": "VARCHAR",
+        "description": "Program or visa class when reported or fixed by the application series."
+      },
+      {
+        "column_name": "certified",
+        "column_type": "BOOLEAN",
+        "description": "True for historical certification or partial certification under the supplied determination."
+      },
+      {
+        "column_name": "nbr_workers_certified",
+        "column_type": "BIGINT",
+        "description": "Reported certified job slots on qualifying cases only. Missing values stay unknown."
+      },
+      {
+        "column_name": "nbr_workers_requested",
+        "column_type": "BIGINT",
+        "description": "Requested positions on the application before a determination."
+      },
+      {
+        "column_name": "employer_name",
+        "column_type": "VARCHAR",
+        "description": "Institutional employer name after screening. Verify independently before linking firms."
+      },
+      {
+        "column_name": "naics_code",
+        "column_type": "VARCHAR",
+        "description": "North American Industry Classification System code. Injury case records retain at most the first four digits."
+      },
+      {
+        "column_name": "soc_code",
+        "column_type": "VARCHAR",
+        "description": "Standard Occupational Classification code as reported."
+      },
+      {
+        "column_name": "basic_rate_of_pay",
+        "column_type": "VARCHAR",
+        "description": "Base pay amount retained as decimal text. Interpret with basic_unit_of_pay."
+      },
+      {
+        "column_name": "basic_unit_of_pay",
+        "column_type": "VARCHAR",
+        "description": "Pay period or piece unit paired with the basic rate."
+      },
+      {
+        "column_name": "h2a_labor_contractor",
+        "column_type": "BOOLEAN",
+        "description": "Explicit H-2A labor contractor indicator, unknown when unstated or inapplicable."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "dol_oflc_h2b": {
+    "table": "dol_oflc_h2b",
+    "label": "H-2B nonagricultural applications",
+    "summary": "Filter to certified determinations for historical certified slots. Compare the basic rate only within the reported pay unit. Keep positions on the case and consult additional worksites for itineraries.",
+    "grain": "One record for an application in a disclosure fiscal year.",
+    "technical_notes": "Applications and certified positions differ from visas and unique workers. Payroll counts in the Census of Agriculture can include the same person on multiple farms. The primary county cannot allocate a mobile crew.",
+    "coverage": "Window. Files, pages and reporting periods supplied in this generation. A missing record does not establish absence.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Unique lowercase lookup key within the selected generation."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained input, canonical reference rows or member Parquet used for consolidated leads."
+      },
+      {
+        "column_name": "source_row",
+        "column_type": "BIGINT",
+        "description": "One-based record ordinal in the selected reader output. OFLC uses the worksheet or CSV row including its header."
+      },
+      {
+        "column_name": "program",
+        "column_type": "VARCHAR",
+        "description": "Source labor program, kept distinct across registers and application series."
+      },
+      {
+        "column_name": "fiscal_year",
+        "column_type": "BIGINT",
+        "description": "Fiscal year of the disclosure file, independent of acquisition date."
+      },
+      {
+        "column_name": "case_number",
+        "column_type": "VARCHAR",
+        "description": "OFLC application number within a program and fiscal year."
+      },
+      {
+        "column_name": "worksite_state",
+        "column_type": "VARCHAR",
+        "description": "State reported for this worksite."
+      },
+      {
+        "column_name": "worksite_county",
+        "column_type": "VARCHAR",
+        "description": "Reported county or equivalent after validation. No inference from ZIP codes."
+      },
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Verified five-digit 2020 county code when unambiguous. USDA agricultural areas remain separate."
+      },
+      {
+        "column_name": "worksite_count_per_case",
+        "column_type": "BIGINT",
+        "description": "Count of additional itinerary records supplied for this case. The primary location is separate."
+      },
+      {
+        "column_name": "allocation_basis",
+        "column_type": "VARCHAR",
+        "description": "case_only holds positions once. presence_only records a location without allocating any workers."
+      },
+      {
+        "column_name": "case_status",
+        "column_type": "VARCHAR",
+        "description": "Normalized application determination including withdrawals and denials."
+      },
+      {
+        "column_name": "visa_class",
+        "column_type": "VARCHAR",
+        "description": "Program or visa class when reported or fixed by the application series."
+      },
+      {
+        "column_name": "certified",
+        "column_type": "BOOLEAN",
+        "description": "True for historical certification or partial certification under the supplied determination."
+      },
+      {
+        "column_name": "nbr_workers_certified",
+        "column_type": "BIGINT",
+        "description": "Reported certified job slots on qualifying cases only. Missing values stay unknown."
+      },
+      {
+        "column_name": "nbr_workers_requested",
+        "column_type": "BIGINT",
+        "description": "Requested positions on the application before a determination."
+      },
+      {
+        "column_name": "employer_name",
+        "column_type": "VARCHAR",
+        "description": "Institutional employer name after screening. Verify independently before linking firms."
+      },
+      {
+        "column_name": "naics_code",
+        "column_type": "VARCHAR",
+        "description": "North American Industry Classification System code. Injury case records retain at most the first four digits."
+      },
+      {
+        "column_name": "soc_code",
+        "column_type": "VARCHAR",
+        "description": "Standard Occupational Classification code as reported."
+      },
+      {
+        "column_name": "basic_rate_of_pay",
+        "column_type": "VARCHAR",
+        "description": "Base pay amount retained as decimal text. Interpret with basic_unit_of_pay."
+      },
+      {
+        "column_name": "basic_unit_of_pay",
+        "column_type": "VARCHAR",
+        "description": "Pay period or piece unit paired with the basic rate."
+      },
+      {
+        "column_name": "h2a_labor_contractor",
+        "column_type": "BOOLEAN",
+        "description": "Explicit H-2A labor contractor indicator, unknown when unstated or inapplicable."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "dol_oflc_lca": {
+    "table": "dol_oflc_lca",
+    "label": "H-1B, H-1B1 and E-3 labor condition applications",
+    "summary": "Count determinations by status. Requested positions cannot establish certified positions. Compare the basic rate only within the reported pay unit.",
+    "grain": "One record for an application in a disclosure fiscal year.",
+    "technical_notes": "Applications and certified positions differ from visas and unique workers. Payroll counts in the Census of Agriculture can include the same person on multiple farms.",
+    "coverage": "Window. Files, pages and reporting periods supplied in this generation. A missing record does not establish absence.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Unique lowercase lookup key within the selected generation."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained input, canonical reference rows or member Parquet used for consolidated leads."
+      },
+      {
+        "column_name": "source_row",
+        "column_type": "BIGINT",
+        "description": "One-based record ordinal in the selected reader output. OFLC uses the worksheet or CSV row including its header."
+      },
+      {
+        "column_name": "program",
+        "column_type": "VARCHAR",
+        "description": "Source labor program, kept distinct across registers and application series."
+      },
+      {
+        "column_name": "fiscal_year",
+        "column_type": "BIGINT",
+        "description": "Fiscal year of the disclosure file, independent of acquisition date."
+      },
+      {
+        "column_name": "case_number",
+        "column_type": "VARCHAR",
+        "description": "OFLC application number within a program and fiscal year."
+      },
+      {
+        "column_name": "worksite_state",
+        "column_type": "VARCHAR",
+        "description": "State reported for this worksite."
+      },
+      {
+        "column_name": "worksite_county",
+        "column_type": "VARCHAR",
+        "description": "Reported county or equivalent after validation. No inference from ZIP codes."
+      },
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Verified five-digit 2020 county code when unambiguous. USDA agricultural areas remain separate."
+      },
+      {
+        "column_name": "worksite_count_per_case",
+        "column_type": "BIGINT",
+        "description": "Count of additional itinerary records supplied for this case. The primary location is separate."
+      },
+      {
+        "column_name": "allocation_basis",
+        "column_type": "VARCHAR",
+        "description": "case_only holds positions once. presence_only records a location without allocating any workers."
+      },
+      {
+        "column_name": "case_status",
+        "column_type": "VARCHAR",
+        "description": "Normalized application determination including withdrawals and denials."
+      },
+      {
+        "column_name": "visa_class",
+        "column_type": "VARCHAR",
+        "description": "Program or visa class when reported or fixed by the application series."
+      },
+      {
+        "column_name": "certified",
+        "column_type": "BOOLEAN",
+        "description": "True for historical certification or partial certification under the supplied determination."
+      },
+      {
+        "column_name": "nbr_workers_certified",
+        "column_type": "BIGINT",
+        "description": "Reported certified job slots on qualifying cases only. Missing values stay unknown."
+      },
+      {
+        "column_name": "nbr_workers_requested",
+        "column_type": "BIGINT",
+        "description": "Requested positions on the application before a determination."
+      },
+      {
+        "column_name": "employer_name",
+        "column_type": "VARCHAR",
+        "description": "Institutional employer name after screening. Verify independently before linking firms."
+      },
+      {
+        "column_name": "naics_code",
+        "column_type": "VARCHAR",
+        "description": "North American Industry Classification System code. Injury case records retain at most the first four digits."
+      },
+      {
+        "column_name": "soc_code",
+        "column_type": "VARCHAR",
+        "description": "Standard Occupational Classification code as reported."
+      },
+      {
+        "column_name": "basic_rate_of_pay",
+        "column_type": "VARCHAR",
+        "description": "Base pay amount retained as decimal text. Interpret with basic_unit_of_pay."
+      },
+      {
+        "column_name": "basic_unit_of_pay",
+        "column_type": "VARCHAR",
+        "description": "Pay period or piece unit paired with the basic rate."
+      },
+      {
+        "column_name": "h2a_labor_contractor",
+        "column_type": "BOOLEAN",
+        "description": "Explicit H-2A labor contractor indicator, unknown when unstated or inapplicable."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "dol_oflc_perm": {
+    "table": "dol_oflc_perm",
+    "label": "Permanent labor certification applications",
+    "summary": "Count determinations by status. Requested positions cannot establish certified positions. Compare the basic rate only within the reported pay unit.",
+    "grain": "One record for an application in a disclosure fiscal year.",
+    "technical_notes": "Applications and certified positions differ from visas and unique workers. Payroll counts in the Census of Agriculture can include the same person on multiple farms.",
+    "coverage": "Window. Files, pages and reporting periods supplied in this generation. A missing record does not establish absence.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Unique lowercase lookup key within the selected generation."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained input, canonical reference rows or member Parquet used for consolidated leads."
+      },
+      {
+        "column_name": "source_row",
+        "column_type": "BIGINT",
+        "description": "One-based record ordinal in the selected reader output. OFLC uses the worksheet or CSV row including its header."
+      },
+      {
+        "column_name": "program",
+        "column_type": "VARCHAR",
+        "description": "Source labor program, kept distinct across registers and application series."
+      },
+      {
+        "column_name": "fiscal_year",
+        "column_type": "BIGINT",
+        "description": "Fiscal year of the disclosure file, independent of acquisition date."
+      },
+      {
+        "column_name": "case_number",
+        "column_type": "VARCHAR",
+        "description": "OFLC application number within a program and fiscal year."
+      },
+      {
+        "column_name": "worksite_state",
+        "column_type": "VARCHAR",
+        "description": "State reported for this worksite."
+      },
+      {
+        "column_name": "worksite_county",
+        "column_type": "VARCHAR",
+        "description": "Reported county or equivalent after validation. No inference from ZIP codes."
+      },
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Verified five-digit 2020 county code when unambiguous. USDA agricultural areas remain separate."
+      },
+      {
+        "column_name": "worksite_count_per_case",
+        "column_type": "BIGINT",
+        "description": "Count of additional itinerary records supplied for this case. The primary location is separate."
+      },
+      {
+        "column_name": "allocation_basis",
+        "column_type": "VARCHAR",
+        "description": "case_only holds positions once. presence_only records a location without allocating any workers."
+      },
+      {
+        "column_name": "case_status",
+        "column_type": "VARCHAR",
+        "description": "Normalized application determination including withdrawals and denials."
+      },
+      {
+        "column_name": "visa_class",
+        "column_type": "VARCHAR",
+        "description": "Program or visa class when reported or fixed by the application series."
+      },
+      {
+        "column_name": "certified",
+        "column_type": "BOOLEAN",
+        "description": "True for historical certification or partial certification under the supplied determination."
+      },
+      {
+        "column_name": "nbr_workers_certified",
+        "column_type": "BIGINT",
+        "description": "Reported certified job slots on qualifying cases only. Missing values stay unknown."
+      },
+      {
+        "column_name": "nbr_workers_requested",
+        "column_type": "BIGINT",
+        "description": "Requested positions on the application before a determination."
+      },
+      {
+        "column_name": "employer_name",
+        "column_type": "VARCHAR",
+        "description": "Institutional employer name after screening. Verify independently before linking firms."
+      },
+      {
+        "column_name": "naics_code",
+        "column_type": "VARCHAR",
+        "description": "North American Industry Classification System code. Injury case records retain at most the first four digits."
+      },
+      {
+        "column_name": "soc_code",
+        "column_type": "VARCHAR",
+        "description": "Standard Occupational Classification code as reported."
+      },
+      {
+        "column_name": "basic_rate_of_pay",
+        "column_type": "VARCHAR",
+        "description": "Base pay amount retained as decimal text. Interpret with basic_unit_of_pay."
+      },
+      {
+        "column_name": "basic_unit_of_pay",
+        "column_type": "VARCHAR",
+        "description": "Pay period or piece unit paired with the basic rate."
+      },
+      {
+        "column_name": "h2a_labor_contractor",
+        "column_type": "BOOLEAN",
+        "description": "Explicit H-2A labor contractor indicator, unknown when unstated or inapplicable."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "dol_oflc_worksites": {
+    "table": "dol_oflc_worksites",
+    "label": "H-2A and H-2B additional worksite presence",
+    "summary": "Use a semi-join on program, fiscal year and case number to find cases present in a county.",
+    "grain": "One record for an additional location record on one application itinerary.",
+    "technical_notes": "Never sum case totals after expanding an itinerary. A worksite records presence only. Several worksites can share a county.",
+    "coverage": "Window. Files, pages and reporting periods supplied in this generation. A missing record does not establish absence.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Unique lowercase lookup key within the selected generation."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained input, canonical reference rows or member Parquet used for consolidated leads."
+      },
+      {
+        "column_name": "source_row",
+        "column_type": "BIGINT",
+        "description": "One-based record ordinal in the selected reader output. OFLC uses the worksheet or CSV row including its header."
+      },
+      {
+        "column_name": "program",
+        "column_type": "VARCHAR",
+        "description": "Source labor program, kept distinct across registers and application series."
+      },
+      {
+        "column_name": "fiscal_year",
+        "column_type": "BIGINT",
+        "description": "Fiscal year of the disclosure file, independent of acquisition date."
+      },
+      {
+        "column_name": "case_number",
+        "column_type": "VARCHAR",
+        "description": "OFLC application number within a program and fiscal year."
+      },
+      {
+        "column_name": "worksite_state",
+        "column_type": "VARCHAR",
+        "description": "State reported for this worksite."
+      },
+      {
+        "column_name": "worksite_county",
+        "column_type": "VARCHAR",
+        "description": "Reported county or equivalent after validation. No inference from ZIP codes."
+      },
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Verified five-digit 2020 county code when unambiguous. USDA agricultural areas remain separate."
+      },
+      {
+        "column_name": "worksite_count_per_case",
+        "column_type": "BIGINT",
+        "description": "Count of additional itinerary records supplied for this case. The primary location is separate."
+      },
+      {
+        "column_name": "allocation_basis",
+        "column_type": "VARCHAR",
+        "description": "case_only holds positions once. presence_only records a location without allocating any workers."
+      },
+      {
+        "column_name": "worksite_number",
+        "column_type": "BIGINT",
+        "description": "One-based additional location ordinal within the case itinerary."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "dol_olms_persuaders": {
+    "table": "dol_olms_persuaders",
+    "label": "Employer and consultant labor disclosures",
+    "summary": "Compare disclosed agreements, payments and receipts by form and reporting date.",
+    "grain": "One record for an LM-10, LM-20 or LM-21 report entry.",
+    "technical_notes": "A filing can cover multiple activities. A shared employer name is a lead for review. It cannot prove a payment affected a particular election.",
+    "coverage": "Window. Files, pages and reporting periods supplied in this generation. A missing record does not establish absence.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Unique lowercase lookup key within the selected generation."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained input, canonical reference rows or member Parquet used for consolidated leads."
+      },
+      {
+        "column_name": "source_row",
+        "column_type": "BIGINT",
+        "description": "One-based record ordinal in the selected reader output. OFLC uses the worksheet or CSV row including its header."
+      },
+      {
+        "column_name": "file_number",
+        "column_type": "VARCHAR",
+        "description": "OLMS filer number. Multiple reports can share this number."
+      },
+      {
+        "column_name": "report_id",
+        "column_type": "VARCHAR",
+        "description": "OLMS report identifier distinguishing separate filings."
+      },
+      {
+        "column_name": "form",
+        "column_type": "VARCHAR",
+        "description": "Labor disclosure form type."
+      },
+      {
+        "column_name": "state",
+        "column_type": "VARCHAR",
+        "description": "Postal abbreviation for the reported state or territory."
+      },
+      {
+        "column_name": "received_date",
+        "column_type": "VARCHAR",
+        "description": "Date OLMS received this report."
+      },
+      {
+        "column_name": "employer_name",
+        "column_type": "VARCHAR",
+        "description": "Institutional employer name after screening. Verify independently before linking firms."
+      },
+      {
+        "column_name": "consultant_name",
+        "column_type": "VARCHAR",
+        "description": "Institutional consultant where identifiable. Individual names are withheld."
+      },
+      {
+        "column_name": "amount",
+        "column_type": "DECIMAL(20,2)",
+        "description": "Dollar amount reported for this entry, when present. Verify the form before comparing."
+      },
+      {
+        "column_name": "total_receipts",
+        "column_type": "DECIMAL(20,2)",
+        "description": "Reported receipts in nominal dollars."
+      },
+      {
+        "column_name": "total_disbursements",
+        "column_type": "DECIMAL(20,2)",
+        "description": "Reported disbursements in nominal dollars."
+      },
+      {
+        "column_name": "agreement_date",
+        "column_type": "VARCHAR",
+        "description": "Reported agreement or promise date."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "dol_olms_union_financials": {
+    "table": "dol_olms_union_financials",
+    "label": "Union LM-2 financial reports",
+    "summary": "Use report ID for a filing and file number for the organization. Select one applicable version for totals.",
+    "grain": "One record for a union annual report including separately filed amendments.",
+    "technical_notes": "Covers LM-2 reports only. Smaller unions can use other forms. Personal contact and payee fields are excluded.",
+    "coverage": "Window. Files, pages and reporting periods supplied in this generation. A missing record does not establish absence.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Unique lowercase lookup key within the selected generation."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained input, canonical reference rows or member Parquet used for consolidated leads."
+      },
+      {
+        "column_name": "source_row",
+        "column_type": "BIGINT",
+        "description": "One-based record ordinal in the selected reader output. OFLC uses the worksheet or CSV row including its header."
+      },
+      {
+        "column_name": "file_number",
+        "column_type": "VARCHAR",
+        "description": "OLMS filer number. Multiple reports can share this number."
+      },
+      {
+        "column_name": "report_id",
+        "column_type": "VARCHAR",
+        "description": "OLMS report identifier distinguishing separate filings."
+      },
+      {
+        "column_name": "form",
+        "column_type": "VARCHAR",
+        "description": "Labor disclosure form type."
+      },
+      {
+        "column_name": "state",
+        "column_type": "VARCHAR",
+        "description": "Postal abbreviation for the reported state or territory."
+      },
+      {
+        "column_name": "received_date",
+        "column_type": "VARCHAR",
+        "description": "Date OLMS received this report."
+      },
+      {
+        "column_name": "union_name",
+        "column_type": "VARCHAR",
+        "description": "Institutional labor organization retained by the closed name filter."
+      },
+      {
+        "column_name": "year_covered",
+        "column_type": "BIGINT",
+        "description": "Year covered by this financial report."
+      },
+      {
+        "column_name": "members",
+        "column_type": "BIGINT",
+        "description": "Membership reported by the filer."
+      },
+      {
+        "column_name": "total_receipts",
+        "column_type": "DECIMAL(20,2)",
+        "description": "Reported receipts in nominal dollars."
+      },
+      {
+        "column_name": "total_disbursements",
+        "column_type": "DECIMAL(20,2)",
+        "description": "Reported disbursements in nominal dollars."
+      },
+      {
+        "column_name": "total_assets",
+        "column_type": "DECIMAL(20,2)",
+        "description": "Reported assets in nominal dollars."
+      },
+      {
+        "column_name": "total_liabilities",
+        "column_type": "DECIMAL(20,2)",
+        "description": "Reported liabilities in nominal dollars."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "nlrb_case_members": {
+    "table": "nlrb_case_members",
+    "label": "NLRB individual dockets",
+    "summary": "Read each docket’s own reported disposition and join by lead case number for consolidated totals.",
+    "grain": "One record for a docket in a retained case snapshot.",
+    "technical_notes": "A filed charge is an allegation. Charging-party names and case captions are excluded. Consolidated members can have different outcomes.",
+    "coverage": "Window. Files, pages and reporting periods supplied in this generation. A missing record does not establish absence.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Unique lowercase lookup key within the selected generation."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained input, canonical reference rows or member Parquet used for consolidated leads."
+      },
+      {
+        "column_name": "source_row",
+        "column_type": "BIGINT",
+        "description": "One-based record ordinal in the selected reader output. OFLC uses the worksheet or CSV row including its header."
+      },
+      {
+        "column_name": "case_number",
+        "column_type": "VARCHAR",
+        "description": "NLRB region, docket type and serial number."
+      },
+      {
+        "column_name": "lead_case_number",
+        "column_type": "VARCHAR",
+        "description": "Consolidated lead docket or this docket if no lead is designated."
+      },
+      {
+        "column_name": "case_type",
+        "column_type": "VARCHAR",
+        "description": "NLRB docket category from the case number."
+      },
+      {
+        "column_name": "date_filed",
+        "column_type": "VARCHAR",
+        "description": "Date the case was filed."
+      },
+      {
+        "column_name": "date_closed",
+        "column_type": "VARCHAR",
+        "description": "Case closing date when reported."
+      },
+      {
+        "column_name": "case_stage",
+        "column_type": "VARCHAR",
+        "description": "Reported procedural stage. A filing, merit finding, complaint, settlement, order and court enforcement are separate events."
+      },
+      {
+        "column_name": "employer_name",
+        "column_type": "VARCHAR",
+        "description": "Institutional employer name after screening. Verify independently before linking firms."
+      },
+      {
+        "column_name": "union_name",
+        "column_type": "VARCHAR",
+        "description": "Institutional labor organization retained by the closed name filter."
+      },
+      {
+        "column_name": "state",
+        "column_type": "VARCHAR",
+        "description": "Postal abbreviation for the reported state or territory."
+      },
+      {
+        "column_name": "naics_code",
+        "column_type": "VARCHAR",
+        "description": "North American Industry Classification System code. Injury case records retain at most the first four digits."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "nlrb_cases": {
+    "table": "nlrb_cases",
+    "label": "NLRB consolidated cases",
+    "summary": "Count leads once and inspect member dockets for their individual outcomes.",
+    "grain": "One record for a lead docket across the selected case extracts.",
+    "technical_notes": "Filing a charge does not establish merit or liability. A missing lead has unknown disposition. No member outcome is transferred to the lead.",
+    "coverage": "Derived. Lead dockets observed in the selected NLRB case extracts.",
+    "kind": "derived",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Unique lowercase lookup key within the selected generation."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained input, canonical reference rows or member Parquet used for consolidated leads."
+      },
+      {
+        "column_name": "source_row",
+        "column_type": "BIGINT",
+        "description": "One-based record ordinal in the selected reader output. OFLC uses the worksheet or CSV row including its header."
+      },
+      {
+        "column_name": "case_number",
+        "column_type": "VARCHAR",
+        "description": "NLRB region, docket type and serial number."
+      },
+      {
+        "column_name": "lead_case_number",
+        "column_type": "VARCHAR",
+        "description": "Consolidated lead docket or this docket if no lead is designated."
+      },
+      {
+        "column_name": "case_type",
+        "column_type": "VARCHAR",
+        "description": "NLRB docket category from the case number."
+      },
+      {
+        "column_name": "date_filed",
+        "column_type": "VARCHAR",
+        "description": "Date the case was filed."
+      },
+      {
+        "column_name": "date_closed",
+        "column_type": "VARCHAR",
+        "description": "Case closing date when reported."
+      },
+      {
+        "column_name": "case_stage",
+        "column_type": "VARCHAR",
+        "description": "Reported procedural stage. A filing, merit finding, complaint, settlement, order and court enforcement are separate events."
+      },
+      {
+        "column_name": "employer_name",
+        "column_type": "VARCHAR",
+        "description": "Institutional employer name after screening. Verify independently before linking firms."
+      },
+      {
+        "column_name": "union_name",
+        "column_type": "VARCHAR",
+        "description": "Institutional labor organization retained by the closed name filter."
+      },
+      {
+        "column_name": "state",
+        "column_type": "VARCHAR",
+        "description": "Postal abbreviation for the reported state or territory."
+      },
+      {
+        "column_name": "naics_code",
+        "column_type": "VARCHAR",
+        "description": "North American Industry Classification System code. Injury case records retain at most the first four digits."
+      },
+      {
+        "column_name": "member_count",
+        "column_type": "BIGINT",
+        "description": "Distinct observed dockets in the group, including the lead only if supplied."
+      },
+      {
+        "column_name": "lead_observed",
+        "column_type": "BOOLEAN",
+        "description": "True when the selected extracts contain the lead docket itself."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "nlrb_elections": {
+    "table": "nlrb_elections",
+    "label": "NLRB representation election tallies",
+    "summary": "Review RC, RD and RM tallies by voting unit. Select one relevant tally per contest.",
+    "grain": "One record for a docket, voting unit, tally date and tally type.",
+    "technical_notes": "Revised tallies can replace earlier results. The first listed union may be one of several choices. A tally alone does not establish certification.",
+    "coverage": "Window. Files, pages and reporting periods supplied in this generation. A missing record does not establish absence.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Unique lowercase lookup key within the selected generation."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained input, canonical reference rows or member Parquet used for consolidated leads."
+      },
+      {
+        "column_name": "source_row",
+        "column_type": "BIGINT",
+        "description": "One-based record ordinal in the selected reader output. OFLC uses the worksheet or CSV row including its header."
+      },
+      {
+        "column_name": "case_number",
+        "column_type": "VARCHAR",
+        "description": "NLRB region, docket type and serial number."
+      },
+      {
+        "column_name": "lead_case_number",
+        "column_type": "VARCHAR",
+        "description": "Consolidated lead docket or this docket if no lead is designated."
+      },
+      {
+        "column_name": "unit_id",
+        "column_type": "VARCHAR",
+        "description": "Voting unit within the election docket."
+      },
+      {
+        "column_name": "tally_type",
+        "column_type": "VARCHAR",
+        "description": "Reported tally version."
+      },
+      {
+        "column_name": "tally_date",
+        "column_type": "VARCHAR",
+        "description": "Date of the selected tally or reported election date."
+      },
+      {
+        "column_name": "eligible_voters",
+        "column_type": "BIGINT",
+        "description": "Employees reported eligible to vote in this unit."
+      },
+      {
+        "column_name": "votes_against",
+        "column_type": "BIGINT",
+        "description": "Votes against representation on this tally."
+      },
+      {
+        "column_name": "votes_for",
+        "column_type": "BIGINT",
+        "description": "Votes for the first listed union or the supplied single union total."
+      },
+      {
+        "column_name": "total_ballots_counted",
+        "column_type": "BIGINT",
+        "description": "Total counted ballots for this tally."
+      },
+      {
+        "column_name": "union_name",
+        "column_type": "VARCHAR",
+        "description": "Institutional labor organization retained by the closed name filter."
+      },
+      {
+        "column_name": "employer_name",
+        "column_type": "VARCHAR",
+        "description": "Institutional employer name after screening. Verify independently before linking firms."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "nlrb_gc_memos": {
+    "table": "nlrb_gc_memos",
+    "label": "NLRB General Counsel memorandum status",
+    "summary": "Check rescission date and successor memorandum before citing guidance.",
+    "grain": "One record for a memo number and issue date in the selected index.",
+    "technical_notes": "Active means explicitly active or unmarked on the selected index page when captured. Later actions and omitted pages can change this assessment.",
+    "coverage": "Window. Files, pages and reporting periods supplied in this generation. A missing record does not establish absence.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Unique lowercase lookup key within the selected generation."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained input, canonical reference rows or member Parquet used for consolidated leads."
+      },
+      {
+        "column_name": "source_row",
+        "column_type": "BIGINT",
+        "description": "One-based record ordinal in the selected reader output. OFLC uses the worksheet or CSV row including its header."
+      },
+      {
+        "column_name": "memo_number",
+        "column_type": "VARCHAR",
+        "description": "General Counsel memo identifier including a revision label when listed."
+      },
+      {
+        "column_name": "memo_date",
+        "column_type": "VARCHAR",
+        "description": "Date the memorandum was issued."
+      },
+      {
+        "column_name": "memo_status",
+        "column_type": "VARCHAR",
+        "description": "Active or rescinded status at the supplied observation."
+      },
+      {
+        "column_name": "rescinded_on",
+        "column_type": "VARCHAR",
+        "description": "Date of rescission when specified."
+      },
+      {
+        "column_name": "rescinded_by",
+        "column_type": "VARCHAR",
+        "description": "Identifier of the rescinding memorandum when specified."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
   "usda_coa_county_core": {
     "table": "usda_coa_county_core",
     "label": "USDA Census of Agriculture County Farm Structure Core",

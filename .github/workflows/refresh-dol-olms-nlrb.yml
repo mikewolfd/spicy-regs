@@ -1,0 +1,31 @@
+name: Refresh dol-olms-nlrb
+on:
+  schedule:
+    - cron: '17 7 7 * *'
+  workflow_dispatch:
+    inputs:
+      manifest_key:
+        description: Private R2 key of the pinned input manifest
+        required: true
+        type: string
+      skip_upload:
+        description: Run all checks without publishing
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refresh-dol-olms-nlrb
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.event_name == 'workflow_dispatch' || vars.DOL_OLMS_NLRB_MANIFEST != ''
+    uses: ./.github/workflows/build-dol-generation.yml
+    secrets: inherit
+    with:
+      family: dol-olms-nlrb
+      manifest_key: ${{ inputs.manifest_key || vars.DOL_OLMS_NLRB_MANIFEST }}
+      skip_upload: ${{ inputs.skip_upload || (github.event_name == 'schedule' && vars.DOL_PUBLISH_SCHEDULED != 'true') }}

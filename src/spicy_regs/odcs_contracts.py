@@ -29,6 +29,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import yaml
 
+from spicy_regs.dol_tables import FAMILY_TABLES as DOL_FAMILIES
+from spicy_regs.dol_tables import IDENTIFIERS as DOL_IDENTIFIERS, SCHEMES as DOL_SCHEMES
 from spicy_regs.disbursement_summary_tables import FAMILY_TABLES as DISBURSEMENT_SUMMARY_FAMILIES
 from spicy_regs.transforms.build_cbo_data import SCHEMAS as CBO_DATA_SCHEMAS
 from spicy_regs.transforms.build_cbo_eval_projections import SCHEMAS as CBO_EVAL_SCHEMAS
@@ -459,6 +461,7 @@ FAMILY_TABLES: dict[str, tuple[str, ...]] = {
     ),
     "usaspending-recipients": ("usaspending_recipients",),
     "uscode-editions": ("uscode_edition_sections", "uscode_edition_structure", "uscode_editions"),
+    **DOL_FAMILIES,
     "usda-census-ag": (
         "usda_coa_cd118_profiles",
         "usda_coa_county_core",
@@ -630,6 +633,7 @@ FAMILY_DOMAIN_ASSIGNMENTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "treasury-fiscal": ("spicygov", ()),
     "unified-agenda": ("spicygov", ("RefSpec",)),
     "usaspending-awards": ("spicygov", ("SpicyEntities",)),
+    **{family: ("spicygov", ("RefSpec",)) for family in DOL_FAMILIES},
     "usda-census-ag": ("spicygov", ("RefSpec",)),
     "usda-ers-context": ("RefSpec", ("spicygov",)),
     "usda-fns-nutrition": ("spicygov", ("SpicyEntities",)),
@@ -1116,6 +1120,7 @@ _GEOGRAPHY_FIELDS = {
     ("irs527_related_entities", "entity_address_state"): "state-abbr",
     ("scorecard_member_links", "normalized_state"): "state-abbr",
     ("usaspending_transactions", "recipient_state_code"): "state-abbr",
+    **{(table, "county_fips"): "county-fips-2020" for table in DOL_FAMILIES["dol-oflc-labor"]},
     ("usda_coa_cd118_profiles", "cd_geoid_118"): "cd-118",
     ("usda_coa_cd118_profiles", "state_abbr"): "state-abbr",
     ("usda_coa_cd118_profiles", "state_fips"): "state-fips",
@@ -1272,6 +1277,14 @@ def resolve_refspec_mapping(
     """Return ``(RefSpecMapping | None, documented_values_entry | None)`` for one column."""
     subject = table_meta.get("subject")
     documented = (table_meta.get("documented_values") or {}).get(column_name)
+
+    if scheme := DOL_IDENTIFIERS.get((table_name, column_name)):
+        pattern, description = DOL_SCHEMES[scheme]
+        return RefSpecMapping(
+            refspec_urn=None, refspec_facet="urn:ref:facet:entity",
+            ddk_concept=f"urn:ddk:labor:concept:{scheme}", pattern=pattern,
+            concept_description=description,
+        ), documented
 
     if geography := _GEOGRAPHY_FIELDS.get((table_name, column_name)):
         return _geography_mappings()[geography], documented

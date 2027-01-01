@@ -1,0 +1,1713 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:dol-olms-nlrb",
+  "version": "1.0.0",
+  "name": "spicy-regs dol-olms-nlrb",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'dol-olms-nlrb' (6 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:RefSpec",
+    "family:dol-olms-nlrb",
+    "subject:oversight"
+  ],
+  "schema": [
+    {
+      "id": "dol_olms_persuaders",
+      "name": "dol_olms_persuaders",
+      "physicalName": "dol_olms_persuaders.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Employer and consultant labor disclosures",
+      "description": "Compare disclosed agreements, payments and receipts by form and reporting date.",
+      "properties": [
+        {
+          "name": "row_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Unique lowercase lookup key within the selected generation."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained input, canonical reference rows or member Parquet used for consolidated leads."
+        },
+        {
+          "name": "source_row",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "One-based record ordinal in the selected reader output. OFLC uses the worksheet or CSV row including its header."
+        },
+        {
+          "name": "file_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:labor:concept:olms-file-number"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "OLMS filer number, shared across reports."
+            }
+          ],
+          "description": "OLMS filer number. Multiple reports can share this number.",
+          "logicalTypeOptions": {
+            "pattern": "^(?:[CE]-[0-9]{5}|[0-9]{3}-[0-9]{3})$"
+          }
+        },
+        {
+          "name": "report_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "OLMS report identifier distinguishing separate filings."
+        },
+        {
+          "name": "form",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Labor disclosure form type."
+        },
+        {
+          "name": "state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Postal abbreviation for the reported state or territory."
+        },
+        {
+          "name": "received_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Date OLMS received this report."
+        },
+        {
+          "name": "employer_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Institutional employer name after screening. Verify independently before linking firms."
+        },
+        {
+          "name": "consultant_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Institutional consultant where identifiable. Individual names are withheld."
+        },
+        {
+          "name": "amount",
+          "logicalType": "number",
+          "physicalType": "decimal128(20,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(20,2)"
+            }
+          ],
+          "description": "Dollar amount reported for this entry, when present. Verify the form before comparing."
+        },
+        {
+          "name": "total_receipts",
+          "logicalType": "number",
+          "physicalType": "decimal128(20,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(20,2)"
+            }
+          ],
+          "description": "Reported receipts in nominal dollars."
+        },
+        {
+          "name": "total_disbursements",
+          "logicalType": "number",
+          "physicalType": "decimal128(20,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(20,2)"
+            }
+          ],
+          "description": "Reported disbursements in nominal dollars."
+        },
+        {
+          "name": "agreement_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported agreement or promise date."
+        }
+      ],
+      "dataGranularityDescription": "One record for an LM-10, LM-20 or LM-21 report entry.",
+      "tags": [
+        "subject:oversight",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-dol_olms_persuaders-employer_name-to-nlrb_cases-employer_name",
+          "type": "foreignKey",
+          "from": "dol_olms_persuaders.employer_name",
+          "to": "nlrb_cases.employer_name",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "dol-olms-nlrb"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Institutional name gives a candidate only. Check filing dates, affiliates, election unit and docket stage before linking any payment."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "ce33eed6f5bf07f605243c542de3761ffe209a85c7a9737ac8a969e78ef6f437"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "A filing can cover multiple activities. A shared employer name is a lead for review. It cannot prove a payment affected a particular election."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "row_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dol_olms_union_financials",
+      "name": "dol_olms_union_financials",
+      "physicalName": "dol_olms_union_financials.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Union LM-2 financial reports",
+      "description": "Use report ID for a filing and file number for the organization. Select one applicable version for totals.",
+      "properties": [
+        {
+          "name": "row_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Unique lowercase lookup key within the selected generation."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained input, canonical reference rows or member Parquet used for consolidated leads."
+        },
+        {
+          "name": "source_row",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "One-based record ordinal in the selected reader output. OFLC uses the worksheet or CSV row including its header."
+        },
+        {
+          "name": "file_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:labor:concept:olms-file-number"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "OLMS filer number, shared across reports."
+            }
+          ],
+          "description": "OLMS filer number. Multiple reports can share this number.",
+          "logicalTypeOptions": {
+            "pattern": "^(?:[CE]-[0-9]{5}|[0-9]{3}-[0-9]{3})$"
+          }
+        },
+        {
+          "name": "report_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "OLMS report identifier distinguishing separate filings."
+        },
+        {
+          "name": "form",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Labor disclosure form type."
+        },
+        {
+          "name": "state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Postal abbreviation for the reported state or territory."
+        },
+        {
+          "name": "received_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Date OLMS received this report."
+        },
+        {
+          "name": "union_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Institutional labor organization retained by the closed name filter."
+        },
+        {
+          "name": "year_covered",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Year covered by this financial report."
+        },
+        {
+          "name": "members",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Membership reported by the filer."
+        },
+        {
+          "name": "total_receipts",
+          "logicalType": "number",
+          "physicalType": "decimal128(20,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(20,2)"
+            }
+          ],
+          "description": "Reported receipts in nominal dollars."
+        },
+        {
+          "name": "total_disbursements",
+          "logicalType": "number",
+          "physicalType": "decimal128(20,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(20,2)"
+            }
+          ],
+          "description": "Reported disbursements in nominal dollars."
+        },
+        {
+          "name": "total_assets",
+          "logicalType": "number",
+          "physicalType": "decimal128(20,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(20,2)"
+            }
+          ],
+          "description": "Reported assets in nominal dollars."
+        },
+        {
+          "name": "total_liabilities",
+          "logicalType": "number",
+          "physicalType": "decimal128(20,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(20,2)"
+            }
+          ],
+          "description": "Reported liabilities in nominal dollars."
+        }
+      ],
+      "dataGranularityDescription": "One record for a union annual report including separately filed amendments.",
+      "tags": [
+        "subject:oversight",
+        "coverage:window"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "a0732f6aede539121b15fcfab23b370ed8eb70f87c91e44c1c8ff62b815267a3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Covers LM-2 reports only. Smaller unions can use other forms. Personal contact and payee fields are excluded."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "row_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "nlrb_case_members",
+      "name": "nlrb_case_members",
+      "physicalName": "nlrb_case_members.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "NLRB individual dockets",
+      "description": "Read each docket’s own reported disposition and join by lead case number for consolidated totals.",
+      "properties": [
+        {
+          "name": "row_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Unique lowercase lookup key within the selected generation."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained input, canonical reference rows or member Parquet used for consolidated leads."
+        },
+        {
+          "name": "source_row",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "One-based record ordinal in the selected reader output. OFLC uses the worksheet or CSV row including its header."
+        },
+        {
+          "name": "case_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:labor:concept:nlrb-case-number"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "National Labor Relations Board docket number."
+            }
+          ],
+          "description": "NLRB region, docket type and serial number.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{2}-(?:CA|CB|CC|CD|CE|CG|CP|RC|RD|RM|UC|UD|AC|WH)-[0-9]{6}$"
+          }
+        },
+        {
+          "name": "lead_case_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:labor:concept:nlrb-case-number"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "National Labor Relations Board docket number."
+            }
+          ],
+          "description": "Consolidated lead docket or this docket if no lead is designated.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{2}-(?:CA|CB|CC|CD|CE|CG|CP|RC|RD|RM|UC|UD|AC|WH)-[0-9]{6}$"
+          }
+        },
+        {
+          "name": "case_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "NLRB docket category from the case number."
+        },
+        {
+          "name": "date_filed",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Date the case was filed."
+        },
+        {
+          "name": "date_closed",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Case closing date when reported."
+        },
+        {
+          "name": "case_stage",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported procedural stage. A filing, merit finding, complaint, settlement, order and court enforcement are separate events."
+        },
+        {
+          "name": "employer_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Institutional employer name after screening. Verify independently before linking firms."
+        },
+        {
+          "name": "union_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Institutional labor organization retained by the closed name filter."
+        },
+        {
+          "name": "state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Postal abbreviation for the reported state or territory."
+        },
+        {
+          "name": "naics_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "North American Industry Classification System code. Injury case records retain at most the first four digits."
+        }
+      ],
+      "dataGranularityDescription": "One record for a docket in a retained case snapshot.",
+      "tags": [
+        "subject:oversight",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-nlrb_case_members-lead_case_number-to-nlrb_cases-lead_case_number",
+          "type": "foreignKey",
+          "from": "nlrb_case_members.lead_case_number",
+          "to": "nlrb_cases.lead_case_number",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "dol-olms-nlrb"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Count each consolidated lead once. A filed allegation cannot establish merit."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "cbc5213f0652f05b846ed23cb704aa9f2a983a00cc1c0197b2ae42e8afbbd436"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "A filed charge is an allegation. Charging-party names and case captions are excluded. Consolidated members can have different outcomes."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "row_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "nlrb_cases",
+      "name": "nlrb_cases",
+      "physicalName": "nlrb_cases.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "NLRB consolidated cases",
+      "description": "Count leads once and inspect member dockets for their individual outcomes.",
+      "properties": [
+        {
+          "name": "row_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Unique lowercase lookup key within the selected generation."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained input, canonical reference rows or member Parquet used for consolidated leads."
+        },
+        {
+          "name": "source_row",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "One-based record ordinal in the selected reader output. OFLC uses the worksheet or CSV row including its header."
+        },
+        {
+          "name": "case_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:labor:concept:nlrb-case-number"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "National Labor Relations Board docket number."
+            }
+          ],
+          "description": "NLRB region, docket type and serial number.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{2}-(?:CA|CB|CC|CD|CE|CG|CP|RC|RD|RM|UC|UD|AC|WH)-[0-9]{6}$"
+          }
+        },
+        {
+          "name": "lead_case_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:labor:concept:nlrb-case-number"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "National Labor Relations Board docket number."
+            }
+          ],
+          "description": "Consolidated lead docket or this docket if no lead is designated.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{2}-(?:CA|CB|CC|CD|CE|CG|CP|RC|RD|RM|UC|UD|AC|WH)-[0-9]{6}$"
+          }
+        },
+        {
+          "name": "case_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "NLRB docket category from the case number."
+        },
+        {
+          "name": "date_filed",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Date the case was filed."
+        },
+        {
+          "name": "date_closed",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Case closing date when reported."
+        },
+        {
+          "name": "case_stage",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported procedural stage. A filing, merit finding, complaint, settlement, order and court enforcement are separate events."
+        },
+        {
+          "name": "employer_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Institutional employer name after screening. Verify independently before linking firms."
+        },
+        {
+          "name": "union_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Institutional labor organization retained by the closed name filter."
+        },
+        {
+          "name": "state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Postal abbreviation for the reported state or territory."
+        },
+        {
+          "name": "naics_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "North American Industry Classification System code. Injury case records retain at most the first four digits."
+        },
+        {
+          "name": "member_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Distinct observed dockets in the group, including the lead only if supplied."
+        },
+        {
+          "name": "lead_observed",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True when the selected extracts contain the lead docket itself."
+        }
+      ],
+      "dataGranularityDescription": "One record for a lead docket across the selected case extracts.",
+      "tags": [
+        "subject:oversight",
+        "coverage:derived"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "cef1198b98378ab429941060a279b581cdd72ab917663d4dad124a4bae0f1712"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Filing a charge does not establish merit or liability. A missing lead has unknown disposition. No member outcome is transferred to the lead."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "row_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "nlrb_elections",
+      "name": "nlrb_elections",
+      "physicalName": "nlrb_elections.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "NLRB representation election tallies",
+      "description": "Review RC, RD and RM tallies by voting unit. Select one relevant tally per contest.",
+      "properties": [
+        {
+          "name": "row_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Unique lowercase lookup key within the selected generation."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained input, canonical reference rows or member Parquet used for consolidated leads."
+        },
+        {
+          "name": "source_row",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "One-based record ordinal in the selected reader output. OFLC uses the worksheet or CSV row including its header."
+        },
+        {
+          "name": "case_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:labor:concept:nlrb-case-number"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "National Labor Relations Board docket number."
+            }
+          ],
+          "description": "NLRB region, docket type and serial number.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{2}-(?:CA|CB|CC|CD|CE|CG|CP|RC|RD|RM|UC|UD|AC|WH)-[0-9]{6}$"
+          }
+        },
+        {
+          "name": "lead_case_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:labor:concept:nlrb-case-number"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "National Labor Relations Board docket number."
+            }
+          ],
+          "description": "Consolidated lead docket or this docket if no lead is designated.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{2}-(?:CA|CB|CC|CD|CE|CG|CP|RC|RD|RM|UC|UD|AC|WH)-[0-9]{6}$"
+          }
+        },
+        {
+          "name": "unit_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Voting unit within the election docket."
+        },
+        {
+          "name": "tally_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported tally version."
+        },
+        {
+          "name": "tally_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Date of the selected tally or reported election date."
+        },
+        {
+          "name": "eligible_voters",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Employees reported eligible to vote in this unit."
+        },
+        {
+          "name": "votes_against",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Votes against representation on this tally."
+        },
+        {
+          "name": "votes_for",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Votes for the first listed union or the supplied single union total."
+        },
+        {
+          "name": "total_ballots_counted",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Total counted ballots for this tally."
+        },
+        {
+          "name": "union_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Institutional labor organization retained by the closed name filter."
+        },
+        {
+          "name": "employer_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Institutional employer name after screening. Verify independently before linking firms."
+        }
+      ],
+      "dataGranularityDescription": "One record for a docket, voting unit, tally date and tally type.",
+      "tags": [
+        "subject:oversight",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-nlrb_elections-case_number-to-nlrb_case_members-case_number",
+          "type": "foreignKey",
+          "from": "nlrb_elections.case_number",
+          "to": "nlrb_case_members.case_number",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "dol-olms-nlrb"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Match each tally to its own docket. Select one version for a given voting unit."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "211fdd0848d3eda82c48a6d1d6ca69d7710f0d26006835a7534d631a3faeb898"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Revised tallies can replace earlier results. The first listed union may be one of several choices. A tally alone does not establish certification."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "row_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "nlrb_gc_memos",
+      "name": "nlrb_gc_memos",
+      "physicalName": "nlrb_gc_memos.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "NLRB General Counsel memorandum status",
+      "description": "Check rescission date and successor memorandum before citing guidance.",
+      "properties": [
+        {
+          "name": "row_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Unique lowercase lookup key within the selected generation."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained input, canonical reference rows or member Parquet used for consolidated leads."
+        },
+        {
+          "name": "source_row",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "One-based record ordinal in the selected reader output. OFLC uses the worksheet or CSV row including its header."
+        },
+        {
+          "name": "memo_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "General Counsel memo identifier including a revision label when listed."
+        },
+        {
+          "name": "memo_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Date the memorandum was issued."
+        },
+        {
+          "name": "memo_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Active or rescinded status at the supplied observation."
+        },
+        {
+          "name": "rescinded_on",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Date of rescission when specified."
+        },
+        {
+          "name": "rescinded_by",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Identifier of the rescinding memorandum when specified."
+        }
+      ],
+      "dataGranularityDescription": "One record for a memo number and issue date in the selected index.",
+      "tags": [
+        "subject:oversight",
+        "coverage:window"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "ae3cfc0fa5745ff3fa9cf317070328798ab0a3bc274da2328c9834a1f8638d36"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Active means explicitly active or unmarked on the selected index page when captured. Later actions and omitted pages can change this assessment."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "row_key"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "RefSpec"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "dol-olms-nlrb"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "70bee30db604a6403ce0319d8729da3beeac193897eb0f882a1e0531659371c9"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "8f20eb102af5e214b926638094ac380f5347334704354eab28cd27fb1b75392e"
+    }
+  ]
+}

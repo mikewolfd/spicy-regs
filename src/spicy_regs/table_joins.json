@@ -17103,7 +17103,7 @@
         "county_geoid"
       ],
       "kind": "unmeasured",
-      "reason": "2024+ non-residual RMA county summaries (excluding COUNTY_CODE='999') join 2020-2024 Census ACS counties; pre-2024 rows use county_fips_2020.",
+      "reason": "From 2024, RMA county summaries excluding residual county code 999 join 2020–2024 Census ACS counties. Earlier years use county_fips_2020.",
       "measured_via": null,
       "baseline_keys": 0,
       "baseline_missing": 0,
@@ -17261,6 +17261,392 @@
       "baseline_missing": 0,
       "floor_pct": null,
       "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "dol_osha_violations",
+      "child_columns": [
+        "activity_nr"
+      ],
+      "parent": "dol_osha_inspections",
+      "parent_columns": [
+        "activity_nr"
+      ],
+      "kind": "unmeasured",
+      "reason": "Match citations to an inspection before comparing initial and current penalties. Count inspections separately.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "dol_osha_inspections",
+      "child_columns": [
+        "state"
+      ],
+      "parent": "dol_osha_state_plans",
+      "parent_columns": [
+        "state"
+      ],
+      "kind": "unmeasured",
+      "reason": "Check federal severe injury coverage first. A comprehensive state plan can explain missing federal reports.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "dol_osha_sir",
+      "child_columns": [
+        "state"
+      ],
+      "parent": "dol_osha_state_plans",
+      "parent_columns": [
+        "state"
+      ],
+      "kind": "unmeasured",
+      "reason": "Check federal severe injury coverage first. A comprehensive state plan can explain missing federal reports.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "dol_osha_inspections",
+      "child_columns": [
+        "naics_code"
+      ],
+      "parent": "usaspending_awards",
+      "parent_columns": [
+        "naics_code"
+      ],
+      "kind": "unmeasured",
+      "reason": "Compare separately aggregated awards and cases by full industry code within NAICS 3116. Shared industry does not identify a contractor or plant.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "dol_osha_inspections",
+      "child_columns": [
+        "naics_code",
+        "state"
+      ],
+      "parent": "epa_tri_facilities",
+      "parent_columns": [
+        "naics_primary",
+        "state"
+      ],
+      "kind": "unmeasured",
+      "reason": "Compare separate totals by state and full industry code within NAICS 3116. Confirm plant identity and reporting year before attributing releases.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "dol_osha_inspections",
+      "child_columns": [
+        "estab_name",
+        "state"
+      ],
+      "parent": "usaspending_transactions",
+      "parent_columns": [
+        "recipient_name",
+        "recipient_state_code"
+      ],
+      "kind": "unmeasured",
+      "reason": "Exact institutional name and state give candidates only. Check recipient identifiers, worksite, year and subcontractors before attributing cases. Use a semi-join.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "dol_whd_enforcement",
+      "child_columns": [
+        "naics_code"
+      ],
+      "parent": "usaspending_awards",
+      "parent_columns": [
+        "naics_code"
+      ],
+      "kind": "unmeasured",
+      "reason": "Compare separately aggregated awards and cases by full industry code within NAICS 3116. Shared industry does not identify a contractor or plant.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "dol_whd_enforcement",
+      "child_columns": [
+        "naics_code",
+        "state"
+      ],
+      "parent": "epa_tri_facilities",
+      "parent_columns": [
+        "naics_primary",
+        "state"
+      ],
+      "kind": "unmeasured",
+      "reason": "Compare separate totals by state and full industry code within NAICS 3116. Confirm plant identity and reporting year before attributing releases.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "dol_whd_enforcement",
+      "child_columns": [
+        "legal_name",
+        "state"
+      ],
+      "parent": "usaspending_transactions",
+      "parent_columns": [
+        "recipient_name",
+        "recipient_state_code"
+      ],
+      "kind": "unmeasured",
+      "reason": "Exact institutional name and state give candidates only. Check recipient identifiers, worksite, year and subcontractors before attributing cases. Use a semi-join.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "dol_whd_debarments",
+      "child_columns": [
+        "uei"
+      ],
+      "parent": "sam_exclusion_observations",
+      "parent_columns": [
+        "uei"
+      ],
+      "kind": "unmeasured",
+      "reason": "Match supplied institutional identifiers only. Filter the SAM snapshot and check overlapping effective dates before counting.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "dol_oflc_h2a",
+      "child_columns": [
+        "program",
+        "employer_name"
+      ],
+      "parent": "dol_whd_debarments",
+      "parent_columns": [
+        "program",
+        "employer_name"
+      ],
+      "kind": "unmeasured",
+      "reason": "Candidate only. Verify institution and debarment dates. Use a semi-join to keep certified slots on one case.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "dol_oflc_worksites",
+      "child_columns": [
+        "program",
+        "fiscal_year",
+        "case_number"
+      ],
+      "parent": "dol_oflc_h2a",
+      "parent_columns": [
+        "program",
+        "fiscal_year",
+        "case_number"
+      ],
+      "kind": "unmeasured",
+      "reason": "Additional sites establish presence only. Never multiply certified job slots by location count.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null,
+      "child_filter": {
+        "program": "h2a"
+      }
+    },
+    {
+      "child": "dol_oflc_h2b",
+      "child_columns": [
+        "program",
+        "employer_name"
+      ],
+      "parent": "dol_whd_debarments",
+      "parent_columns": [
+        "program",
+        "employer_name"
+      ],
+      "kind": "unmeasured",
+      "reason": "Candidate only. Verify institution and debarment dates. Use a semi-join to keep certified slots on one case.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "dol_oflc_worksites",
+      "child_columns": [
+        "program",
+        "fiscal_year",
+        "case_number"
+      ],
+      "parent": "dol_oflc_h2b",
+      "parent_columns": [
+        "program",
+        "fiscal_year",
+        "case_number"
+      ],
+      "kind": "unmeasured",
+      "reason": "Additional sites establish presence only. Never multiply certified job slots by location count.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null,
+      "child_filter": {
+        "program": "h2b"
+      }
+    },
+    {
+      "child": "dol_oflc_h2a",
+      "child_columns": [
+        "county_fips"
+      ],
+      "parent": "usda_coa_county_core",
+      "parent_columns": [
+        "county_fips_2020"
+      ],
+      "kind": "unmeasured",
+      "reason": "Choose one Census year and labor metric before comparing geography. Exclude non-county areas. Payroll jobs can repeat people and cannot supply average wages.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "dol_oflc_h2b",
+      "child_columns": [
+        "county_fips"
+      ],
+      "parent": "usda_coa_county_core",
+      "parent_columns": [
+        "county_fips_2020"
+      ],
+      "kind": "unmeasured",
+      "reason": "Choose one Census year and labor metric before comparing geography. Exclude non-county areas. Payroll jobs can repeat people and cannot supply average wages.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "dol_oflc_worksites",
+      "child_columns": [
+        "county_fips"
+      ],
+      "parent": "usda_coa_county_core",
+      "parent_columns": [
+        "county_fips_2020"
+      ],
+      "kind": "unmeasured",
+      "reason": "Choose one Census year and labor metric before comparing geography. Exclude non-county areas. Payroll jobs can repeat people and cannot supply average wages.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "dol_olms_persuaders",
+      "child_columns": [
+        "employer_name"
+      ],
+      "parent": "nlrb_cases",
+      "parent_columns": [
+        "employer_name"
+      ],
+      "kind": "unmeasured",
+      "reason": "Institutional name gives a candidate only. Check filing dates, affiliates, election unit and docket stage before linking any payment.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "nlrb_case_members",
+      "child_columns": [
+        "lead_case_number"
+      ],
+      "parent": "nlrb_cases",
+      "parent_columns": [
+        "lead_case_number"
+      ],
+      "kind": "unmeasured",
+      "reason": "Count each consolidated lead once. A filed allegation cannot establish merit.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "nlrb_elections",
+      "child_columns": [
+        "case_number"
+      ],
+      "parent": "nlrb_case_members",
+      "parent_columns": [
+        "case_number"
+      ],
+      "kind": "unmeasured",
+      "reason": "Match each tally to its own docket. Select one version for a given voting unit.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
       "measurement": null
     },
     {
@@ -26123,6 +26509,228 @@
         "parent_table": "usda_ers_ruca_2020_tracts",
         "parent_columns": [
           "tract_fips_2020"
+        ]
+      }
+    ],
+    "dol_osha_violations": [
+      {
+        "child_columns": [
+          "activity_nr"
+        ],
+        "parent_table": "dol_osha_inspections",
+        "parent_columns": [
+          "activity_nr"
+        ]
+      }
+    ],
+    "dol_osha_inspections": [
+      {
+        "child_columns": [
+          "state"
+        ],
+        "parent_table": "dol_osha_state_plans",
+        "parent_columns": [
+          "state"
+        ]
+      },
+      {
+        "child_columns": [
+          "naics_code"
+        ],
+        "parent_table": "usaspending_awards",
+        "parent_columns": [
+          "naics_code"
+        ]
+      },
+      {
+        "child_columns": [
+          "naics_code",
+          "state"
+        ],
+        "parent_table": "epa_tri_facilities",
+        "parent_columns": [
+          "naics_primary",
+          "state"
+        ]
+      },
+      {
+        "child_columns": [
+          "estab_name",
+          "state"
+        ],
+        "parent_table": "usaspending_transactions",
+        "parent_columns": [
+          "recipient_name",
+          "recipient_state_code"
+        ]
+      }
+    ],
+    "dol_osha_sir": [
+      {
+        "child_columns": [
+          "state"
+        ],
+        "parent_table": "dol_osha_state_plans",
+        "parent_columns": [
+          "state"
+        ]
+      }
+    ],
+    "dol_whd_enforcement": [
+      {
+        "child_columns": [
+          "naics_code"
+        ],
+        "parent_table": "usaspending_awards",
+        "parent_columns": [
+          "naics_code"
+        ]
+      },
+      {
+        "child_columns": [
+          "naics_code",
+          "state"
+        ],
+        "parent_table": "epa_tri_facilities",
+        "parent_columns": [
+          "naics_primary",
+          "state"
+        ]
+      },
+      {
+        "child_columns": [
+          "legal_name",
+          "state"
+        ],
+        "parent_table": "usaspending_transactions",
+        "parent_columns": [
+          "recipient_name",
+          "recipient_state_code"
+        ]
+      }
+    ],
+    "dol_whd_debarments": [
+      {
+        "child_columns": [
+          "uei"
+        ],
+        "parent_table": "sam_exclusion_observations",
+        "parent_columns": [
+          "uei"
+        ]
+      }
+    ],
+    "dol_oflc_h2a": [
+      {
+        "child_columns": [
+          "program",
+          "employer_name"
+        ],
+        "parent_table": "dol_whd_debarments",
+        "parent_columns": [
+          "program",
+          "employer_name"
+        ]
+      },
+      {
+        "child_columns": [
+          "county_fips"
+        ],
+        "parent_table": "usda_coa_county_core",
+        "parent_columns": [
+          "county_fips_2020"
+        ]
+      }
+    ],
+    "dol_oflc_worksites": [
+      {
+        "child_columns": [
+          "program",
+          "fiscal_year",
+          "case_number"
+        ],
+        "parent_table": "dol_oflc_h2a",
+        "parent_columns": [
+          "program",
+          "fiscal_year",
+          "case_number"
+        ]
+      },
+      {
+        "child_columns": [
+          "program",
+          "fiscal_year",
+          "case_number"
+        ],
+        "parent_table": "dol_oflc_h2b",
+        "parent_columns": [
+          "program",
+          "fiscal_year",
+          "case_number"
+        ]
+      },
+      {
+        "child_columns": [
+          "county_fips"
+        ],
+        "parent_table": "usda_coa_county_core",
+        "parent_columns": [
+          "county_fips_2020"
+        ]
+      }
+    ],
+    "dol_oflc_h2b": [
+      {
+        "child_columns": [
+          "program",
+          "employer_name"
+        ],
+        "parent_table": "dol_whd_debarments",
+        "parent_columns": [
+          "program",
+          "employer_name"
+        ]
+      },
+      {
+        "child_columns": [
+          "county_fips"
+        ],
+        "parent_table": "usda_coa_county_core",
+        "parent_columns": [
+          "county_fips_2020"
+        ]
+      }
+    ],
+    "dol_olms_persuaders": [
+      {
+        "child_columns": [
+          "employer_name"
+        ],
+        "parent_table": "nlrb_cases",
+        "parent_columns": [
+          "employer_name"
+        ]
+      }
+    ],
+    "nlrb_case_members": [
+      {
+        "child_columns": [
+          "lead_case_number"
+        ],
+        "parent_table": "nlrb_cases",
+        "parent_columns": [
+          "lead_case_number"
+        ]
+      }
+    ],
+    "nlrb_elections": [
+      {
+        "child_columns": [
+          "case_number"
+        ],
+        "parent_table": "nlrb_case_members",
+        "parent_columns": [
+          "case_number"
         ]
       }
     ],

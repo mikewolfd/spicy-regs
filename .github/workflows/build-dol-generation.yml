@@ -1,0 +1,87 @@
+name: Build a retained labor generation
+on:
+  workflow_call:
+    inputs:
+      family:
+        type: string
+        required: true
+      manifest_key:
+        type: string
+        required: true
+      skip_upload:
+        type: boolean
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    runs-on: ${{ vars.DOL_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 300
+    env:
+      FAMILY: ${{ inputs.family }}
+      MANIFEST_KEY: ${{ inputs.manifest_key }}
+      R2_RAW_BUCKET: ${{ vars.DOL_RAW_BUCKET || 'spicy-regs-raw' }}
+      SKIP_UPLOAD: ${{ github.ref != 'refs/heads/main' || inputs.skip_upload }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+      - name: Reclaim unused toolchains on disposable GitHub Linux runners
+        if: runner.environment == 'github-hosted' && runner.os == 'Linux'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h "$RUNNER_TEMP"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v4
+      - name: Install pinned readers
+        run: |
+          set -euo pipefail
+          uv sync --frozen --group source-readers
+          uv run --frozen python -c 'import os; from spicy_docs.sources.source_catalog import labor_reader; labor_reader(os.environ["FAMILY"])'
+      - name: Install the WHD list reader
+        if: inputs.family == 'dol-whd-enforcement'
+        run: sudo apt-get update && sudo apt-get install --yes poppler-utils
+      - name: Verify retained inputs and build sorted tables
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export TMPDIR="$RUNNER_TEMP"
+          uv run --frozen python -m spicy_regs.pipelines.dol \
+            --family "$FAMILY" --private-key "$MANIFEST_KEY" --shared-raw \
+            --output-dir "$RUNNER_TEMP/labor" > "$RUNNER_TEMP/build.json"
+      - name: Check source evidence and ODCS before any publication
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+        run: |
+          set -euo pipefail
+          evidence=$(jq -er .sourceEvidence "$RUNNER_TEMP/build.json")
+          args=(--generation "$RUNNER_TEMP/labor/generation" --family "$FAMILY" --evidence "$evidence" --require-odcs-contract)
+          mkdir -p receipts
+          uv run --frozen publish-local-generation "${args[@]}" --dry-run --output "$RUNNER_TEMP/dry"
+          cp "$RUNNER_TEMP/dry/dry-run.json" receipts/
+          if [ "$SKIP_UPLOAD" = true ]; then exit 0; fi
+          prior=$(jq -r '.prior.artifactDigest // empty' "$RUNNER_TEMP/dry/dry-run.json")
+          if [ -n "$prior" ]; then args+=(--expect-prior "$prior"); fi
+          uv run --frozen publish-local-generation "${args[@]}" --output "$RUNNER_TEMP/published"
+          cp "$RUNNER_TEMP/published/receipt.json" receipts/
+      - name: Keep publication receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: refresh-${{ inputs.family }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: receipts/
+          if-no-files-found: ignore
+          retention-days: 30
