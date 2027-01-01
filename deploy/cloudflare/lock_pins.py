@@ -2,7 +2,7 @@
 
     python lock_pins.py constraints uv.lock > constraints.txt
     python lock_pins.py check uv.lock
-    python lock_pins.py verify-wheel refspec-0.1.0.dev33-py3-none-any.whl
+    python lock_pins.py verify-wheel refspec-0.1.0.dev34-py3-none-any.whl
 
 The image installs a few root packages with the constraints, so every package pip resolves for them is the locked
 version, then ``check`` refuses any installed package the lock does not hold or holds at another version. Only pip
@@ -24,8 +24,8 @@ from pathlib import Path
 
 #: Installed by the base image to install everything else; never imported by the server.
 INSTALLER = frozenset({"pip"})
-REFSPEC_VERSION = "0.1.0.dev33"
-REFSPEC_WHEEL_SHA256 = "aec482d3536a2e853545a1c0b2a193a5c89348b7375b7dd809331fa02e55467d"
+REFSPEC_VERSION = "0.1.0.dev34"
+REFSPEC_WHEEL_SHA256 = "deba24adaae7d9756fcb3877e51198d8ba094c68a0a86207c6b9bd680dec6f6a"
 
 
 def _name(raw: str) -> str:

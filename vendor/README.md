@@ -38,7 +38,21 @@ name, so their digests are recorded here, hashed from the bytes at `000770ea`:
 | `spicy_docs-0.63.0-py3-none-any.whl` | `7e5786e93d2bd8dc9773313b6b4dcc5f8d96513da02de734f9011097b44d82e4` | 2,587,129 |
 | `spicy_docs-0.64.0-py3-none-any.whl` | `fbe34056c040b624c00b38117eb57f8b945e9ce5d188ec59de46454e2141ff0e` | 2,613,712 |
 
-- **Current reader provider** `spicy_docs-0.85.0+readers.20270101.2`, paired with
+- **Current reader provider** `spicy_docs-0.85.0+readers.20270101.3` adds EPA, DOL, NLRB
+  and USDA Wave 4 readers and extends the historical USDA series. It pairs with
+  `spicy_docs_citations-1.2.3+ss.kew8.20270101.1` and `spicy_docs_persons-0.1.8`.
+  The wheel reproduced byte for byte from `mikewolfd/spicy-docs` commit
+  `021f01ad31360a0db2fdcc72c6b668f39dd880db` (tree
+  `98e3ec947770d2af7ffc32751db22625a3653309`) with uv 0.13.7 and
+  `SOURCE_DATE_EPOCH=1700000000`. All 703 packaged files match their `RECORD` hashes.
+  The wheel contains 4,305,510 bytes and has SHA-256
+  `50bbb81605e927ec9b52e15db83b969e7581393a70fd552c2da7020745f7aadb`.
+  The prior reader receipt remains here.
+  [Reader receipt](spicy_docs-0.85.0+readers.20270101.3.json) ·
+  [Citations receipt](spicy_docs_citations-1.2.3+ss.kew8.20270101.1.json) ·
+  [Persons receipt](spicy_docs_persons-0.1.8.json)
+
+- **Prior reader provider** `spicy_docs-0.85.0+readers.20270101.2`, paired with
   `spicy_docs_citations-1.2.3+ss.kew8.20270101.1` and `spicy_docs_persons-0.1.8`, comes from
   `mikewolfd/spicy-docs` `main` commit `4b5810e53a907f057ba76ee96b6dcff0ed0a97f2` (tree
   `ead2b94bbbafc791769c99ada93902a672ae2f1b`, `SOURCE_DATE_EPOCH=1700000000`). It adds the
@@ -216,11 +230,11 @@ name, so their digests are recorded here, hashed from the bytes at `000770ea`:
   `sha256:bfe8fcf87c64cd83b65b81aaea01017041c9a0f3f286ac647c48973b864ffbf1`, 708,624 bytes).
   `rdflib` is optional, so `pyproject.toml` asks for the `rdf` extra to keep the DCAT and graph
   exports. Paired RefSpec wheel
-  `refspec-0.1.0.dev33-py3-none-any.whl` (`sha256:aec482d3...`, 2,578,049 bytes) is built
-  from `Formspec-Labs/RefSpec` `2a4c308f82ab81e44547437ca36b0612c15c6821` with clean
-  Apache-2.0 + MIT `NOTICE` metadata plus USDA NASS Alaska Ag Area / Puerto Rico
-  Ag Region / CD-118 definitions and county-succession helpers (superseding
-  `refspec-0.1.0.dev32`).
+  `refspec-0.1.0.dev34-py3-none-any.whl` (2,595,461 bytes) adds EPA, DOL, NLRB and USDA
+  Wave 4 schemes. It reproduced byte for byte from `Formspec-Labs/RefSpec` commit
+  `bb67f0b3bb90a7a78cf857dde7d7bbc39f2a13cf`. The image checks SHA-256
+  `deba24adaae7d9756fcb3877e51198d8ba094c68a0a86207c6b9bd680dec6f6a`
+  before installing it with `--no-deps`. The image pins RefSpec separately from the project lock.
   Only the `ddk-bridge` extra and dependency group use `data-design-kit`.
 
 - **Selected OGE Integrity 278e & expanded public executive-disclosures reader provider** `spicy_docs-0.85.0+readers.20261128.8` is built from
