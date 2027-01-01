@@ -508,7 +508,8 @@ _STATE_NAMES = frozenset({
     "puerto rico", "american samoa", "guam", "virgin islands", "northern mariana islands",
 })
 _OPT_ASSET_TAG = re.compile(r"[ \t]+\[[A-Z0-9]{1,5}\]")
-_KNOWN_PAREN_SET = frozenset({"DC", "SP", "JT", "S", "P"} | _STATE_CODES)
+_NON_CHILD_QUALIFIERS = frozenset({"SP", "JT", "S", "P"})
+_KNOWN_PAREN_SET = frozenset({"DC"} | _NON_CHILD_QUALIFIERS | _STATE_CODES)
 _PTR_MODIFIER_PARENS = frozenset({"partial", "full"})
 _KNOWN_PAREN_CODES = "|".join(sorted(_KNOWN_PAREN_SET))
 _TICKER_SYM_PAT = r"(?:[A-Z]{2,5}\.[A-Z]|[A-Z]{1,5})"
@@ -528,7 +529,7 @@ _AFTER_PLAN_CODE_COLON = re.compile(r"(?:[ \t]*\n)?[ \t]*:(?:[ \t]*\n[ \t]*|[ \t
 _AFTER_SLASH = re.compile(r"(?:[ \t]*\n)?[ \t]*(?<!\d)/(?!\d)(?:[ \t]*\n[ \t]*|[ \t]*)")
 _AFTER_PLAN_CODE_CUE = re.compile(rf"(?:[ \t]*\n[ \t]*|[ \t]+)(?:{_BENEFICIARY_PAT}|for\b)[ \t]*:?[ \t]*", re.I)
 _AFTER_PLAN_CODE_PAREN = re.compile(r"(?:[ \t]*\n)?[ \t]*(?=\()")
-_AFTER_SEGMENT_DASH = re.compile(r"(?:[ \t]*\n[ \t]*|[ \t]+)[-–—](?:[ \t]*\n[ \t]*|[ \t]+)")
+_AFTER_SEGMENT_DASH = re.compile(r"(?:[ \t]*\n[ \t]*|[ \t]+)[-–—](?:[ \t]*\n[ \t]*|[ \t]+)|[-–—][ \t]*\n[ \t]*")
 _AFTER_SEGMENT_COLON = re.compile(r"(?:[ \t]*\n)?[ \t]*:(?:[ \t]*\n[ \t]*|[ \t]+)")
 _AFTER_SEGMENT_CUE = re.compile(rf"(?:[ \t]*\n[ \t]*|[ \t]+)(?:{_BENEFICIARY_PAT}|for\b)[ \t]*:?[ \t]*", re.I)
 _AFTER_SEGMENT_PAREN = re.compile(r"(?:[ \t]*\n)?[ \t]*(?=\()")
@@ -570,7 +571,7 @@ _UTMA_CROSS_LINE_SEP = re.compile(
     r"\n[ \t]*(?:"
     r"for\b(?:[ \t]*\n[ \t]*|[ \t]+)"
     r"|[-–—]+(?:[ \t]*\n[ \t]*|[ \t]+)"
-    r"|:(?![ \t]*(?:\n|$))[ \t]*"
+    r"|[:,](?![ \t]*$)(?:[ \t]*\n[ \t]*|[ \t]*)"
     r"|(?<!\d)/(?!\d)(?:[ \t]*\n[ \t]*|[ \t]*)"
     r"|(?=\((?!partial\)|full\)))"
     r")",
@@ -722,6 +723,11 @@ def _is_known_ptr_paren(symbol: str) -> bool:
     return cleaned in _KNOWN_PAREN_SET or cleaned.lower() in _PTR_MODIFIER_PARENS
 
 
+def _is_non_child_ptr_paren(symbol: str) -> bool:
+    cleaned = symbol.strip()
+    return cleaned in _NON_CHILD_QUALIFIERS or cleaned.lower() in _PTR_MODIFIER_PARENS
+
+
 def _advance_continuation(
     text: str,
     pos: int,
@@ -751,7 +757,7 @@ def _advance_continuation(
         return after, cue.end(), False, False
     if paren := _AFTER_SEGMENT_PAREN.match(text, after):
         next_paren = _PARENTHETICAL.match(text, paren.end())
-        if "\n" in paren.group(0) and next_paren and _is_known_ptr_paren(next_paren[0][1:-1]):
+        if "\n" in paren.group(0) and next_paren and _is_non_child_ptr_paren(next_paren[0][1:-1]):
             return None
         return after, paren.end(), False, (allow_ticker and not consumed_asset_tag and "\n" not in paren.group(0))
     if consumed_asset_tag and (nxt := _same_line_minor_space(text, after)) is not None:
@@ -862,7 +868,7 @@ def _minor_spans(text: str, *, strict_beneficiary: bool = False) -> list[tuple[i
                 ):
                     next_paren = _PARENTHETICAL.match(text, cross.end())
                     if not _ENTRY_FIELD_START.match(text, cross.end()) and not (
-                        next_paren and _is_known_ptr_paren(next_paren[0][1:-1])
+                        next_paren and _is_non_child_ptr_paren(next_paren[0][1:-1])
                     ):
                         end = _scan_plan_tail(
                             text, cross.end(), is_education_plan=False, used_dash_from_plan=False, spans=spans
@@ -889,7 +895,7 @@ def _minor_spans(text: str, *, strict_beneficiary: bool = False) -> list[tuple[i
         if parenthesis := _PARENTHETICAL.match(text, start):
             symbol = parenthesis[0][1:-1].strip()
             p_end = parenthesis.end()
-            if "\n" in cue.group(0) and (symbol in _QUALIFIERS or symbol.lower() in _PTR_MODIFIER_PARENS):
+            if "\n" in cue.group(0) and _is_non_child_ptr_paren(symbol):
                 end = start
                 continue
             if _is_plan_code_paren(symbol):

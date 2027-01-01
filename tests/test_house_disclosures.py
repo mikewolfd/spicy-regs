@@ -600,3 +600,35 @@ def test_house_mask_text_preserves_r7_p2_utma_multiline_and_fragments(text):
     assert not house._fragments_need_mask(single_word_frag), text
     multi_line_frag = json.dumps([{"words": [{"text": tok} for tok in line.split()]} for line in text.splitlines()])
     assert not house._fragments_need_mask(multi_line_frag), text
+
+
+@pytest.mark.parametrize(
+    ("raw", "forbidden"),
+    [
+        # R8 P1: cross-line (DC) and state-code parentheticals never abort redaction.
+        ("UTMA Schwab\n(VA) - Jane Example", ("Jane",)),
+        ("UTMA Fund\n(VA) - Jane Example", ("Jane",)),
+        ("UTMA Fund\n(CA): Jane Example", ("Jane",)),
+        ("UTMA Schwab\n(DC) - Jane Example", ("Jane",)),
+        ("529 Plan\n(DC) - Jane Example", ("Jane",)),
+        ("529 Plan\n(DC) Jane Example", ("Jane",)),
+        ("529 Plan\n(DC) - Vanguard Target 2035 Portfolio - Jane Example", ("Jane",)),
+        ("UTMA Account\n(DC) - Jane Example", ("Jane",)),
+        ("UTMA Account\n(DC) Jane Example", ("Jane",)),
+        ("529 Plan (VA) - Jane Example\n(DC) - Bobby Example", ("Jane", "Bobby")),
+        ("529 Plan (VA) - Vanguard Target 2035 Portfolio [5P]\n(VA) - Jane Example", ("Jane",)),
+        # R8 P2: wrapped colon/comma in bare_utma and tight dash before newline.
+        ("UTMA Schwab\n:\nJane Example", ("Jane",)),
+        ("UTMA Schwab\n,\nJane Example", ("Jane",)),
+        ("529 Plan (VA) - Jane Example-\nBobby Example", ("Jane", "Bobby")),
+    ],
+)
+def test_house_mask_text_handles_r8_cross_line_dc_state_and_wraps(raw, forbidden):
+    import json
+
+    masked = house._mask_text(raw)
+    assert "[redacted]" in masked
+    for leak in forbidden:
+        assert leak not in masked
+    frag = json.dumps([{"words": [{"text": tok} for tok in line.split()]} for line in raw.splitlines()])
+    assert house._fragments_need_mask(frag), raw
