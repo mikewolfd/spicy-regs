@@ -1300,13 +1300,11 @@ def resolve_refspec_mapping(
     documented = (table_meta.get("documented_values") or {}).get(column_name)
 
     if table_name in epa_catalog.TABLES and (scheme := epa_catalog.SCHEMES.get(column_name)):
-        from spicy_docs.sources._epa import PATTERNS
-
         return RefSpecMapping(
             refspec_urn=None,
             refspec_facet="urn:ref:facet:entity",
             ddk_concept=f"urn:ddk:environment:concept:{scheme}",
-            pattern=PATTERNS[scheme],
+            pattern=epa_catalog.PATTERNS[scheme],
         ), documented
 
     if geography := _GEOGRAPHY_FIELDS.get((table_name, column_name)):
@@ -2678,20 +2676,19 @@ def tracked_catalog_gaps(
     rulemaking_manifest: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build an explicit, never-silently-suppressed inventory of non-live or legacy catalog gaps."""
-    from spicy_regs.local_publication import LOCAL_FAMILIES, _family_schemas
+    from spicy_regs.local_publication import ODCS_ONLY_LOCAL_FAMILIES
 
     child_views = sorted(t for t, meta in table_metadata.items() if meta.get("view_role") == "child_query")
     shared_processing = sorted(t for t in table_metadata if t == "etl_receipts")
     unmapped_tables = sorted(
         t for t in table_metadata if t not in _TABLE_TO_FAMILY and t not in child_views and t not in shared_processing
     )
-    local_without_inline_schema = sorted(fam for fam in LOCAL_FAMILIES if _family_schemas(fam) is None)
 
     gaps: dict[str, Any] = {
         "derived_child_views": child_views,
         "shared_processing_tables": shared_processing,
         "unassigned_metadata_tables": unmapped_tables,
-        "local_families_without_inline_arrow_schema": local_without_inline_schema,
+        "local_families_without_inline_arrow_schema": sorted(ODCS_ONLY_LOCAL_FAMILIES),
     }
 
     if published_index is not None:

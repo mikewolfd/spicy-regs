@@ -110,6 +110,42 @@ def test_local_cli_seals_public_urls_and_hashes_but_no_file_names_or_raw_payload
         epa.build(family=FAMILY, manifest=manifest, output_dir=out)
 
 
+def test_manifest_parent_symlink_cannot_hide_source_custody(tmp_path):
+    root = tmp_path / "retained"
+    root.mkdir()
+    manifest = _release(root)
+    alias = tmp_path / "alias"
+    alias.symlink_to(root, target_is_directory=True)
+    with pytest.raises(ValueError, match="custody"):
+        epa.build(family=FAMILY, manifest=alias / manifest.name, output_dir=tmp_path / "out")
+
+
+@pytest.mark.parametrize("truncated", [True, False])
+def test_geojson_release_checks_collection_metadata_and_reads_only_properties(tmp_path, truncated):
+    manifest = _release(tmp_path)
+    doc = json.loads(manifest.read_bytes())
+    pin = next(item for item in doc["inputs"] if item["table"] == "epa_aqs_design_values")
+    fields = {"AQSID": "060932001", "DVYearText": "2025", "parameter_code": 42401, "design_value": 7}
+    body = json.dumps(
+        {
+            "type": "FeatureCollection",
+            "properties": {"exceededTransferLimit": truncated},
+            "features": [{"type": "Feature", "properties": fields, "geometry": None, "design_value": -1}],
+        }
+    ).encode()
+    (tmp_path / pin["path"]).write_bytes(body)
+    pin.update(url=pin["url"].replace("f=json", "f=geojson"), sha256=hashlib.sha256(body).hexdigest())
+    manifest.write_text(json.dumps(doc))
+    out = tmp_path / "out"
+    if truncated:
+        with pytest.raises(ValueError, match="Incomplete"):
+            epa.build(family=FAMILY, manifest=manifest, output_dir=out)
+        assert not (out / "generation").exists()
+    else:
+        epa.build(family=FAMILY, manifest=manifest, output_dir=out)
+        assert (out / "generation").is_dir()
+
+
 def test_blt_provenance_keeps_the_selected_limitation():
     url = (
         "https://blt.epa.gov/arcgis/rest/services/BLT/PesticideUsageLimitationAreas/MapServer/1/query?"

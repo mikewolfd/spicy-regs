@@ -6,7 +6,7 @@
 
 Find pesticide registrations associated with use limitation areas in Bulletins Live! Two.
 
-**One row.** One observation per limitation_id, county_fips.
+**One row.** One observation per limitation_id, pula_id, epa_reg_no, county_fips.
 
 **Technical notes.** County context requires an explicit spatial intersection. Consult the bulletin for the application location and month.
 

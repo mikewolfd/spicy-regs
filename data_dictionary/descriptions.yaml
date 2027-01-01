@@ -21421,7 +21421,7 @@ tables:
   epa_echo_cafo_permits:
     label: "Animal feeding operation permit records"
     summary: "Find permits with an explicit concentrated animal feeding operation component."
-    technical_notes: "Coverage varies across jurisdictions. These records cannot establish the number of unpermitted operations or current compliance."
+    technical_notes: "Coverage varies across jurisdictions. These records cannot establish the number of unpermitted operations or current compliance. NAICS 112 live-animal agriculture falls outside routine TRI reporting under EPCRA § 313 (40 CFR § 372.23). Missing reports cannot establish zero releases."
     coverage: "Derived. Retained observations from Enforcement and Compliance History Online within the selected release."
     measured_on: '2027-01-01'
     subject: oversight
@@ -21465,7 +21465,7 @@ tables:
     coverage: "Derived. Retained observations from Superfund Enterprise Management System within the selected release."
     measured_on: '2027-01-01'
     subject: oversight
-    grain: "One observation per epa_id, operable_unit, contaminant, cas_number."
+    grain: "One observation per source_sha256, epa_id, operable_unit, contaminant, cas_number."
     identity_columns:
     - row_key
     columns:
@@ -21474,7 +21474,7 @@ tables:
       epa_id: "Superfund site EPA identifier, distinct from the internal numeric site number."
       npl_status: "Reported National Priorities List status."
       hrs_score: "Hazard Ranking System score where the source reports one."
-      operable_unit: "Cleanup unit identifier within the site."
+      operable_unit: "Cleanup unit identifier within the site. Numeric units use at least two digits across reports."
       contaminant: "Contaminant reported for the site or unit."
       active: "Active inventory indicator where supplied."
       cas_number: "Chemical Abstracts Service registry number where supplied."
@@ -21686,7 +21686,7 @@ tables:
     coverage: "Derived. Retained observations from Bulletins Live! Two within the selected release."
     measured_on: '2027-01-01'
     subject: oversight
-    grain: "One observation per limitation_id, county_fips."
+    grain: "One observation per limitation_id, pula_id, epa_reg_no, county_fips."
     identity_columns:
     - row_key
     columns:

@@ -9,13 +9,12 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
-from urllib.parse import quote
 
 import duckdb
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from spicy_docs.sources._epa import has_contact, identifier
+from spicy_docs.sources._epa import _open as open_epa_source, has_contact, identifier
 from spicy_docs.sources.source_catalog import epa_readers
 from spicy_regs.epa_catalog import DERIVED, FAMILIES, IDENTITY, SCHEMES, SOURCES
 from spicy_regs.parquet_layout import BufferedParquetWriter, statistics_columns
@@ -37,6 +36,15 @@ def _county(raw: str | None) -> str | None:
         return validate_county_fips_2020(raw)
     except ValueError:
         return None
+
+
+def _key_part(value: object) -> str:
+    """Keep simple keys compact and encode all other bytes without losing case."""
+    if value is None:
+        return "!"
+    text = str(value)
+    # Neither the separator nor either reserved prefix can occur in a plain part.
+    return text if re.fullmatch(r"[a-z0-9._-]*", text) else "~" + text.encode("utf-8").hex()
 
 
 def _prepare(name: str, row: Row, digest: str) -> Row:
@@ -75,9 +83,7 @@ def _prepare(name: str, row: Row, digest: str) -> Row:
             identifier(SCHEMES[column], field)
         elif isinstance(field, str) and has_contact(field):
             raise ValueError(f"Unexpected contact details in {name}.{column}")
-    # Escape delimiters and reserve a separate representation for NULL.
-    # A case-only identity conflict fails in the sorted batch check below.
-    row["row_key"] = "|".join("!" if row[k] is None else quote(str(row[k]), safe="").lower() for k in IDENTITY[name])
+    row["row_key"] = "|".join(_key_part(row[k]) for k in IDENTITY[name])
     if not row["row_key"] or set(row) != set(SCHEMAS[name].names):
         raise ValueError(f"Missing key or unexpected fields for {name}")
     return row
@@ -86,7 +92,7 @@ def _prepare(name: str, row: Row, digest: str) -> Row:
 def _read(name: str, paths: Sequence[Path]) -> Iterator[Row]:
     read = epa_readers()[name]
     for path in paths:
-        with path.open("rb") as stream:
+        with open_epa_source(path) as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
         seen = False
         for row in read(path):

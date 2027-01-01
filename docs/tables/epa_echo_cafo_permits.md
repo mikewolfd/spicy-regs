@@ -8,7 +8,7 @@ Find permits with an explicit concentrated animal feeding operation component.
 
 **One row.** One observation per npdes_id.
 
-**Technical notes.** Coverage varies across jurisdictions. These records cannot establish the number of unpermitted operations or current compliance.
+**Technical notes.** Coverage varies across jurisdictions. These records cannot establish the number of unpermitted operations or current compliance. NAICS 112 live-animal agriculture falls outside routine TRI reporting under EPCRA § 313 (40 CFR § 372.23). Missing reports cannot establish zero releases.
 
 **Coverage.** Derived. Retained observations from Enforcement and Compliance History Online within the selected release. *(measured 2027-01-01)*
 

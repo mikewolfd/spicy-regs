@@ -312,7 +312,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "Coverage varies across jurisdictions. These records cannot establish the number of unpermitted operations or current compliance."
+          "value": "Coverage varies across jurisdictions. These records cannot establish the number of unpermitted operations or current compliance. NAICS 112 live-animal agriculture falls outside routine TRI reporting under EPCRA § 313 (40 CFR § 372.23). Missing reports cannot establish zero releases."
         },
         {
           "vendor": "ddk",
@@ -1304,7 +1304,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Cleanup unit identifier within the site."
+          "description": "Cleanup unit identifier within the site. Numeric units use at least two digits across reports."
         },
         {
           "name": "contaminant",
@@ -1348,7 +1348,7 @@
           "description": "Chemical Abstracts Service registry number where supplied."
         }
       ],
-      "dataGranularityDescription": "One observation per epa_id, operable_unit, contaminant, cas_number.",
+      "dataGranularityDescription": "One observation per source_sha256, epa_id, operable_unit, contaminant, cas_number.",
       "tags": [
         "subject:oversight",
         "coverage:derived"
@@ -1415,7 +1415,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "b7f7eca5101eb4db6ad7087b959e55c7ccb6ff267bd492db7de5fd258973f95d"
+      "value": "747b01b6d87d9e11a115fb1c4a2e01eda46f36ead2441f1c42971aa81bf41088"
     },
     {
       "vendor": "spicy-regs",

@@ -5,13 +5,14 @@ from __future__ import annotations
 from hashlib import sha256
 import json
 from pathlib import Path
+import sys
 
 import pyarrow.parquet as pq
 import pytest
 
 from spicy_docs.sources import _epa
 from spicy_docs.sources.source_catalog import epa_readers
-from spicy_regs import ddk_bridge, epa_catalog, local_publication, odcs_contracts
+from spicy_regs import ddk_bridge, epa_catalog, local_publication, odcs_contracts, table_joins
 from spicy_regs.schemas.epa import SCHEMAS
 from spicy_regs.sources import publication
 from spicy_regs.transforms import build_epa
@@ -80,6 +81,7 @@ def built(tmp_path_factory):
 
 
 def test_all_catalog_columns_and_program_namespaces():
+    assert epa_catalog.PATTERNS == _epa.PATTERNS
     assert epa_readers().keys() == _RAW.keys()
     assert set(epa_catalog.TABLES) == SCHEMAS.keys()
     for family, tables in epa_catalog.FAMILIES.items():
@@ -96,10 +98,106 @@ def test_all_catalog_columns_and_program_namespaces():
 
 def test_reader_grammars_follow_refspec_when_available():
     keys = pytest.importorskip("refspec.spicyentities")
-    assert set(epa_catalog.SCHEMES.values()) == set(_epa.PATTERNS)
-    for scheme, pattern in _epa.PATTERNS.items():
-        assert scheme in keys.NON_MERGE_KEY_SYSTEMS
-        assert keys.load_definition(scheme)["logicalTypeOptions"]["pattern"] == pattern
+    schemes = set(epa_catalog.SCHEMES.values())
+    assert schemes <= keys.NON_MERGE_KEY_SYSTEMS
+    assert (
+        epa_catalog.PATTERNS
+        == _epa.PATTERNS
+        == {scheme: keys.load_definition(scheme)["logicalTypeOptions"]["pattern"] for scheme in schemes}
+    )
+
+
+def test_odcs_metadata_requires_no_source_processors(monkeypatch):
+    monkeypatch.setitem(sys.modules, "spicy_docs.sources._epa", None)
+
+    def reject(family):
+        pytest.fail(f"ODCS attempted to load a source processor for {family}")
+
+    monkeypatch.setattr(local_publication, "_family_schemas", reject)
+    for column, scheme in epa_catalog.SCHEMES.items():
+        table = next(name for name, schema in SCHEMAS.items() if column in schema.names)
+        mapping, _ = odcs_contracts.resolve_refspec_mapping(table, column, {})
+        assert mapping is not None and mapping.pattern == epa_catalog.PATTERNS[scheme]
+    gaps = odcs_contracts.tracked_catalog_gaps({})["local_families_without_inline_arrow_schema"]
+    assert set(epa_catalog.FAMILIES).isdisjoint(gaps)
+
+
+def test_frs_preserves_case_and_deduplicates_only_exact_links(tmp_path):
+    family = "epa-echo-water"
+    paths = sources(tmp_path, family)
+    paths["epa_frs_crosswalk"][0].write_text(
+        "REGISTRY_ID,PGM_SYS_ACRONYM,PGM_SYS_ID\n"
+        "110000350174,STATE_PROG,mi-abc\n110000350175,STATE_PROG,MI-ABC\n"
+        "110000350174,STATE_PROG,Mi-abc\n110000350174,STATE_PROG,mi-abc\n"
+    )
+    files = build_epa.build_tables(family, paths, tmp_path)
+    for name in ("epa_frs_crosswalk", "epa_frs"):
+        rows = pq.read_table(files[f"{name}.parquet"]).to_pylist()
+        assert len(rows) == 3
+        assert {r["pgm_sys_id"]: r["registry_id"] for r in rows} == {
+            "mi-abc": "110000350174",
+            "MI-ABC": "110000350175",
+            "Mi-abc": "110000350174",
+        }
+        assert [r["row_key"] for r in rows] == sorted({r["row_key"].lower() for r in rows})
+
+
+@pytest.mark.parametrize(
+    ("name", "field"),
+    [("epa_ucmr5_results", "facility_id"), ("epa_ucmr5_results", "sample_id"), ("epa_campd_emissions", "unit_id")],
+)
+def test_literal_components_never_alias_reserved_or_case_variants(name, field):
+    original = next(epa_readers()[name](_RAW[name].encode()))
+    variants = ("A", "a", "~41", "|", "", "!", None, "é", "É")
+    keys = [build_epa._prepare(name, {**original, field: part}, "a" * 64)["row_key"] for part in variants]
+    assert len(set(keys)) == len(variants)
+    assert all(key == key.lower() and key.count("|") == len(epa_catalog.IDENTITY[name]) - 1 for key in keys)
+
+
+def test_sems_keeps_both_reports_for_same_site_and_unit(tmp_path):
+    family = "epa-echo-water"
+    paths = sources(tmp_path, family)
+    inventory = paths["epa_sems_sites"][0]
+    inventory.write_text("EPA_ID,NPL_STATUS,OPERABLE_UNIT,ACTIVE\nNHD980520225,F,01,Y\n")
+    layer = tmp_path / "units.json"
+    layer.write_text(
+        '{"features":[{"attributes":{"EPA_ID":"NHD980520225","SITE_FEATURE_NAME":"OU 1","NPL_STATUS_CODE":"F"}}]}'
+    )
+    paths["epa_sems_sites"].append(layer)
+    files = build_epa.build_tables(family, paths, tmp_path)
+    rows = pq.read_table(files["epa_sems_sites.parquet"]).to_pylist()
+    assert len(rows) == 2 and {r["operable_unit"] for r in rows} == {"01"}
+    assert {r["active"] for r in rows} == {True, None}
+    assert {r["source_sha256"] for r in rows} == {sha256(p.read_bytes()).hexdigest() for p in (inventory, layer)}
+
+
+def test_blt_preserves_areas_and_distributor_labels_within_one_county(tmp_path):
+    family = "epa-rfs-fifra"
+    paths = sources(tmp_path, family)
+    paths["epa_fifra_blt"][0].write_text(
+        "limitation_id,pula_id,code,product_registration_number,county_fips\n"
+        "7,2,100,67702-6,37061\n7,3,100,67702-6,37061\n7,2,100,67702-6-11204,37061\n"
+        "7,2,100,,37061\n7,2,100,67702-6,37061\n"
+    )
+    files = build_epa.build_tables(family, paths, tmp_path)
+    rows = pq.read_table(files["epa_fifra_blt.parquet"]).to_pylist()
+    assert len(rows) == 4
+    assert {(r["pula_id"], r["epa_reg_no"]) for r in rows} == {
+        ("2", "67702-6"),
+        ("3", "67702-6"),
+        ("2", "67702-6-11204"),
+        ("2", None),
+    }
+
+
+def test_cafo_permits_do_not_imply_tri_coverage(built):
+    table = "epa_echo_cafo_permits"
+    for join in table_joins.JOINS:
+        ends = (join.child, join.parent)
+        assert not (table in ends and any(name.startswith("epa_tri") for name in ends)), join.name
+    notes = pq.read_table(built[f"{table}.parquet"])["permit_floor_note"].to_pylist()
+    for note in [epa_catalog.GUIDANCE[table]["limitations"], *notes]:
+        assert "NAICS 112" in note and "EPCRA § 313" in note and "TRI" in note
 
 
 def test_contracts_on_actual_sorted_files(built):
@@ -108,7 +206,9 @@ def test_contracts_on_actual_sorted_files(built):
         assert enrolled is not None
         contract, _ = enrolled
         schemas = odcs_contracts.contract_declared_schemas(contract)
+        grains = {obj["name"]: obj["dataGranularityDescription"] for obj in contract["schema"]}
         for name in names:
+            assert grains[name] == f"One observation per {', '.join(epa_catalog.IDENTITY[name])}."
             path = built[f"{name}.parquet"]
             layout = build_epa.verify_source_blocks_layout(path, "row_key")
             assert layout["rows"] > 0 and layout["max_rg_bytes"] <= 150000

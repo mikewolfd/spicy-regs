@@ -88,8 +88,15 @@ uv run --frozen publish-local-generation --dry-run --deep-audit \
 The [pipeline](../src/spicy_regs/pipelines/epa.py) checks local files before
 and after transformation. The [writer](../src/spicy_regs/transforms/build_epa.py)
 sorts by lowercase `row_key`, collapses identical observations and rejects
-conflicting ones. It checks every Zstandard-compressed Parquet row group
-against the 150,000-byte sourceBlocks limit before replacing any output.
+conflicting ones. Keys preserve case in the underlying identifiers. For
+example, `mi-abc` and `MI-ABC` identify separate program links. Compare
+source columns across releases. A Superfund observation also includes the
+report digest, so different reports can describe the same cleanup unit.
+A bulletin limitation can apply to several areas or registration numbers
+in one county. Keep those records separate.
+
+The writer checks every Zstandard-compressed Parquet row group against
+the 150,000-byte sourceBlocks limit before replacing any output.
 Inspect `dry-run.json` for the generation digest, evidence, table sizes and
 previous generation. The [offline tests](../tests/test_epa_families.py)
 also read the files through the Data Design Kit (DDK) bridge. Install the
@@ -125,6 +132,11 @@ digest. Publication uses the shared raw archive on the runner.
   `registry_count` before using a registry match. Check TRIS and registry
   together for TRI. Plant codes and greenhouse gas identifiers cannot
   establish organizational ownership.
+- NAICS 112 live-animal agriculture falls outside routine Toxics Release
+  Inventory (TRI) reporting under EPCRA § 313. Check [covered sectors under
+  40 CFR § 372.23](https://www.epa.gov/toxics-release-inventory-tri-program/tri-covered-industry-sectors)
+  separately for other activities. Do not join CAFO permits directly to TRI
+  or interpret missing reports as zero releases.
 - For CAFO permits, count distinct permits before comparing county
   agriculture measures. Ambiguous counties remain unresolved. For
   use limitations, require an explicit county intersection. For refinery

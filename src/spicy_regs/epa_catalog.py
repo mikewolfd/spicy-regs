@@ -50,6 +50,7 @@ IDENTITY = {
     "epa_echo_cafo_permits": ("npdes_id",),
     "epa_echo_cases": ("activity_id",),
     "epa_sems_sites": (
+        "source_sha256",
         "epa_id",
         "operable_unit",
         "contaminant",
@@ -96,6 +97,8 @@ IDENTITY = {
     "epa_fifra_products": ("base_epa_reg_no",),
     "epa_fifra_blt": (
         "limitation_id",
+        "pula_id",
+        "epa_reg_no",
         "county_fips",
     ),
     "epa_tsca_cdr": (
@@ -122,6 +125,18 @@ IDENTITY = {
         "end_year",
         "exceptional_event_flag",
     ),
+}
+
+# The query service ships without source readers. Tests compare these patterns
+# with both SpicyDocs and RefSpec.
+PATTERNS = {
+    "epa-frs-registry-id": r"^[0-9]{12}$",
+    "epa-npdes-id": r"^[A-Z]{2}[A-Z0-9]{7}$",
+    "epa-pwsid": r"^[A-Z]{2}[A-Z0-9]{7}$",
+    "epa-orispl": r"^[1-9][0-9]{0,5}$",
+    "epa-fifra-reg-no": r"^[1-9][0-9]{0,5}-[1-9][0-9]{0,4}(?:-[1-9][0-9]{0,4})?$",
+    "epa-ghgrp-id": r"^[0-9]{7}$",
+    "epa-sems-site-id": r"^[A-Z]{2}[A-Z0-9]{10}$",
 }
 
 # Only canonical columns receive these patterns. Raw PWSID can have a numeric region prefix.
@@ -151,7 +166,12 @@ GUIDANCE = {
     },
     "epa_echo_cafo_permits": {
         "usage": "Find permits with an explicit concentrated animal feeding operation component.",
-        "limitations": "Coverage varies across jurisdictions. These records cannot establish the number of unpermitted operations or current compliance.",
+        "limitations": (
+            "Coverage varies across jurisdictions. These records cannot establish "
+            "the number of unpermitted operations or current compliance. NAICS 112 live-animal agriculture "
+            "falls outside routine TRI reporting under EPCRA § 313 (40 CFR § 372.23). "
+            "Missing reports cannot establish zero releases."
+        ),
     },
     "epa_echo_cases": {
         "usage": "Compare EPA enforcement activities, case numbers, outcomes and assessed penalties.",

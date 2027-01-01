@@ -158,9 +158,9 @@ def _local(root: Path, relative: str) -> Path:
 
 def build(*, family: str, manifest: Path, output_dir: Path, archive_root: Path | None = None):
     """Verify inputs before reading, check them again before sealing and adopt only new table outputs."""
-    if manifest.is_symlink() or not manifest.is_file():
-        raise ValueError("Expected a local EPA manifest")
-    with manifest.open("rb") as stream:
+    from spicy_docs.sources._epa import _open as open_epa_source
+
+    with open_epa_source(manifest) as stream:
         raw = stream.read(_MANIFEST_LIMIT + 1)
     as_of, pins = _manifest(raw, family)
     digest = hashlib.sha256(raw).hexdigest()
@@ -194,8 +194,8 @@ def build(*, family: str, manifest: Path, output_dir: Path, archive_root: Path |
                 with _local(root, relative).open("rb") as stream:
                     if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
                         raise ValueError("EPA input changed during the build")
-            with manifest.open("rb") as stream:
-                if manifest.is_symlink() or raw != stream.read(_MANIFEST_LIMIT + 1):
+            with open_epa_source(manifest) as stream:
+                if raw != stream.read(_MANIFEST_LIMIT + 1):
                     raise ValueError("EPA manifest changed during the build")
             artifact = build_generation(
                 output_dir / "generation",

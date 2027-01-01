@@ -26,8 +26,8 @@ from spicy_regs.subject_catalog import descriptors as _policy_descriptors
 
 RECORD = Path(__file__).with_name("table_joins.json")
 RECORD_FORMAT = "spicy-regs-table-joins"
-#: Reject home-relative and absolute paths that only work on a maintainer's machine.
-#: Readers can use repository-relative paths, URLs and tokens such as ``/002``.
+#: A path on a maintainer's machine (home-relative or absolute), which means nothing to a reader of a
+#: record the server ships. A repository-relative path, a URL and a token such as ``/002`` do not match.
 _MAINTAINER_PATH = re.compile(r"(?<![\w/.~])(?:~|/[A-Za-z][\w.-]*)/[^`\s]*")
 BASELINE_DATE = "2026-09-26"
 BASELINE_RECEIPTS = (

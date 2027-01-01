@@ -62512,7 +62512,7 @@
     "label": "Animal feeding operation permit records",
     "summary": "Find permits with an explicit concentrated animal feeding operation component.",
     "grain": "One observation per npdes_id.",
-    "technical_notes": "Coverage varies across jurisdictions. These records cannot establish the number of unpermitted operations or current compliance.",
+    "technical_notes": "Coverage varies across jurisdictions. These records cannot establish the number of unpermitted operations or current compliance. NAICS 112 live-animal agriculture falls outside routine TRI reporting under EPCRA § 313 (40 CFR § 372.23). Missing reports cannot establish zero releases.",
     "coverage": "Derived. Retained observations from Enforcement and Compliance History Online within the selected release.",
     "kind": "derived",
     "measured_on": "2027-01-01",
@@ -62635,7 +62635,7 @@
     "table": "epa_sems_sites",
     "label": "Superfund sites and cleanup units",
     "summary": "Find Superfund site identifiers, National Priorities List status, hazard scores and reported contaminants.",
-    "grain": "One observation per epa_id, operable_unit, contaminant, cas_number.",
+    "grain": "One observation per source_sha256, epa_id, operable_unit, contaminant, cas_number.",
     "technical_notes": "Report coverage differs. Count distinct site identifiers across cleanup units and contaminants.",
     "coverage": "Derived. Retained observations from Superfund Enterprise Management System within the selected release.",
     "kind": "derived",
@@ -62670,7 +62670,7 @@
       {
         "column_name": "operable_unit",
         "column_type": "VARCHAR",
-        "description": "Cleanup unit identifier within the site."
+        "description": "Cleanup unit identifier within the site. Numeric units use at least two digits across reports."
       },
       {
         "column_name": "contaminant",
@@ -63360,7 +63360,7 @@
     "table": "epa_fifra_blt",
     "label": "Pesticide use limitations",
     "summary": "Find pesticide registrations associated with use limitation areas in Bulletins Live! Two.",
-    "grain": "One observation per limitation_id, county_fips.",
+    "grain": "One observation per limitation_id, pula_id, epa_reg_no, county_fips.",
     "technical_notes": "County context requires an explicit spatial intersection. Consult the bulletin for the application location and month.",
     "coverage": "Derived. Retained observations from Bulletins Live! Two within the selected release.",
     "kind": "derived",

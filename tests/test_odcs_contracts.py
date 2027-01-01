@@ -238,6 +238,9 @@ def test_full_catalog_odcs_export_passes_v320_validation_with_verified_urns_only
     assert "fec_filing_report_measures" in gaps["derived_child_views"]
     assert "etl_receipts" in gaps["shared_processing_tables"]
     assert "court-opinions" in gaps["local_families_without_inline_arrow_schema"]
+    assert gaps["local_families_without_inline_arrow_schema"] == sorted(
+        family for family in local_publication.LOCAL_FAMILIES if local_publication._family_schemas(family) is None
+    )
 
 
 def test_odcs_check_detects_drift_and_tampering(tmp_path: Path):

@@ -44,6 +44,10 @@ from spicy_regs.sources.publication import PublicationError
 
 _HISTORICAL_DISBURSEMENT_FAMILIES = frozenset({"senate-disbursements", *DISBURSEMENT_SUMMARY_FAMILIES})
 
+# ODCS export needs this classification even in a query-only installation
+# without the optional source processors. Tests check it against _family_schemas.
+ODCS_ONLY_LOCAL_FAMILIES = frozenset({"court-opinions"})
+
 #: Families refreshed by hand. A family with a hosted workflow is published by that workflow, never from here.
 #: court-opinions has none: its 51.5 GiB export takes longer to download than a hosted job may run
 #: (docs/court-receipt-archive.md). uscode-editions has none: each edition is added by an explicit decision, after
@@ -62,7 +66,7 @@ LOCAL_FAMILIES = frozenset({
     "cms-part-b-associations",
     "cms-part-d",
     "court-opinion-texts",
-    "court-opinions",
+    *ODCS_ONLY_LOCAL_FAMILIES,
     "courtlistener-bankruptcy-dockets",
     "courtlistener-reference",
     "crs-report-files",

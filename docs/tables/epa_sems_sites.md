@@ -6,7 +6,7 @@
 
 Find Superfund site identifiers, National Priorities List status, hazard scores and reported contaminants.
 
-**One row.** One observation per epa_id, operable_unit, contaminant, cas_number.
+**One row.** One observation per source_sha256, epa_id, operable_unit, contaminant, cas_number.
 
 **Technical notes.** Report coverage differs. Count distinct site identifiers across cleanup units and contaminants.
 
@@ -24,7 +24,7 @@ Find Superfund site identifiers, National Priorities List status, hazard scores 
 | `epa_id` | `VARCHAR` | Superfund site EPA identifier, distinct from the internal numeric site number. |
 | `npl_status` | `VARCHAR` | Reported National Priorities List status. |
 | `hrs_score` | `DOUBLE` | Hazard Ranking System score where the source reports one. |
-| `operable_unit` | `VARCHAR` | Cleanup unit identifier within the site. |
+| `operable_unit` | `VARCHAR` | Cleanup unit identifier within the site. Numeric units use at least two digits across reports. |
 | `contaminant` | `VARCHAR` | Contaminant reported for the site or unit. |
 | `active` | `BOOLEAN` | Active inventory indicator where supplied. |
 | `cas_number` | `VARCHAR` | Chemical Abstracts Service registry number where supplied. |
