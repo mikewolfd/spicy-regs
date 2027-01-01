@@ -60135,7 +60135,7 @@
       {
         "column_name": "is_forecast",
         "column_type": "BOOLEAN",
-        "description": "True for 2025 and 2026 in this release. Exclude both years from historical totals."
+        "description": "True for 2025 and later years until the forecast cutoff is reviewed. Exclude flagged years from historical totals."
       },
       {
         "column_name": "variable_code",
@@ -60214,7 +60214,7 @@
       {
         "column_name": "investor_country_code",
         "column_type": "VARCHAR",
-        "description": "Three-digit source country code, including USDA residual categories. NULL for county totals."
+        "description": "Three-digit source code, including nonzero USDA residuals. Missing or all-zero codes yield NULL and group at county level."
       },
       {
         "column_name": "filing_rows",

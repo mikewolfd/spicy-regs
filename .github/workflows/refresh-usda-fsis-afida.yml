@@ -1,8 +1,6 @@
 name: Refresh — usda_fsis_afida
-# Monthly FSIS directory with the newest annual AFIDA holdings release.
+# Enable monthly refresh only after a hosted dry run retrieves both official releases.
 on:
-  schedule:
-    - cron: '23 9 12 * *'
   workflow_dispatch:
     inputs:
       skip_upload:
@@ -23,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      SKIP_UPLOAD: ${{ github.ref != 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.skip_upload) }}
+      SKIP_UPLOAD: ${{ github.ref != 'refs/heads/main' || inputs.skip_upload }}
 
     steps:
       - name: Checkout
@@ -47,6 +45,7 @@ jobs:
       - name: Resolve current USDA files and build both tables
         run: |
           set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP"
           mkdir -p output
           uv run --frozen python -m spicy_regs.pipelines.usda_fsis_afida \
             --refresh --output-dir "$RUNNER_TEMP/usda-fsis-afida/build" | tee output/build.json

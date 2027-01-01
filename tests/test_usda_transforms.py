@@ -374,10 +374,10 @@ def test_usda_ers_context_pipeline_and_negative_controls(tmp_path: Path):
     assert fi_rows["NFI_TOTAL"]["state_fips"] == "00"
     assert fi_rows["NFI_TOTAL"]["is_forecast"] is True
     vintages = ers_mod.transform_farm_income(
-        [{"state_abbr": "IA", "year": y, "artificial_key": "NFI"} for y in (2024, 2025, 2026)],
+        [{"state_abbr": "IA", "year": y, "artificial_key": "NFI"} for y in (2024, 2025, 2026, 2027)],
         source_sha256="a" * 64,
     )
-    assert [r["is_forecast"] for r in vintages] == [False, True, True]
+    assert [r["is_forecast"] for r in vintages] == [False, True, True, True]
     assert fi_rows["NFI_TOTAL"]["unit_desc"] == "$1,000"
     assert "\xa0" not in fi_rows["NFI_TOTAL"]["unit_desc"]
     assert fi_rows["NFI_TOTAL"]["chain_type_basis"] == "nominal"
@@ -1218,6 +1218,7 @@ def test_four_stage_a_usda_families_enrolled_cleanly():
 def test_usda_scope_warnings_reach_contract_and_bridge_readers():
     # Check the exported text, since column notes alone do not reach catalog readers.
     zip_gaps = ("PO Box", "General Delivery", "Indian Country", "frontier")
+    census_limits = ("farm-payroll jobs", "never divide payroll", "WRP", "ACEP-WRE")
     warnings = {
         "usda_ers_ruca_2020_tracts": ("HRSA FORHP", "Medicare"),
         "usda_ers_ruca_2020_zips": zip_gaps,
@@ -1228,7 +1229,8 @@ def test_usda_scope_warnings_reach_contract_and_bridge_readers():
         "usda_fns_snap_retailers": ("storefronts", "redemption dollars", "2018(c)"),
         "usda_fns_snap_state_monthly": ("Food and Nutrition Administration", "2026-06-24"),
         "usda_rma_cause_of_loss_monthly": ("non-additive", "months", "perils"),
-        "usda_coa_county_core": ("farm-payroll jobs", "never divide payroll", "WRP", "ACEP-WRE"),
+        "usda_coa_county_core": census_limits,
+        "usda_coa_state_series": census_limits,
         "usda_coa_cd118_profiles": ("modeled estimates", "superseded", "AL, GA, LA, NC and NY"),
         "usda_coa_livestock_concentration": ("122.23(b)(4)", "poultry sales", "inventory"),
         "usaspending_awards": ("012", "loan face values", "repaid"),
@@ -1244,6 +1246,8 @@ def test_usda_scope_warnings_reach_contract_and_bridge_readers():
         for prop in schemas["usda_ers_farm_income"]["properties"]
     )
     assert "is_forecast" in ddk_bridge._TABLE_SCOPE_GUIDANCE["usda_ers_farm_income"]["usage"]
+    for table in ("usda_coa_county_core", "usda_coa_state_series"):
+        assert "hired_labor_workers" in ddk_bridge._TABLE_SCOPE_GUIDANCE[table]["limitations"]
     for name, phrases in warnings.items():
         guidance = " ".join(ddk_bridge._TABLE_SCOPE_GUIDANCE[name].values()).casefold()
         for phrase in phrases:

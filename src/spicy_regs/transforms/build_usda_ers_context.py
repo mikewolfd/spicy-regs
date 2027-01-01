@@ -40,6 +40,8 @@ POVERTY_AREA_TABLE = "usda_ers_poverty_area_2025"
 SRAM_TABLE = "usda_ers_sram_2025"
 SNAP_POLICY_TABLE = "usda_ers_snap_policy"
 FARM_INCOME_TABLE = "usda_ers_farm_income"
+# Review this cutoff when promoting a newer ERS Farm Income vintage.
+FIRST_FORECAST_YEAR = 2025
 
 USDA_ERS_COUNTY_TYPOLOGY_2025_SCHEMA = pa.schema([
     pa.field("county_fips", pa.string(), nullable=False),
@@ -605,12 +607,12 @@ def transform_farm_income(
             if any(tok in basis_haystack for tok in ("chained", "real", "constant"))
             else "nominal"
         )
+        year = int(rec["year"])
         rows.append({
             "state_fips": state_fips,
             "state_abbr": state_abbr,
-            "year": int(rec["year"]),
-            # Conservative screen for the pinned December 2026 ERS vintage.
-            "is_forecast": int(rec["year"]) in (2025, 2026),
+            "year": year,
+            "is_forecast": year >= FIRST_FORECAST_YEAR,
             "variable_code": str(rec["artificial_key"]).strip(),
             "variable_description": var_desc,
             "chain_type_basis": chain_basis,

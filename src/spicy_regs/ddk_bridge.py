@@ -684,6 +684,13 @@ _RESERVED_SEARCH_COLLECTIONS = frozenset({"all", "default"})
 _SEARCH_KEY_ENCODINGS = frozenset({"colon", "at", "hex", "raw"})
 _COMPOUND_KEY_ENCODINGS = frozenset({"colon", "at"})
 
+_COA_LABOR_AND_EASEMENTS = (
+    "hired_labor_workers counts farm-payroll jobs. One worker can appear on multiple payrolls. "
+    "Never divide payroll by this count to estimate pay per worker. The 2014 Farm Bill folded the "
+    "Wetlands Reserve Program (WRP) into the Agricultural Conservation Easement Program – "
+    "Wetland Reserve Easements (ACEP-WRE)."
+)
+
 _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
     "sam_entities": {
         "limitations": "A shared ZIP code or district cannot establish that an entity holds a federal lease.",
@@ -1080,7 +1087,7 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
     },
     "usda_ers_farm_income": {
         "usage": "Check release_date and is_forecast before comparing years.",
-        "limitations": "Treat 2025–2026 as ERS forecasts in this vintage.",
+        "limitations": "Treat 2025–2026 as ERS forecasts in this vintage. Later years stay flagged until reviewed.",
     },
     "usda_ers_sram_2025": {
         "usage": (
@@ -1189,10 +1196,7 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
             "do not correspond to Census boroughs or municipios and keep county_fips_2020 NULL. Connecticut uses "
             "legacy 2020 counties; 2012 introduced capture-recapture coverage adjustment (coa_methodology_era). "
             "Check macdonald_top_bin_basis for the county or state mean or the 2,000-acre lower bound. "
-            "hired_labor_workers counts farm-payroll jobs. One worker can appear on multiple payrolls. "
-            "Never divide payroll by this count to estimate pay per worker. The 2014 Farm Bill folded the "
-            "Wetlands Reserve Program (WRP) into the Agricultural Conservation Easement Program – "
-            "Wetland Reserve Easements (ACEP-WRE)."
+            f"{_COA_LABOR_AND_EASEMENTS}"
         ),
     },
     "usda_coa_cd118_profiles": {
@@ -1237,7 +1241,7 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
         ),
         "limitations": (
             "2012 capture-recapture coverage adjustment creates a structural series break against 2002 and 2007. "
-            "Demographic rows reflect OMB SPD 15 1997 categories."
+            f"Demographic rows reflect OMB SPD 15 1997 categories. {_COA_LABOR_AND_EASEMENTS}"
         ),
     },
     "usda_coa_suppression_ledger": {

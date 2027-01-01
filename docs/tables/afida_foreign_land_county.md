@@ -23,7 +23,7 @@ The Farm Service Agency reports land interests under the Agricultural Foreign In
 | `report_year` | `SMALLINT` | Calendar year ending on the holdings report date. |
 | `county_fips` | `VARCHAR` | Five-digit county FIPS code including leading zeros. |
 | `county_fips_2020` | `VARCHAR` | County code for comparison to agricultural census data. Excludes Connecticut planning regions. |
-| `investor_country_code` | `VARCHAR` | Three-digit source country code, including USDA residual categories. NULL for county totals. |
+| `investor_country_code` | `VARCHAR` | Three-digit source code, including nonzero USDA residuals. Missing or all-zero codes yield NULL and group at county level. |
 | `filing_rows` | `BIGINT` | Contributing source rows. Several filings can cover the same property. |
 | `acres` | `DOUBLE` | Sum of acres reported for these land interests, including any nonagricultural acreage. |
 | `value_usd` | `DECIMAL(24,2)` | Sum of values reported at filing in USD, rounded to cents. NULL if any component is missing. |

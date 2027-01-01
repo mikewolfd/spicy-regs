@@ -536,6 +536,7 @@ def _resolve_top_bin_midpoints(
 ) -> None:
     """Refine only the reader's open-bin crossings using published same-year cells."""
     for (year, county, metric), row in counties.items():
+        row.setdefault("macdonald_top_bin_basis", None)
         if metric != "macdonald_midpoint_acres" or row["value_sentinel"] != "lower_bound_ge_2000":
             continue
         row["macdonald_top_bin_basis"] = "lower_bound_ge_2000"

@@ -1065,6 +1065,10 @@ def test_macdonald_open_bin_uses_only_published_same_year_cells(count, basis, ex
         raw += (row + "\n").encode()
     sources = [gzip.compress(raw), _build_synthetic_quickstats_gz(year=2007)]
     result = coa_mod.transform_quickstats_projections([(src, _sha256_bytes(src)) for src in sources])
+    # Arrow fills missing fields with nulls, so check the Python rows before serialization.
+    for row in result.county_core:
+        if row["metric_code"] != "macdonald_midpoint_acres" or row["county_geo_key"] == "19153":
+            assert row["macdonald_top_bin_basis"] is None
     mids = {r["census_year"]: r for r in result.county_core
             if r["county_geo_key"] == "19169" and r["metric_code"] == "macdonald_midpoint_acres"}
     assert mids[2022]["macdonald_top_bin_basis"] == basis

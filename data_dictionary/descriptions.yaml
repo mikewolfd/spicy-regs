@@ -22412,7 +22412,7 @@ tables:
       report_year: Calendar year ending on the holdings report date.
       county_fips: Five-digit county FIPS code including leading zeros.
       county_fips_2020: County code for comparison to agricultural census data. Excludes Connecticut planning regions.
-      investor_country_code: Three-digit source country code, including USDA residual categories. NULL for county totals.
+      investor_country_code: Three-digit source code, including nonzero USDA residuals. Missing or all-zero codes yield NULL and group at county level.
       filing_rows: Contributing source rows. Several filings can cover the same property.
       acres: Sum of acres reported for these land interests, including any nonagricultural acreage.
       value_usd: Sum of values reported at filing in USD, rounded to cents. NULL if any component is missing.
@@ -22656,7 +22656,7 @@ tables:
       state_fips: Two-digit state FIPS code (00 for U.S. national total; 50 states only, DC absent).
       state_abbr: Two-letter uppercase USPS state abbreviation or US for national total.
       year: Four-digit calendar year of the farm income observation.
-      is_forecast: True for 2025 and 2026 in this release. Exclude both years from historical totals.
+      is_forecast: True for 2025 and later years until the forecast cutoff is reviewed. Exclude flagged years from historical totals.
       variable_code: ERS artificialKey identifier for the financial line item.
       variable_description: Full UTF-8 cleaned financial variable description.
       chain_type_basis: Valuation basis distinguishing nominal dollars from real_chained_dollars.

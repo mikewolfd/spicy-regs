@@ -13,6 +13,7 @@ import httpx
 import openpyxl
 import pyarrow.parquet as pq
 import pytest
+import yaml
 from spicy_docs.sources import usda_fsis_afida as reader
 
 from scripts import check_rollup_freshness
@@ -182,6 +183,100 @@ def test_transform_distrusts_organization_hints_and_free_text():
     assert "Jane" not in str(land) and "202/555" not in str(land)
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Jane Doe, M.D., LLC",
+        "Doe, Jane, LLC",
+        "Smith, John, Inc.",
+        "Doe, Jane, P.L.L.C.",
+        "Jane Doe a.k.a. Blue River COOPERATIVE",
+        "Jane Doe C.O. Blue River COOP",
+        "John Smith Company",
+        *(
+            f"Jane Doe {marker} Blue River LLC"
+            for marker in (
+                "C.O.", "a.k.a.", "a-k-a", "f.k.a.", "O_B_O", "F.B.O.", "T.A.", "d-b-a",
+                "M.D.", "Ph.D.", "D.D.S.", "Et Al", "Esq.", "Mr.", "Mrs.", "Ms.", "Dr.", "Jr.", "Sr.",
+                "Husband", "Wife", "Married", "Joint", "Revocable", "Living", "Heirs", "Decedent",
+            )
+        ),
+    ],
+)
+def test_fsis_private_caption_overrides_legal_suffix(name, monkeypatch):
+    data = f'EstNumber,Company\nM1,"{name}"\n'.encode()
+    row, = transform.transform_fsis(transform._records(data), source_sha256="a" * 64)
+    assert row["company"] is None
+
+    # Independently exercise the publication filter even if a reader accepts the entire caption.
+    monkeypatch.setattr(reader, "classify_and_redact_food_or_land_entity", lambda value: (value, "organization"))
+    rec = {"fsis_est_number": "M1", "company": name, "company_entity_class": "organization"}
+    assert transform.transform_fsis([rec], source_sha256="a" * 64)[0]["company"] is None
+
+
+@pytest.mark.parametrize(
+    ("column", "hint"),
+    [
+        ("Owner Type", "Husband and Wife"),
+        ("Owner Type", "Married Couple"),
+        ("Owner Type", "Joint Tenants"),
+        ("OwnerType", "Husband and Wife"),
+        ("owner_type", "Family"),
+        ("business_type", "Family partnership"),
+        ("entity_type", "Individual"),
+        ("ownership_type", "Joint tenants"),
+        ("legal_structure", "Revocable Trust"),
+        ("owner_entity_type", "Married couple"),
+        ("company_type", "Sole Proprietor"),
+    ],
+)
+def test_fsis_private_owner_hint_overrides_other_organization_fields(column, hint):
+    name = "Blue River Foods LLC"
+    data = f"EstNumber,Company,{column},Entity Type\nM1,{name},{hint},Corporation\n".encode()
+    record, = transform._records(data)
+    assert record["company"] is None
+    assert hint not in str(record)
+    # Direct callers can also supply an already classified record.
+    direct = {"fsis_est_number": "M1", "company": name, "company_entity_class": "organization", column: hint}
+    assert transform.transform_fsis([direct], source_sha256="a" * 64)[0]["company"] is None
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["BLUE RIVER FOODS P.L.L.C.", "Blue River Foods Cooperative", "Blue River Foods Coop", "Blue River Foods, Inc."],
+)
+def test_fsis_unambiguous_corporate_names_survive(name):
+    data = f'EstNumber,Company\nM1,"{name}"\n'.encode()
+    row, = transform.transform_fsis(transform._records(data), source_sha256="a" * 64)
+    assert row["company"] == name
+
+
+@pytest.mark.parametrize("missing", ["N/A", "-", "--", "na", "none", "null", ".", " n/A ", ""])
+def test_missing_county_is_optional_only_for_fsis(missing):
+    mpi = f"EstNumber,Company,State,FIPS Code\nM1,Blue River Foods LLC,IA,{missing}\n".encode()
+    row, = transform.transform_fsis(transform._records(mpi), source_sha256="a" * 64)
+    assert row["county_fips"] is row["county_fips_2022"] is None
+    land = f"State,FIPS,Acres\nIA,{missing},4\n".encode()
+    with pytest.raises(ValueError, match="Missing AFIDA county"):
+        transform.transform_afida(transform._records(land, report_year=2024), source_sha256="b" * 64, report_year=2024)
+
+
+def test_non_placeholder_fips_cannot_be_salvaged_as_digits():
+    mpi = b"EstNumber,Company,FIPS Code\nM1,Blue River Foods LLC,IA19153\n"
+    with pytest.raises(ValueError, match="Invalid county FIPS"):
+        list(transform._records(mpi))
+
+
+def test_afida_zero_country_codes_use_the_missing_country_group():
+    data = b"FIPS,Country Code,Acres\n01001,0,1\n01001,000,2\n01001,0.0,3\n01003,4,1\n01005,999,3\n"
+    rows = transform.transform_afida(transform._records(data, report_year=2024), source_sha256="b" * 64, report_year=2024)
+    by_key = {row["holding_key"]: row for row in rows}
+    assert set(by_key) == {"01001:all", "01003:004", "01005:999"}
+    assert by_key["01001:all"]["investor_country_code"] is None
+    assert by_key["01001:all"]["filing_rows"] == 3
+    assert by_key["01001:all"]["acres"] == 6
+
+
 def test_legacy_directory_checks_owner_hints_and_zip_before_normalization():
     data = """EstNumber,Company,Entity Type,Owner Type,Zip,Activities
 M1,Jane Doe Foods LLC,Company,Sole Proprietor,Jane Doe 555-1212,Voluntary Slaughter - Meat
@@ -230,6 +325,7 @@ def test_refspec_reader_contract_and_duckdb_re2_agree():
         b"FIPS,Acres,Report Year\n19153,2,2025",
         b"FIPS,Acres,State\n19153,3,TX",
         b"FIPS,Acres,Country Code\n19153,4,124\n19153,4,",
+        b"FIPS,Acres,Country Code\n19153,4,124\n19153,4,000",
         b"FIPS,Acres,Country Code\n19153,4,Jane Doe",
         b"FIPS,Acres\n",
     ],
@@ -287,7 +383,12 @@ def test_enrollment_and_context_only_joins():
     assert tables <= set(mcp_server.TABLES) & set(data_dictionary.MCP_QUERYABLE) & set(data_dictionary.TABLES)
     assert all(ddk_bridge.TABLE_LAYERS[table].layer == "extracted" for table in tables)
     workflow = ROOT / ".github/workflows" / f"refresh-{family}.yml"
-    assert "schedule:" in workflow.read_text() and "--expect-prior" in workflow.read_text()
+    config = yaml.load(workflow.read_text(), Loader=yaml.BaseLoader)
+    assert set(config["on"]) == {"workflow_dispatch"}
+    steps = {step["name"]: step.get("run", "") for step in config["jobs"]["run"]["steps"]}
+    build = steps["Resolve current USDA files and build both tables"]
+    assert build.index('export TMPDIR="$RUNNER_TEMP"') < build.index("python -m spicy_regs.pipelines.usda_fsis_afida")
+    assert "--expect-prior" in steps["Dry run, then publish"]
     assert not workflow.with_name(f"rollup-{family}.yml").exists()
     edges = {(j.child, j.parent): j for j in table_joins.JOINS if j.child in tables}
     assert edges[transform.AFIDA_TABLE, "usda_coa_county_core"].child_columns == ("county_fips_2020",)

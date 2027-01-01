@@ -7,6 +7,7 @@ from collections.abc import Iterable, Iterator, Mapping
 import csv
 from decimal import Decimal
 import io
+from itertools import tee
 from math import isfinite
 from pathlib import Path
 import re
@@ -87,24 +88,56 @@ _AFIDA_COLUMNS = {
     "acres": ("number_of_acres", "acres", "total_acres", "foreign_held_acres", "afida_acres"),
     "value_usd": ("current_value", "value_usd", "value", "total_value", "market_value"),
 }
-_LEGAL_SUFFIX = re.compile(r"\b(?:LLC|LLP|INC|INCORPORATED|CORP|CORPORATION|LTD|LIMITED|LP)$")
-_TYPE_HINTS = ("entity_type", "owner_type", "company_type", "business_type", "legal_structure", "ownership_type")
+# Bare COMPANY can be a sole proprietor's trade name, as in "John Smith Company".
+_LEGAL_SUFFIX = re.compile(r"\b(?:LLC|PLLC|LLP|INC|INCORPORATED|CORP|CORPORATION|LTD|LIMITED|LP|COOPERATIVE|COOP)$")
+_TYPE_HINTS = frozenset(
+    key.replace("_", "")
+    for key in (
+        "entity_type", "owner_type", "owner_entity_type", "owner_entity_class", "company_type",
+        "business_type", "legal_structure", "ownership_type", "type_of_ownership", "type_of_owner",
+    )
+)
 _PRIVATE = re.compile(
-    r"\b(?:SOLE\w*|PROPRIETOR\w*|INDIVIDUAL|PERSON|TRUST|ESTATE|OWNER|ATTN|PRESIDENT|CEO|MANAGER|"
-    r"D[\W_]*B[\W_]*A|DOING BUSINESS AS|TRADING AS|CARE OF|T[\W_]+A)\b|[@/]|\d{3}",
+    r"\b(?:SOLE\w*|PROPRIETOR\w*|INDIVIDUAL\w*|PERSONS?|TRUST|TRUSTEE|ESTATE|OWNER|ATTN|PRESIDENT|CEO|MANAGER|"
+    r"HUSBAND|WIFE|MARRIED|JOINT|(?:IR)?REVOCABLE|LIVING|HEIRS|DECEDENT|"
+    r"M\.?D\.?|PH\.?D\.?|D\.?D\.?S\.?|ET\s+AL|ESQ|MR|MRS|MS|DR|JR|SR|"
+    r"C[\s./_-]+O|[AF][\s./_-]*K[\s./_-]*A|[OF][\s./_-]*B[\s./_-]*O|"
+    r"D[\W_]*B[\W_]*A|T[\W_]+A|DOING\s+BUSINESS\s+AS|TRADING\s+AS|CARE\s+OF)\b|[@/]|\d{3}",
     re.I,
 )
 
 
+def _is_owner_type(key: object) -> bool:
+    return reader._canonical_header_key(key).replace("_", "") in _TYPE_HINTS
+
+
+def _private_owner_type(value: object) -> bool:
+    hint = unicodedata.normalize("NFKC", str(value or "")).upper().replace("_", " ")
+    return "FAMILY" in hint or bool(_PRIVATE.search(hint))
+
+
 def _corporate_name(rec: Mapping[str, Any]) -> str | None:
     """A food-industry word or an upstream 'organization' flag cannot prove incorporation."""
-    if rec.get("company_entity_class") != "organization" or any(_PRIVATE.search(str(rec.get(k))) for k in _TYPE_HINTS):
+    if rec.get("company_entity_class") != "organization" or any(
+        _private_owner_type(value) for key, value in rec.items() if _is_owner_type(key)
+    ):
         return None
     name, kind = reader.classify_and_redact_food_or_land_entity(rec.get("company"))
     if not name or kind != "organization":
         return None
-    normalized = unicodedata.normalize("NFKC", name).upper().replace(".", "").strip()
-    if _PRIVATE.search(normalized) or not _LEGAL_SUFFIX.search(normalized):
+    caption = unicodedata.normalize("NFKC", name).upper().strip()
+    # Check C.O. and other mixed captions before collapsing dotted legal suffixes.
+    if _PRIVATE.search(caption):
+        return None
+    normalized = caption.replace(".", "")
+    if normalized != caption and _PRIVATE.search(normalized):
+        return None
+    suffix = _LEGAL_SUFFIX.search(normalized)
+    if not suffix:
+        return None
+    # Permit the comma in "Blue River, Inc." but reject "Doe, Jane, LLC".
+    base = normalized[:suffix.start()].rstrip().removesuffix(",").rstrip()
+    if not base or "," in base:
         return None
     return name
 
@@ -135,7 +168,15 @@ def _records(source: Path | bytes, *, report_year: int | None = None) -> Iterato
         raise ValueError("USDA input exceeds archive byte limit")
     label = "FSIS MPI" if mpi else "AFIDA"
     with reader._open_tabular_rows(source, label=label, encoding=_encoding(source)) as rows:
-        header, _ = reader._locate_header_row(rows, required_groups={k: columns[k] for k in required}, dataset=label)
+        # The reader's column map keeps the last occurrence of each header. Inspect every
+        # owner-type column, including aliases that normalize to the same name.
+        scan, rows = tee(rows)
+        header, header_number = reader._locate_header_row(
+            scan, required_groups={k: columns[k] for k in required}, dataset=label
+        )
+        del scan  # Limit buffering to the reader's bounded header search.
+        labels = next(cells for number, cells in rows if number == header_number)
+        owner_types = [i for i, key in enumerate(labels) if _is_owner_type(key)]
         buf = io.StringIO(newline="")
         writer = csv.writer(buf)
         writer.writerow(columns)
@@ -145,7 +186,8 @@ def _records(source: Path | bytes, *, report_year: int | None = None) -> Iterato
                 continue
             record = {key: reader._cell(cells, header, *aliases) for key, aliases in columns.items()}
             if mpi:
-                if any(_PRIVATE.search(str(reader._cell(cells, header, k))) for k in _TYPE_HINTS):
+                # Check all hints before discarding private columns, even if another says "Corporation".
+                if any(_private_owner_type(cells[i]) for i in owner_types if i < len(cells)):
                     record["company"] = None
                 # Never let the reader extract digits from a phone number or an address.
                 if not re.fullmatch(r"(?:[0-9]{4,5}(?:-[0-9]{4})?|[0-9]{8,9})(?:\.0+)?", str(record["zip"]).strip()):
@@ -153,13 +195,10 @@ def _records(source: Path | bytes, *, report_year: int | None = None) -> Iterato
             state = str(record["state"] or "").strip().casefold()
             if state in STATE_NAME_TO_FIPS:
                 record["state"] = STATE_FIPS_TO_INFO[STATE_NAME_TO_FIPS[state]][0]
-            raw_fips = record["county_fips"]
-            if (
-                raw_fips is not None
-                and str(raw_fips).strip()
-                and not re.fullmatch(r"[0-9]{1,5}(?:\.0+)?", str(raw_fips).strip())
-            ):
+            raw_fips = reader._clean_text(record["county_fips"])
+            if raw_fips is not None and not re.fullmatch(r"[0-9]{1,5}(?:\.0+)?", raw_fips):
                 raise ValueError(f"Invalid county FIPS at row {number}")
+            record["county_fips"] = raw_fips
             writer.writerow(record.values())
             count += 1
             if buf.tell() > 8 * 1024 * 1024:
@@ -244,12 +283,15 @@ def transform_afida(
         fips = _county(rec)
         if not fips or rec.get("report_year") != report_year:
             raise ValueError("Missing AFIDA county or inconsistent report year")
-        raw = rec.get("country_of_investor")
+        raw = reader._clean_text(rec.get("country_of_investor"))
         country = None
         if raw and raw != "ALL FOREIGN":
             if not re.fullmatch(r"[0-9]{1,3}(?:\.0+)?", raw):
                 raise ValueError("Invalid AFIDA country code")
-            country = raw.split(".")[0].zfill(3)
+            # The AFIDA country list has no zero code. Keep nonzero USDA residuals.
+            code = raw.split(".")[0].zfill(3)
+            if code != "000":
+                country = code
         key = f"{fips}:{country or 'all'}"
         group = groups.setdefault(
             key,
