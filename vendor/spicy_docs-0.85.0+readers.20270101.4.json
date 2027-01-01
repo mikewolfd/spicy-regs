@@ -8,7 +8,7 @@
   "source_tree": "1709f88a6af374a15740f6c225b1ab4ec43f7334",
   "built_at_commit": "6eb536cb48b940969ad0eeb2b7d79c2cdee2e1d1",
   "source_state": "2027-01-01.4 preserves uninhabited territory null RUCC/UIC codes (60030, 60040) on top of 20270101.3.",
-  "build": "Reproduced with uv 0.6.10 build-backend build-wheel (SOURCE_DATE_EPOCH=1700000000)",
+  "build": "Reproduced with uv_build 0.11.33 (WHEEL Generator: uv 0.11.33, invoked via uv 0.6.10, SOURCE_DATE_EPOCH=1700000000)",
   "wheel_record_hashes_verified": true,
   "source_package_files": {
     "spicy_docs/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",

@@ -27,6 +27,6 @@ The USDA Economic Research Service classifies counties by metro size, micropolit
 | `state_abbr` | `VARCHAR` | Postal abbreviation from the USDA county file. |
 | `county_name` | `VARCHAR` | Published county or county-equivalent name. |
 | `population_2020` | `BIGINT` | Resident population in the 2020 Census as reported by USDA. |
-| `uic_2024` | `SMALLINT` | USDA 2024 Urban Influence Codes classification number for this county. |
+| `uic_2024` | `SMALLINT` | USDA 2024 Urban Influence Codes classification number for this county. Null for uninhabited territories (such as American Samoa 60030 and 60040) where USDA publishes Description = Not Applicable. |
 | `description` | `VARCHAR` | USDA definition of the published classification. |
 | `source_sha256` | `VARCHAR` | SHA-256 hex digest of the retained 2024 USDA Urban Influence Codes CSV. |

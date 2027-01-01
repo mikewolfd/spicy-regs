@@ -27,6 +27,6 @@ The USDA Economic Research Service classifies counties by metro area population 
 | `state_abbr` | `VARCHAR` | Postal abbreviation from the USDA county file. |
 | `county_name` | `VARCHAR` | Published county or county-equivalent name. |
 | `population_2020` | `BIGINT` | Resident population in the 2020 Census as reported by USDA. |
-| `rucc_2023` | `SMALLINT` | USDA 2023 Rural-Urban Continuum Codes classification number for this county. |
+| `rucc_2023` | `SMALLINT` | USDA 2023 Rural-Urban Continuum Codes classification number for this county. Null for uninhabited territories (such as American Samoa 60030 and 60040) where USDA publishes Description = Not Applicable. |
 | `description` | `VARCHAR` | USDA definition of the published classification. |
 | `source_sha256` | `VARCHAR` | SHA-256 hex digest of the retained 2023 USDA Rural-Urban Continuum Codes CSV. |

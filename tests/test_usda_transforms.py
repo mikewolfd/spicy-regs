@@ -252,7 +252,9 @@ def _write_ers_fixtures(root: Path) -> dict[str, Path]:
             "09110,CT,Capitol Planning Region,Description,Large metro\n"
             "09001,CT,Fairfield County,Population_2020,957419\n"
             f"09001,CT,Fairfield County,{code},1\n"
-            "09001,CT,Fairfield County,Description,Large metro\n",
+            "09001,CT,Fairfield County,Description,Large metro\n"
+            "60030,AS,Rose Island,Population_2020,0\n"
+            "60030,AS,Rose Island,Description,Not Applicable\n",
             encoding="cp1252",
         )
 
@@ -374,10 +376,12 @@ def test_usda_ers_context_pipeline_and_negative_controls(tmp_path: Path):
         assert mapping is not None
         assert mapping.ddk_concept == "urn:ddk:usda:concept:ers-zip"
     for field in ("rucc_2023", "uic_2024"):
-        legacy, modern = pq.read_table(gen_dir / f"usda_ers_{field}.parquet").to_pylist()
+        legacy, modern, uninhabited = pq.read_table(gen_dir / f"usda_ers_{field}.parquet").to_pylist()
         assert (legacy["county_fips_2020"], legacy["county_fips_2022"]) == ("09001", None)
         assert (modern["county_fips_2020"], modern["county_fips_2022"]) == (None, "09110")
         assert modern[field] == 1 and modern["population_2020"] == 976248
+        assert (uninhabited["county_fips"], uninhabited["state_abbr"], uninhabited["population_2020"]) == ("60030", "AS", 0)
+        assert uninhabited[field] is None and uninhabited["description"] == "Not Applicable"
 
     # Planted negative control #1: corrupt CT row quarantined!
     pov_rows = {r["tract_fips_2023"]: r for r in pq.read_table(gen_dir / "usda_ers_poverty_area_2025.parquet").to_pylist()}

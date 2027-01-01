@@ -33,7 +33,9 @@ on:
       - "Refresh dol-*"
       - "Refresh epa-*"
       - "Refresh USDA *"
-      - "Refresh — usda_*"
+      - Refresh — usda_ers_context
+      - Refresh — usda_fns_nutrition
+      - Refresh — usda_rma_insurance
       - "Rollup — *"
     types: [completed]
     branches: [main]

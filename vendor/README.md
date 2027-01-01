@@ -42,7 +42,8 @@ name, so their digests are recorded here, hashed from the bytes at `000770ea`:
   uninhabited territory null RUCC/UIC codes (`60030`, `60040`) atop `20270101.3`.
   It pairs with `spicy_docs_citations-1.2.3+ss.kew8.20270101.1` and
   `spicy_docs_persons-0.1.8`. Built from `mikewolfd/spicy-docs` commit `6eb536cb48b940969ad0eeb2b7d79c2cdee2e1d1`
-  (tree `1709f88a6af374a15740f6c225b1ab4ec43f7334`) with uv 0.6.10 and `SOURCE_DATE_EPOCH=1700000000`.
+  (tree `1709f88a6af374a15740f6c225b1ab4ec43f7334`) with `uv_build` 0.11.33
+  (`WHEEL` `Generator: uv 0.11.33`, invoked via uv 0.6.10, `SOURCE_DATE_EPOCH=1700000000`).
   All 703 packaged files match their `RECORD` hashes.
   The wheel contains 4,305,753 bytes and has SHA-256 `3b77f94505186d624243c6e8eda053c1f9db9f9df966cc96a06c9db9a2a0f966`.
   [Reader receipt](spicy_docs-0.85.0+readers.20270101.4.json) ·

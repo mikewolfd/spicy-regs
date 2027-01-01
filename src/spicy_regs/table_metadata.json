@@ -61031,7 +61031,7 @@
       {
         "column_name": "rucc_2023",
         "column_type": "SMALLINT",
-        "description": "USDA 2023 Rural-Urban Continuum Codes classification number for this county."
+        "description": "USDA 2023 Rural-Urban Continuum Codes classification number for this county. Null for uninhabited territories (such as American Samoa 60030 and 60040) where USDA publishes Description = Not Applicable."
       },
       {
         "column_name": "description",
@@ -61103,7 +61103,7 @@
       {
         "column_name": "uic_2024",
         "column_type": "SMALLINT",
-        "description": "USDA 2024 Urban Influence Codes classification number for this county."
+        "description": "USDA 2024 Urban Influence Codes classification number for this county. Null for uninhabited territories (such as American Samoa 60030 and 60040) where USDA publishes Description = Not Applicable."
       },
       {
         "column_name": "description",
