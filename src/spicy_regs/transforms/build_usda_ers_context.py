@@ -62,7 +62,7 @@ def _county_code_schema(code: str) -> pa.Schema:
     return pa.schema([
         *_COUNTY_FIELDS,
         pa.field("population_2020", pa.int64(), nullable=False),
-        pa.field(code, pa.int16(), nullable=False),
+        pa.field(code, pa.int16(), nullable=True),
         pa.field("description", pa.string(), nullable=False),
         pa.field("source_sha256", pa.string(), nullable=False),
     ])

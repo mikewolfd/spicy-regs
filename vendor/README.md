@@ -38,7 +38,18 @@ name, so their digests are recorded here, hashed from the bytes at `000770ea`:
 | `spicy_docs-0.63.0-py3-none-any.whl` | `7e5786e93d2bd8dc9773313b6b4dcc5f8d96513da02de734f9011097b44d82e4` | 2,587,129 |
 | `spicy_docs-0.64.0-py3-none-any.whl` | `fbe34056c040b624c00b38117eb57f8b945e9ce5d188ec59de46454e2141ff0e` | 2,613,712 |
 
-- **Current reader provider** `spicy_docs-0.85.0+readers.20270101.3` adds EPA, DOL, NLRB
+- **Current reader provider** `spicy_docs-0.85.0+readers.20270101.4` preserves
+  uninhabited territory null RUCC/UIC codes (`60030`, `60040`) atop `20270101.3`.
+  It pairs with `spicy_docs_citations-1.2.3+ss.kew8.20270101.1` and
+  `spicy_docs_persons-0.1.8`. Built from `mikewolfd/spicy-docs` commit `6eb536cb48b940969ad0eeb2b7d79c2cdee2e1d1`
+  (tree `1709f88a6af374a15740f6c225b1ab4ec43f7334`) with uv 0.6.10 and `SOURCE_DATE_EPOCH=1700000000`.
+  All 703 packaged files match their `RECORD` hashes.
+  The wheel contains 4,305,753 bytes and has SHA-256 `3b77f94505186d624243c6e8eda053c1f9db9f9df966cc96a06c9db9a2a0f966`.
+  [Reader receipt](spicy_docs-0.85.0+readers.20270101.4.json) ·
+  [Citations receipt](spicy_docs_citations-1.2.3+ss.kew8.20270101.1.json) ·
+  [Persons receipt](spicy_docs_persons-0.1.8.json)
+
+- **Prior reader provider** `spicy_docs-0.85.0+readers.20270101.3` adds EPA, DOL, NLRB
   and USDA Wave 4 readers and extends the historical USDA series. It pairs with
   `spicy_docs_citations-1.2.3+ss.kew8.20270101.1` and `spicy_docs_persons-0.1.8`.
   The wheel reproduced byte for byte from `mikewolfd/spicy-docs` commit
