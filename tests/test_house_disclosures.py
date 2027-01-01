@@ -349,3 +349,58 @@ def test_house_mask_text_preserves_us_equity_index_fund_and_chained_529_fund_pre
     # Preserved fund before [5P] stays intact while trailing minor after [5P] - is redacted.
     tagged = house._mask_text("529 Plan (NY) - Aggressive Growth Portfolio [5P] - Jane Example")
     assert tagged == "529 Plan (NY) - Aggressive Growth Portfolio [5P] - [redacted]"
+    # Non-dash next-line ordinary holdings after a preserved 529 fund stay untouched.
+    multiline_holding = "529 Plan (VA) - Vanguard Target 2035 Portfolio\nApple Inc. (AAPL) [ST]"
+    assert house._mask_text(multiline_holding) == multiline_holding
+
+
+@pytest.mark.parametrize(
+    ("raw", "forbidden"),
+    [
+        # R4 Blocker 1: bare_utma guard symmetry — personal name before dash/FBO/plan must always redact.
+        ("UTMA Jane Example - Vanguard S&P 500", ("Jane",)),
+        ("UTMA Jane Example - Bobby Example", ("Jane", "Bobby")),
+        ("UTMA Jane Example - College Savings", ("Jane",)),
+        ("UTMA Jane Example - FBO Bobby Example", ("Jane", "Bobby")),
+        ("UTMA Jane Example - 529 Plan (VA) - Bobby Example", ("Jane", "Bobby")),
+        # R4 Blocker 2: unified _scan_plan_tail & parenthetical/comma/space/tag continuations.
+        ("529 Plan (VA), Jane Example", ("Jane",)),
+        ("529 Plan (VA) Jane Example", ("Jane",)),
+        ("529 Plan (VA) [5P] Jane Example", ("Jane",)),
+        ("UTMA (VA), Jane Example", ("Jane",)),
+        ("529 Plan (VA) - Jane Example [5P] - Bobby Example", ("Jane", "Bobby")),
+        ("529 Plan (VA) - Jane Example (DC) - Bobby Example", ("Jane", "Bobby")),
+        ("529 Plan (VA) (Jane Example) [5P] - Bobby Example", ("Jane", "Bobby")),
+        ("529 Plan (VA) (Jane Example) for Bobby Example", ("Jane", "Bobby")),
+        ("529 Plan (Jane Example) for Bobby Example", ("Jane", "Bobby")),
+        ("529 Plan (VA) - Vanguard Target 2035 Portfolio [5P], Bobby Example", ("Bobby",)),
+        ("529 Plan (VA) - Vanguard Target 2035 Portfolio [5P]: Bobby Example", ("Bobby",)),
+        ("529 Plan (VA) - Vanguard Target 2035 Portfolio [5P] (Jane Example)", ("Jane",)),
+        ("529 Plan (VA) - [5P] (Jane Example)", ("Jane",)),
+        ("Dependent Child: [minor redacted] (Bobby Example)", ("Bobby",)),
+        ("529 Plan: [minor redacted] (Bobby Example)", ("Bobby",)),
+        # R4 Blocker 3: hoisted _OPT_PLAN_ACCT and optional single newline before/after separators.
+        ("529 Account #1234-5678 for Jane Example", ("1234", "Jane")),
+        ("529 Account #1234-5678: Jane Example", ("1234", "Jane")),
+        ("529 Account #1234-5678 (Jane Example)", ("1234", "Jane")),
+        ("Custodial Account #1234-5678 for Jane Example", ("1234", "Jane")),
+        ("UTMA Account #1234-5678: Jane Example", ("1234", "Jane")),
+        ("UTMA Account #1234-5678 (Jane Example)", ("1234", "Jane")),
+        ("529 Plan\nfor Jane Example", ("Jane",)),
+        ("529 Plan\n: Jane Example", ("Jane",)),
+        ("529 Plan\n(Jane Example)", ("Jane",)),
+        ("UTMA Account\nfor Jane Example", ("Jane",)),
+        ("529 Plan -\nJane Example", ("Jane",)),
+        ("529 Plan (VA) -\nJane Example", ("Jane",)),
+        ("529 Plan (VA):\nJane Example", ("Jane",)),
+    ],
+)
+def test_house_mask_text_handles_r4_redaction_blockers(raw, forbidden):
+    import json
+
+    masked = house._mask_text(raw)
+    assert "[redacted]" in masked
+    for leak in forbidden:
+        assert leak not in masked
+    frag = json.dumps([{"words": [{"text": tok} for tok in raw.split()]}])
+    assert house._fragments_need_mask(frag), raw
