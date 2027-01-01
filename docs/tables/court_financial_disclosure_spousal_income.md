@@ -4,15 +4,15 @@
 
 **Spouses' income reported by federal judges**
 
-Where judges' spouses earned income, from the judges' financial disclosure reports.
+Where deceased federal judges' spouses earned income, from the judges' financial disclosure reports. Filings for living judges are withheld under the Daniel Anderl Act.
 
 **One row.** One source of a spouse's income on one report.
 
-**Technical notes.** Spousal non-investment income sources (employer or income source and type) disclosed by federal judges on AO-10 Part IIIB. Grain: One AO-10 Part IIIB spousal non-investment income entry in the pinned CourtListener bulk export (`spousal_income_id`).
+**Technical notes.** Under the Daniel Anderl Judicial Security and Privacy Act (`28 U.S.C. § 451 note`), public builds retain only rows referencing verified-deceased filings in `court_financial_disclosures` and null all non-key fields whenever `redacted=TRUE`. Spousal non-investment income sources (employer or income source and type) disclosed by federal judges on AO-10 Part IIIB. Grain: One AO-10 Part IIIB spousal non-investment income entry in the pinned CourtListener bulk export (`spousal_income_id`).
 
-**Coverage.** Not a range. Complete CourtListener AO-10 Part IIIB spousal non-investment income table from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly. *(measured 2026-12-03)*
+**Coverage.** Not a range. Verified-deceased federal judge CourtListener AO-10 Part IIIB spousal non-investment income table from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly. Living and unverified-vital-status judge rows are withheld under the Daniel Anderl Act. *(measured 2026-12-03)*
 
-**Data quality.** Measured 2026-12-03 across all 20,174 rows of the 2026-09-30 export: zero duplicate or NULL `spousal_income_id` keys, and all 13,530 distinct `financial_disclosure_id` values resolve 100% to `court_financial_disclosures`. Multiline `date_raw` text is preserved verbatim.
+**Data quality.** Measured 2026-12-03 across all 20,174 raw rows of the 2026-09-30 export: zero duplicate or NULL `spousal_income_id` keys, and all 13,530 distinct `financial_disclosure_id` values resolve 100% to `court_financial_disclosures`. Public builds withhold living and unverified-vital-status judge rows and blank non-key columns when `redacted=TRUE`; multiline `date_raw` text on retained non-redacted rows is preserved verbatim.
 
 - **Parquet file:** `court_financial_disclosure_spousal_income.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -24,9 +24,9 @@ Where judges' spouses earned income, from the judges' financial disclosure repor
 | `spousal_income_id` | `VARCHAR` | CourtListener spousal income row ID (source column `id`, canonical integer text). Primary key. |
 | `date_created` | `VARCHAR` | Timestamp string when CourtListener created the row (`VARCHAR`). |
 | `date_modified` | `VARCHAR` | Timestamp string when CourtListener last modified the row (`VARCHAR`). |
-| `source_type` | `VARCHAR` | Spousal income source and type description (`VARCHAR`). |
-| `date_raw` | `VARCHAR` | Raw date text from the AO-10 PDF, preserving multiline strings verbatim (`VARCHAR`). |
-| `redacted` | `BOOLEAN` | Boolean flag indicating whether the spousal income entry was redacted. |
+| `source_type` | `VARCHAR` | Spousal income source and type description (`VARCHAR`; nulled when `redacted` is `TRUE`). |
+| `date_raw` | `VARCHAR` | Raw date text from the AO-10 PDF, preserving multiline strings verbatim (`VARCHAR`; nulled when `redacted` is `TRUE`). |
+| `redacted` | `BOOLEAN` | Boolean flag indicating whether the spousal income entry was redacted; when `TRUE`, all non-key descriptive fields are nulled in public outputs. |
 | `financial_disclosure_id` | `VARCHAR` | Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`). |
 | `dump_date` | `VARCHAR` | CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`). |
 | `source_sha256` | `VARCHAR` | SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive. |

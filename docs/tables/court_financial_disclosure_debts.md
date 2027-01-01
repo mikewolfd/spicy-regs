@@ -4,15 +4,15 @@
 
 **Debts reported by federal judges**
 
-What judges said they owed and to whom, from their financial disclosure reports. Amounts are ranges, not exact figures.
+What deceased federal judges said they owed and to whom, from their financial disclosure reports. Filings for living judges are withheld under the Daniel Anderl Act. Amounts are ranges, not exact figures.
 
 **One row.** One debt on one report.
 
-**Technical notes.** Disclosed federal judge personal debts and liabilities (creditor, description, and AO-10 value bracket code) extracted from AO-10 Part VI. Grain: One AO-10 Part VI liability/debt line item in the pinned CourtListener bulk export (`debt_id`).
+**Technical notes.** Under the Daniel Anderl Judicial Security and Privacy Act (`28 U.S.C. § 451 note`), public builds retain only rows referencing verified-deceased filings in `court_financial_disclosures` and null all non-key fields whenever `redacted=TRUE`. Disclosed federal judge personal debts and liabilities (creditor, description, and AO-10 value bracket code) extracted from AO-10 Part VI. Grain: One AO-10 Part VI liability/debt line item in the pinned CourtListener bulk export (`debt_id`).
 
-**Coverage.** Not a range. Complete CourtListener AO-10 Part VI judicial liabilities table from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly. *(measured 2026-12-03)*
+**Coverage.** Not a range. Verified-deceased federal judge CourtListener AO-10 Part VI judicial liabilities table from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly. Living and unverified-vital-status judge rows are withheld under the Daniel Anderl Act. *(measured 2026-12-03)*
 
-**Data quality.** Measured 2026-12-03 across all 18,775 rows of the 2026-09-30 export: zero duplicate or NULL `debt_id` keys, and all 8,629 distinct `financial_disclosure_id` values resolve 100% to `court_financial_disclosures`.
+**Data quality.** Measured 2026-12-03 across all 18,775 raw rows of the 2026-09-30 export: zero duplicate or NULL `debt_id` keys, and all 8,629 distinct `financial_disclosure_id` values resolve 100% to `court_financial_disclosures`. Public builds withhold living and unverified-vital-status judge rows and blank non-key columns when `redacted=TRUE`.
 
 - **Parquet file:** `court_financial_disclosure_debts.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -24,10 +24,10 @@ What judges said they owed and to whom, from their financial disclosure reports.
 | `debt_id` | `VARCHAR` | CourtListener debt row ID (source column `id`, canonical integer text). Primary key. |
 | `date_created` | `VARCHAR` | Timestamp string when CourtListener created the debt row (`VARCHAR`). |
 | `date_modified` | `VARCHAR` | Timestamp string when CourtListener last modified the debt row (`VARCHAR`). |
-| `creditor_name` | `VARCHAR` | Creditor name as printed on the AO-10 form (`VARCHAR`). |
-| `description` | `VARCHAR` | Debt type or description (`VARCHAR`). |
-| `value_code` | `VARCHAR` | AO-10 liability value range letter code (`VARCHAR`). |
-| `redacted` | `BOOLEAN` | Boolean flag indicating whether the debt entry was redacted. |
+| `creditor_name` | `VARCHAR` | Creditor name as printed on the AO-10 form (`VARCHAR`; nulled when `redacted` is `TRUE`). |
+| `description` | `VARCHAR` | Debt type or description (`VARCHAR`; nulled when `redacted` is `TRUE`). |
+| `value_code` | `VARCHAR` | AO-10 liability value range letter code (`VARCHAR`; nulled when `redacted` is `TRUE`). |
+| `redacted` | `BOOLEAN` | Boolean flag indicating whether the debt entry was redacted; when `TRUE`, all non-key descriptive and value fields are nulled in public outputs. |
 | `financial_disclosure_id` | `VARCHAR` | Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`). |
 | `dump_date` | `VARCHAR` | CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`). |
 | `source_sha256` | `VARCHAR` | SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive. |

@@ -2,7 +2,9 @@
 
 Enforces ``policy="hash_only"`` on all bulk CSV originals in published evidence (matching ``ss-crgo``)
 so raw bzip2 archives never duplicate into R2 ``source-evidence/blobs/``, while keeping local
-``CentralRawArchiveStore`` custody intact during acquisition. Explicitly skips and rejects the four
+``CentralRawArchiveStore`` custody intact during acquisition. Applies fail-closed Daniel Anderl
+Judicial Security and Privacy Act (``28 U.S.C. § 451 note``) public scrubbing across
+``court_people`` and all 9 AO-10 financial disclosure tables. Explicitly skips and rejects the four
 65-118 B stub CSVs (``search_opinioncluster_non_participating_judges``, ``court-appeals-to``,
 ``people-db-retention-events``, ``people_db_race``).
 """
@@ -164,6 +166,7 @@ def build(
     output_dir: Path,
     *,
     dump_date: str = DEFAULT_DUMP_DATE,
+    as_of: date | None = None,
     bulk_dir: Path | None = None,
     selection: Mapping[str, Any] | None = None,
     archive_root: Path | None = None,
@@ -223,6 +226,7 @@ def build(
             inputs_by_dataset,
             tables_dir,
             dump_date=dump_date,
+            as_of=as_of,
             expected_sha256s=expected_sha256s,
             piece_bytes=piece_bytes,
             parse_workers=parse_workers,
@@ -237,6 +241,21 @@ def build(
             "tables": stats_by_table,
             "total_rows": sum(item["rows"] for item in stats_by_table.values()),
             "total_output_bytes": sum(item["output_bytes"] for item in stats_by_table.values()),
+            "scrubbed_living_people_dob_rows": sum(
+                int(item.get("scrubbed_living_people_dob_rows", 0)) for item in stats_by_table.values()
+            ),
+            "withheld_living_judge_rows": sum(
+                int(item.get("withheld_living_judge_rows", 0)) for item in stats_by_table.values()
+            ),
+            "blanked_redacted_rows": sum(
+                int(item.get("blanked_redacted_rows", 0)) for item in stats_by_table.values()
+            ),
+            "scrubbed_pdf_path_rows": sum(
+                int(item.get("scrubbed_pdf_path_rows", 0)) for item in stats_by_table.values()
+            ),
+            "scrubbed_addendum_pii_rows": sum(
+                int(item.get("scrubbed_addendum_pii_rows", 0)) for item in stats_by_table.values()
+            ),
         }
         owner.event(BUILD_EVENT, **summary)
 

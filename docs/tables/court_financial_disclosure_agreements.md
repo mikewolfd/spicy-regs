@@ -4,15 +4,15 @@
 
 **Outside agreements reported by federal judges**
 
-Pensions, deferred pay, leave and other arrangements that judges listed on their financial disclosure reports, as read by CourtListener.
+Pensions, deferred pay, leave and other arrangements that deceased federal judges listed on their financial disclosure reports, as read by CourtListener. Filings for living judges are withheld under the Daniel Anderl Act.
 
 **One row.** One agreement on one report.
 
-**Technical notes.** Disclosed agreements and arrangements (such as pensions, deferred compensation, or leaves of absence) extracted from federal judge AO-10 Part II filings. Grain: One AO-10 Part II agreement or arrangement entry in the pinned CourtListener bulk export (`agreement_id`).
+**Technical notes.** Under the Daniel Anderl Judicial Security and Privacy Act (`28 U.S.C. § 451 note`), public builds retain only rows referencing verified-deceased filings in `court_financial_disclosures` and null all non-key fields whenever `redacted=TRUE`. Disclosed agreements and arrangements (such as pensions, deferred compensation, or leaves of absence) extracted from federal judge AO-10 Part II filings. Grain: One AO-10 Part II agreement or arrangement entry in the pinned CourtListener bulk export (`agreement_id`).
 
-**Coverage.** Not a range. Complete CourtListener AO-10 Part II judicial agreements table from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly. *(measured 2026-12-03)*
+**Coverage.** Not a range. Verified-deceased federal judge CourtListener AO-10 Part II judicial agreements table from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly. Living and unverified-vital-status judge rows are withheld under the Daniel Anderl Act. *(measured 2026-12-03)*
 
-**Data quality.** Measured 2026-12-03 across all 10,007 rows of the 2026-09-30 export: zero duplicate or NULL `agreement_id` keys, and all 6,854 distinct `financial_disclosure_id` values resolve 100% to `court_financial_disclosures`. Multiline `date_raw` and `parties_and_terms` text are preserved verbatim.
+**Data quality.** Measured 2026-12-03 across all 10,007 raw rows of the 2026-09-30 export: zero duplicate or NULL `agreement_id` keys, and all 6,854 distinct `financial_disclosure_id` values resolve 100% to `court_financial_disclosures`. Public builds withhold living and unverified-vital-status judge rows and blank non-key columns when `redacted=TRUE`; multiline `date_raw` and `parties_and_terms` text on retained non-redacted rows are preserved verbatim.
 
 - **Parquet file:** `court_financial_disclosure_agreements.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -24,9 +24,9 @@ Pensions, deferred pay, leave and other arrangements that judges listed on their
 | `agreement_id` | `VARCHAR` | CourtListener agreement row ID (source column `id`, canonical integer text). Primary key. |
 | `date_created` | `VARCHAR` | Timestamp string when CourtListener created the agreement row (`VARCHAR`). |
 | `date_modified` | `VARCHAR` | Timestamp string when CourtListener last modified the agreement row (`VARCHAR`). |
-| `date_raw` | `VARCHAR` | Raw agreement date text from the AO-10 PDF, preserving multiline strings verbatim (`VARCHAR`). |
-| `parties_and_terms` | `VARCHAR` | Disclosed parties and terms of the agreement (`VARCHAR`). |
-| `redacted` | `BOOLEAN` | Boolean flag indicating whether the agreement entry was redacted. |
+| `date_raw` | `VARCHAR` | Raw agreement date text from the AO-10 PDF, preserving multiline strings verbatim (`VARCHAR`; nulled when `redacted` is `TRUE`). |
+| `parties_and_terms` | `VARCHAR` | Disclosed parties and terms of the agreement (`VARCHAR`; nulled when `redacted` is `TRUE`). |
+| `redacted` | `BOOLEAN` | Boolean flag indicating whether the agreement entry was redacted; when `TRUE`, all non-key descriptive fields are nulled in public outputs. |
 | `financial_disclosure_id` | `VARCHAR` | Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`). |
 | `dump_date` | `VARCHAR` | CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`). |
 | `source_sha256` | `VARCHAR` | SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive. |

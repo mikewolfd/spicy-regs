@@ -1402,3 +1402,134 @@ def test_partitioned_irs_form990_copies_unchanged_years_server_side(tmp_path, mo
     assert store.sent[copied_2024] == 0
     assert uploaded_2025 not in store.copies and store.sent[uploaded_2025] > 0
     assert uploaded_2026 not in store.copies and store.sent[uploaded_2026] > 0
+
+
+def test_allow_shrink_table_cli_refuses_without_override_and_records_receipt(tmp_path, monkeypatch):
+    """--allow-shrink-table unlocks reviewed table shrinkage across dry-run and publish, and fails closed when omitted."""
+    family = "usaspending-awards"
+    large_ids = [f"tx-{i:06d}-" + ("x" * 64) for i in range(600)]
+    first, first_digest, first_ev = generation(
+        tmp_path, "awards-large", {"usaspending_transactions": large_ids}, family=family
+    )
+    second, _, second_ev = generation(
+        tmp_path, "awards-shrunk", {"usaspending_transactions": ["tx-000001"]}, family=family
+    )
+
+    store = Store()
+    endpoint = SimpleNamespace(endpoint_url=r2.VERIFIED_ENDPOINT)
+    monkeypatch.setattr(store, "meta", endpoint, raising=False)
+    monkeypatch.setattr(r2, "get_r2_client", lambda: store)
+    monkeypatch.setattr("dotenv.load_dotenv", lambda path: None)
+    monkeypatch.setattr("spicy_docs.storage.raw_archive.default_raw_archive_root", lambda: tmp_path / "central-raw")
+    monkeypatch.delenv("SPICYGOV_RAW_ROOT", raising=False)
+    monkeypatch.setenv("R2_ACCESS_KEY_ID", "fixture")
+    monkeypatch.setattr(
+        publication,
+        "load_index",
+        lambda base: publication.parse_index(store.objects[publication.INDEX_V2_KEY]),
+    )
+    monkeypatch.setattr(
+        publication,
+        "load_family_root",
+        lambda base, entry: publication.family_root(store.objects[entry["prefix"] + "/artifact.json"], entry),
+    )
+    monkeypatch.setattr(
+        publication,
+        "_load_manifest_bytes",
+        lambda entry, manifest_ref, **_kwargs: store.objects[f"{entry['prefix']}/{manifest_ref['key']}"],
+    )
+    monkeypatch.setattr(
+        publication,
+        "verify_member_head_and_footer",
+        lambda base, member, *, expected_etag=None, **_kwargs: min(
+            len(store.objects[member.path]), publication.PARQUET_FOOTER_TAIL_BYTES
+        ),
+    )
+
+    # Publish the large prior generation first.
+    run(tmp_path, "pub-v1", first, first_ev, family=family)
+    live = tmp_path / "live-populated.v2.json"
+    live.write_bytes(store.objects[publication.INDEX_V2_KEY])
+    dry = ("--dry-run", "--scratch-raw", "--live-index", str(live))
+
+    # 1. Omitting --allow-shrink-table fails closed on dry-run.
+    with pytest.raises(RuntimeError, match="Refusing to upload usaspending_transactions.parquet"):
+        run(tmp_path, "dry-no-shrink", second, second_ev, *dry, family=family)
+    assert not (tmp_path / "dry-no-shrink").exists()
+
+    # 2. Unknown --allow-shrink-table fails closed before staging.
+    with pytest.raises(
+        publication.PublicationError,
+        match=r"allow-shrink table\(s\) not declared by generation: does_not_exist\.parquet",
+    ):
+        run(
+            tmp_path,
+            "dry-unknown-shrink",
+            second,
+            second_ev,
+            *dry,
+            "--allow-shrink-table",
+            "does_not_exist.parquet",
+            family=family,
+        )
+    assert not (tmp_path / "dry-unknown-shrink").exists()
+
+    # 3. Explicit --allow-shrink-table passes metadata-only dry-run and records receipt.
+    dry_meta_out = run(
+        tmp_path,
+        "dry-shrink-meta",
+        second,
+        second_ev,
+        *dry,
+        "--allow-shrink-table",
+        "usaspending_transactions.parquet",
+        family=family,
+    )
+    meta_receipt = json.loads((dry_meta_out / "dry-run.json").read_text())
+    assert meta_receipt["status"] == "dry_run_accepted"
+    assert meta_receipt["allowed_shrink_tables"] == ["usaspending_transactions.parquet"]
+
+    # 4. Explicit --allow-shrink-table also passes --deep-audit dry-run and records receipt.
+    dry_deep_out = run(
+        tmp_path,
+        "dry-shrink-deep",
+        second,
+        second_ev,
+        *dry,
+        "--deep-audit",
+        "--allow-shrink-table",
+        "usaspending_transactions.parquet",
+        family=family,
+    )
+    deep_receipt = json.loads((dry_deep_out / "dry-run.json").read_text())
+    assert deep_receipt["status"] == "dry_run_accepted"
+    assert deep_receipt["allowed_shrink_tables"] == ["usaspending_transactions.parquet"]
+
+    # 5. Live publish() still fails closed without --allow-shrink-table.
+    with pytest.raises(RuntimeError, match="Refusing to upload usaspending_transactions.parquet"):
+        run(
+            tmp_path,
+            "pub-v2-no-shrink",
+            second,
+            second_ev,
+            "--expect-prior",
+            first_digest[:12],
+            family=family,
+        )
+    assert not (tmp_path / "pub-v2-no-shrink").exists()
+
+    # 6. Live publish() succeeds with --allow-shrink-table and records allowed_shrink_tables.
+    pub_out = run(
+        tmp_path,
+        "pub-v2-shrink",
+        second,
+        second_ev,
+        "--expect-prior",
+        first_digest[:12],
+        "--allow-shrink-table",
+        "usaspending_transactions.parquet",
+        family=family,
+    )
+    pub_receipt = json.loads((pub_out / "receipt.json").read_text())
+    assert pub_receipt["status"] == "published_public_readback"
+    assert pub_receipt["allowed_shrink_tables"] == ["usaspending_transactions.parquet"]

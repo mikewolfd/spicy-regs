@@ -4,15 +4,15 @@
 
 **Gifts reported by federal judges**
 
-Gifts that judges listed on their financial disclosure reports, with the giver and the value as written.
+Gifts that deceased federal judges listed on their financial disclosure reports, with the giver and the value as written. Filings for living judges are withheld under the Daniel Anderl Act.
 
 **One row.** One gift on one report.
 
-**Technical notes.** Disclosed gifts received by federal judges (donor/source, description, and reported dollar value text) extracted from AO-10 Part V. Grain: One AO-10 Part V gift entry in the pinned CourtListener bulk export (`gift_id`).
+**Technical notes.** Under the Daniel Anderl Judicial Security and Privacy Act (`28 U.S.C. § 451 note`), public builds retain only rows referencing verified-deceased filings in `court_financial_disclosures` and null all non-key fields whenever `redacted=TRUE`. Disclosed gifts received by federal judges (donor/source, description, and reported dollar value text) extracted from AO-10 Part V. Grain: One AO-10 Part V gift entry in the pinned CourtListener bulk export (`gift_id`).
 
-**Coverage.** Not a range. Complete CourtListener AO-10 Part V judicial gifts table from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly. *(measured 2026-12-03)*
+**Coverage.** Not a range. Verified-deceased federal judge CourtListener AO-10 Part V judicial gifts table from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly. Living and unverified-vital-status judge rows are withheld under the Daniel Anderl Act. *(measured 2026-12-03)*
 
-**Data quality.** Measured 2026-12-03 across all 2,025 rows of the 2026-09-30 export: zero duplicate or NULL `gift_id` keys, and all 1,432 distinct `financial_disclosure_id` values resolve 100% to `court_financial_disclosures`. Free-text `value` strings are preserved verbatim without monetary coercion.
+**Data quality.** Measured 2026-12-03 across all 2,025 raw rows of the 2026-09-30 export: zero duplicate or NULL `gift_id` keys, and all 1,432 distinct `financial_disclosure_id` values resolve 100% to `court_financial_disclosures`. Public builds withhold living and unverified-vital-status judge rows and blank non-key columns when `redacted=TRUE`; free-text `value` strings on retained non-redacted rows are preserved verbatim without monetary coercion.
 
 - **Parquet file:** `court_financial_disclosure_gifts.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -24,10 +24,10 @@ Gifts that judges listed on their financial disclosure reports, with the giver a
 | `gift_id` | `VARCHAR` | CourtListener gift row ID (source column `id`, canonical integer text). Primary key. |
 | `date_created` | `VARCHAR` | Timestamp string when CourtListener created the gift row (`VARCHAR`). |
 | `date_modified` | `VARCHAR` | Timestamp string when CourtListener last modified the gift row (`VARCHAR`). |
-| `source` | `VARCHAR` | Gift source or donor text (`VARCHAR`). |
-| `description` | `VARCHAR` | Gift description (`VARCHAR`). |
-| `value` | `VARCHAR` | Reported gift value as literal text (`VARCHAR`). |
-| `redacted` | `BOOLEAN` | Boolean flag indicating whether the gift entry was redacted. |
+| `source` | `VARCHAR` | Gift source or donor text (`VARCHAR`; nulled when `redacted` is `TRUE`). |
+| `description` | `VARCHAR` | Gift description (`VARCHAR`; nulled when `redacted` is `TRUE`). |
+| `value` | `VARCHAR` | Reported gift value as literal text (`VARCHAR`; nulled when `redacted` is `TRUE`). |
+| `redacted` | `BOOLEAN` | Boolean flag indicating whether the gift entry was redacted; when `TRUE`, all non-key descriptive and value fields are nulled in public outputs. |
 | `financial_disclosure_id` | `VARCHAR` | Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`). |
 | `dump_date` | `VARCHAR` | CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`). |
 | `source_sha256` | `VARCHAR` | SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive. |

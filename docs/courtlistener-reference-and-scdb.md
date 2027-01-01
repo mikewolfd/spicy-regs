@@ -4,10 +4,19 @@ Two hand-run local-publication families extend SpicyGov's federal and state cour
 slice with structured judge/court reference metadata, AO-10 judicial financial
 disclosures, and complete Supreme Court Database (OT1791–OT2025) voting records:
 
-- **`courtlistener-reference`** (19 tables, ~102.3 MiB zstd Parquet, 4,074,916 rows):
+- **`courtlistener-reference`** (19 tables; 4,074,916 raw 2026-09-30 export
+  rows before Daniel Anderl judicial privacy scrubbing):
   pinned strictly to the **`2026-09-30`** CourtListener S3 bulk export cut so
   every `court_id`, `person_id`, and `cluster_id` aligns with the live
-  `2026-09-30` `court_opinions` and `court_opinion_texts` generations.
+  `2026-09-30` `court_opinions` and `court_opinion_texts` generations. Under
+  the Daniel Anderl Judicial Security and Privacy Act (`28 U.S.C. § 451 note`),
+  public outputs null `date_dob`/`date_granularity_dob`/`dob_city`/`dob_state`/`dob_country`
+  for living or unverified-vital-status persons in `court_people`, withhold all
+  living/unverified-judge rows across all 9 AO-10 financial disclosure tables
+  (keeping raw archives only in private Ring-1 custody), null raw PDF/thumbnail
+  paths on `court_financial_disclosures`, scrub contact/address tokens from
+  retained non-redacted addenda, and blank all non-key columns on
+  `redacted=TRUE` AO-10 rows.
 - **`scdb-supreme-court`** (2 tables, ~4.28 MiB zstd Parquet, 285,739 rows):
   authoritative Penn State Law / Washington University Law Supreme Court
   Database combining **Modern (`SCDB_2026_01`, OT1946–OT2025)** and **Legacy
@@ -25,7 +34,7 @@ digest, not published in `source-evidence/blobs/`; see [private copies](raw-copi
 
 ### Included (19 tables)
 
-| Dataset stem (`2026-09-30`) | Table name | Primary key | 2026-09-30 rows |
+| Dataset stem (`2026-09-30`) | Table name | Primary key | 2026-09-30 raw rows |
 | --- | --- | --- | ---: |
 | `courts` | `court_courts` | `court_id` | 3,361 |
 | `courthouses` | `court_courthouses` | `courthouse_id` | 3,361 |
@@ -46,6 +55,11 @@ digest, not published in `source-evidence/blobs/`; see [private copies](raw-copi
 | `financial-disclosures-positions` | `court_financial_disclosure_positions` | `disclosure_position_id` | 37,050 |
 | `financial-disclosures-reimbursements` | `court_financial_disclosure_reimbursements` | `reimbursement_id` | 33,472 |
 | `financial-disclosures-spousal-income` | `court_financial_disclosure_spousal_income` | `spousal_income_id` | 20,174 |
+
+*(Note: raw row counts above are from the unfiltered `2026-09-30` S3 bulk exports.
+Public builds withhold all living and unverified-vital-status judge rows from the
+9 `court_financial_disclosure*` tables under the Daniel Anderl Act, keeping all
+19 table names and Arrow schemas unchanged.)*
 
 ### Explicitly excluded micro-stubs (4 files, refused by acquirer and builder)
 
@@ -125,15 +139,33 @@ uv run --frozen --extra comments-reader python -m spicy_regs.pipelines.courtlist
 CL_REF_EVIDENCE=$(jq -r .evidence "$WORK/cl-ref-build.json")
 
 # 2. Dry-run and publish courtlistener-reference
+# When replacing an older pre-Anderl generation whose 9 AO-10 tables shrink below
+# the default 0.5x shrink guard, pass explicit repeatable --allow-shrink-table
+# flags for each expected AO-10 table (never set R2_ALLOW_SHRINK / R2_MIN_SIZE_RATIO):
+AO10_SHRINK_FLAGS=(
+  --allow-shrink-table court_financial_disclosures.parquet
+  --allow-shrink-table court_financial_disclosure_agreements.parquet
+  --allow-shrink-table court_financial_disclosure_debts.parquet
+  --allow-shrink-table court_financial_disclosure_gifts.parquet
+  --allow-shrink-table court_financial_disclosure_investments.parquet
+  --allow-shrink-table court_financial_disclosure_non_investment_income.parquet
+  --allow-shrink-table court_financial_disclosure_positions.parquet
+  --allow-shrink-table court_financial_disclosure_reimbursements.parquet
+  --allow-shrink-table court_financial_disclosure_spousal_income.parquet
+)
 uv run --frozen --extra comments-reader publish-local-generation \
   --family courtlistener-reference \
   --generation "$WORK/cl-ref-build/generation" \
   --evidence "$CL_REF_EVIDENCE" \
+  "${AO10_SHRINK_FLAGS[@]}" \
   --dry-run --output "$WORK/cl-ref-dry-run"
+PRIOR=$(jq -r .prior.artifactDigest "$WORK/cl-ref-dry-run/dry-run.json")
 uv run --frozen --extra comments-reader publish-local-generation \
   --family courtlistener-reference \
   --generation "$WORK/cl-ref-build/generation" \
   --evidence "$CL_REF_EVIDENCE" \
+  "${AO10_SHRINK_FLAGS[@]}" \
+  --expect-prior "$PRIOR" \
   --output "$WORK/cl-ref-receipt"
 
 # 3. Acquire and build scdb-supreme-court (SCDB_2026_01 + SCDB_Legacy_07)
