@@ -39,8 +39,12 @@ def test_the_public_table_is_the_receipt_routes_with_its_promoted_fields_last(tm
     assert to_public(dataset, FIXTURES / f"{dataset}.legacy.parquet", public) == (0, [])
     published = pq.read_schema(FIXTURES / f"{dataset}.public.parquet").names
     names = pq.read_schema(public).names
+    added = ["cd_geoid"] if dataset == "member_terms" else []
     pointer = ["source_sha256"] if dataset in VOTE_SOURCE_TABLES else []
-    assert names == [*published, *PROMOTED[dataset], *pointer]
+    assert names == [*published, *added, *PROMOTED[dataset], *pointer]
+    for name in added:
+        col = pq.read_table(public, columns=[name])[name]
+        assert col.null_count == len(col)
     assert pq.read_schema(public).equals(subject_schema(dataset))
     shared = _shared(public, published, tmp_path / "shared.parquet")
     assert table_differences(shared, FIXTURES / f"{dataset}.public.parquet", key=IDENTITIES[dataset]) == []
@@ -65,7 +69,11 @@ def test_the_published_table_reads_back_as_the_builders_rows(tmp_path, dataset):
     assert table_differences(again, public, key=IDENTITIES[dataset]) == []
     restored, read_back = pq.read_table(legacy), pq.read_table(back)
     # Newer than the fixtures, so empty; vote_type is read but not published yet, so it always reads back empty.
-    newer = ["vote_type"] if dataset == "roll_call_votes" else []
+    newer = (
+        ["vote_type"] if dataset == "roll_call_votes"
+        else ["cd_geoid"] if dataset == "member_terms"
+        else []
+    )
     for name in [*newer, *(["source_sha256"] if dataset in VOTE_SOURCE_TABLES else [])]:
         assert read_back[name].null_count == read_back.num_rows
         read_back = read_back.drop([name])

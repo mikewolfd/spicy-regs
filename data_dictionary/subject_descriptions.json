@@ -1443,6 +1443,7 @@
       "term_state": "State this term was served for.",
       "term_party": "The separate source term-level party assertion, not a dated history.",
       "term_district": "District for this term, spelled as the publisher does; absent for a Senate term.",
+      "cd_geoid": "Census state FIPS plus House district for this term (00 at large, 98 nonvoting). NULL for Senate terms or unknown districts. Join to the district map for the same Congress.",
       "observed_at": "The parent capture's instant, carried so a term list versions with the member row it came from.",
       "party_affiliations_state": "Nested list state: unread, absent, null, empty or populated."
     }

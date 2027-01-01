@@ -38,7 +38,22 @@ name, so their digests are recorded here, hashed from the bytes at `000770ea`:
 | `spicy_docs-0.63.0-py3-none-any.whl` | `7e5786e93d2bd8dc9773313b6b4dcc5f8d96513da02de734f9011097b44d82e4` | 2,587,129 |
 | `spicy_docs-0.64.0-py3-none-any.whl` | `fbe34056c040b624c00b38117eb57f8b945e9ce5d188ec59de46454e2141ff0e` | 2,613,712 |
 
-- **Current reader provider** `spicy_docs-0.85.0+readers.20261231.2`, paired with
+- **Current reader provider** `spicy_docs-0.85.0+readers.20261231.5`, paired with
+  `spicy_docs_citations-1.2.3+ss.kew8.20261231.5` and `spicy_docs_persons-0.1.8`, comes from
+  `mikewolfd/spicy-docs` `main` commit `ddc0582885447f49e24644a2ff9cc5731e58beea` (tree
+  `240d49aff1e9ccd564972fa7bf93369f8e1ea6d6`, `SOURCE_DATE_EPOCH=1700000000`). It bundles PRs
+  `#134`–`#145` atop `20261231.2`, including House PTR `v5` account/minor/529/beneficiary/FBO
+  masking (`V3-3-B1`), Census-canonical `cd_geoid` on `member_terms` (`ss-u1aa` Part 1),
+  case-citation keying, labeled legacy FR numbers, GPO control-character cleanup, and person-name
+  tightening. All 674 reader files, 35 citations files, and 7 persons files have verified wheel
+  `RECORD` hashes. Reader `sha256:257bf3f5...` (4,100,580 bytes), citations `sha256:5ba72621...`
+  (333,719 bytes), persons `sha256:33cd0667...` (82,218 bytes). The parent commit holds the
+  superseded `20261231.2` and `0.1.5` wheels; their receipts remain here.
+  [Reader receipt](spicy_docs-0.85.0+readers.20261231.5.json) ·
+  [Citations receipt](spicy_docs_citations-1.2.3+ss.kew8.20261231.5.json) ·
+  [Persons receipt](spicy_docs_persons-0.1.8.json)
+
+- **Prior reader provider** `spicy_docs-0.85.0+readers.20261231.2`, paired with
   `spicy_docs_citations-1.2.3+ss.kew8.20261231.2` and `spicy_docs_persons-0.1.5`, comes from
   `mikewolfd/spicy-docs` `main` commit `f2b3264ab4bb21dd9df6cb863e9aef1d0eb8b71a` (tree
   `9a0403532f3262252233c9e09af0458ac5bec688`). It includes all 14 Round 2 PRs `#120`–`#133`.

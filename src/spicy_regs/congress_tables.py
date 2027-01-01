@@ -236,6 +236,9 @@ def as_builder_input(
     if dataset == "member_vote_terms":
         # Generations published before `congress` was added; it reads back empty.
         earlier_schemas += [each.remove(each.get_field_index("congress")) for each in (expected_schema, *earlier_schemas)]
+    if dataset == "member_terms":
+        # Generations published before `cd_geoid` was added; it reads back empty.
+        earlier_schemas.append(expected_schema.remove(expected_schema.get_field_index("cd_geoid")))
     kept: dict[bytes, bytes] | None = None
     if tables and dataset in BILL_TABLES:
         metadata = custom_metadata(tables[0])

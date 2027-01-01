@@ -53,8 +53,8 @@ COPY src ./src
 COPY packaging ./packaging
 COPY data_dictionary ./data_dictionary
 COPY vendor/refspec-0.1.0.dev32-py3-none-any.whl /app/vendor/
-COPY vendor/spicy_docs_citations-1.2.3+ss.kew8.20261231.2-py3-none-any.whl /app/vendor/
-COPY vendor/spicy_docs_persons-0.1.5-py3-none-any.whl /app/vendor/
+COPY vendor/spicy_docs_citations-1.2.3+ss.kew8.20261231.5-py3-none-any.whl /app/vendor/
+COPY vendor/spicy_docs_persons-0.1.8-py3-none-any.whl /app/vendor/
 RUN python /app/lock/lock_pins.py local-wheel /app/lock/uv.lock spicy-docs-citations > /app/lock/citation-reader.txt \
     && python /app/lock/lock_pins.py local-wheel /app/lock/uv.lock spicy-docs-persons > /app/lock/person-reader.txt \
     && pip install --require-hashes --no-deps -c /app/lock/constraints.txt -r /app/lock/citation-reader.txt -r /app/lock/person-reader.txt
@@ -88,7 +88,7 @@ COPY uv.lock \
 RUN python /app/lock/lock_pins.py check /app/lock/uv.lock
 RUN python -c "import sqlite3, sys, zstandard; from spicyentities.resolver import FORMAT, RUNTIME, SUPPORTED_FORMATS, Resolver; \
     assert FORMAT == 'spicyentities.resolver.v2' and SUPPORTED_FORMATS == frozenset({'spicyentities.resolver.v1', 'spicyentities.resolver.v2'}); \
-    assert RUNTIME == ['name-normalize@2', '0.1.5', 'df959ccb7aac112d063d93c234fc7649f4c2e12e63097fd2d97e76e26a543e77']; \
+    assert RUNTIME == ['name-normalize@2', '0.1.8', 'df959ccb7aac112d063d93c234fc7649f4c2e12e63097fd2d97e76e26a543e77']; \
     assert 'pyarrow' not in sys.modules and 'duckdb' not in sys.modules; \
     sqlite3.connect(':memory:').execute('CREATE VIRTUAL TABLE smoke USING fts5(label)')"
 RUN python /app/lock/runtime_readers.py

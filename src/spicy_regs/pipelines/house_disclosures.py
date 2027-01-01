@@ -463,11 +463,164 @@ _BROKER_ID = re.compile(
     r"(?:[A-Z]\d{2}-?\d{6}|\d{3,4}-\d{4,8}|\d{3}-\d{2,4}-\d{3,5})(?![\w-])"
 )
 # DC is an owner code only in the ownership cell. In prose it commonly names a bond issuer.
-_CHILD = re.compile(
-    r"\b(?:(?:dependent|minor)[ \t]+child|"
-    r"(?:529|UTMA|UGMA|custodial)(?:[ \t]+(?:plan|account))?(?:[ \t]+(?:beneficiary|for|FBO)|(?=[ \t]*[:(])))\b"
-    r"(?:[ \t]*[:(\-][ \t]*|[ \t]+(?=[a-z]))[^\n;]+", re.I,
+_ENTRY_FIELDS = ("filing status:", "subholding of:", "description:", "location:", "comments:", "digitally signed:")
+_EXISTING_MARKER = re.compile(r"\[(?:minor |account )?redacted\]", re.I)
+_EXPLICIT_CHILD_CUE = re.compile(
+    r"\b(?:dependent|minor)[ \t]+child\b(?:[ \t]*[:(\-–—][ \t]*|[ \t]+(?=[a-z]))", re.I,
 )
+_MINOR_ACCOUNT = re.compile(
+    r"\b(?:529|utma(?:/ugma)?+|ugma(?:/utma)?+|custodial|custodian|coverdell)\b", re.I,
+)
+_PRIOR_MINOR_CONTEXT = re.compile(
+    rf"(?:{_MINOR_ACCOUNT.pattern}|\b(?:dependent|minor)[ \t]+child\b)", re.I,
+)
+_EDUCATION_PLAN = re.compile(r"^(?:529|coverdell)$", re.I)
+_BENEFICIARY_PAT = (
+    r"(?:f[./]?b[./]?o\b\.?|for[ \t]+(?:the[ \t]+)?benefit[ \t]+of\b|"
+    r"in[ \t]+trust[ \t]+for\b|itf\b\.?|beneficiary\b(?:[ \t]*:)?)"
+)
+_PLAN_WORDS = r"(?:[ \t]+(?:college|savings|education(?:al)?|plan|account|acct|program|tuition|trust|esa)\b\.?)*+"
+_OPT_PLAN_ACCT = r"(?:[ \t]+(?:(?:no\.?|num\.?)[ \t]*)?#?[ \t]*(?=[a-z*\d-]{4,32}\b)(?=[a-z*-]{0,10}\d)[a-z*\d-]{4,32})?"
+_ANNOTATION = re.compile(
+    rf"(?P<plan>{_MINOR_ACCOUNT.pattern}){_PLAN_WORDS}{_OPT_PLAN_ACCT}"
+    rf"(?:"
+    rf"(?:[ \t]*\n[ \t]*|[ \t]+)(?P<plan_cue>{_BENEFICIARY_PAT}|for\b)[ \t]*:?[ \t]*"
+    rf"|(?:[ \t]*\n)?[ \t]*(?P<plan_dash>[-–—])(?:[ \t]*\n[ \t]*|[ \t]+)"
+    rf"|(?:[ \t]*\n)?[ \t]*(?P<plan_sep>[:\-–—,/]|(?=\())(?:[ \t]*\n[ \t]*|[ \t]*)"
+    rf")"
+    rf"|(?P<bare_utma>\b(?:utma(?:/ugma)?+|ugma(?:/utma)?+)\b)[ \t]+(?=[a-z])"
+    rf"|\bminor[ \t]*:[ \t]*"
+    rf"|(?P<generic>\b{_BENEFICIARY_PAT})[ \t]*:?[ \t]*",
+    re.I,
+)
+_PARENTHETICAL = re.compile(r"\([^()\n;|$]*\)")
+_STATE_CODES = frozenset(
+    "AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK "
+    "OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC AS GU MP PR VI".split()
+)
+_STATE_NAMES = frozenset({
+    "alabama", "alaska", "arizona", "arkansas", "california", "colorado", "connecticut", "delaware", "florida",
+    "georgia", "hawaii", "idaho", "illinois", "indiana", "iowa", "kansas", "kentucky", "louisiana", "maine",
+    "maryland", "massachusetts", "michigan", "minnesota", "mississippi", "missouri", "montana", "nebraska", "nevada",
+    "new hampshire", "new jersey", "new mexico", "new york", "north carolina", "north dakota", "ohio", "oklahoma",
+    "oregon", "pennsylvania", "rhode island", "south carolina", "south dakota", "tennessee", "texas", "utah",
+    "vermont", "virginia", "washington", "west virginia", "wisconsin", "wyoming", "district of columbia",
+    "puerto rico", "american samoa", "guam", "virgin islands", "northern mariana islands",
+})
+_OPT_ASSET_TAG = re.compile(r"[ \t]+\[[A-Z0-9]{1,5}\]")
+_NON_CHILD_QUALIFIERS = frozenset({"SP", "JT", "S", "P"})
+_KNOWN_PAREN_SET = frozenset({"DC"} | _NON_CHILD_QUALIFIERS | _STATE_CODES)
+_PTR_MODIFIER_PARENS = frozenset({"partial", "full"})
+_KNOWN_PAREN_CODES = "|".join(sorted(_KNOWN_PAREN_SET))
+_TICKER_SYM_PAT = r"(?:[A-Z]{2,5}\.[A-Z]|[A-Z]{1,5})"
+_TICKER_SYM_RE = re.compile(_TICKER_SYM_PAT)
+_TRAILING_TAG_NO_TICKER = re.compile(rf"[ \t]+(?:\[[A-Z0-9]{{1,5}}\]|\((?:{_KNOWN_PAREN_CODES})\))")
+_TRAILING_TAG_WITH_TICKER = re.compile(
+    rf"[ \t]+(?:\[[A-Z0-9]{{1,5}}\]|\((?:{_KNOWN_PAREN_CODES})\)|\({_TICKER_SYM_PAT}\)(?=[ \t]+\[[A-Z0-9]{{1,5}}\]))"
+)
+_LEADING_ASSET_TAG = re.compile(r"\[[A-Z0-9]{1,5}\]")
+_PTR_COLUMN_START = re.compile(
+    r"(?:\d{1,2}/\d{1,2}/\d{2,4}\b"
+    r"|(?:P|S(?:[ \t]*\((?:partial|full)\))?|E|Purchase|Sale|Exchange)[ \t]+\d{1,2}/\d{1,2}/\d{2,4}\b)",
+    re.I,
+)
+_AFTER_PLAN_CODE_DASH = re.compile(r"(?:[ \t]*\n)?[ \t]*[-–—](?:[ \t]*\n[ \t]*|[ \t]*)")
+_AFTER_PLAN_CODE_COLON = re.compile(r"(?:[ \t]*\n)?[ \t]*:(?:[ \t]*\n[ \t]*|[ \t]*)")
+_AFTER_SLASH = re.compile(r"(?:[ \t]*\n)?[ \t]*(?<!\d)/(?!\d)(?:[ \t]*\n[ \t]*|[ \t]*)")
+_AFTER_PLAN_CODE_CUE = re.compile(rf"(?:[ \t]*\n[ \t]*|[ \t]+)(?:{_BENEFICIARY_PAT}|for\b)[ \t]*:?[ \t]*", re.I)
+_AFTER_PLAN_CODE_PAREN = re.compile(r"(?:[ \t]*\n)?[ \t]*(?=\()")
+_AFTER_SEGMENT_DASH = re.compile(r"(?:[ \t]*\n[ \t]*|[ \t]+)[-–—](?:[ \t]*\n[ \t]*|[ \t]+)|[-–—][ \t]*\n[ \t]*")
+_AFTER_SEGMENT_COLON = re.compile(r"(?:[ \t]*\n)?[ \t]*:(?:[ \t]*\n[ \t]*|[ \t]+)")
+_AFTER_SEGMENT_CUE = re.compile(rf"(?:[ \t]*\n[ \t]*|[ \t]+)(?:{_BENEFICIARY_PAT}|for\b)[ \t]*:?[ \t]*", re.I)
+_AFTER_SEGMENT_PAREN = re.compile(r"(?:[ \t]*\n)?[ \t]*(?=\()")
+_AFTER_MARKER_COMMA = re.compile(r"(?:[ \t]*\n)?[ \t]*,(?:[ \t]*\n[ \t]*|[ \t]*)")
+_SAME_LINE_SPACE = re.compile(r"[ \t]+")
+_ENTRY_FIELD_START = re.compile(
+    r"(?:filing status:|subholding of:|description:|location:|comments:|digitally signed:)", re.I,
+)
+_NEW_PLAN_START = re.compile(
+    rf"(?:{_MINOR_ACCOUNT.pattern}|\b(?:dependent|minor)[ \t]+child\b|\bminor[ \t]*:|\b{_BENEFICIARY_PAT})", re.I,
+)
+_EXPLICIT_CHILD_END = re.compile(
+    rf"[;|$\n]|(?:,[ \t]*|(?<!\s)[ \t]+[-–—][ \t]+)(?={_NEW_PLAN_START.pattern})", re.I,
+)
+_UTMA_NON_NAME_WORD = re.compile(
+    r"(?:account|acct|plan|trust|custodial|custodian|fees?|fund|portfolio|index|etf|option|"
+    r"for|f[./]?b[./]?o|itf|beneficiary|in[ \t]+trust)\b",
+    re.I,
+)
+_KNOWN_BROKER = re.compile(
+    r"(?:fidelity|schwab|vanguard|merrill|morgan[ \t]+stanley|e\W?trade|ameritrade|goldman[ \t]+sachs|"
+    r"ubs|raymond[ \t]+james|wells[ \t]+fargo|edward[ \t]+jones|pershing|baird|stifel|northern[ \t]+trust|"
+    r"rbc|lpl|jp[ \t]*morgan|blackrock|tiAA|t\.?[ \t]+rowe[ \t]+price)\b",
+    re.I,
+)
+_UTMA_SAFE_PREFIX = re.compile(
+    rf"(?:(?:(?:account|acct|plan|trust|custodial|custodian|fees?|fund|portfolio|index|etf|option)\b"
+    rf"|{_KNOWN_BROKER.pattern}|\[[A-Z0-9]{{1,5}}\])[ \t]*)+",
+    re.I,
+)
+_UTMA_SAME_LINE_SEP = re.compile(
+    r"[ \t]+for\b(?:[ \t]*\n[ \t]*|[ \t]+)"
+    r"|[ \t]+[-–—](?:[ \t]*\n[ \t]*|[ \t]+)"
+    r"|[ \t]*(?::|(?<!\d)/(?!\d)|,)(?:[ \t]*\n[ \t]*|[ \t]*)"
+    r"|[ \t]*(?=\((?!partial\)|full\)))",
+    re.I,
+)
+_UTMA_CROSS_LINE_SEP = re.compile(
+    r"\n[ \t]*(?:"
+    r"for\b(?:[ \t]*\n[ \t]*|[ \t]+)"
+    r"|[-–—]+(?:[ \t]*\n[ \t]*|[ \t]+)"
+    r"|[:,](?![ \t]*$)(?:[ \t]*\n[ \t]*|[ \t]*)"
+    r"|(?<!\d)/(?!\d)(?:[ \t]*\n[ \t]*|[ \t]*)"
+    r"|(?=\((?!partial\)|full\)))"
+    r")",
+    re.I,
+)
+_CLAUSE_STOP = re.compile(r"[;|$\n]")
+_END_NAME = re.compile(
+    r"[;|$\n]|,(?=[ \t]*(?:529|utma|ugma|custodial|custodian|coverdell|minor|dependent|f[./]?b[./]?o|itf|beneficiary)\b)"
+    r"|[ \t]*(?:(?<!\d)/(?!\d)|[-–—]|[,:])(?=[ \t]*\n)"
+    rf"|(?<!\s)[ \t]+(?:(?=\()|\[[A-Z0-9]{{1,5}}\]|(?P<dash>[-–—][ \t]+)|\*[ \t]|{_PTR_COLUMN_START.pattern}"
+    r"|(?i:filing status:|subholding of:|description:|location:|comments:|account\b|acct\b|ira\b"
+    r"|digitally signed:|investment vehicle details))"
+)
+_TRAILING_GENERIC = re.compile(rf"(?:{_BENEFICIARY_PAT}|for\b)[ \t]*:?[ \t]*", re.I)
+_INLINE_BENEFICIARY_CUE = re.compile(rf"\b{_BENEFICIARY_PAT}", re.I)
+
+# Strict fail-closed 529/Coverdell investment-fund recognizer: every token must be a known fund/provider/asset-class term.
+_MULTIWORD_FUND_PHRASES = re.compile(
+    r"\b(?:t\.?[ \t]+rowe[ \t]+price|s&p(?:[ \t]+500)?|american[ \t]+funds|jp[ \t]*morgan|dodge[ \t]*&[ \t]*cox|"
+    r"state[ \t]+street|northern[ \t]+trust|goldman[ \t]+sachs|morgan[ \t]+stanley|capital[ \t]+group|"
+    r"lord[ \t]+abbett|franklin[ \t]+templeton|investment[ \t]+trust|money[ \t]+market|fixed[ \t]+income|"
+    r"real[ \t]+estate|stable[ \t]+value|capital[ \t]+appreciation|total[ \t]+stock[ \t]+market|"
+    r"total[ \t]+bond[ \t]+market|total[ \t]+international|extended[ \t]+market|age[- ]based|"
+    r"target[ \t]+(?:date|retirement)|large[- ]cap|mid[- ]cap|small[- ]cap|short[- ]term|"
+    r"intermediate[- ]term|long[- ]term|multi[- ]asset|all[- ]equity)\b|\bu\.s\.(?!\w)",
+    re.I,
+)
+_FUND_NOUN_RE = re.compile(r"\b(?:portfolio|fund|option|investment[ \t]+trust|index|etf)\b", re.I)
+_FUND_NOUNS = frozenset({"portfolio", "fund", "option", "index", "etf", "trust"})
+_FUND_PROVIDERS = frozenset({
+    "vanguard", "fidelity", "schwab", "ishares", "spdr", "blackrock", "pimco", "dfa", "dimensional",
+    "tiaa", "nuveen", "mfs", "invesco", "putnam", "prudential", "pgim", "merrill", "wellesley", "wellington",
+    "american", "franklin", "templeton", "collegeamerica", "bright", "start",
+})
+_FUND_DESCRIPTORS = frozenset({
+    "target", "date", "retirement", "enrollment", "age", "based", "nasdaq", "russell", "msci", "total", "stock",
+    "stocks", "bond", "bonds", "market", "index", "growth", "value", "balanced", "blend", "income", "equity",
+    "equities", "fixed", "money", "cash", "treasury", "inflation", "tips", "reit", "international", "global",
+    "developed", "emerging", "domestic", "large", "mid", "small", "cap", "short", "intermediate", "long", "term",
+    "aggressive", "moderate", "conservative", "static", "active", "passive", "core", "extended", "dividend",
+    "capital", "appreciation", "stable", "guaranteed", "principal", "protection", "multi", "asset", "allocation",
+    "lifecycle", "freedom", "all", "us", "world", "track", "year", "years", "class", "series", "institutional",
+    "select", "premier", "ultra", "plus", "high", "yield", "municipal", "corporate", "government", "federal",
+    "worldwide", "opportunistic", "dynamic", "tactical", "strategic", "diversified", "managed", "direct", "advisor",
+})
+_FUND_CONNECTORS = frozenset({"for", "of", "and", "in", "&", "-", "/", "the"})
+_POSSESSIVE = re.compile(r"['’]s\b", re.I)
+_COLLEGE_FUND = re.compile(r"\bcollege[ \t]+fund\b", re.I)
+_FUND_WORD_TOKEN = re.compile(r"[a-z0-9&]+", re.I)
 _TRADE_FIELDS = ("owner_raw", "asset_raw", "action_raw", "transaction_date_raw", "notification_date_raw",
                  "amount_raw", "filing_status_raw", "details_raw", "native_transaction_id")
 
@@ -508,10 +661,316 @@ def asset_ticker(asset_raw: str | None) -> str | None:
     return symbol
 
 
-def _mask_text(text):
+def _is_plan_investment(text: str, start: int, end: int) -> bool:
+    """Return True only for genuine 529/Coverdell investment-fund labels (fail closed on any person name)."""
+    segment = text[start:end].strip()
+    if not segment or _POSSESSIVE.search(segment) or _COLLEGE_FUND.search(segment) or not _FUND_NOUN_RE.search(segment):
+        return False
+    has_phrase = False
+
+    def _consume_phrase(_match: re.Match[str]) -> str:
+        nonlocal has_phrase
+        has_phrase = True
+        return " "
+
+    stripped = _MULTIWORD_FUND_PHRASES.sub(_consume_phrase, segment)
+    tokens = [tok.lower() for tok in _FUND_WORD_TOKEN.findall(stripped)]
+    if not tokens and not has_phrase:
+        return False
+    has_descriptor = has_phrase
+    for tok in tokens:
+        if tok in _FUND_NOUNS or tok in _FUND_CONNECTORS:
+            continue
+        if tok in _FUND_PROVIDERS or tok in _FUND_DESCRIPTORS or re.fullmatch(r"(?:20[0-9]{2}|[0-9]{1,4})", tok):
+            has_descriptor = True
+            continue
+        if tok.upper() in _STATE_CODES:
+            continue
+        return False
+    return has_descriptor
+
+
+def _is_plan_code_paren(symbol: str) -> bool:
+    cleaned = symbol.strip()
+    return cleaned.isdigit() or cleaned.upper() in _STATE_CODES or cleaned.lower() in _STATE_NAMES
+
+
+def _has_entry_boundary(gap: str, *, allow_single_newline: bool = False) -> bool:
+    lowered = gap.lower()
+    if any(boundary in lowered for boundary in (";", "|", *_ENTRY_FIELDS)):
+        return True
+    return gap.count("\n") > 1 if allow_single_newline else "\n" in gap
+
+
+def _same_line_minor_space(text: str, pos: int) -> int | None:
+    """Return start of same-line trailing text unless a clause, PTR field label, or PTR action/date column begins."""
+    ws = _SAME_LINE_SPACE.match(text, pos)
+    if ws is None:
+        return None
+    nxt = ws.end()
+    if (
+        nxt >= len(text)
+        or _CLAUSE_STOP.match(text, nxt)
+        or _ENTRY_FIELD_START.match(text, nxt)
+        or _PTR_COLUMN_START.match(text, nxt)
+    ):
+        return None
+    return nxt
+
+
+def _is_known_ptr_paren(symbol: str) -> bool:
+    cleaned = symbol.strip()
+    return cleaned in _KNOWN_PAREN_SET or cleaned.lower() in _PTR_MODIFIER_PARENS
+
+
+def _is_non_child_ptr_paren(symbol: str) -> bool:
+    cleaned = symbol.strip()
+    return cleaned in _NON_CHILD_QUALIFIERS or cleaned.lower() in _PTR_MODIFIER_PARENS
+
+
+def _advance_continuation(
+    text: str,
+    pos: int,
+    *,
+    is_education_plan: bool,
+    saw_asset_tag: bool = False,
+    allow_ticker: bool = False,
+) -> tuple[int, int, bool, bool] | None:
+    """Consume optional trailing known tags, then advance across a continuation separator (or post-[5P] space)."""
+    after = pos
+    consumed_asset_tag = saw_asset_tag
+    tag_re = _TRAILING_TAG_WITH_TICKER if allow_ticker else _TRAILING_TAG_NO_TICKER
+    while tag := tag_re.match(text, after):
+        consumed_asset_tag = "[" in tag.group(0)
+        if consumed_asset_tag:
+            tag_re = _TRAILING_TAG_NO_TICKER
+        after = tag.end()
+    if dash := _AFTER_SEGMENT_DASH.match(text, after):
+        return after, dash.end(), is_education_plan, False
+    if comma := _AFTER_MARKER_COMMA.match(text, after):
+        return after, comma.end(), False, False
+    if colon := _AFTER_SEGMENT_COLON.match(text, after):
+        return after, colon.end(), False, False
+    if slash := _AFTER_SLASH.match(text, after):
+        return after, slash.end(), False, False
+    if cue := _AFTER_SEGMENT_CUE.match(text, after):
+        return after, cue.end(), False, False
+    if paren := _AFTER_SEGMENT_PAREN.match(text, after):
+        next_paren = _PARENTHETICAL.match(text, paren.end())
+        if "\n" in paren.group(0) and next_paren and _is_non_child_ptr_paren(next_paren[0][1:-1]):
+            return None
+        return after, paren.end(), False, (allow_ticker and not consumed_asset_tag and "\n" not in paren.group(0))
+    if consumed_asset_tag and (nxt := _same_line_minor_space(text, after)) is not None:
+        return after, nxt, is_education_plan, False
+    return None
+
+
+def _scan_plan_tail(
+    text: str,
+    start: int,
+    *,
+    is_education_plan: bool,
+    used_dash_from_plan: bool,
+    spans: list[tuple[int, int, str]],
+) -> int:
+    """Uniformly scan chained segments (markers, parentheticals, asset codes, funds, and minors) after a cue."""
+    end = start
+    prev_was_fund = False
+    while start < len(text):
+        if _CLAUSE_STOP.match(text, start) or _ENTRY_FIELD_START.match(text, start) or _PTR_COLUMN_START.match(text, start):
+            break
+        if _NEW_PLAN_START.match(text, start) and not _TRAILING_GENERIC.match(text, start):
+            break
+        if following := _TRAILING_GENERIC.match(text, start):
+            start = following.end()
+            used_dash_from_plan = False
+            prev_was_fund = False
+            continue
+        saw_asset_tag = False
+        seg_was_fund = False
+        if tag := _LEADING_ASSET_TAG.match(text, start):
+            pos = tag.end()
+            saw_asset_tag = True
+        elif existing := _EXISTING_MARKER.match(text, start):
+            pos = existing.end()
+        elif parenthesis := _PARENTHETICAL.match(text, start):
+            symbol = parenthesis[0][1:-1].strip()
+            pos = parenthesis.end()
+            is_ticker = prev_was_fund and bool(_TICKER_SYM_RE.fullmatch(symbol)) and bool(_OPT_ASSET_TAG.match(text, pos))
+            if not is_ticker and not _is_known_ptr_paren(symbol) and not _EXISTING_MARKER.fullmatch(symbol):
+                spans.append((start, pos, "[redacted]"))
+        else:
+            stop = _END_NAME.search(text, start)
+            pos = stop.start() if stop else len(text)
+            if used_dash_from_plan and _is_plan_investment(text, start, pos):
+                seg_was_fund = True
+            elif pos > start:
+                spans.append((start, pos, "[redacted]"))
+        end = pos
+        nxt = _advance_continuation(
+            text, pos, is_education_plan=is_education_plan, saw_asset_tag=saw_asset_tag, allow_ticker=seg_was_fund
+        )
+        if nxt is None:
+            tag_re = _TRAILING_TAG_WITH_TICKER if seg_was_fund else _TRAILING_TAG_NO_TICKER
+            while tag := tag_re.match(text, end):
+                if "[" in tag.group(0):
+                    tag_re = _TRAILING_TAG_NO_TICKER
+                end = tag.end()
+            break
+        end, start, used_dash_from_plan, prev_was_fund = nxt
+    return end
+
+
+def _minor_spans(text: str, *, strict_beneficiary: bool = False) -> list[tuple[int, int, str]]:
+    """Collect surgical minor/beneficiary redaction spans on original text without clobbering v5 markers or funds."""
+    spans: list[tuple[int, int, str]] = []
+    for match in _EXPLICIT_CHILD_CUE.finditer(text):
+        start = match.end()
+        if _EXISTING_MARKER.match(text, start):
+            _scan_plan_tail(text, start, is_education_plan=False, used_dash_from_plan=False, spans=spans)
+            continue
+        stop = _EXPLICIT_CHILD_END.search(text, start)
+        seg_end = stop.start() if stop else len(text)
+        if seg_end > start:
+            spans.append((match.start(), seg_end, "[redacted]"))
+    end = 0
+    for cue in _ANNOTATION.finditer(text):
+        if cue.start() < end or any(s <= cue.start() < e for s, e, _ in spans):
+            continue
+        if cue["bare_utma"]:
+            rest_start = cue.end()
+            clause_stop = _CLAUSE_STOP.search(text, rest_start)
+            clause_end = clause_stop.start() if clause_stop else len(text)
+            same_line_end = clause_end
+            for boundary in (_PTR_COLUMN_START, _ENTRY_FIELD_START):
+                if hit := boundary.search(text, rest_start, same_line_end):
+                    same_line_end = hit.start()
+            starts_non_name_or_broker = bool(
+                _UTMA_NON_NAME_WORD.match(text, rest_start) or _KNOWN_BROKER.match(text, rest_start)
+            )
+            if starts_non_name_or_broker:
+                if _INLINE_BENEFICIARY_CUE.search(text, rest_start, same_line_end):
+                    continue
+                if (
+                    (sep := _UTMA_SAME_LINE_SEP.search(text, rest_start))
+                    and sep.start() < same_line_end
+                    and not _ENTRY_FIELD_START.match(text, sep.end())
+                ):
+                    end = _scan_plan_tail(
+                        text, sep.end(), is_education_plan=False, used_dash_from_plan=False, spans=spans
+                    )
+                    continue
+                if (
+                    same_line_end == clause_end
+                    and clause_end < len(text)
+                    and text[clause_end] == "\n"
+                    and (cross := _UTMA_CROSS_LINE_SEP.match(text, clause_end))
+                ):
+                    next_paren = _PARENTHETICAL.match(text, cross.end())
+                    if not _ENTRY_FIELD_START.match(text, cross.end()) and not (
+                        next_paren and _is_non_child_ptr_paren(next_paren[0][1:-1])
+                    ):
+                        end = _scan_plan_tail(
+                            text, cross.end(), is_education_plan=False, used_dash_from_plan=False, spans=spans
+                        )
+                        continue
+                if prefix := _UTMA_SAFE_PREFIX.match(text, rest_start, same_line_end):
+                    if prefix.end() >= same_line_end or not text[prefix.end() : same_line_end].strip():
+                        continue
+                    end = _scan_plan_tail(
+                        text, prefix.end(), is_education_plan=False, used_dash_from_plan=False, spans=spans
+                    )
+                    continue
+            end = _scan_plan_tail(text, rest_start, is_education_plan=False, used_dash_from_plan=False, spans=spans)
+            continue
+        if cue["generic"] and not strict_beneficiary:
+            entry_start = max((text.rfind(sep, 0, cue.start()) for sep in (";", "|")), default=-1) + 1
+            prior = list(_PRIOR_MINOR_CONTEXT.finditer(text, entry_start, cue.start()))
+            if not prior or _has_entry_boundary(text[prior[-1].end() : cue.start()], allow_single_newline=True):
+                continue
+        start = cue.end()
+        is_education_plan = bool(cue["plan"] and _EDUCATION_PLAN.fullmatch(cue["plan"]))
+        sep = cue["plan_dash"] or cue["plan_sep"] or ""
+        used_dash_from_plan = bool(is_education_plan and sep in {"-", "–", "—"})
+        if parenthesis := _PARENTHETICAL.match(text, start):
+            symbol = parenthesis[0][1:-1].strip()
+            p_end = parenthesis.end()
+            if "\n" in cue.group(0) and _is_non_child_ptr_paren(symbol):
+                end = start
+                continue
+            if _is_plan_code_paren(symbol):
+                if not cue["plan"]:
+                    end = p_end
+                    continue
+                after_code = p_end
+                if tag := _OPT_ASSET_TAG.match(text, after_code):
+                    after_code = tag.end()
+                if dash := _AFTER_PLAN_CODE_DASH.match(text, after_code):
+                    start, used_dash_from_plan = dash.end(), is_education_plan
+                elif colon := _AFTER_PLAN_CODE_COLON.match(text, after_code):
+                    start, used_dash_from_plan = colon.end(), False
+                elif slash := _AFTER_SLASH.match(text, after_code):
+                    start, used_dash_from_plan = slash.end(), False
+                elif after_cue := _AFTER_PLAN_CODE_CUE.match(text, after_code):
+                    start, used_dash_from_plan = after_cue.end(), False
+                elif comma := _AFTER_MARKER_COMMA.match(text, after_code):
+                    start, used_dash_from_plan = comma.end(), False
+                elif second_gap := _AFTER_PLAN_CODE_PAREN.match(text, after_code):
+                    start, used_dash_from_plan = second_gap.end(), False
+                elif (nxt := _same_line_minor_space(text, after_code)) is not None:
+                    start, used_dash_from_plan = nxt, is_education_plan
+                else:
+                    end = after_code
+                    continue
+        end = _scan_plan_tail(
+            text, start, is_education_plan=is_education_plan, used_dash_from_plan=used_dash_from_plan, spans=spans
+        )
+    return spans
+
+
+def _mask_text(text, *, strict_beneficiary: bool = False):
     if not text:
         return text
-    return _CHILD.sub("[redacted]", _BROKER_ID.sub("[redacted]", _ACCOUNT.sub("[redacted]", text)))
+    spans = [(m.start(), m.end(), "[redacted]") for regex in (_ACCOUNT, _BROKER_ID) for m in regex.finditer(text)]
+    spans.extend(_minor_spans(text, strict_beneficiary=strict_beneficiary))
+    if not spans:
+        return text
+    spans.sort(key=lambda item: (item[0], item[1]))
+    merged: list[tuple[int, int, str]] = []
+    for start, end, marker in spans:
+        if merged and start < merged[-1][1]:
+            prev_start, prev_end, prev_marker = merged[-1]
+            merged[-1] = (prev_start, max(prev_end, end), prev_marker)
+        else:
+            merged.append((start, end, marker))
+    out, cursor = [], 0
+    for start, end, marker in merged:
+        out.append(text[cursor:start])
+        out.append(marker)
+        cursor = end
+    out.append(text[cursor:])
+    return "".join(out)
+
+
+def _fragments_need_mask(fragments_json: str) -> bool:
+    """Check fragment word text for unredacted sensitive spans without triggering on JSON punctuation."""
+    if not fragments_json or fragments_json == "[]":
+        return False
+    try:
+        fragments = json.loads(fragments_json)
+    except ValueError:
+        return _mask_text(fragments_json, strict_beneficiary=True) != fragments_json
+    if isinstance(fragments, list):
+        if all(isinstance(item, str) for item in fragments):
+            joined = " ".join(fragments)
+            return _mask_text(joined, strict_beneficiary=True) != joined
+        if all(isinstance(f, dict) and isinstance(f.get("words"), list) for f in fragments):
+            newline_joined = "\n".join(
+                " ".join(str(word.get("text", "")) for word in fragment["words"] if isinstance(word, dict))
+                for fragment in fragments
+            )
+            return _mask_text(newline_joined, strict_beneficiary=True) != newline_joined
+    return _mask_text(fragments_json, strict_beneficiary=True) != fragments_json
 
 
 def _protect_readings(tables):
@@ -523,7 +982,7 @@ def _protect_readings(tables):
         report = row["report_id"]
         identity = (report, *(row.get(k) for k in _TRADE_FIELDS))
         # Previously masked trades can look identical after their asset and details are withheld.
-        if "[redacted]" in identity:
+        if any(isinstance(value, str) and "redacted]" in value for value in identity):
             identity += (row.get("transaction_id"),)
         if identity in seen:
             continue
@@ -552,7 +1011,7 @@ def _protect_readings(tables):
         # Recompute on carried rows too, and only from the public asset cell.
         row["ticker"] = asset_ticker(row["asset_raw"])
         # PDF words can split an account or name across adjacent tokens.
-        if child or masked or _mask_text(row["fragments_json"]) != row["fragments_json"]:
+        if child or masked or _fragments_need_mask(row["fragments_json"]):
             row["fragments_json"] = "[]"
         kept.append(row)
     tables[TRANSACTIONS] = kept

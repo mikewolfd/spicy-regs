@@ -1013,6 +1013,19 @@
           "description": "District for this term, spelled as the publisher does; absent for a Senate term."
         },
         {
+          "name": "cd_geoid",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Census state FIPS plus House district for this term (00 at large, 98 nonvoting). NULL for Senate terms or unknown districts. Join to the district map for the same Congress."
+        },
+        {
           "name": "observed_at",
           "logicalType": "string",
           "physicalType": "Utf8",
@@ -1093,7 +1106,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "8ae02551b47c3b8058100a1081e1719ca34af75afc8e3ca6c5406fe165b5e379"
+          "value": "6be79decf61bc46de0c2308b0b6def920e68831f7958b95659a8b0e3dd4e5e82"
         },
         {
           "vendor": "spicy-regs",
@@ -1103,7 +1116,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "One row per term a legislator served, in the crosswalk's own order."
+          "value": "One row per term a legislator served, in the crosswalk's own order. House terms carry a Census-canonical 4-character `cd_geoid` (`SSDD`, with `00` for at-large single-district states and `98` for nonvoting territories/DC; `NULL` for Senate terms or unknown districts), which joins to congressional district maps for the same Congress."
         },
         {
           "vendor": "ddk",
@@ -1648,7 +1661,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "e383ec2f1c03492c680847f51bf25d90f508467e9c8911e2dc675ffdb85aed4e"
+      "value": "30ee5cc30df1ebe6ca35288bbbe5828fbcb7864e0404dfed2c6e2d61c0e423b7"
     },
     {
       "vendor": "spicy-regs",
