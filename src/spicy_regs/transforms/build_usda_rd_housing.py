@@ -1,0 +1,641 @@
+"""Build deterministic Parquet tables for USDA Rural Development Section 515/514 multifamily housing."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Iterable, Mapping
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import pyarrow as pa
+from spicy_docs.sources.usda_rd_housing import (
+    K_SUPPRESSION_THRESHOLD,
+    REDACTED_INDIVIDUAL,
+    classify_and_redact_entity_name,
+    iter_active_projects,
+    iter_program_exit,
+    iter_tenant_demographics,
+    iter_transfers,
+)
+
+from spicy_regs.transforms.usda_parquet import (
+    CT_LEGACY_COUNTY_FIPS,
+    CT_MODERN_PLANNING_REGION_FIPS,
+    STATE_ABBR_TO_FIPS,
+    write_sorted_usda_table,
+)
+
+FAMILY = "usda-rd-housing"
+
+ACTIVE_PROJECTS_TABLE = "usda_rd_mfh_active_projects"
+PROGRAM_EXITS_TABLE = "usda_rd_mfh_program_exits"
+TRANSFERS_TABLE = "usda_rd_mfh_transfers"
+TENANT_SUMMARY_TABLE = "usda_rd_mfh_tenant_summary"
+
+MIN_VALID_RD_DATE = date(1970, 1, 1)
+
+USDA_RD_MFH_ACTIVE_PROJECTS_SCHEMA = pa.schema([
+    pa.field("county_fips", pa.string(), nullable=False),
+    pa.field("project_mfis_id", pa.string(), nullable=False),
+    pa.field("snapshot_date", pa.date32(), nullable=False),
+    pa.field("state_fips", pa.string(), nullable=False),
+    pa.field("state_abbr", pa.string(), nullable=False),
+    pa.field("county_name", pa.string(), nullable=True),
+    pa.field("county_geo_vintage", pa.string(), nullable=False),
+    pa.field("county_fips_2020", pa.string(), nullable=True),
+    pa.field("county_fips_2022", pa.string(), nullable=True),
+    pa.field("zip5", pa.string(), nullable=True),
+    pa.field("city", pa.string(), nullable=True),
+    pa.field("project_name", pa.string(), nullable=True),
+    pa.field("street_address_sanitized", pa.string(), nullable=True),
+    pa.field("address_phone_stripped_flag", pa.bool_(), nullable=False),
+    pa.field("borrower_id", pa.string(), nullable=True),
+    pa.field("borrower_name", pa.string(), nullable=True),
+    pa.field("borrower_is_organization", pa.bool_(), nullable=False),
+    pa.field("management_agent_name", pa.string(), nullable=True),
+    pa.field("management_agent_redacted_pii", pa.bool_(), nullable=False),
+    pa.field("program_type", pa.string(), nullable=False),
+    pa.field("labor_housing_type", pa.string(), nullable=True),
+    pa.field("profit_type_code", pa.string(), nullable=True),
+    pa.field("total_units", pa.int32(), nullable=True),
+    pa.field("rental_assistance_units", pa.int32(), nullable=True),
+    pa.field("has_stacked_lihtc", pa.bool_(), nullable=True),
+    pa.field("is_unstacked_profit_motivated", pa.bool_(), nullable=False),
+    pa.field("origination_date", pa.date32(), nullable=True),
+    pa.field("date_quarantine_flag", pa.bool_(), nullable=False),
+    pa.field("origination_date_raw", pa.string(), nullable=True),
+    pa.field("latitude", pa.float64(), nullable=True),
+    pa.field("longitude", pa.float64(), nullable=True),
+    pa.field("source_sha256", pa.string(), nullable=False),
+])
+
+USDA_RD_MFH_PROGRAM_EXITS_SCHEMA = pa.schema([
+    pa.field("county_fips", pa.string(), nullable=False),
+    pa.field("project_mfis_id", pa.string(), nullable=False),
+    pa.field("snapshot_date", pa.date32(), nullable=False),
+    pa.field("state_fips", pa.string(), nullable=False),
+    pa.field("state_abbr", pa.string(), nullable=False),
+    pa.field("county_geo_vintage", pa.string(), nullable=False),
+    pa.field("county_fips_2020", pa.string(), nullable=True),
+    pa.field("county_fips_2022", pa.string(), nullable=True),
+    pa.field("borrower_id", pa.string(), nullable=True),
+    pa.field("program_type", pa.string(), nullable=True),
+    pa.field("profit_type_code", pa.string(), nullable=True),
+    pa.field("total_units", pa.int32(), nullable=True),
+    pa.field("rental_assistance_units", pa.int32(), nullable=True),
+    pa.field("estimated_exit_date", pa.date32(), nullable=True),
+    pa.field("estimated_exit_year", pa.int16(), nullable=True),
+    pa.field("restrictive_clause_expiry_year", pa.int16(), nullable=True),
+    pa.field("exit_cohort", pa.string(), nullable=False),
+    pa.field("has_stacked_lihtc", pa.bool_(), nullable=True),
+    pa.field("is_unstacked_profit_motivated_expiring", pa.bool_(), nullable=False),
+    pa.field("date_quarantine_flag", pa.bool_(), nullable=False),
+    pa.field("estimated_exit_date_raw", pa.string(), nullable=True),
+    pa.field("source_sha256", pa.string(), nullable=False),
+])
+
+USDA_RD_MFH_TRANSFERS_SCHEMA = pa.schema([
+    pa.field("county_fips", pa.string(), nullable=False),
+    pa.field("project_mfis_id", pa.string(), nullable=False),
+    pa.field("transfer_seq", pa.int32(), nullable=False),
+    pa.field("snapshot_date", pa.date32(), nullable=False),
+    pa.field("state_fips", pa.string(), nullable=False),
+    pa.field("state_abbr", pa.string(), nullable=False),
+    pa.field("transfer_date", pa.date32(), nullable=True),
+    pa.field("transfer_date_raw", pa.string(), nullable=True),
+    pa.field("date_quarantine_flag", pa.bool_(), nullable=False),
+    pa.field("transfer_type", pa.string(), nullable=True),
+    pa.field("revitalization_indicator", pa.bool_(), nullable=True),
+    pa.field("seller_borrower_id", pa.string(), nullable=True),
+    pa.field("buyer_borrower_id", pa.string(), nullable=True),
+    pa.field("buyer_name", pa.string(), nullable=True),
+    pa.field("buyer_redacted_pii", pa.bool_(), nullable=False),
+    pa.field("total_units", pa.int32(), nullable=True),
+    pa.field("source_sha256", pa.string(), nullable=False),
+])
+
+USDA_RD_MFH_TENANT_SUMMARY_SCHEMA = pa.schema([
+    pa.field("county_fips", pa.string(), nullable=False),
+    pa.field("project_mfis_id", pa.string(), nullable=False),
+    pa.field("snapshot_date", pa.date32(), nullable=False),
+    pa.field("state_fips", pa.string(), nullable=False),
+    pa.field("state_abbr", pa.string(), nullable=False),
+    pa.field("borrower_id", pa.string(), nullable=True),
+    pa.field("household_count", pa.int32(), nullable=True),
+    pa.field("is_k_suppressed", pa.bool_(), nullable=False),
+    pa.field("suppression_threshold", pa.int16(), nullable=False),
+    pa.field("over_30pct_income_count", pa.int32(), nullable=True),
+    pa.field("no_income_tenants_count", pa.int32(), nullable=True),
+    pa.field("elderly_count", pa.int32(), nullable=True),
+    pa.field("disabled_count", pa.int32(), nullable=True),
+    pa.field("female_headed_count", pa.int32(), nullable=True),
+    pa.field("avg_annual_income_usd", pa.decimal128(18, 2), nullable=True),
+    pa.field("avg_tenant_rent_usd", pa.decimal128(18, 2), nullable=True),
+    pa.field("minority_household_count", pa.int32(), nullable=True),
+    pa.field("source_sha256", pa.string(), nullable=False),
+])
+
+SCHEMAS: dict[str, pa.Schema] = {
+    ACTIVE_PROJECTS_TABLE: USDA_RD_MFH_ACTIVE_PROJECTS_SCHEMA,
+    PROGRAM_EXITS_TABLE: USDA_RD_MFH_PROGRAM_EXITS_SCHEMA,
+    TENANT_SUMMARY_TABLE: USDA_RD_MFH_TENANT_SUMMARY_SCHEMA,
+    TRANSFERS_TABLE: USDA_RD_MFH_TRANSFERS_SCHEMA,
+}
+
+_DECIMAL_2 = Decimal("0.01")
+_MINORITY_RACE_COLS = (
+    "race_code_a_count",
+    "race_code_b_count",
+    "race_code_i_count",
+    "race_code_m_count",
+    "race_code_p_count",
+)
+
+
+def _parse_date_with_quarantine(
+    iso_value: str | None,
+    *,
+    quarantined_raw: str | None = None,
+) -> tuple[date | None, bool, str | None]:
+    """Quarantine any date strictly before 1970-01-01 to NULL while retaining raw string."""
+    if quarantined_raw:
+        return None, True, quarantined_raw
+    if not iso_value:
+        return None, False, None
+    parsed = date.fromisoformat(iso_value[:10])
+    if parsed < MIN_VALID_RD_DATE:
+        return None, True, parsed.isoformat()
+    return parsed, False, parsed.isoformat()
+
+
+def _parse_yn_bool(value: Any) -> bool | None:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return value
+    text = str(value).strip().casefold()
+    if not text:
+        return None
+    if text in ("y", "yes", "true", "t", "1", "lihtc", "yes - lihtc"):
+        return True
+    if text in ("n", "no", "false", "f", "0", "none"):
+        return False
+    return None
+
+
+def _county_geo_fields(raw_fips: str | None, state_abbr: str | None) -> tuple[str, str, str, str | None, str | None]:
+    """Normalize county_fips (with '00000' non-null sort fallback) and split CT vintages."""
+    if raw_fips and len(raw_fips) == 5 and raw_fips.isdigit():
+        county_fips = raw_fips
+        state_fips = raw_fips[:2]
+        if raw_fips in CT_LEGACY_COUNTY_FIPS:
+            return county_fips, state_fips, "2020_legacy", county_fips, None
+        if raw_fips in CT_MODERN_PLANNING_REGION_FIPS:
+            return county_fips, state_fips, "2022_modern", None, county_fips
+        return county_fips, state_fips, "2022_modern", county_fips, county_fips
+    st_abbr = (state_abbr or "").strip().upper()
+    state_fips = STATE_ABBR_TO_FIPS.get(st_abbr, "00")
+    return "00000", state_fips, "2022_modern", None, None
+
+
+def _infer_program_type(*, labor_housing_type: str | None, housing_act_section: str | None = None) -> str:
+    combined = " ".join(filter(None, (housing_act_section, labor_housing_type))).casefold()
+    if "516" in combined:
+        return "516"
+    if "514" in combined or (labor_housing_type and labor_housing_type.strip().casefold() not in ("", "none", "n/a")):
+        return "514"
+    if "515" in combined or not combined:
+        return "515"
+    return "other"
+
+
+def _is_profit_motivated(profit_type_code: str | None) -> bool:
+    if not profit_type_code:
+        return False
+    low = profit_type_code.strip().casefold()
+    if "non-profit" in low or "nonprofit" in low or "public" in low:
+        return False
+    return ("profit" in low) or low in ("lp", "fp", "limited profit", "full profit")
+
+
+def _exit_cohort(exit_year: int | None) -> str:
+    if exit_year is None or exit_year < 2026:
+        return "pre_2026_or_unknown"
+    if exit_year <= 2030:
+        return "2026_2030"
+    if exit_year <= 2035:
+        return "2031_2035"
+    return "2036_plus"
+
+
+def _redact_to_null(raw_name: Any, entity_class: str | None = None, *, borrower_type: str | None = None) -> tuple[str | None, bool, bool]:
+    """Return ``(corporate_name_or_none, is_organization, was_redacted_pii)`` fail-closed."""
+    if raw_name is None or str(raw_name).strip() == "":
+        return None, False, False
+    if entity_class == "individual" or raw_name == REDACTED_INDIVIDUAL:
+        return None, False, True
+    if entity_class == "organization":
+        return str(raw_name).strip(), True, False
+    cleaned, inferred_class = classify_and_redact_entity_name(raw_name, borrower_type=borrower_type)
+    if inferred_class == "organization" and cleaned and cleaned != REDACTED_INDIVIDUAL:
+        return cleaned, True, False
+    if inferred_class == "absent":
+        return None, False, False
+    return None, False, True
+
+
+def _snapshot_date(raw_iso: str | None, fallback: date) -> date:
+    if raw_iso:
+        try:
+            return date.fromisoformat(raw_iso[:10])
+        except ValueError:
+            pass
+    return fallback
+
+
+def _q2(val: Decimal | None) -> Decimal | None:
+    return val.quantize(_DECIMAL_2) if val is not None else None
+
+
+def transform_active_projects(
+    records: Iterable[Mapping[str, Any]],
+    *,
+    source_sha256: str,
+    default_snapshot_date: date,
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Transform RD Active Projects rows and return an index keyed by ``project_mfis_id``.
+
+    Deduplicates exact-identical ``(project_mfis_id, snapshot_date)`` rows (observed in live
+    ``USDA_RD_MFH_Active_Projects`` workbooks such as ``000005033`` / ``SUNNYDALE APTS``) and
+    fails closed with ``ValueError`` if two rows share ``(project_mfis_id, snapshot_date)``
+    with conflicting field values.
+    """
+    rows: list[dict[str, Any]] = []
+    by_mfis: dict[str, dict[str, Any]] = {}
+    seen_by_identity: dict[tuple[str, date], dict[str, Any]] = {}
+    for rec in records:
+        mfis_id = str(rec["project_mfis_id_key"]).strip().lower()
+        state_abbr = str(rec.get("state_abbr") or "").strip().upper()
+        county_fips, state_fips, vintage, fips_2020, fips_2022 = _county_geo_fields(
+            rec.get("county_fips"), state_abbr
+        )
+        addr_parts = [
+            part.strip()
+            for part in (rec.get("main_address_line1"), rec.get("main_address_line2"), rec.get("main_address_line3"))
+            if part and str(part).strip()
+        ]
+        street_sanitized = ", ".join(addr_parts) if addr_parts else None
+        mgmt_name, _, mgmt_redacted = _redact_to_null(
+            rec.get("management_name"), rec.get("management_entity_class")
+        )
+        borrower_name, borrower_is_org, _ = _redact_to_null(
+            rec.get("borrower_name"), rec.get("borrower_entity_class")
+        )
+
+        quarantined = rec.get("quarantined_dates") or {}
+        orig_date, orig_quarantined, orig_raw = _parse_date_with_quarantine(
+            rec.get("date_of_operation"),
+            quarantined_raw=quarantined.get("date_of_operation"),
+        )
+        any_date_quarantined = orig_quarantined or bool(rec.get("invalid_upstream_date"))
+
+        has_lihtc = _parse_yn_bool(rec.get("tax_status_indicator"))
+        if has_lihtc is None and rec.get("date_tax_credit_expires"):
+            has_lihtc = True
+        profit_code = rec.get("profit_type_code")
+        unstacked_profit = _is_profit_motivated(profit_code) and (has_lihtc is not True)
+
+        snap_date = _snapshot_date(rec.get("report_date"), default_snapshot_date)
+        row = {
+            "county_fips": county_fips,
+            "project_mfis_id": mfis_id,
+            "snapshot_date": snap_date,
+            "state_fips": state_fips,
+            "state_abbr": state_abbr,
+            "county_name": rec.get("county_name"),
+            "county_geo_vintage": vintage,
+            "county_fips_2020": fips_2020,
+            "county_fips_2022": fips_2022,
+            "zip5": rec.get("zip_code"),
+            "city": rec.get("city"),
+            "project_name": rec.get("project_name"),
+            "street_address_sanitized": street_sanitized,
+            "address_phone_stripped_flag": bool(rec.get("address_pii_stripped")),
+            "borrower_id": rec.get("borrower_id"),
+            "borrower_name": borrower_name,
+            "borrower_is_organization": borrower_is_org,
+            "management_agent_name": mgmt_name,
+            "management_agent_redacted_pii": mgmt_redacted,
+            "program_type": _infer_program_type(labor_housing_type=rec.get("labor_housing_type")),
+            "labor_housing_type": rec.get("labor_housing_type"),
+            "profit_type_code": profit_code,
+            "total_units": rec.get("project_size"),
+            "rental_assistance_units": rec.get("rental_assistance_units"),
+            "has_stacked_lihtc": has_lihtc,
+            "is_unstacked_profit_motivated": unstacked_profit,
+            "origination_date": orig_date,
+            "date_quarantine_flag": any_date_quarantined,
+            "origination_date_raw": orig_raw,
+            "latitude": rec.get("latitude"),
+            "longitude": rec.get("longitude"),
+            "source_sha256": source_sha256,
+        }
+        identity = (mfis_id, snap_date)
+        existing = seen_by_identity.get(identity)
+        if existing is not None:
+            if existing == row:
+                continue
+            diff_cols = sorted(k for k in row if existing.get(k) != row.get(k))
+            raise ValueError(
+                f"Conflicting duplicate RD Active Projects row for {identity!r}; differing columns: {diff_cols}"
+            )
+        seen_by_identity[identity] = row
+        rows.append(row)
+        by_mfis[mfis_id] = row
+    return rows, by_mfis
+
+
+def transform_program_exits(
+    records: Iterable[Mapping[str, Any]],
+    *,
+    active_by_mfis: Mapping[str, Mapping[str, Any]],
+    source_sha256: str,
+    default_snapshot_date: date,
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for rec in records:
+        mfis_id = str(rec["project_mfis_id_key"]).strip().lower()
+        active = active_by_mfis.get(mfis_id)
+        state_abbr = str(rec.get("state_abbr") or (active["state_abbr"] if active else "") or "").strip().upper()
+        raw_fips = active["county_fips"] if (active and active["county_fips"] != "00000") else rec.get("county_fips")
+        county_fips, state_fips, vintage, fips_2020, fips_2022 = _county_geo_fields(raw_fips, state_abbr)
+
+        quarantined = rec.get("quarantined_dates") or {}
+        exit_date, exit_q, exit_raw = _parse_date_with_quarantine(
+            rec.get("estimated_property_exit_date"),
+            quarantined_raw=quarantined.get("estimated_property_exit_date"),
+        )
+        exit_year = rec.get("estimated_property_exit_year")
+        if exit_year is not None and exit_year < MIN_VALID_RD_DATE.year:
+            exit_year = None
+            exit_q = True
+            if exit_raw is None:
+                exit_raw = str(rec.get("estimated_property_exit_year"))
+        if exit_year is None and exit_date is not None:
+            exit_year = exit_date.year
+
+        restrictive_year = rec.get("year_restrictive_clause_expires")
+        if restrictive_year is not None and restrictive_year < MIN_VALID_RD_DATE.year:
+            restrictive_year = None
+            exit_q = True
+
+        any_q = exit_q or bool(rec.get("invalid_upstream_date"))
+        profit_code = active["profit_type_code"] if active else rec.get("borrower_type")
+        has_lihtc = _parse_yn_bool(rec.get("tax_credit_indicator"))
+        if has_lihtc is None and active is not None:
+            has_lihtc = active["has_stacked_lihtc"]
+        if has_lihtc is None and rec.get("tax_credit_expires"):
+            has_lihtc = True
+
+        cohort = _exit_cohort(exit_year)
+        is_expiring_unstacked_profit = (
+            _is_profit_motivated(profit_code)
+            and (has_lihtc is not True)
+            and cohort in ("2026_2030", "2031_2035")
+        )
+        program_type = (
+            _infer_program_type(
+                labor_housing_type=active["labor_housing_type"] if active else None,
+                housing_act_section=rec.get("housing_act_section"),
+            )
+            if (rec.get("housing_act_section") or active)
+            else None
+        )
+        rows.append({
+            "county_fips": county_fips,
+            "project_mfis_id": mfis_id,
+            "snapshot_date": _snapshot_date(rec.get("report_date"), default_snapshot_date),
+            "state_fips": state_fips,
+            "state_abbr": state_abbr,
+            "county_geo_vintage": vintage,
+            "county_fips_2020": fips_2020,
+            "county_fips_2022": fips_2022,
+            "borrower_id": rec.get("borrower_id") or (active["borrower_id"] if active else None),
+            "program_type": program_type,
+            "profit_type_code": profit_code,
+            "total_units": rec.get("total_units") if rec.get("total_units") is not None else (
+                active["total_units"] if active else None
+            ),
+            "rental_assistance_units": (
+                rec.get("rental_assistance_units")
+                if rec.get("rental_assistance_units") is not None
+                else (active["rental_assistance_units"] if active else None)
+            ),
+            "estimated_exit_date": exit_date,
+            "estimated_exit_year": exit_year,
+            "restrictive_clause_expiry_year": restrictive_year,
+            "exit_cohort": cohort,
+            "has_stacked_lihtc": has_lihtc,
+            "is_unstacked_profit_motivated_expiring": is_expiring_unstacked_profit,
+            "date_quarantine_flag": any_q,
+            "estimated_exit_date_raw": exit_raw,
+            "source_sha256": source_sha256,
+        })
+    return rows
+
+
+def transform_transfers(
+    records: Iterable[Mapping[str, Any]],
+    *,
+    active_by_mfis: Mapping[str, Mapping[str, Any]],
+    source_sha256: str,
+    default_snapshot_date: date,
+) -> list[dict[str, Any]]:
+    seq_counters: dict[str, int] = defaultdict(int)
+    rows: list[dict[str, Any]] = []
+    for rec in records:
+        mfis_raw = rec.get("new_project_mfis_id_key") or rec.get("old_project_mfis_id_key")
+        if not mfis_raw:
+            raise ValueError(f"RD Transfer row missing project MFIS ID key: {rec!r}")
+        mfis_id = str(mfis_raw).strip().lower()
+        seq_counters[mfis_id] += 1
+        active = active_by_mfis.get(mfis_id) or active_by_mfis.get(
+            str(rec.get("old_project_mfis_id_key") or "").strip().lower()
+        )
+        state_abbr = str(rec.get("state_abbr") or (active["state_abbr"] if active else "") or "").strip().upper()
+        raw_fips = active["county_fips"] if (active and active["county_fips"] != "00000") else rec.get("county_fips")
+        county_fips, state_fips, _, _, _ = _county_geo_fields(raw_fips, state_abbr)
+
+        tx_date, tx_q, tx_raw = _parse_date_with_quarantine(rec.get("date_action_effective"))
+        buyer_name, _, buyer_redacted = _redact_to_null(
+            rec.get("buyer_name") or (active["borrower_name"] if active else None)
+        )
+        revit = _parse_yn_bool(rec.get("revitalization_indicator"))
+        rows.append({
+            "county_fips": county_fips,
+            "project_mfis_id": mfis_id,
+            "transfer_seq": seq_counters[mfis_id],
+            "snapshot_date": _snapshot_date(rec.get("report_date"), default_snapshot_date),
+            "state_fips": state_fips,
+            "state_abbr": state_abbr,
+            "transfer_date": tx_date,
+            "transfer_date_raw": tx_raw,
+            "date_quarantine_flag": tx_q,
+            "transfer_type": rec.get("action_type_code"),
+            "revitalization_indicator": revit,
+            "seller_borrower_id": rec.get("old_borrower_id"),
+            "buyer_borrower_id": rec.get("new_borrower_id"),
+            "buyer_name": buyer_name,
+            "buyer_redacted_pii": buyer_redacted,
+            "total_units": active["total_units"] if active else None,
+            "source_sha256": source_sha256,
+        })
+    return rows
+
+
+def _two_sided_cell(count: int | None, household_count: int) -> int | None:
+    if count is None:
+        return None
+    if count == 0:
+        return 0
+    if count < K_SUPPRESSION_THRESHOLD or (household_count - count) < K_SUPPRESSION_THRESHOLD:
+        return None
+    return count
+
+
+def transform_tenant_summary(
+    records: Iterable[Mapping[str, Any]],
+    *,
+    source_sha256: str,
+    default_snapshot_date: date,
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for rec in records:
+        mfis_id = str(rec["project_mfis_id_key"]).strip().lower()
+        state_abbr = str(rec.get("state_abbr") or "").strip().upper()
+        county_fips, state_fips, _, _, _ = _county_geo_fields(rec.get("county_fips"), state_abbr)
+        hh = rec.get("household_count")
+        is_row_suppressed = hh is None or hh < K_SUPPRESSION_THRESHOLD
+
+        if is_row_suppressed:
+            over_30 = no_inc = elderly = disabled = female = minority = None
+            avg_income = avg_rent = None
+        else:
+            assert hh is not None
+            over_30 = _two_sided_cell(rec.get("over_30_percent_income_count"), hh)
+            no_inc = _two_sided_cell(rec.get("no_income_tenants_count"), hh)
+            elderly = _two_sided_cell(rec.get("elderly_count"), hh)
+            disabled = _two_sided_cell(rec.get("disabled_count"), hh)
+            female = _two_sided_cell(rec.get("head_of_household_female_count"), hh)
+            avg_income = _q2(rec.get("annual_income_average"))
+            avg_rent = _q2(rec.get("average_tenant_rent"))
+            # Suppress income/rent averages if upper-tail no-income count leaves < 11 earners.
+            raw_no_inc = rec.get("no_income_tenants_count")
+            if raw_no_inc is not None and raw_no_inc > 0 and 0 < (hh - raw_no_inc) < K_SUPPRESSION_THRESHOLD:
+                avg_income = None
+                avg_rent = None
+            # Only compute minority_household_count if all 5 minority race cells are unsuppressed and safe two-sided.
+            race_vals = [rec.get(col) for col in _MINORITY_RACE_COLS]
+            if all(v is not None for v in race_vals):
+                minority = _two_sided_cell(sum(int(v) for v in race_vals if v is not None), hh)
+            else:
+                minority = None
+
+        rows.append({
+            "county_fips": county_fips,
+            "project_mfis_id": mfis_id,
+            "snapshot_date": _snapshot_date(rec.get("report_date"), default_snapshot_date),
+            "state_fips": state_fips,
+            "state_abbr": state_abbr,
+            "borrower_id": rec.get("borrower_id"),
+            "household_count": hh,
+            "is_k_suppressed": is_row_suppressed,
+            "suppression_threshold": K_SUPPRESSION_THRESHOLD,
+            "over_30pct_income_count": over_30,
+            "no_income_tenants_count": no_inc,
+            "elderly_count": elderly,
+            "disabled_count": disabled,
+            "female_headed_count": female,
+            "avg_annual_income_usd": avg_income,
+            "avg_tenant_rent_usd": avg_rent,
+            "minority_household_count": minority,
+            "source_sha256": source_sha256,
+        })
+    return rows
+
+
+def build_usda_rd_housing(
+    *,
+    active_projects_source: tuple[Path | bytes, str],
+    program_exits_source: tuple[Path | bytes, str],
+    transfers_source: tuple[Path | bytes, str],
+    tenant_summary_source: tuple[Path | bytes, str],
+    output_dir: Path,
+    default_snapshot_date: date = date(2026, 12, 31),
+) -> tuple[Path, Path, Path, Path]:
+    """Transform all 4 RD Section 515/514 workbooks into sorted, PII-hardened ZSTD Parquet tables."""
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    active_rows, active_by_mfis = transform_active_projects(
+        iter_active_projects(active_projects_source[0]),
+        source_sha256=active_projects_source[1],
+        default_snapshot_date=default_snapshot_date,
+    )
+    exit_rows = transform_program_exits(
+        iter_program_exit(program_exits_source[0]),
+        active_by_mfis=active_by_mfis,
+        source_sha256=program_exits_source[1],
+        default_snapshot_date=default_snapshot_date,
+    )
+    transfer_rows = transform_transfers(
+        iter_transfers(transfers_source[0]),
+        active_by_mfis=active_by_mfis,
+        source_sha256=transfers_source[1],
+        default_snapshot_date=default_snapshot_date,
+    )
+    tenant_rows = transform_tenant_summary(
+        iter_tenant_demographics(tenant_summary_source[0]),
+        source_sha256=tenant_summary_source[1],
+        default_snapshot_date=default_snapshot_date,
+    )
+
+    p_active = write_sorted_usda_table(
+        active_rows,
+        output_dir / f"{ACTIVE_PROJECTS_TABLE}.parquet",
+        USDA_RD_MFH_ACTIVE_PROJECTS_SCHEMA,
+        key_column="county_fips",
+        secondary_sort=("project_mfis_id",),
+        batch_size=1_000,
+        max_bytes=256 * 1024,
+    )
+    p_exits = write_sorted_usda_table(
+        exit_rows,
+        output_dir / f"{PROGRAM_EXITS_TABLE}.parquet",
+        USDA_RD_MFH_PROGRAM_EXITS_SCHEMA,
+        key_column="county_fips",
+        secondary_sort=("estimated_exit_year", "project_mfis_id"),
+        batch_size=1_000,
+        max_bytes=256 * 1024,
+    )
+    p_tenant = write_sorted_usda_table(
+        tenant_rows,
+        output_dir / f"{TENANT_SUMMARY_TABLE}.parquet",
+        USDA_RD_MFH_TENANT_SUMMARY_SCHEMA,
+        key_column="county_fips",
+        secondary_sort=("project_mfis_id",),
+        batch_size=1_000,
+        max_bytes=256 * 1024,
+    )
+    p_transfers = write_sorted_usda_table(
+        transfer_rows,
+        output_dir / f"{TRANSFERS_TABLE}.parquet",
+        USDA_RD_MFH_TRANSFERS_SCHEMA,
+        key_column="county_fips",
+        secondary_sort=("transfer_date", "project_mfis_id", "transfer_seq"),
+        batch_size=1_000,
+        max_bytes=256 * 1024,
+    )
+    return (p_active, p_exits, p_tenant, p_transfers)

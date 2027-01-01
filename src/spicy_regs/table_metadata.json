@@ -26427,7 +26427,7 @@
       {
         "column_name": "record_type_code",
         "column_type": "VARCHAR",
-        "description": "Assistance record type. Code 1 identifies an aggregate, 2 an individual award and 3 a redacted individual award."
+        "description": "Assistance record type. Code 1 identifies an aggregate, 2 an organization or non-redacted assistance award, and 3 a PII-redacted individual award. Each action keeps its literal code while mixed 2 and 3 awards scrub unredacted sibling rows fail-closed."
       },
       {
         "column_name": "recipient_uei",
@@ -26615,7 +26615,7 @@
       {
         "column_name": "record_type_code",
         "column_type": "VARCHAR",
-        "description": "Assistance record type. Code 1 identifies an aggregate, 2 an individual award and 3 a redacted individual award."
+        "description": "Assistance record type. Code 1 identifies an aggregate, 2 an organization or non-redacted assistance award, and 3 a PII-redacted individual award. When modifications on the same award mix codes 2 and 3, the award summary conservatively records 3 and suppresses recipient_zip and recipient_uei."
       },
       {
         "column_name": "recipient_uei",
@@ -59527,6 +59527,2055 @@
     ],
     "later_policy_columns": [
       "source_sha256"
+    ]
+  },
+  "usda_ers_county_typology_2025": {
+    "table": "usda_ers_county_typology_2025",
+    "label": "USDA ERS 2025 County Typology Codes",
+    "summary": "Economic, policy, and metropolitan classifications for U.S. counties and Connecticut Planning Regions from the 2025 USDA Economic Research Service County Typology release.",
+    "grain": "One U.S. county or Connecticut Planning Region, geographic vintage, and ERS 2025 County Typology economic or policy indicator.",
+    "technical_notes": "Retains both legacy Connecticut counties (geo_vintage 2020_legacy) and modern Connecticut Planning Regions (geo_vintage 2022_modern). Publisher sentinel values 99 and -1 stay NULL in value_num with raw strings preserved in value_raw and value_sentinel.",
+    "coverage": "Not a range. Pinned 2025 edition USDA ERS County Typology Codes covering U.S. counties and Connecticut Planning Regions.",
+    "kind": "not_a_range",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Five-digit zero-padded county or Connecticut Planning Region FIPS code used as the primary lookup sort key."
+      },
+      {
+        "column_name": "geo_vintage",
+        "column_type": "VARCHAR",
+        "description": "Geographic vintage label distinguishing 2020_legacy Connecticut counties from 2022_modern counties and Planning Regions."
+      },
+      {
+        "column_name": "county_fips_2020",
+        "column_type": "VARCHAR",
+        "description": "Five-digit 2020-vintage county FIPS code (NULL on modern Connecticut Planning Region rows)."
+      },
+      {
+        "column_name": "county_fips_2022",
+        "column_type": "VARCHAR",
+        "description": "Five-digit 2022-modern county or Connecticut Planning Region FIPS code (NULL on legacy Connecticut county rows)."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit zero-padded Census/ANSI state FIPS code."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Two-letter uppercase USPS state postal abbreviation."
+      },
+      {
+        "column_name": "county_name",
+        "column_type": "VARCHAR",
+        "description": "County or Connecticut Planning Region display name reported by ERS."
+      },
+      {
+        "column_name": "attribute_code",
+        "column_type": "VARCHAR",
+        "description": "Publisher typology attribute identifier such as an economic dependence or policy indicator code."
+      },
+      {
+        "column_name": "attribute_group",
+        "column_type": "VARCHAR",
+        "description": "High-level typology classification group (economic_type, policy_type, or metro_status)."
+      },
+      {
+        "column_name": "value_num",
+        "column_type": "DOUBLE",
+        "description": "Numeric indicator value (NULL when the publisher supplied a sentinel code such as 99 or -1)."
+      },
+      {
+        "column_name": "value_raw",
+        "column_type": "VARCHAR",
+        "description": "Literal source value string retained verbatim for auditability."
+      },
+      {
+        "column_name": "value_sentinel",
+        "column_type": "VARCHAR",
+        "description": "Explicit status tag distinguishing numeric values from code_99_not_applicable, code_neg1_missing, or blank cells."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 hex digest of the retained original ERS CSV file."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "county_fips",
+      "geo_vintage",
+      "attribute_code"
+    ]
+  },
+  "usda_ers_ruca_2020_tracts": {
+    "table": "usda_ers_ruca_2020_tracts",
+    "label": "USDA ERS 2020 RUCA Codes (Census Tracts)",
+    "summary": "Rural-Urban Commuting Area (RUCA) primary and secondary classifications for 2020 U.S. Census tracts with dual 2020 and 2023 county FIPS crosswalks.",
+    "grain": "One 2020 U.S. Census tract with 2020 Rural-Urban Commuting Area (RUCA) primary and secondary codes and dual 2020/2023 county FIPS.",
+    "technical_notes": "Maps publisher code 99 (zero-population and water-only tracts) and literal N/A cells to NULL with explicit ruca_sentinel tags so averages never mix sentinel codes with real RUCA values.",
+    "coverage": "Not a range. Pinned 2020 USDA ERS Rural-Urban Commuting Area tract classifications.",
+    "kind": "not_a_range",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "tract_fips_2020",
+        "column_type": "VARCHAR",
+        "description": "Eleven-digit zero-padded 2020 Census tract GEOID."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit zero-padded Census/ANSI state FIPS code."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Two-letter uppercase USPS state or territory postal abbreviation."
+      },
+      {
+        "column_name": "county_fips_2020",
+        "column_type": "VARCHAR",
+        "description": "Five-digit 2020-vintage county FIPS code (NULL when source records literal N/A)."
+      },
+      {
+        "column_name": "county_fips_2023",
+        "column_type": "VARCHAR",
+        "description": "Five-digit 2023/2022-modern county or Connecticut Planning Region FIPS code (NULL when literal N/A)."
+      },
+      {
+        "column_name": "county_name_2020",
+        "column_type": "VARCHAR",
+        "description": "County name under 2020 geography."
+      },
+      {
+        "column_name": "county_name_2023",
+        "column_type": "VARCHAR",
+        "description": "County or Connecticut Planning Region name under 2023 geography."
+      },
+      {
+        "column_name": "primary_ruca",
+        "column_type": "SMALLINT",
+        "description": "Primary RUCA integer code 1 through 10 (NULL when publisher reports sentinel code 99 or N/A)."
+      },
+      {
+        "column_name": "secondary_ruca",
+        "column_type": "DOUBLE",
+        "description": "Secondary RUCA decimal code 1.0 through 10.3 (NULL when publisher reports sentinel code 99 or N/A)."
+      },
+      {
+        "column_name": "ruca_sentinel",
+        "column_type": "VARCHAR",
+        "description": "Status tag indicating coded, code_99_zero_pop_or_water, or na_literal."
+      },
+      {
+        "column_name": "population_2020",
+        "column_type": "BIGINT",
+        "description": "2020 Decennial Census tract population reported by ERS."
+      },
+      {
+        "column_name": "land_area_sqmi",
+        "column_type": "DOUBLE",
+        "description": "Tract land area in square miles."
+      },
+      {
+        "column_name": "pop_density_per_sqmi",
+        "column_type": "DOUBLE",
+        "description": "Tract population density per square mile."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 hex digest of the retained original ERS RUCA tracts CSV file."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "tract_fips_2020"
+    ]
+  },
+  "usda_ers_ruca_2020_zips": {
+    "table": "usda_ers_ruca_2020_zips",
+    "label": "USDA ERS 2020 RUCA Codes (ZIP/ZCTA Areas)",
+    "summary": "Rural-Urban Commuting Area (RUCA) classifications for five-digit ZIP/ZCTA areas from the 2020 USDA ERS release.",
+    "grain": "One five-digit ZIP/ZCTA area with 2020 ERS Rural-Urban Commuting Area (RUCA) codes.",
+    "technical_notes": "Zero-pads five-digit ZIP/ZCTA keys and converts sentinel code 99 and N/A values to NULL with explicit ruca_sentinel status tags.",
+    "coverage": "Not a range. Pinned 2020 USDA ERS Rural-Urban Commuting Area ZIP/ZCTA classifications.",
+    "kind": "not_a_range",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "zcta5",
+        "column_type": "VARCHAR",
+        "description": "Five-digit zero-padded Census ZCTA/ZIP area code."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Two-letter uppercase USPS state or territory postal abbreviation."
+      },
+      {
+        "column_name": "zip_type",
+        "column_type": "VARCHAR",
+        "description": "Publisher ZIP code classification label when reported."
+      },
+      {
+        "column_name": "primary_ruca",
+        "column_type": "SMALLINT",
+        "description": "Primary RUCA integer code 1 through 10 (NULL on sentinel code 99 or N/A)."
+      },
+      {
+        "column_name": "secondary_ruca",
+        "column_type": "DOUBLE",
+        "description": "Secondary RUCA decimal code (NULL on sentinel code 99 or N/A)."
+      },
+      {
+        "column_name": "ruca_sentinel",
+        "column_type": "VARCHAR",
+        "description": "Status tag indicating coded, code_99_zero_pop_or_water, or na_literal."
+      },
+      {
+        "column_name": "population_2020",
+        "column_type": "BIGINT",
+        "description": "2020 area population when reported by ERS."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 hex digest of the retained original ERS RUCA ZIP CSV file."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "zcta5"
+    ]
+  },
+  "usda_ers_far_2020_zips": {
+    "table": "usda_ers_far_2020_zips",
+    "label": "USDA ERS 2020 Frontier and Remote (FAR) Area Codes",
+    "summary": "Frontier and Remote (FAR) geographic remoteness levels 1 through 4 for five-digit ZIP/ZCTA areas from the 2020 USDA ERS release.",
+    "grain": "One five-digit ZIP/ZCTA area with 2020 ERS Frontier and Remote (FAR) Area levels 1 through 4.",
+    "technical_notes": "Exposes each nested FAR level indicator (far_level_1 through far_level_4) alongside highest_far_level (0 for non-FAR areas through 4 for most remote).",
+    "coverage": "Not a range. Pinned 2020 USDA ERS Frontier and Remote Area ZIP/ZCTA classifications.",
+    "kind": "not_a_range",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "zcta5",
+        "column_type": "VARCHAR",
+        "description": "Five-digit zero-padded Census ZCTA/ZIP area code."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Two-letter uppercase USPS state postal abbreviation."
+      },
+      {
+        "column_name": "far_level_1",
+        "column_type": "BOOLEAN",
+        "description": "Whether the area qualifies as Frontier and Remote Level 1."
+      },
+      {
+        "column_name": "far_level_2",
+        "column_type": "BOOLEAN",
+        "description": "Whether the area qualifies as Frontier and Remote Level 2."
+      },
+      {
+        "column_name": "far_level_3",
+        "column_type": "BOOLEAN",
+        "description": "Whether the area qualifies as Frontier and Remote Level 3."
+      },
+      {
+        "column_name": "far_level_4",
+        "column_type": "BOOLEAN",
+        "description": "Whether the area qualifies as Frontier and Remote Level 4."
+      },
+      {
+        "column_name": "highest_far_level",
+        "column_type": "SMALLINT",
+        "description": "Highest FAR remoteness level attained (0 if non-FAR, otherwise 1 through 4)."
+      },
+      {
+        "column_name": "population_2020",
+        "column_type": "BIGINT",
+        "description": "Grid-allocated 2020 population reported by ERS."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 hex digest of the retained original ERS FAR ZIP archive."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "zcta5"
+    ]
+  },
+  "usda_ers_poverty_area_2025": {
+    "table": "usda_ers_poverty_area_2025",
+    "label": "USDA ERS 2025 Poverty Area Measures (Census Tracts)",
+    "summary": "Tract-level high-poverty and persistent-poverty designations from the September 2025 USDA ERS Poverty Area Measures release, with Connecticut erratum quarantine.",
+    "grain": "One 2023-vintage Census tract with September 2025 ERS Poverty Area Measures and Connecticut county-mismatch erratum quarantine flags.",
+    "technical_notes": "Strips UTF-8 BOMs, zero-pads 11-digit tract_fips_2023 keys, and quarantines upstream Connecticut county-mismatch errata by setting upstream_erratum_flag true and county_fips_2022 NULL while retaining raw county_fips_raw and county_name_raw for audit.",
+    "coverage": "Not a range. Pinned September 2025 USDA ERS Poverty Area Measures release for 2023-vintage Census tracts.",
+    "kind": "not_a_range",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "tract_fips_2023",
+        "column_type": "VARCHAR",
+        "description": "Eleven-digit zero-padded 2023-vintage Census tract GEOID."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit zero-padded Census/ANSI state FIPS code."
+      },
+      {
+        "column_name": "county_fips_2022",
+        "column_type": "VARCHAR",
+        "description": "Verified five-digit 2022-modern county or Planning Region FIPS (NULL whenever upstream_erratum_flag is true)."
+      },
+      {
+        "column_name": "county_fips_raw",
+        "column_type": "VARCHAR",
+        "description": "Literal raw five-digit county FIPS code reported by ERS prior to erratum quarantine."
+      },
+      {
+        "column_name": "county_name_raw",
+        "column_type": "VARCHAR",
+        "description": "Literal raw county or Planning Region name reported by ERS."
+      },
+      {
+        "column_name": "tract_name",
+        "column_type": "VARCHAR",
+        "description": "Full Census tract display name reported by ERS."
+      },
+      {
+        "column_name": "is_poverty_area",
+        "column_type": "BOOLEAN",
+        "description": "Whether ERS classifies the tract as a poverty area."
+      },
+      {
+        "column_name": "is_persistent_poverty",
+        "column_type": "BOOLEAN",
+        "description": "Whether ERS classifies the tract as persistent poverty."
+      },
+      {
+        "column_name": "poverty_rate_pct",
+        "column_type": "DOUBLE",
+        "description": "Estimated tract poverty rate percentage when reported."
+      },
+      {
+        "column_name": "poverty_rate_moe_pct",
+        "column_type": "DOUBLE",
+        "description": "Margin of error for the tract poverty rate percentage when reported."
+      },
+      {
+        "column_name": "acs_vintage",
+        "column_type": "VARCHAR",
+        "description": "American Community Survey five-year vintage underlying the ERS poverty release."
+      },
+      {
+        "column_name": "upstream_erratum_flag",
+        "column_type": "BOOLEAN",
+        "description": "True when upstream ERS county assignment disagrees with the tract GEOID prefix or TractName Planning Region."
+      },
+      {
+        "column_name": "upstream_erratum_reason",
+        "column_type": "VARCHAR",
+        "description": "Plain-language explanation of the detected upstream geography discrepancy."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 hex digest of the retained original ERS Poverty Area Measures CSV file."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "tract_fips_2023"
+    ]
+  },
+  "usda_ers_sram_2025": {
+    "table": "usda_ers_sram_2025",
+    "label": "USDA ERS 2025 SNAP Retailer Access Map (SRAM)",
+    "summary": "Tract-level SNAP-authorized retailer counts, store-format mix, and low-access indicators from the 2025 USDA ERS SNAP Retailer Access Map.",
+    "grain": "One 2020 Census tract with 2025 ERS SNAP Retailer Access Map (SRAM) store-access indicators and distance metrics.",
+    "technical_notes": "Decodes cp1252 county names cleanly into UTF-8 (preserving accents such as Doña Ana), repairs leading-zero-stripped 11-digit tract_fips_2020 keys, and preserves all additional SRAM metrics in deterministic sorted metrics_json.",
+    "coverage": "Not a range. Pinned 2025 USDA ERS SNAP Authorized Retailer Access Map tract dataset.",
+    "kind": "not_a_range",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "tract_fips_2020",
+        "column_type": "VARCHAR",
+        "description": "Eleven-digit zero-padded 2020 Census tract GEOID."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit zero-padded Census/ANSI state FIPS code."
+      },
+      {
+        "column_name": "county_fips_2020",
+        "column_type": "VARCHAR",
+        "description": "Five-digit 2020-vintage county FIPS prefix derived from tract_fips_2020."
+      },
+      {
+        "column_name": "county_name",
+        "column_type": "VARCHAR",
+        "description": "UTF-8 normalized county name decoded from the cp1252 ERS release."
+      },
+      {
+        "column_name": "is_urban",
+        "column_type": "BOOLEAN",
+        "description": "Urban tract indicator when reported in the SRAM general table."
+      },
+      {
+        "column_name": "population_total",
+        "column_type": "BIGINT",
+        "description": "Tract total population when reported in SRAM."
+      },
+      {
+        "column_name": "low_income_tract",
+        "column_type": "BOOLEAN",
+        "description": "Low-income tract indicator when reported in SRAM."
+      },
+      {
+        "column_name": "snap_retailer_count_total",
+        "column_type": "INTEGER",
+        "description": "Total SNAP-authorized retailers in the tract when reported."
+      },
+      {
+        "column_name": "supermarket_or_large_grocery_count",
+        "column_type": "INTEGER",
+        "description": "Count of supermarkets and large grocery stores when reported."
+      },
+      {
+        "column_name": "convenience_store_count",
+        "column_type": "INTEGER",
+        "description": "Count of convenience stores when reported."
+      },
+      {
+        "column_name": "dollar_or_combo_store_count",
+        "column_type": "INTEGER",
+        "description": "Count of dollar or combination grocery stores when reported."
+      },
+      {
+        "column_name": "low_access_half_mile_flag",
+        "column_type": "BOOLEAN",
+        "description": "Low-access food store flag at half-mile threshold when reported."
+      },
+      {
+        "column_name": "low_access_1mile_10mile_flag",
+        "column_type": "BOOLEAN",
+        "description": "Low-access food store flag at 1-mile urban / 10-mile rural threshold when reported."
+      },
+      {
+        "column_name": "metrics_json",
+        "column_type": "VARCHAR",
+        "description": "Canonical sorted JSON object retaining all remaining numeric and text SRAM metrics verbatim."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 hex digest of the retained original ERS SRAM ZIP archive."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "tract_fips_2020"
+    ]
+  },
+  "usda_ers_snap_policy": {
+    "table": "usda_ers_snap_policy",
+    "label": "USDA ERS SNAP Policy Database (Monthly State Rules)",
+    "summary": "Monthly state-level SNAP administrative eligibility, broad-based categorical eligibility (BBCE), recertification, and access rules from January 1996 through December 2020.",
+    "grain": "One state and calendar month (199601–202012) of ERS SNAP Policy Database state administrative eligibility and burden rules.",
+    "technical_notes": "Maps publisher -9 not-applicable sentinels to NULL inside typed columns and policy_fields_json, and enforces series_end_month = 202012 so downstream analyses never extrapolate 2020 rules into later years.",
+    "coverage": "True range. Monthly state observations from January 1996 through December 2020 (series_end_month 202012).",
+    "kind": "true_range",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit zero-padded Census/ANSI state FIPS code."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Two-letter uppercase USPS state postal abbreviation."
+      },
+      {
+        "column_name": "year_month",
+        "column_type": "VARCHAR",
+        "description": "Six-digit YYYYMM calendar month key (199601 through 202012)."
+      },
+      {
+        "column_name": "year",
+        "column_type": "SMALLINT",
+        "description": "Four-digit calendar year."
+      },
+      {
+        "column_name": "month",
+        "column_type": "SMALLINT",
+        "description": "Calendar month number 1 through 12."
+      },
+      {
+        "column_name": "bbce_flag",
+        "column_type": "BOOLEAN",
+        "description": "Whether the state operated Broad-Based Categorical Eligibility in that month."
+      },
+      {
+        "column_name": "bbce_income_limit_pct_fpl",
+        "column_type": "SMALLINT",
+        "description": "BBCE gross income limit as a percentage of the federal poverty line when applicable."
+      },
+      {
+        "column_name": "bbce_asset_test_eliminated",
+        "column_type": "BOOLEAN",
+        "description": "Whether BBCE eliminated the asset test for most households."
+      },
+      {
+        "column_name": "vehicle_exempt_all",
+        "column_type": "BOOLEAN",
+        "description": "Whether all vehicles were exempted from the SNAP asset test."
+      },
+      {
+        "column_name": "simplified_reporting_flag",
+        "column_type": "BOOLEAN",
+        "description": "Whether simplified reporting was active for households with earnings."
+      },
+      {
+        "column_name": "short_cert_1_to_3_months_share",
+        "column_type": "DOUBLE",
+        "description": "Share of working households with short 1-to-3-month certification periods."
+      },
+      {
+        "column_name": "call_center_flag",
+        "column_type": "BOOLEAN",
+        "description": "Whether the state operated a SNAP call center."
+      },
+      {
+        "column_name": "online_application_flag",
+        "column_type": "BOOLEAN",
+        "description": "Whether online SNAP applications were accepted statewide or in part of the state."
+      },
+      {
+        "column_name": "biometric_fingerprint_flag",
+        "column_type": "BOOLEAN",
+        "description": "Whether biometric fingerprinting was required for SNAP applicants."
+      },
+      {
+        "column_name": "drug_felon_ban_status",
+        "column_type": "VARCHAR",
+        "description": "State drug-felony disqualification policy status code when reported."
+      },
+      {
+        "column_name": "series_end_month",
+        "column_type": "VARCHAR",
+        "description": "Explicit coverage ceiling sentinel (202012) warning against post-2020 extrapolation."
+      },
+      {
+        "column_name": "policy_fields_json",
+        "column_type": "VARCHAR",
+        "description": "Canonical sorted JSON preserving all raw SNAP policy variables and sentinel_fields ledger."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 hex digest of the retained original ERS SNAP Policy Database archive."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "state_fips",
+      "year_month"
+    ]
+  },
+  "usda_ers_farm_income": {
+    "table": "usda_ers_farm_income",
+    "label": "USDA ERS Farm Income and Wealth Statistics",
+    "summary": "Annual national and state farm cash receipts, production expenses, government payments, net farm income, and balance-sheet wealth series from 1910 onward.",
+    "grain": "One state or U.S. total, calendar year (1910–2026), and ERS Farm Income and Wealth Statistics financial line item.",
+    "technical_notes": "Decodes cp1252 descriptions and strips non-breaking space padding from unit_desc. State FIPS 00 represents the U.S. national total; District of Columbia is absent from ERS Farm Income releases.",
+    "coverage": "True range. Annual national and 50-state farm financial series from 1910 through the pinned ERS release year.",
+    "kind": "true_range",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit state FIPS code (00 for U.S. national total; 50 states only, DC absent)."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Two-letter uppercase USPS state abbreviation or US for national total."
+      },
+      {
+        "column_name": "year",
+        "column_type": "SMALLINT",
+        "description": "Four-digit calendar year of the farm income observation."
+      },
+      {
+        "column_name": "variable_code",
+        "column_type": "VARCHAR",
+        "description": "ERS artificialKey identifier for the financial line item."
+      },
+      {
+        "column_name": "variable_description",
+        "column_type": "VARCHAR",
+        "description": "Full UTF-8 cleaned financial variable description."
+      },
+      {
+        "column_name": "chain_type_basis",
+        "column_type": "VARCHAR",
+        "description": "Valuation basis distinguishing nominal dollars from real_chained_dollars."
+      },
+      {
+        "column_name": "unit_desc",
+        "column_type": "VARCHAR",
+        "description": "Normalized reporting unit string with non-breaking space padding stripped."
+      },
+      {
+        "column_name": "amount_thousands_usd",
+        "column_type": "DECIMAL(18,3)",
+        "description": "Exact decimal amount in thousands of dollars (scale 3)."
+      },
+      {
+        "column_name": "release_date",
+        "column_type": "DATE",
+        "description": "Publication release date of the ERS Farm Income vintage."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 hex digest of the retained original ERS Farm Income archive."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "state_fips",
+      "year",
+      "variable_code"
+    ]
+  },
+  "usda_rma_sob_county_crop": {
+    "table": "usda_rma_sob_county_crop",
+    "label": "USDA RMA Crop Insurance Summary of Business (County-Crop)",
+    "summary": "Reinsurance-year county and crop federal crop insurance participation, liabilities, total premiums, federal premium subsidies, producer-paid premiums, and indemnities from USDA RMA.",
+    "grain": "One reinsurance year, county (or state '999' residual), commodity, insurance plan, coverage category, delivery type, and coverage level from RMA Summary of Business.",
+    "technical_notes": "Enforces an Acres-only firewall: insured_acres is populated strictly when quantity_type is Acres and left NULL for clams, trees, vines, colonies, and other non-acre units. Residual COUNTY_CODE 999 rows keep county_fips_2020 and county_fips_2022 NULL. Connecticut shifts from legacy counties to Planning Regions starting in commodity_year 2024.",
+    "coverage": "Window. Reinsurance-year RMA Summary of Business archives included in the pinned generation.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Five-digit state-plus-county code (including state '999' All Other Counties residual) used for block-sorted lookup."
+      },
+      {
+        "column_name": "commodity_year",
+        "column_type": "SMALLINT",
+        "description": "Four-digit federal crop insurance reinsurance year."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit zero-padded Census/ANSI state FIPS code."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Two-letter uppercase USPS state postal abbreviation."
+      },
+      {
+        "column_name": "county_code",
+        "column_type": "VARCHAR",
+        "description": "Three-digit RMA county code ('999' denotes state residual All Other Counties)."
+      },
+      {
+        "column_name": "county_name",
+        "column_type": "VARCHAR",
+        "description": "County or residual name reported by RMA."
+      },
+      {
+        "column_name": "county_geo_vintage",
+        "column_type": "VARCHAR",
+        "description": "Geographic vintage (2020_legacy for commodity_year <= 2023; 2022_modern for >= 2024)."
+      },
+      {
+        "column_name": "county_fips_2020",
+        "column_type": "VARCHAR",
+        "description": "Five-digit 2020-vintage county FIPS code (NULL on 2024+ rows and '999' residuals)."
+      },
+      {
+        "column_name": "county_fips_2022",
+        "column_type": "VARCHAR",
+        "description": "Five-digit 2022-modern county or Planning Region FIPS code (NULL on <= 2023 rows and '999' residuals)."
+      },
+      {
+        "column_name": "is_residual_all_other_county",
+        "column_type": "BOOLEAN",
+        "description": "True when county_code is '999' (aggregated small-county residual)."
+      },
+      {
+        "column_name": "commodity_code",
+        "column_type": "VARCHAR",
+        "description": "Four-digit RMA commodity code."
+      },
+      {
+        "column_name": "commodity_name",
+        "column_type": "VARCHAR",
+        "description": "RMA commodity description."
+      },
+      {
+        "column_name": "insurance_plan_code",
+        "column_type": "VARCHAR",
+        "description": "Two-digit RMA insurance plan code."
+      },
+      {
+        "column_name": "insurance_plan_abbr",
+        "column_type": "VARCHAR",
+        "description": "RMA insurance plan abbreviation (for example RP, YP, PRF)."
+      },
+      {
+        "column_name": "coverage_category",
+        "column_type": "VARCHAR",
+        "description": "RMA coverage category code (for example A for Buy-Up, C for CAT)."
+      },
+      {
+        "column_name": "delivery_type",
+        "column_type": "VARCHAR",
+        "description": "RMA policy delivery type code."
+      },
+      {
+        "column_name": "coverage_level_pct",
+        "column_type": "DOUBLE",
+        "description": "Coverage level fraction reported by RMA (for example 0.75 for 75 percent)."
+      },
+      {
+        "column_name": "policies_sold_count",
+        "column_type": "BIGINT",
+        "description": "Number of federal crop insurance policies sold for this county-crop-plan-coverage line, including policies that did not earn premium and excluding cancelled applications."
+      },
+      {
+        "column_name": "policies_earning_prem_count",
+        "column_type": "BIGINT",
+        "description": "Number of policies earning premium."
+      },
+      {
+        "column_name": "policies_indemnified_count",
+        "column_type": "BIGINT",
+        "description": "Number of policies receiving an indemnity payout."
+      },
+      {
+        "column_name": "units_earning_prem_count",
+        "column_type": "BIGINT",
+        "description": "Number of insured units earning premium."
+      },
+      {
+        "column_name": "units_indemnified_count",
+        "column_type": "BIGINT",
+        "description": "Number of insured units receiving an indemnity payout."
+      },
+      {
+        "column_name": "quantity_type",
+        "column_type": "VARCHAR",
+        "description": "Publisher quantity unit (for example Acres,"
+      },
+      {
+        "column_name": "net_reported_quantity",
+        "column_type": "DECIMAL(18,2)",
+        "description": "Verbatim net reported quantity in the units named by quantity_type."
+      },
+      {
+        "column_name": "insured_acres",
+        "column_type": "DECIMAL(18,2)",
+        "description": "Net insured acres populated strictly when quantity_type is Acres (NULL for all non-acre units)."
+      },
+      {
+        "column_name": "companion_endorsed_acres",
+        "column_type": "DECIMAL(18,2)",
+        "description": "Endorsed or companion acres reported by RMA."
+      },
+      {
+        "column_name": "liability_amount_usd",
+        "column_type": "DECIMAL(18,2)",
+        "description": "Total insured liability in exact USD."
+      },
+      {
+        "column_name": "total_premium_usd",
+        "column_type": "DECIMAL(18,2)",
+        "description": "Total gross crop insurance premium in exact USD before federal subsidy."
+      },
+      {
+        "column_name": "subsidy_amount_usd",
+        "column_type": "DECIMAL(18,2)",
+        "description": "Federal premium subsidy paid by FCIC/RMA in exact USD."
+      },
+      {
+        "column_name": "producer_paid_premium_usd",
+        "column_type": "DECIMAL(18,2)",
+        "description": "Derived producer-paid premium (total premium minus subsidies and EFA discount) in exact USD."
+      },
+      {
+        "column_name": "state_private_subsidy_usd",
+        "column_type": "DECIMAL(18,2)",
+        "description": "State or private premium subsidy in exact USD when applicable."
+      },
+      {
+        "column_name": "additional_subsidy_usd",
+        "column_type": "DECIMAL(18,2)",
+        "description": "Additional federal premium subsidy in exact USD when applicable."
+      },
+      {
+        "column_name": "efa_premium_discount_usd",
+        "column_type": "DECIMAL(18,2)",
+        "description": "Enterprise/beginning-farmer or EFA premium discount in exact USD."
+      },
+      {
+        "column_name": "indemnity_amount_usd",
+        "column_type": "DECIMAL(18,2)",
+        "description": "Total indemnity claims paid to producers in exact USD."
+      },
+      {
+        "column_name": "net_farmer_benefit_usd",
+        "column_type": "DECIMAL(18,2)",
+        "description": "Derived net farmer benefit (indemnity_amount_usd minus producer_paid_premium_usd) in exact USD."
+      },
+      {
+        "column_name": "loss_ratio",
+        "column_type": "DOUBLE",
+        "description": "Reported ratio of indemnities to total premiums."
+      },
+      {
+        "column_name": "source_archive_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 hex digest of the retained original RMA SOBCOV ZIP archive."
+      }
+    ],
+    "subject": "spending",
+    "identity_columns": [
+      "commodity_year",
+      "county_fips",
+      "commodity_code",
+      "insurance_plan_code",
+      "coverage_category",
+      "delivery_type",
+      "coverage_level_pct"
+    ]
+  },
+  "usda_rma_cause_of_loss_monthly": {
+    "table": "usda_rma_cause_of_loss_monthly",
+    "label": "USDA RMA Crop Insurance Cause of Loss (Monthly)",
+    "summary": "Monthly county, crop, and weather/peril cause-of-loss indemnity filings from USDA RMA Cause of Loss Summary of Business archives.",
+    "grain": "One reinsurance year, loss month, county (or '999' residual), commodity, plan, cause of loss, and crop stage from RMA Cause of Loss monthly files.",
+    "technical_notes": "Preserves publisher producer_paid_premium_usd separately from subsidy_amount_usd and indemnity_amount_usd, flags residual COUNTY_CODE 999 rows, and splits county_fips_2020 vs county_fips_2022 at the 2024 Connecticut Planning Region transition.",
+    "coverage": "Window. Reinsurance-year RMA Cause of Loss archives included in the pinned generation.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Five-digit state-plus-county code (including state '999' residual) used for block-sorted lookup."
+      },
+      {
+        "column_name": "commodity_year",
+        "column_type": "SMALLINT",
+        "description": "Four-digit federal crop insurance reinsurance year."
+      },
+      {
+        "column_name": "month_of_loss",
+        "column_type": "SMALLINT",
+        "description": "Calendar month of loss 1 through 12 (NULL when blank in RMA source)."
+      },
+      {
+        "column_name": "month_of_loss_name",
+        "column_type": "VARCHAR",
+        "description": "Uppercase month abbreviation reported by RMA."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit zero-padded Census/ANSI state FIPS code."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Two-letter uppercase USPS state postal abbreviation."
+      },
+      {
+        "column_name": "county_code",
+        "column_type": "VARCHAR",
+        "description": "Three-digit RMA county code ('999' denotes state residual)."
+      },
+      {
+        "column_name": "county_name",
+        "column_type": "VARCHAR",
+        "description": "County or residual name reported by RMA."
+      },
+      {
+        "column_name": "county_geo_vintage",
+        "column_type": "VARCHAR",
+        "description": "Geographic vintage (2020_legacy for <= 2023; 2022_modern for >= 2024)."
+      },
+      {
+        "column_name": "county_fips_2020",
+        "column_type": "VARCHAR",
+        "description": "Five-digit 2020-vintage county FIPS code (NULL on 2024+ rows and '999' residuals)."
+      },
+      {
+        "column_name": "county_fips_2022",
+        "column_type": "VARCHAR",
+        "description": "Five-digit 2022-modern county or Planning Region FIPS code (NULL on <= 2023 rows and '999' residuals)."
+      },
+      {
+        "column_name": "is_residual_all_other_county",
+        "column_type": "BOOLEAN",
+        "description": "True when county_code is '999'."
+      },
+      {
+        "column_name": "commodity_code",
+        "column_type": "VARCHAR",
+        "description": "Four-digit RMA commodity code."
+      },
+      {
+        "column_name": "commodity_name",
+        "column_type": "VARCHAR",
+        "description": "RMA commodity description."
+      },
+      {
+        "column_name": "insurance_plan_code",
+        "column_type": "VARCHAR",
+        "description": "Two-digit RMA insurance plan code."
+      },
+      {
+        "column_name": "insurance_plan_abbr",
+        "column_type": "VARCHAR",
+        "description": "RMA insurance plan abbreviation."
+      },
+      {
+        "column_name": "coverage_category",
+        "column_type": "VARCHAR",
+        "description": "RMA coverage category code."
+      },
+      {
+        "column_name": "stage_code",
+        "column_type": "VARCHAR",
+        "description": "Crop growth or harvest stage code reported by RMA."
+      },
+      {
+        "column_name": "cause_of_loss_code",
+        "column_type": "VARCHAR",
+        "description": "Two-digit RMA peril or cause-of-loss code."
+      },
+      {
+        "column_name": "cause_of_loss_desc",
+        "column_type": "VARCHAR",
+        "description": "Peril description (for example Drought, Excess Moisture, Hail, Freeze)."
+      },
+      {
+        "column_name": "policies_earning_prem_count",
+        "column_type": "BIGINT",
+        "description": "Policies earning premium associated with the loss line."
+      },
+      {
+        "column_name": "policies_indemnified_count",
+        "column_type": "BIGINT",
+        "description": "Policies indemnified for this cause of loss."
+      },
+      {
+        "column_name": "net_planted_quantity",
+        "column_type": "DECIMAL(18,2)",
+        "description": "Net planted quantity reported by RMA."
+      },
+      {
+        "column_name": "net_endorsed_acres",
+        "column_type": "DECIMAL(18,2)",
+        "description": "Net endorsed acres reported by RMA."
+      },
+      {
+        "column_name": "net_determined_acres",
+        "column_type": "DECIMAL(18,2)",
+        "description": "Net determined loss quantity/acres reported by RMA."
+      },
+      {
+        "column_name": "liability_amount_usd",
+        "column_type": "DECIMAL(18,2)",
+        "description": "Insured liability in exact USD."
+      },
+      {
+        "column_name": "total_premium_usd",
+        "column_type": "DECIMAL(18,2)",
+        "description": "Gross crop insurance premium in exact USD."
+      },
+      {
+        "column_name": "producer_paid_premium_usd",
+        "column_type": "DECIMAL(18,2)",
+        "description": "Publisher-reported producer-paid premium in exact USD."
+      },
+      {
+        "column_name": "subsidy_amount_usd",
+        "column_type": "DECIMAL(18,2)",
+        "description": "Federal premium subsidy in exact USD."
+      },
+      {
+        "column_name": "state_private_subsidy_usd",
+        "column_type": "DECIMAL(18,2)",
+        "description": "State or private premium subsidy in exact USD."
+      },
+      {
+        "column_name": "additional_subsidy_usd",
+        "column_type": "DECIMAL(18,2)",
+        "description": "Additional federal premium subsidy in exact USD."
+      },
+      {
+        "column_name": "efa_premium_discount_usd",
+        "column_type": "DECIMAL(18,2)",
+        "description": "EFA premium discount in exact USD."
+      },
+      {
+        "column_name": "indemnity_amount_usd",
+        "column_type": "DECIMAL(18,2)",
+        "description": "Indemnity payout for this peril and month in exact USD."
+      },
+      {
+        "column_name": "loss_ratio",
+        "column_type": "DOUBLE",
+        "description": "Reported ratio of indemnity to total premium."
+      },
+      {
+        "column_name": "source_archive_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 hex digest of the retained original RMA COLSOM ZIP archive."
+      }
+    ],
+    "subject": "spending",
+    "identity_columns": [
+      "commodity_year",
+      "month_of_loss",
+      "county_fips",
+      "commodity_code",
+      "insurance_plan_code",
+      "cause_of_loss_code",
+      "stage_code"
+    ]
+  },
+  "usda_rma_county_year_summary": {
+    "table": "usda_rma_county_year_summary",
+    "label": "USDA RMA Crop Insurance County-Year Summary",
+    "summary": "County-year rollup of USDA RMA crop insurance liabilities, premiums, federal subsidies, indemnities, Acres-only insured acreage, 5- and 10-year rolling loss ratios, and top cause of loss.",
+    "grain": "One reinsurance year and county rollup combining RMA Summary of Business premiums, federal subsidies, indemnities, insured acres (Acres-only), and 5- and 10-year rolling loss ratios.",
+    "technical_notes": "Derived deterministically from usda_rma_sob_county_crop and usda_rma_cause_of_loss_monthly. Sums insured_acres strictly over Acres rows and computes trailing 5- and 10-year cumulative loss ratios per county_fips.",
+    "coverage": "Derived. Aggregates every reinsurance year present in usda_rma_sob_county_crop and usda_rma_cause_of_loss_monthly.",
+    "kind": "derived",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Five-digit state-plus-county code (including state '999' residual) sorted for direct lookup."
+      },
+      {
+        "column_name": "commodity_year",
+        "column_type": "SMALLINT",
+        "description": "Four-digit federal crop insurance reinsurance year."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit zero-padded Census/ANSI state FIPS code."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Two-letter uppercase USPS state postal abbreviation."
+      },
+      {
+        "column_name": "county_name",
+        "column_type": "VARCHAR",
+        "description": "County or residual display name."
+      },
+      {
+        "column_name": "county_geo_vintage",
+        "column_type": "VARCHAR",
+        "description": "Geographic vintage (2020_legacy for <= 2023; 2022_modern for >= 2024)."
+      },
+      {
+        "column_name": "county_fips_2020",
+        "column_type": "VARCHAR",
+        "description": "Five-digit 2020-vintage county FIPS code (NULL on 2024+ rows and '999' residuals)."
+      },
+      {
+        "column_name": "county_fips_2022",
+        "column_type": "VARCHAR",
+        "description": "Five-digit 2022-modern county or Planning Region FIPS code (NULL on <= 2023 rows and '999' residuals)."
+      },
+      {
+        "column_name": "is_residual_all_other_county",
+        "column_type": "BOOLEAN",
+        "description": "True when county_code is '999'."
+      },
+      {
+        "column_name": "policies_earning_prem_count",
+        "column_type": "BIGINT",
+        "description": "Sum of policies earning premium in the county-year."
+      },
+      {
+        "column_name": "policies_indemnified_count",
+        "column_type": "BIGINT",
+        "description": "Sum of policies receiving indemnities in the county-year."
+      },
+      {
+        "column_name": "insured_acres",
+        "column_type": "DECIMAL(18,2)",
+        "description": "Sum of Acres-only insured_acres (NULL when a county-year insures only non-acre units)."
+      },
+      {
+        "column_name": "liability_amount_usd",
+        "column_type": "DECIMAL(18,2)",
+        "description": "Total insured liability across all commodities in exact USD."
+      },
+      {
+        "column_name": "total_premium_usd",
+        "column_type": "DECIMAL(18,2)",
+        "description": "Total gross crop insurance premiums in exact USD."
+      },
+      {
+        "column_name": "subsidy_amount_usd",
+        "column_type": "DECIMAL(18,2)",
+        "description": "Total federal premium subsidies in exact USD."
+      },
+      {
+        "column_name": "producer_paid_premium_usd",
+        "column_type": "DECIMAL(18,2)",
+        "description": "Total producer-paid premiums in exact USD."
+      },
+      {
+        "column_name": "indemnity_amount_usd",
+        "column_type": "DECIMAL(18,2)",
+        "description": "Total crop insurance indemnities paid in exact USD."
+      },
+      {
+        "column_name": "net_farmer_benefit_usd",
+        "column_type": "DECIMAL(18,2)",
+        "description": "Total net farmer benefit (indemnities minus producer-paid premiums) in exact USD."
+      },
+      {
+        "column_name": "loss_ratio_1yr",
+        "column_type": "DOUBLE",
+        "description": "Single-year ratio of indemnity_amount_usd to total_premium_usd."
+      },
+      {
+        "column_name": "loss_ratio_5yr_rolling",
+        "column_type": "DOUBLE",
+        "description": "Trailing five-year cumulative indemnity divided by five-year total premium."
+      },
+      {
+        "column_name": "loss_ratio_10yr_rolling",
+        "column_type": "DOUBLE",
+        "description": "Trailing ten-year cumulative indemnity divided by ten-year total premium."
+      },
+      {
+        "column_name": "top_cause_of_loss_code",
+        "column_type": "VARCHAR",
+        "description": "Cause-of-loss code accounting for the largest county-year indemnity payout."
+      },
+      {
+        "column_name": "top_cause_of_loss_desc",
+        "column_type": "VARCHAR",
+        "description": "Description of the leading cause of loss for the county-year."
+      },
+      {
+        "column_name": "top_cause_indemnity_usd",
+        "column_type": "DECIMAL(18,2)",
+        "description": "Indemnity dollars paid for the leading cause of loss in exact USD."
+      },
+      {
+        "column_name": "top_cause_indemnity_share",
+        "column_type": "DOUBLE",
+        "description": "Leading cause-of-loss share of total county-year Cause of Loss indemnities."
+      },
+      {
+        "column_name": "source_archive_sha256",
+        "column_type": "VARCHAR",
+        "description": "Combined SHA-256 hex digest of the contributing RMA SOBCOV and COLSOM archives."
+      }
+    ],
+    "subject": "spending",
+    "identity_columns": [
+      "commodity_year",
+      "county_fips"
+    ]
+  },
+  "usda_rd_mfh_active_projects": {
+    "table": "usda_rd_mfh_active_projects",
+    "label": "USDA RD Section 515/514 Active Multifamily Housing Projects",
+    "summary": "Active USDA Rural Development Section 515, 514, and 516 rural multifamily housing properties with PII-filtered corporate management metadata, LIHTC stacking indicators, and vintage-tagged county FIPS.",
+    "grain": "One active USDA Rural Development Section 515/514/516 multifamily housing property per snapshot, with PII-filtered corporate management metadata and stacking flags.",
+    "technical_notes": "Raw workbooks stay private (hash_only). Strips embedded phone numbers and emails from street addresses, redacts natural-person management and borrower names to NULL fail-closed, tags mixed Connecticut legacy vs Planning Region county codes, and quarantines impossible pre-1970 dates.",
+    "coverage": "Not a range. Point-in-time snapshot of active USDA RD Section 515/514/516 multifamily properties.",
+    "kind": "not_a_range",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Five-digit zero-padded county FIPS code ('00000' only when unmapped in source)."
+      },
+      {
+        "column_name": "project_mfis_id",
+        "column_type": "VARCHAR",
+        "description": "Canonical nine-digit zero-padded USDA RD Multifamily Information System property key."
+      },
+      {
+        "column_name": "snapshot_date",
+        "column_type": "DATE",
+        "description": "Report snapshot date of the RD Active Projects workbook."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit zero-padded Census/ANSI state FIPS code."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Two-letter uppercase USPS state or territory postal abbreviation."
+      },
+      {
+        "column_name": "county_name",
+        "column_type": "VARCHAR",
+        "description": "County display name when supplied."
+      },
+      {
+        "column_name": "county_geo_vintage",
+        "column_type": "VARCHAR",
+        "description": "Geographic vintage distinguishing 2020_legacy Connecticut counties from 2022_modern counties and Planning Regions."
+      },
+      {
+        "column_name": "county_fips_2020",
+        "column_type": "VARCHAR",
+        "description": "Five-digit 2020-vintage county FIPS code (NULL on modern Connecticut Planning Regions or unmapped rows)."
+      },
+      {
+        "column_name": "county_fips_2022",
+        "column_type": "VARCHAR",
+        "description": "Five-digit 2022-modern county or Planning Region FIPS code (NULL on legacy Connecticut counties or unmapped rows)."
+      },
+      {
+        "column_name": "zip5",
+        "column_type": "VARCHAR",
+        "description": "Five-digit zero-padded property ZIP code."
+      },
+      {
+        "column_name": "city",
+        "column_type": "VARCHAR",
+        "description": "Property city name."
+      },
+      {
+        "column_name": "project_name",
+        "column_type": "VARCHAR",
+        "description": "Multifamily housing property name."
+      },
+      {
+        "column_name": "street_address_sanitized",
+        "column_type": "VARCHAR",
+        "description": "Street address with embedded phone numbers, emails, and SSNs stripped."
+      },
+      {
+        "column_name": "address_phone_stripped_flag",
+        "column_type": "BOOLEAN",
+        "description": "True when phone or contact PII was stripped from raw address lines."
+      },
+      {
+        "column_name": "borrower_id",
+        "column_type": "VARCHAR",
+        "description": "Nine-digit zero-padded USDA RD borrower identifier."
+      },
+      {
+        "column_name": "borrower_name",
+        "column_type": "VARCHAR",
+        "description": "Corporate or public borrower entity name (NULL when absent or redacted as a natural person)."
+      },
+      {
+        "column_name": "borrower_is_organization",
+        "column_type": "BOOLEAN",
+        "description": "True when borrower_name is verified as an organization rather than an individual."
+      },
+      {
+        "column_name": "management_agent_name",
+        "column_type": "VARCHAR",
+        "description": "Corporate or housing-authority management entity name (NULL when redacted as a natural person)."
+      },
+      {
+        "column_name": "management_agent_redacted_pii",
+        "column_type": "BOOLEAN",
+        "description": "True when a natural-person management name was redacted to NULL fail-closed."
+      },
+      {
+        "column_name": "program_type",
+        "column_type": "VARCHAR",
+        "description": "Housing program section (515, 514, 516, or other)."
+      },
+      {
+        "column_name": "labor_housing_type",
+        "column_type": "VARCHAR",
+        "description": "Section 514 farmworker labor housing classification when present."
+      },
+      {
+        "column_name": "profit_type_code",
+        "column_type": "VARCHAR",
+        "description": "Owner profit classification (Limited Profit, Full Profit, Non-Profit, or Public)."
+      },
+      {
+        "column_name": "total_units",
+        "column_type": "INTEGER",
+        "description": "Total housing units at the property."
+      },
+      {
+        "column_name": "rental_assistance_units",
+        "column_type": "INTEGER",
+        "description": "Units backed by USDA Rental Assistance contracts."
+      },
+      {
+        "column_name": "has_stacked_lihtc",
+        "column_type": "BOOLEAN",
+        "description": "Whether Low-Income Housing Tax Credit stacking is reported on the property."
+      },
+      {
+        "column_name": "is_unstacked_profit_motivated",
+        "column_type": "BOOLEAN",
+        "description": "True for profit-motivated properties without stacked LIHTC affordability protections."
+      },
+      {
+        "column_name": "origination_date",
+        "column_type": "DATE",
+        "description": "Property date of operation (NULL when quarantined as pre-1970)."
+      },
+      {
+        "column_name": "date_quarantine_flag",
+        "column_type": "BOOLEAN",
+        "description": "True when an upstream date fell before 1970-01-01 and was quarantined to NULL."
+      },
+      {
+        "column_name": "origination_date_raw",
+        "column_type": "VARCHAR",
+        "description": "Raw ISO date string preserved for audit when present or quarantined."
+      },
+      {
+        "column_name": "latitude",
+        "column_type": "DOUBLE",
+        "description": "Property latitude coordinate in decimal degrees."
+      },
+      {
+        "column_name": "longitude",
+        "column_type": "DOUBLE",
+        "description": "Property longitude coordinate in decimal degrees."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 hex digest of the privately retained RD Active Projects workbook."
+      }
+    ],
+    "subject": "spending",
+    "identity_columns": [
+      "project_mfis_id",
+      "snapshot_date"
+    ]
+  },
+  "usda_rd_mfh_program_exits": {
+    "table": "usda_rd_mfh_program_exits",
+    "label": "USDA RD Section 515/514 Multifamily Program Exits",
+    "summary": "Projected mortgage-maturity and restrictive-use expiration schedules for Section 515/514 rural rental properties, joined to active county geography and unstacked profit-motivated exit risk flags.",
+    "grain": "One Section 515/514 property exit-risk schedule joined to active county geography and unstacked profit-motivated risk flags.",
+    "technical_notes": "Joins Program_Exit to Active_Projects on project_mfis_id to attach county FIPS, profit type, and LIHTC stacking flags. Quarantines impossible pre-1970 expiration dates to NULL while preserving raw strings.",
+    "coverage": "Not a range. Point-in-time snapshot of USDA RD Section 515/514 multifamily exit schedules.",
+    "kind": "not_a_range",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Five-digit county FIPS joined from active projects ('00000' if orphan)."
+      },
+      {
+        "column_name": "project_mfis_id",
+        "column_type": "VARCHAR",
+        "description": "Canonical USDA RD Multifamily Information System property key."
+      },
+      {
+        "column_name": "snapshot_date",
+        "column_type": "DATE",
+        "description": "Report snapshot date of the RD Program Exit workbook."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit zero-padded Census/ANSI state FIPS code."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Two-letter uppercase USPS state or territory postal abbreviation."
+      },
+      {
+        "column_name": "county_geo_vintage",
+        "column_type": "VARCHAR",
+        "description": "Geographic vintage inherited from the matched active project record."
+      },
+      {
+        "column_name": "county_fips_2020",
+        "column_type": "VARCHAR",
+        "description": "Five-digit 2020-vintage county FIPS code (NULL on modern Connecticut Planning Regions or unmatched rows)."
+      },
+      {
+        "column_name": "county_fips_2022",
+        "column_type": "VARCHAR",
+        "description": "Five-digit 2022-modern county or Planning Region FIPS code (NULL on legacy Connecticut counties or unmatched rows)."
+      },
+      {
+        "column_name": "borrower_id",
+        "column_type": "VARCHAR",
+        "description": "Nine-digit zero-padded borrower identifier."
+      },
+      {
+        "column_name": "program_type",
+        "column_type": "VARCHAR",
+        "description": "Housing program section (515, 514, 516, or other)."
+      },
+      {
+        "column_name": "profit_type_code",
+        "column_type": "VARCHAR",
+        "description": "Owner profit classification inherited from active projects or borrower type."
+      },
+      {
+        "column_name": "total_units",
+        "column_type": "INTEGER",
+        "description": "Total housing units at the property."
+      },
+      {
+        "column_name": "rental_assistance_units",
+        "column_type": "INTEGER",
+        "description": "Units backed by USDA Rental Assistance."
+      },
+      {
+        "column_name": "estimated_exit_date",
+        "column_type": "DATE",
+        "description": "Estimated program exit date (NULL when quarantined as pre-1970)."
+      },
+      {
+        "column_name": "estimated_exit_year",
+        "column_type": "SMALLINT",
+        "description": "Estimated four-digit program exit year (NULL when quarantined as pre-1970)."
+      },
+      {
+        "column_name": "restrictive_clause_expiry_year",
+        "column_type": "SMALLINT",
+        "description": "Four-digit year when restrictive-use affordability covenants expire."
+      },
+      {
+        "column_name": "exit_cohort",
+        "column_type": "VARCHAR",
+        "description": "Horizon bucket (2026_2030, 2031_2035, 2036_plus, or pre_2026_or_unknown)."
+      },
+      {
+        "column_name": "has_stacked_lihtc",
+        "column_type": "BOOLEAN",
+        "description": "Whether LIHTC affordability covenants are stacked on the property."
+      },
+      {
+        "column_name": "is_unstacked_profit_motivated_expiring",
+        "column_type": "BOOLEAN",
+        "description": "True for unstacked profit-motivated properties in the 2026_2030 or 2031_2035 exit cohorts."
+      },
+      {
+        "column_name": "date_quarantine_flag",
+        "column_type": "BOOLEAN",
+        "description": "True when an upstream expiration date or year fell before 1970 and was quarantined."
+      },
+      {
+        "column_name": "estimated_exit_date_raw",
+        "column_type": "VARCHAR",
+        "description": "Raw ISO exit date or year string preserved for audit."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 hex digest of the privately retained RD Program Exit workbook."
+      }
+    ],
+    "subject": "spending",
+    "identity_columns": [
+      "project_mfis_id",
+      "snapshot_date"
+    ]
+  },
+  "usda_rd_mfh_transfers": {
+    "table": "usda_rd_mfh_transfers",
+    "label": "USDA RD Section 515/514 Multifamily Ownership Transfers",
+    "summary": "Ownership transfer history for USDA Rural Development Section 515/514 multifamily properties with normalized 9-digit borrower IDs, revitalization flags, and PII-redacted buyer labels.",
+    "grain": "One USDA RD multifamily housing ownership transfer event with normalized revitalization indicator and PII-filtered corporate buyer/seller names.",
+    "technical_notes": "Normalizes the upstream Revitilization_Indicator column spelling, links transfers to active county geography via project_mfis_id, and redacts natural-person buyer names to NULL fail-closed.",
+    "coverage": "Not a range. Point-in-time snapshot of USDA RD Section 515/514 ownership transfer events.",
+    "kind": "not_a_range",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Five-digit county FIPS joined from active projects ('00000' if exited or unmatched)."
+      },
+      {
+        "column_name": "project_mfis_id",
+        "column_type": "VARCHAR",
+        "description": "Canonical USDA RD Multifamily Information System property key."
+      },
+      {
+        "column_name": "transfer_seq",
+        "column_type": "INTEGER",
+        "description": "Deterministic one-based transfer sequence counter within each project_mfis_id."
+      },
+      {
+        "column_name": "snapshot_date",
+        "column_type": "DATE",
+        "description": "Report snapshot date of the RD Transfer workbook."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit zero-padded Census/ANSI state FIPS code."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Two-letter uppercase USPS state or territory postal abbreviation."
+      },
+      {
+        "column_name": "transfer_date",
+        "column_type": "DATE",
+        "description": "Effective date of the ownership transfer action (NULL if quarantined as pre-1970)."
+      },
+      {
+        "column_name": "transfer_date_raw",
+        "column_type": "VARCHAR",
+        "description": "Raw ISO transfer date string preserved for audit."
+      },
+      {
+        "column_name": "date_quarantine_flag",
+        "column_type": "BOOLEAN",
+        "description": "True when the raw transfer date fell before 1970-01-01 and was quarantined."
+      },
+      {
+        "column_name": "transfer_type",
+        "column_type": "VARCHAR",
+        "description": "USDA RD transfer action type code."
+      },
+      {
+        "column_name": "revitalization_indicator",
+        "column_type": "BOOLEAN",
+        "description": "Whether the transfer involved Multi-Family Preservation and Revitalization (MPR)."
+      },
+      {
+        "column_name": "seller_borrower_id",
+        "column_type": "VARCHAR",
+        "description": "Nine-digit zero-padded seller (old) borrower identifier."
+      },
+      {
+        "column_name": "buyer_borrower_id",
+        "column_type": "VARCHAR",
+        "description": "Nine-digit zero-padded buyer (new) borrower identifier."
+      },
+      {
+        "column_name": "buyer_name",
+        "column_type": "VARCHAR",
+        "description": "Corporate buyer entity name (NULL when absent or redacted as a natural person)."
+      },
+      {
+        "column_name": "buyer_redacted_pii",
+        "column_type": "BOOLEAN",
+        "description": "True when a natural-person buyer name was redacted to NULL fail-closed."
+      },
+      {
+        "column_name": "total_units",
+        "column_type": "INTEGER",
+        "description": "Property unit count inherited from the matched active project when available."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 hex digest of the privately retained RD Transfer workbook."
+      }
+    ],
+    "subject": "spending",
+    "identity_columns": [
+      "project_mfis_id",
+      "transfer_seq",
+      "snapshot_date"
+    ]
+  },
+  "usda_rd_mfh_tenant_summary": {
+    "table": "usda_rd_mfh_tenant_summary",
+    "label": "USDA RD Section 515/514 Multifamily Tenant Summary (k >= 11)",
+    "summary": "Property-level tenant income, rent burden, elderly, disability, and household summaries for USDA RD Section 515/514 properties with fail-closed two-sided k >= 11 disclosure control.",
+    "grain": "One Section 515/514 property tenant demographic and income summary with fail-closed k >= 11 small-property disclosure suppression.",
+    "technical_notes": "Derived with fail-closed privacy guards: whenever household_count is NULL or below 11, is_k_suppressed is true and every demographic and income column is set to NULL. On properties with 11 or more households, individual cells in the lower or upper tail (< 11 or household_count - count < 11) are also suppressed to NULL.",
+    "coverage": "Derived. Point-in-time snapshot of disclosure-controlled USDA RD Section 515/514 tenant summaries.",
+    "kind": "derived",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Five-digit zero-padded county FIPS code ('00000' if unmapped)."
+      },
+      {
+        "column_name": "project_mfis_id",
+        "column_type": "VARCHAR",
+        "description": "Canonical USDA RD Multifamily Information System property key."
+      },
+      {
+        "column_name": "snapshot_date",
+        "column_type": "DATE",
+        "description": "Report snapshot date of the RD Tenant workbook."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit zero-padded Census/ANSI state FIPS code."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Two-letter uppercase USPS state or territory postal abbreviation."
+      },
+      {
+        "column_name": "borrower_id",
+        "column_type": "VARCHAR",
+        "description": "Nine-digit zero-padded borrower identifier."
+      },
+      {
+        "column_name": "household_count",
+        "column_type": "INTEGER",
+        "description": "Total occupied households at the property."
+      },
+      {
+        "column_name": "is_k_suppressed",
+        "column_type": "BOOLEAN",
+        "description": "True whenever household_count is NULL or strictly below 11 (all demographic and income columns NULL)."
+      },
+      {
+        "column_name": "suppression_threshold",
+        "column_type": "SMALLINT",
+        "description": "Minimum cell disclosure threshold applied (literal 11)."
+      },
+      {
+        "column_name": "over_30pct_income_count",
+        "column_type": "INTEGER",
+        "description": "Households paying over 30 percent of income toward rent (NULL when k-suppressed)."
+      },
+      {
+        "column_name": "no_income_tenants_count",
+        "column_type": "INTEGER",
+        "description": "Households reporting zero income (NULL when k-suppressed)."
+      },
+      {
+        "column_name": "elderly_count",
+        "column_type": "INTEGER",
+        "description": "Elderly tenant households (NULL when k-suppressed)."
+      },
+      {
+        "column_name": "disabled_count",
+        "column_type": "INTEGER",
+        "description": "Disabled tenant households normalizing publisher Disabled_COunt typo (NULL when k-suppressed)."
+      },
+      {
+        "column_name": "female_headed_count",
+        "column_type": "INTEGER",
+        "description": "Female-headed households (NULL when k-suppressed)."
+      },
+      {
+        "column_name": "avg_annual_income_usd",
+        "column_type": "DECIMAL(18,2)",
+        "description": "Mean annual household income in exact USD (NULL when k-suppressed)."
+      },
+      {
+        "column_name": "avg_tenant_rent_usd",
+        "column_type": "DECIMAL(18,2)",
+        "description": "Mean monthly tenant rent in exact USD when reported (NULL when k-suppressed)."
+      },
+      {
+        "column_name": "minority_household_count",
+        "column_type": "INTEGER",
+        "description": "Non-white minority household count computed only when all component cells pass two-sided k >= 11 control."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 hex digest of the privately retained RD Tenant workbook."
+      }
+    ],
+    "subject": "spending",
+    "identity_columns": [
+      "project_mfis_id",
+      "snapshot_date"
+    ]
+  },
+  "usda_fns_snap_state_monthly": {
+    "table": "usda_fns_snap_state_monthly",
+    "label": "USDA FNS/FNA SNAP Monthly Participation and Benefits (State)",
+    "summary": "Monthly national, state, and territory Supplemental Nutrition Assistance Program (SNAP) household participation, person participation, and benefit issuance from official USDA FNS/FNA workbooks.",
+    "grain": "One state or territory and calendar month of USDA FNS/FNA SNAP participation, household counts, and benefit issuance (FY1969–FY2026), preserving NAP block-grant '--' sentinels.",
+    "technical_notes": "Uses header-text column resolution plus a benefit_cost / households cross-check to guard against the FY14 to FY15 column-order swap. Preserves NAP block-grant '--' territories (Puerto Rico, American Samoa, CNMI) as program_status not_applicable_nap_block_grant with NULL amounts. Tracks the June 24, 2026 FNS (200) to FNA (625) agency succession via agency_slug and fr_agency_id.",
+    "coverage": "Window. Monthly SNAP workbook rows from FY1969 through the newest official FNS/FNA workbook in the pinned archive.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit state or territory FIPS code ('00' for U.S. national summary)."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Two-letter uppercase USPS abbreviation or US for national summary."
+      },
+      {
+        "column_name": "state_name",
+        "column_type": "VARCHAR",
+        "description": "Canonical state, territory, or United States name."
+      },
+      {
+        "column_name": "fns_region",
+        "column_type": "VARCHAR",
+        "description": "Trimmed USDA FNS regional office code (for example NERO, SWRO, WRO) when applicable."
+      },
+      {
+        "column_name": "fiscal_year",
+        "column_type": "SMALLINT",
+        "description": "Federal fiscal year of the workbook block."
+      },
+      {
+        "column_name": "calendar_year",
+        "column_type": "SMALLINT",
+        "description": "Four-digit calendar year of the monthly observation."
+      },
+      {
+        "column_name": "calendar_month",
+        "column_type": "SMALLINT",
+        "description": "Calendar month number 1 through 12."
+      },
+      {
+        "column_name": "report_month_date",
+        "column_type": "DATE",
+        "description": "First day of the observed calendar month (YYYY-MM-01)."
+      },
+      {
+        "column_name": "program_status",
+        "column_type": "VARCHAR",
+        "description": "Program status (snap_active, not_applicable_nap_block_grant, or missing)."
+      },
+      {
+        "column_name": "households_participating",
+        "column_type": "BIGINT",
+        "description": "Participating SNAP households in the month (NULL for NAP block grants)."
+      },
+      {
+        "column_name": "persons_participating",
+        "column_type": "BIGINT",
+        "description": "Participating SNAP individuals in the month (NULL for NAP block grants)."
+      },
+      {
+        "column_name": "benefits_cost_usd",
+        "column_type": "DECIMAL(18,2)",
+        "description": "Total monthly SNAP benefit issuance in exact USD (header-verified across FY14/FY15 layout flip)."
+      },
+      {
+        "column_name": "cost_per_household_usd",
+        "column_type": "DECIMAL(12,2)",
+        "description": "Monthly average benefit per participating household in exact USD."
+      },
+      {
+        "column_name": "cost_per_person_usd",
+        "column_type": "DECIMAL(12,2)",
+        "description": "Monthly average benefit per participating person in exact USD."
+      },
+      {
+        "column_name": "agency_slug",
+        "column_type": "VARCHAR",
+        "description": "Date-scoped RefSpec agency slug ('fns' before 2026-06-24; 'fna' on or after 2026-06-24)."
+      },
+      {
+        "column_name": "fr_agency_id",
+        "column_type": "INTEGER",
+        "description": "Federal Register agency ID (200 for FNS pre-2026-06-24; 625 for FNA on/after 2026-06-24)."
+      },
+      {
+        "column_name": "observed_date",
+        "column_type": "DATE",
+        "description": "Workbook report or observation date governing the date-scoped agency lineage."
+      },
+      {
+        "column_name": "source_workbook_name",
+        "column_type": "VARCHAR",
+        "description": "Exact .xls or .xlsx member filename inside the FNS ZIP archive."
+      },
+      {
+        "column_name": "source_archive_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 hex digest of the retained original FNS SNAP ZIP archive."
+      }
+    ],
+    "subject": "spending",
+    "identity_columns": [
+      "state_fips",
+      "fiscal_year",
+      "calendar_year",
+      "calendar_month"
+    ]
+  },
+  "usda_fns_snap_retailers": {
+    "table": "usda_fns_snap_retailers",
+    "label": "USDA FNS/FNA SNAP-Authorized Food Retailers",
+    "summary": "Active SNAP-authorized retail food stores from the FNS ArcGIS FeatureServer with standardized store-type categories, normalized street addresses, and date-scoped FNS/FNA agency lineage.",
+    "grain": "One active SNAP-authorized retail food store from FNS ArcGIS with standardized store-type category and normalized street address.",
+    "technical_notes": "Normalizes the upstream ArcGIS Additonal_Address spelling typo, maps heterogeneous publisher store types into store_type_group categories, and stamps date-scoped agency_slug and fr_agency_id across the June 24, 2026 FNS to FNA transition.",
+    "coverage": "Not a range. Point-in-time snapshot of active SNAP-authorized retailers from the FNS ArcGIS FeatureServer.",
+    "kind": "not_a_range",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Five-digit zero-padded county FIPS code ('00000' when county could not be resolved)."
+      },
+      {
+        "column_name": "record_id",
+        "column_type": "VARCHAR",
+        "description": "Lowercase FNS retailer record identifier."
+      },
+      {
+        "column_name": "snapshot_date",
+        "column_type": "DATE",
+        "description": "Snapshot date of the ArcGIS retailer extract."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit zero-padded Census/ANSI state FIPS code."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Two-letter uppercase USPS state or territory postal abbreviation."
+      },
+      {
+        "column_name": "county_name",
+        "column_type": "VARCHAR",
+        "description": "County name reported in the ArcGIS feature."
+      },
+      {
+        "column_name": "city",
+        "column_type": "VARCHAR",
+        "description": "Store city name."
+      },
+      {
+        "column_name": "zip5",
+        "column_type": "VARCHAR",
+        "description": "Five-digit zero-padded store ZIP code."
+      },
+      {
+        "column_name": "zip4",
+        "column_type": "VARCHAR",
+        "description": "Four-digit ZIP+4 add-on when present."
+      },
+      {
+        "column_name": "store_name",
+        "column_type": "VARCHAR",
+        "description": "Authorized retailer store name."
+      },
+      {
+        "column_name": "street_address",
+        "column_type": "VARCHAR",
+        "description": "Normalized primary store street address."
+      },
+      {
+        "column_name": "additional_address",
+        "column_type": "VARCHAR",
+        "description": "Secondary address line normalizing upstream Additonal_Address typo."
+      },
+      {
+        "column_name": "store_type_raw",
+        "column_type": "VARCHAR",
+        "description": "Verbatim store type string reported by FNS."
+      },
+      {
+        "column_name": "store_type_group",
+        "column_type": "VARCHAR",
+        "description": "Standardized store category (convenience, dollar_combo_other, grocery, super_store, supermarket, farmers_market, or specialty_other)."
+      },
+      {
+        "column_name": "authorization_date",
+        "column_type": "DATE",
+        "description": "SNAP authorization effective date when supplied."
+      },
+      {
+        "column_name": "end_date",
+        "column_type": "DATE",
+        "description": "Authorization end date when supplied."
+      },
+      {
+        "column_name": "latitude",
+        "column_type": "DOUBLE",
+        "description": "Store latitude coordinate in decimal degrees."
+      },
+      {
+        "column_name": "longitude",
+        "column_type": "DOUBLE",
+        "description": "Store longitude coordinate in decimal degrees."
+      },
+      {
+        "column_name": "agency_slug",
+        "column_type": "VARCHAR",
+        "description": "Date-scoped RefSpec agency slug ('fns' before 2026-06-24; 'fna' on or after 2026-06-24)."
+      },
+      {
+        "column_name": "fr_agency_id",
+        "column_type": "INTEGER",
+        "description": "Federal Register agency ID (200 for FNS; 625 for FNA)."
+      },
+      {
+        "column_name": "observed_date",
+        "column_type": "DATE",
+        "description": "Observation date governing date-scoped FNS/FNA agency lineage."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 hex digest of the retained ArcGIS retailer extract."
+      }
+    ],
+    "subject": "spending",
+    "identity_columns": [
+      "record_id",
+      "snapshot_date"
+    ]
+  },
+  "usda_fns_cacfp_sfsp_eligibility": {
+    "table": "usda_fns_cacfp_sfsp_eligibility",
+    "label": "USDA FNS/FNA CACFP and SFSP Area Eligibility (Block Groups)",
+    "summary": "Census block-group area eligibility for USDA Child and Adult Care Food Program (CACFP) and Summer Food Service Program (SFSP) meal sites, with FY27 county-truncation erratum flagging.",
+    "grain": "One fiscal year and 12-digit Census block group of USDA CACFP and SFSP child-nutrition area eligibility with FY27 truncation erratum flagging.",
+    "technical_notes": "Validates 12-digit block_group_fips keys and flags upstream truncation or prefix-mismatch errata (such as FY27 truncated Connecticut 09130 county names or truncated GEOIDs) by setting upstream_erratum_flag true and nulling county_fips and tract_fips so corrupt rows never pollute joins.",
+    "coverage": "Window. Fiscal-year FNS/FNA CACFP and SFSP block-group eligibility layers included in the pinned generation.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "block_group_fips",
+        "column_type": "VARCHAR",
+        "description": "Twelve-digit zero-padded Census block-group GEOID."
+      },
+      {
+        "column_name": "fiscal_year",
+        "column_type": "SMALLINT",
+        "description": "Four-digit federal fiscal year of the eligibility release."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit zero-padded Census/ANSI state FIPS code."
+      },
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Five-digit county FIPS code (NULL when upstream_erratum_flag is true)."
+      },
+      {
+        "column_name": "tract_fips",
+        "column_type": "VARCHAR",
+        "description": "Eleven-digit Census tract GEOID prefix (NULL when upstream_erratum_flag is true)."
+      },
+      {
+        "column_name": "is_area_eligible",
+        "column_type": "BOOLEAN",
+        "description": "Boolean area eligibility status for CACFP and SFSP meal reimbursement."
+      },
+      {
+        "column_name": "eligible_status_raw",
+        "column_type": "VARCHAR",
+        "description": "Literal area eligibility status text reported by FNS."
+      },
+      {
+        "column_name": "pct_eligible_children",
+        "column_type": "DOUBLE",
+        "description": "Percentage of children eligible for free or reduced-price meals in the block group."
+      },
+      {
+        "column_name": "upstream_erratum_flag",
+        "column_type": "BOOLEAN",
+        "description": "True when an upstream FY27 truncation or FIPS prefix erratum was detected."
+      },
+      {
+        "column_name": "upstream_erratum_reason",
+        "column_type": "VARCHAR",
+        "description": "Plain-language description of the detected upstream truncation or FIPS erratum."
+      },
+      {
+        "column_name": "agency_slug",
+        "column_type": "VARCHAR",
+        "description": "Date-scoped RefSpec agency slug ('fns' before 2026-06-24; 'fna' on or after 2026-06-24)."
+      },
+      {
+        "column_name": "fr_agency_id",
+        "column_type": "INTEGER",
+        "description": "Federal Register agency ID (200 for FNS; 625 for FNA)."
+      },
+      {
+        "column_name": "observed_date",
+        "column_type": "DATE",
+        "description": "Observation date governing date-scoped FNS/FNA agency lineage."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 hex digest of the retained ArcGIS CACFP/SFSP extract."
+      }
+    ],
+    "subject": "spending",
+    "identity_columns": [
+      "fiscal_year",
+      "block_group_fips"
     ]
   },
   "comment_attachments": {

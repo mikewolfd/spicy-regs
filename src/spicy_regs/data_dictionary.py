@@ -792,6 +792,24 @@ TABLES: tuple[str, ...] = (
     "bill_family_backfill_walks",
     "committee_report_reads",
     "document_citation_reads",
+    "usda_ers_county_typology_2025",
+    "usda_ers_ruca_2020_tracts",
+    "usda_ers_ruca_2020_zips",
+    "usda_ers_far_2020_zips",
+    "usda_ers_poverty_area_2025",
+    "usda_ers_sram_2025",
+    "usda_ers_snap_policy",
+    "usda_ers_farm_income",
+    "usda_rma_sob_county_crop",
+    "usda_rma_cause_of_loss_monthly",
+    "usda_rma_county_year_summary",
+    "usda_rd_mfh_active_projects",
+    "usda_rd_mfh_program_exits",
+    "usda_rd_mfh_transfers",
+    "usda_rd_mfh_tenant_summary",
+    "usda_fns_snap_state_monthly",
+    "usda_fns_snap_retailers",
+    "usda_fns_cacfp_sfsp_eligibility",
 )
 
 
@@ -1050,6 +1068,24 @@ MCP_QUERYABLE: frozenset[str] = frozenset(
         "scorecard_member_links",
         "scorecard_item_links",
         "scorecard_action_comparisons",
+        "usda_ers_county_typology_2025",
+        "usda_ers_ruca_2020_tracts",
+        "usda_ers_ruca_2020_zips",
+        "usda_ers_far_2020_zips",
+        "usda_ers_poverty_area_2025",
+        "usda_ers_sram_2025",
+        "usda_ers_snap_policy",
+        "usda_ers_farm_income",
+        "usda_rma_sob_county_crop",
+        "usda_rma_cause_of_loss_monthly",
+        "usda_rma_county_year_summary",
+        "usda_rd_mfh_active_projects",
+        "usda_rd_mfh_program_exits",
+        "usda_rd_mfh_transfers",
+        "usda_rd_mfh_tenant_summary",
+        "usda_fns_snap_state_monthly",
+        "usda_fns_snap_retailers",
+        "usda_fns_cacfp_sfsp_eligibility",
         *RULEMAKING_TABLES,
         *CONTRACT_TABLES,
     }
@@ -1364,6 +1400,10 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
     from spicy_regs.transforms.build_cbo_data import SCHEMAS as CBO_DATA_SCHEMAS
     from spicy_regs.transforms.build_cbo_eval_projections import SCHEMAS as CBO_EVAL_SCHEMAS
     from spicy_regs.transforms.build_usaspending_awards import SCHEMAS as USASPENDING_AWARD_SCHEMAS
+    from spicy_regs.transforms.build_usda_ers_context import SCHEMAS as USDA_ERS_CONTEXT_SCHEMAS
+    from spicy_regs.transforms.build_usda_fns_nutrition import SCHEMAS as USDA_FNS_NUTRITION_SCHEMAS
+    from spicy_regs.transforms.build_usda_rd_housing import SCHEMAS as USDA_RD_HOUSING_SCHEMAS
+    from spicy_regs.transforms.build_usda_rma_insurance import SCHEMAS as USDA_RMA_INSURANCE_SCHEMAS
     from spicy_regs.transforms.build_grants_opportunities import SCHEMA as GRANTS_SCHEMA
     from spicy_regs.transforms.build_fara import SCHEMAS as FARA_SCHEMAS
     from spicy_regs.transforms.build_sec_edgar import SCHEMAS as SEC_SCHEMAS
@@ -1536,6 +1576,10 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
         **CBO_DATA_SCHEMAS,
         **CBO_EVAL_SCHEMAS,
         **USASPENDING_AWARD_SCHEMAS,
+        **USDA_ERS_CONTEXT_SCHEMAS,
+        **USDA_FNS_NUTRITION_SCHEMAS,
+        **USDA_RD_HOUSING_SCHEMAS,
+        **USDA_RMA_INSURANCE_SCHEMAS,
         "grants_opportunity_observations": GRANTS_SCHEMA,
         **FARA_SCHEMAS,
         **GSA_IOLP_SCHEMAS,

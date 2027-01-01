@@ -34,7 +34,7 @@ See what a federal agency committed to a recipient, including cuts and zero-doll
 | `award_id_piid` | `VARCHAR` | Procurement Instrument Identifier (PIID) of the prime contract, with leading zeros intact. |
 | `award_id_fain` | `VARCHAR` | Federal Award Identification Number (FAIN) of an individual assistance award. |
 | `award_id_uri` | `VARCHAR` | Publisher identifier for an aggregate assistance record when it has no FAIN. |
-| `record_type_code` | `VARCHAR` | Assistance record type. Code 1 identifies an aggregate, 2 an individual award and 3 a redacted individual award. |
+| `record_type_code` | `VARCHAR` | Assistance record type. Code 1 identifies an aggregate, 2 an organization or non-redacted assistance award, and 3 a PII-redacted individual award. Each action keeps its literal code while mixed 2 and 3 awards scrub unredacted sibling rows fail-closed. |
 | `recipient_uei` | `VARCHAR` | Prime recipient Unique Entity Identifier (UEI). Check recipient_level before joining to usaspending_recipients.uei. |
 | `funding_agency_code` | `VARCHAR` | Agency providing the funds, which may differ from the awarding agency. |
 | `naics_code` | `VARCHAR` | North American Industry Classification System code on the contract. |

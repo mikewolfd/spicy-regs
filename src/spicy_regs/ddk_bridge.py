@@ -134,6 +134,7 @@ _LAYER_TABLES = {
         "ofac_entity_feins",
         "senate_expenditures", "statute_compilation_sections", "treasury_statement_classification_cells",
         "uscode_edition_sections", "uscode_edition_structure",
+        "usda_rd_mfh_tenant_summary", "usda_rma_county_year_summary",
     ),
     TableLayerClassification("extracted", "derived", "model"): ("section_classifications",),
     TableLayerClassification("linked", "derived", "rule"): (
@@ -520,6 +521,30 @@ _DERIVATIONS = (
         "downstream": "usaspending_subawards",
         "label": "USAspending first-tier reports",
         "meaning": "Trace each reported subaward to its own source file.",
+    },
+    {
+        "upstream": "usda_rma_sob_county_crop",
+        "downstream": "usda_rma_county_year_summary",
+        "label": "RMA Summary of Business rollup",
+        "meaning": "Aggregate county-crop premiums, subsidies, indemnities, Acres-only insured acreage, and 5- and 10-year rolling loss ratios.",
+    },
+    {
+        "upstream": "usda_rma_cause_of_loss_monthly",
+        "downstream": "usda_rma_county_year_summary",
+        "label": "RMA leading cause of loss",
+        "meaning": "Attach each county-year's highest-indemnity cause of loss and indemnity share from monthly Cause of Loss filings.",
+    },
+    {
+        "upstream": "usda_rd_mfh_active_projects",
+        "downstream": "usda_rd_mfh_program_exits",
+        "label": "RD active project geography and stacking",
+        "meaning": "Join Section 515/514 exit schedules to active projects on project_mfis_id to attach county FIPS and unstacked profit-motivated risk flags.",
+    },
+    {
+        "upstream": "usda_rd_mfh_active_projects",
+        "downstream": "usda_rd_mfh_tenant_summary",
+        "label": "RD property metadata",
+        "meaning": "Align k>=11 disclosure-controlled property tenant summaries with active Section 515/514 project identifiers.",
     },
 )
 
@@ -1002,6 +1027,67 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
             "and are never scored."
         ),
     },
+    "usda_ers_poverty_area_2025": {
+        "usage": (
+            "Filter upstream_erratum_flag = false before rolling up to counties. Corrupt Connecticut tract "
+            "county assignments keep county_fips_2022 NULL while preserving raw source text for audit."
+        ),
+        "limitations": (
+            "Upstream September 2025 ERS Poverty Area Measures misassign most Connecticut tracts across "
+            "Planning Regions; quarantined tracts cannot be joined to county tables via county_fips_2022."
+        ),
+    },
+    "usda_ers_snap_policy": {
+        "usage": (
+            "Use for state-month SNAP administrative policy rules between January 1996 and December 2020 "
+            "(series_end_month = 202012)."
+        ),
+        "limitations": (
+            "The ERS SNAP Policy Database ends in December 2020. Do not extrapolate 2020 eligibility or "
+            "reporting rules into later years."
+        ),
+    },
+    "usda_rma_sob_county_crop": {
+        "usage": (
+            "Use insured_acres for acreage totals; it is populated only when quantity_type is Acres. "
+            "Keep subsidy_amount_usd, producer_paid_premium_usd, and indemnity_amount_usd separate."
+        ),
+        "limitations": (
+            "Residual COUNTY_CODE 999 rows combine small counties into state residuals (county_fips_2020 "
+            "and county_fips_2022 stay NULL). Connecticut switches from legacy counties to Planning Regions in 2024."
+        ),
+    },
+    "usda_rma_county_year_summary": {
+        "usage": (
+            "Use for county-year crop insurance premiums, federal subsidies, indemnities, rolling 5- and "
+            "10-year loss ratios, and top weather cause of loss."
+        ),
+        "limitations": (
+            "Excludes non-acre commodities such as clams, trees, and vines from insured_acres. State 999 "
+            "residual rows do not map to a single county polygon."
+        ),
+    },
+    "usda_rd_mfh_tenant_summary": {
+        "usage": (
+            "Check is_k_suppressed before aggregating tenant demographics. Properties with fewer than 11 "
+            "households suppress all demographic and income columns to NULL."
+        ),
+        "limitations": (
+            "Two-sided k >= 11 disclosure control also suppresses individual small-tail cells on larger "
+            "properties, so county sums of unsuppressed rows understate total Section 515/514 households."
+        ),
+    },
+    "usda_fns_snap_state_monthly": {
+        "usage": (
+            "Check program_status before summing caseloads; Puerto Rico, American Samoa, and CNMI operate "
+            "NAP block grants recorded as NULL rather than zero. Use agency_slug and fr_agency_id to track "
+            "the June 24, 2026 FNS to FNA reorganization."
+        ),
+        "limitations": (
+            "Covers monthly SNAP participation and issuance from official FNS workbooks; sub-state county "
+            "caseloads are not reported in this series."
+        ),
+    },
 }
 
 _LOOKUP_KEYS: tuple[_LookupKeySpec, ...] = (
@@ -1106,6 +1192,48 @@ _LOOKUP_KEYS: tuple[_LookupKeySpec, ...] = (
         "fields": ["bioguide_id"],
         "cardinality": "partial",
         "meaning": "Exact resolved congressional BioGuide member identifier when identity resolution succeeded.",
+    },
+    {
+        "dataset": "usda_ers_county_typology_2025",
+        "fields": ["county_fips"],
+        "cardinality": "one-to-many",
+        "meaning": "Five-digit county or Connecticut Planning Region FIPS sorted for direct block lookup; pair with geo_vintage.",
+    },
+    {
+        "dataset": "usda_ers_ruca_2020_tracts",
+        "fields": ["county_fips_2023"],
+        "cardinality": "partial",
+        "meaning": "Five-digit 2023/2022-modern county or Connecticut Planning Region FIPS linking tracts to Census ACS counties (NULL on water/N/A tracts).",
+    },
+    {
+        "dataset": "usda_rma_county_year_summary",
+        "fields": ["county_fips"],
+        "cardinality": "one-to-many",
+        "meaning": "Five-digit county FIPS (including state '999' residuals) sorted for direct county-year crop insurance lookup.",
+    },
+    {
+        "dataset": "usda_rd_mfh_active_projects",
+        "fields": ["county_fips"],
+        "cardinality": "one-to-many",
+        "meaning": "Five-digit county FIPS sorted for direct lookup of active Section 515/514 multifamily housing properties.",
+    },
+    {
+        "dataset": "usda_rd_mfh_active_projects",
+        "fields": ["project_mfis_id"],
+        "cardinality": "one-to-many",
+        "meaning": "Canonical USDA RD Multifamily Information System property key linking active, exit, transfer, and tenant tables.",
+    },
+    {
+        "dataset": "usda_fns_snap_state_monthly",
+        "fields": ["state_fips"],
+        "cardinality": "one-to-many",
+        "meaning": "Two-digit state/territory FIPS ('00' for U.S. total) sorted for monthly SNAP participation and benefit lookup.",
+    },
+    {
+        "dataset": "usda_fns_snap_retailers",
+        "fields": ["county_fips"],
+        "cardinality": "one-to-many",
+        "meaning": "Five-digit county FIPS ('00000' if unresolved) sorted for direct lookup of SNAP-authorized food retailers.",
     },
 )
 

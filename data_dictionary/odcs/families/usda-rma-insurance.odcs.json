@@ -1,0 +1,2100 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:usda-rma-insurance",
+  "version": "1.0.0",
+  "name": "spicy-regs usda-rma-insurance",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'usda-rma-insurance' (3 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "family:usda-rma-insurance",
+    "subject:spending"
+  ],
+  "schema": [
+    {
+      "id": "usda_rma_cause_of_loss_monthly",
+      "name": "usda_rma_cause_of_loss_monthly",
+      "physicalName": "usda_rma_cause_of_loss_monthly.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "USDA RMA Crop Insurance Cause of Loss (Monthly)",
+      "description": "Monthly county, crop, and weather/peril cause-of-loss indemnity filings from USDA RMA Cause of Loss Summary of Business archives.",
+      "properties": [
+        {
+          "name": "county_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Five-digit state-plus-county code (including state '999' residual) used for block-sorted lookup."
+        },
+        {
+          "name": "commodity_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Four-digit federal crop insurance reinsurance year."
+        },
+        {
+          "name": "month_of_loss",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Calendar month of loss 1 through 12 (NULL when blank in RMA source)."
+        },
+        {
+          "name": "month_of_loss_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Uppercase month abbreviation reported by RMA."
+        },
+        {
+          "name": "state_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-fips"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-digit zero-padded Census/ANSI INCITS 38 state, District of Columbia, or territory FIPS code, e.g. 01, 09, 48, 72."
+            }
+          ],
+          "description": "Two-digit zero-padded Census/ANSI state FIPS code.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "state_abbr",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-abbr"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-letter uppercase USPS/ANSI postal abbreviation for a U.S. state, District of Columbia, territory, or freely associated area, e.g. AL, CT, DC, PR."
+            }
+          ],
+          "description": "Two-letter uppercase USPS state postal abbreviation.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://pe.usps.com/text/pub28/28apb.htm"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "county_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Three-digit RMA county code ('999' denotes state residual)."
+        },
+        {
+          "name": "county_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "County or residual name reported by RMA."
+        },
+        {
+          "name": "county_geo_vintage",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Geographic vintage (2020_legacy for <= 2023; 2022_modern for >= 2024)."
+        },
+        {
+          "name": "county_fips_2020",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:county-fips-2020"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Five-digit zero-padded Census 2020 vintage county or county-equivalent FIPS GEOID (STATE + COUNTY), e.g. 01001, 09001, 48201."
+            }
+          ],
+          "description": "Five-digit 2020-vintage county FIPS code (NULL on 2024+ rows and '999' residuals).",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{5}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "county_fips_2022",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:county-fips-2022"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Five-digit zero-padded Census 2022+ vintage county, county-equivalent, or Connecticut Planning Region FIPS GEOID (STATE + COUNTY), e.g. 01001, 09110, 48201."
+            }
+          ],
+          "description": "Five-digit 2022-modern county or Planning Region FIPS code (NULL on <= 2023 rows and '999' residuals).",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{5}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "is_residual_all_other_county",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True when county_code is '999'."
+        },
+        {
+          "name": "commodity_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 4,
+          "description": "Four-digit RMA commodity code."
+        },
+        {
+          "name": "commodity_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "RMA commodity description."
+        },
+        {
+          "name": "insurance_plan_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 5,
+          "description": "Two-digit RMA insurance plan code."
+        },
+        {
+          "name": "insurance_plan_abbr",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "RMA insurance plan abbreviation."
+        },
+        {
+          "name": "coverage_category",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "RMA coverage category code."
+        },
+        {
+          "name": "stage_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 7,
+          "description": "Crop growth or harvest stage code reported by RMA."
+        },
+        {
+          "name": "cause_of_loss_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 6,
+          "description": "Two-digit RMA peril or cause-of-loss code."
+        },
+        {
+          "name": "cause_of_loss_desc",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Peril description (for example Drought, Excess Moisture, Hail, Freeze)."
+        },
+        {
+          "name": "policies_earning_prem_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Policies earning premium associated with the loss line."
+        },
+        {
+          "name": "policies_indemnified_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Policies indemnified for this cause of loss."
+        },
+        {
+          "name": "net_planted_quantity",
+          "logicalType": "number",
+          "physicalType": "decimal128(18,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(18,2)"
+            }
+          ],
+          "description": "Net planted quantity reported by RMA."
+        },
+        {
+          "name": "net_endorsed_acres",
+          "logicalType": "number",
+          "physicalType": "decimal128(18,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(18,2)"
+            }
+          ],
+          "description": "Net endorsed acres reported by RMA."
+        },
+        {
+          "name": "net_determined_acres",
+          "logicalType": "number",
+          "physicalType": "decimal128(18,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(18,2)"
+            }
+          ],
+          "description": "Net determined loss quantity/acres reported by RMA."
+        },
+        {
+          "name": "liability_amount_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(18,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(18,2)"
+            }
+          ],
+          "description": "Insured liability in exact USD."
+        },
+        {
+          "name": "total_premium_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(18,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(18,2)"
+            }
+          ],
+          "description": "Gross crop insurance premium in exact USD."
+        },
+        {
+          "name": "producer_paid_premium_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(18,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(18,2)"
+            }
+          ],
+          "description": "Publisher-reported producer-paid premium in exact USD."
+        },
+        {
+          "name": "subsidy_amount_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(18,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(18,2)"
+            }
+          ],
+          "description": "Federal premium subsidy in exact USD."
+        },
+        {
+          "name": "state_private_subsidy_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(18,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(18,2)"
+            }
+          ],
+          "description": "State or private premium subsidy in exact USD."
+        },
+        {
+          "name": "additional_subsidy_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(18,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(18,2)"
+            }
+          ],
+          "description": "Additional federal premium subsidy in exact USD."
+        },
+        {
+          "name": "efa_premium_discount_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(18,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(18,2)"
+            }
+          ],
+          "description": "EFA premium discount in exact USD."
+        },
+        {
+          "name": "indemnity_amount_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(18,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(18,2)"
+            }
+          ],
+          "description": "Indemnity payout for this peril and month in exact USD."
+        },
+        {
+          "name": "loss_ratio",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Reported ratio of indemnity to total premium."
+        },
+        {
+          "name": "source_archive_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 hex digest of the retained original RMA COLSOM ZIP archive."
+        }
+      ],
+      "dataGranularityDescription": "One reinsurance year, loss month, county (or '999' residual), commodity, plan, cause of loss, and crop stage from RMA Cause of Loss monthly files.",
+      "tags": [
+        "subject:spending",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-usda_rma_cause_of_loss_monthly-commodity_year_county_fips-to-usda_rma_county_year_summary-commodity_year_county_fips",
+          "type": "foreignKey",
+          "from": [
+            "usda_rma_cause_of_loss_monthly.commodity_year",
+            "usda_rma_cause_of_loss_monthly.county_fips"
+          ],
+          "to": [
+            "usda_rma_county_year_summary.commodity_year",
+            "usda_rma_county_year_summary.county_fips"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "usda-rma-insurance"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Every RMA monthly cause-of-loss row rolls up into its (commodity_year, county_fips) summary row."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "c7acf472273b272da79f154be50341e3c3cdcccce4fd1819d0612469e23ebd91"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Preserves publisher producer_paid_premium_usd separately from subsidy_amount_usd and indemnity_amount_usd, flags residual COUNTY_CODE 999 rows, and splits county_fips_2020 vs county_fips_2022 at the 2024 Connecticut Planning Region transition."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "commodity_year",
+            "month_of_loss",
+            "county_fips",
+            "commodity_code",
+            "insurance_plan_code",
+            "cause_of_loss_code",
+            "stage_code"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "usda_rma_county_year_summary",
+      "name": "usda_rma_county_year_summary",
+      "physicalName": "usda_rma_county_year_summary.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "USDA RMA Crop Insurance County-Year Summary",
+      "description": "County-year rollup of USDA RMA crop insurance liabilities, premiums, federal subsidies, indemnities, Acres-only insured acreage, 5- and 10-year rolling loss ratios, and top cause of loss.",
+      "properties": [
+        {
+          "name": "county_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Five-digit state-plus-county code (including state '999' residual) sorted for direct lookup."
+        },
+        {
+          "name": "commodity_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Four-digit federal crop insurance reinsurance year."
+        },
+        {
+          "name": "state_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-fips"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-digit zero-padded Census/ANSI INCITS 38 state, District of Columbia, or territory FIPS code, e.g. 01, 09, 48, 72."
+            }
+          ],
+          "description": "Two-digit zero-padded Census/ANSI state FIPS code.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "state_abbr",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-abbr"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-letter uppercase USPS/ANSI postal abbreviation for a U.S. state, District of Columbia, territory, or freely associated area, e.g. AL, CT, DC, PR."
+            }
+          ],
+          "description": "Two-letter uppercase USPS state postal abbreviation.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://pe.usps.com/text/pub28/28apb.htm"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "county_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "County or residual display name."
+        },
+        {
+          "name": "county_geo_vintage",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Geographic vintage (2020_legacy for <= 2023; 2022_modern for >= 2024)."
+        },
+        {
+          "name": "county_fips_2020",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:county-fips-2020"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Five-digit zero-padded Census 2020 vintage county or county-equivalent FIPS GEOID (STATE + COUNTY), e.g. 01001, 09001, 48201."
+            }
+          ],
+          "description": "Five-digit 2020-vintage county FIPS code (NULL on 2024+ rows and '999' residuals).",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{5}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "county_fips_2022",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:county-fips-2022"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Five-digit zero-padded Census 2022+ vintage county, county-equivalent, or Connecticut Planning Region FIPS GEOID (STATE + COUNTY), e.g. 01001, 09110, 48201."
+            }
+          ],
+          "description": "Five-digit 2022-modern county or Planning Region FIPS code (NULL on <= 2023 rows and '999' residuals).",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{5}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "is_residual_all_other_county",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True when county_code is '999'."
+        },
+        {
+          "name": "policies_earning_prem_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Sum of policies earning premium in the county-year."
+        },
+        {
+          "name": "policies_indemnified_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Sum of policies receiving indemnities in the county-year."
+        },
+        {
+          "name": "insured_acres",
+          "logicalType": "number",
+          "physicalType": "decimal128(18,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(18,2)"
+            }
+          ],
+          "description": "Sum of Acres-only insured_acres (NULL when a county-year insures only non-acre units)."
+        },
+        {
+          "name": "liability_amount_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(18,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(18,2)"
+            }
+          ],
+          "description": "Total insured liability across all commodities in exact USD."
+        },
+        {
+          "name": "total_premium_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(18,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(18,2)"
+            }
+          ],
+          "description": "Total gross crop insurance premiums in exact USD."
+        },
+        {
+          "name": "subsidy_amount_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(18,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(18,2)"
+            }
+          ],
+          "description": "Total federal premium subsidies in exact USD."
+        },
+        {
+          "name": "producer_paid_premium_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(18,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(18,2)"
+            }
+          ],
+          "description": "Total producer-paid premiums in exact USD."
+        },
+        {
+          "name": "indemnity_amount_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(18,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(18,2)"
+            }
+          ],
+          "description": "Total crop insurance indemnities paid in exact USD."
+        },
+        {
+          "name": "net_farmer_benefit_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(18,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(18,2)"
+            }
+          ],
+          "description": "Total net farmer benefit (indemnities minus producer-paid premiums) in exact USD."
+        },
+        {
+          "name": "loss_ratio_1yr",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Single-year ratio of indemnity_amount_usd to total_premium_usd."
+        },
+        {
+          "name": "loss_ratio_5yr_rolling",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Trailing five-year cumulative indemnity divided by five-year total premium."
+        },
+        {
+          "name": "loss_ratio_10yr_rolling",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Trailing ten-year cumulative indemnity divided by ten-year total premium."
+        },
+        {
+          "name": "top_cause_of_loss_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Cause-of-loss code accounting for the largest county-year indemnity payout."
+        },
+        {
+          "name": "top_cause_of_loss_desc",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Description of the leading cause of loss for the county-year."
+        },
+        {
+          "name": "top_cause_indemnity_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(18,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(18,2)"
+            }
+          ],
+          "description": "Indemnity dollars paid for the leading cause of loss in exact USD."
+        },
+        {
+          "name": "top_cause_indemnity_share",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Leading cause-of-loss share of total county-year Cause of Loss indemnities."
+        },
+        {
+          "name": "source_archive_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Combined SHA-256 hex digest of the contributing RMA SOBCOV and COLSOM archives."
+        }
+      ],
+      "dataGranularityDescription": "One reinsurance year and county rollup combining RMA Summary of Business premiums, federal subsidies, indemnities, insured acres (Acres-only), and 5- and 10-year rolling loss ratios.",
+      "tags": [
+        "subject:spending",
+        "coverage:derived"
+      ],
+      "relationships": [
+        {
+          "id": "fk-usda_rma_county_year_summary-county_fips_2022-to-census_acs_county_observations-county_geoid",
+          "type": "foreignKey",
+          "from": "usda_rma_county_year_summary.county_fips_2022",
+          "to": "census_acs_county_observations.county_geoid",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "census-acs"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "2024+ non-residual RMA county summaries (excluding COUNTY_CODE='999') join 2020-2024 Census ACS counties; pre-2024 rows use county_fips_2020."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "70d62624b6c89ddf04bf7e9744b5e5b6feab9e697e3819c8d47b19f51ff55903"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Derived deterministically from usda_rma_sob_county_crop and usda_rma_cause_of_loss_monthly. Sums insured_acres strictly over Acres rows and computes trailing 5- and 10-year cumulative loss ratios per county_fips."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "commodity_year",
+            "county_fips"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "usda_rma_sob_county_crop",
+      "name": "usda_rma_sob_county_crop",
+      "physicalName": "usda_rma_sob_county_crop.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "USDA RMA Crop Insurance Summary of Business (County-Crop)",
+      "description": "Reinsurance-year county and crop federal crop insurance participation, liabilities, total premiums, federal premium subsidies, producer-paid premiums, and indemnities from USDA RMA.",
+      "properties": [
+        {
+          "name": "county_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Five-digit state-plus-county code (including state '999' All Other Counties residual) used for block-sorted lookup."
+        },
+        {
+          "name": "commodity_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Four-digit federal crop insurance reinsurance year."
+        },
+        {
+          "name": "state_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-fips"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-digit zero-padded Census/ANSI INCITS 38 state, District of Columbia, or territory FIPS code, e.g. 01, 09, 48, 72."
+            }
+          ],
+          "description": "Two-digit zero-padded Census/ANSI state FIPS code.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "state_abbr",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-abbr"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-letter uppercase USPS/ANSI postal abbreviation for a U.S. state, District of Columbia, territory, or freely associated area, e.g. AL, CT, DC, PR."
+            }
+          ],
+          "description": "Two-letter uppercase USPS state postal abbreviation.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://pe.usps.com/text/pub28/28apb.htm"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "county_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Three-digit RMA county code ('999' denotes state residual All Other Counties)."
+        },
+        {
+          "name": "county_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "County or residual name reported by RMA."
+        },
+        {
+          "name": "county_geo_vintage",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Geographic vintage (2020_legacy for commodity_year <= 2023; 2022_modern for >= 2024)."
+        },
+        {
+          "name": "county_fips_2020",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:county-fips-2020"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Five-digit zero-padded Census 2020 vintage county or county-equivalent FIPS GEOID (STATE + COUNTY), e.g. 01001, 09001, 48201."
+            }
+          ],
+          "description": "Five-digit 2020-vintage county FIPS code (NULL on 2024+ rows and '999' residuals).",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{5}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "county_fips_2022",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:county-fips-2022"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Five-digit zero-padded Census 2022+ vintage county, county-equivalent, or Connecticut Planning Region FIPS GEOID (STATE + COUNTY), e.g. 01001, 09110, 48201."
+            }
+          ],
+          "description": "Five-digit 2022-modern county or Planning Region FIPS code (NULL on <= 2023 rows and '999' residuals).",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{5}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "is_residual_all_other_county",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True when county_code is '999' (aggregated small-county residual)."
+        },
+        {
+          "name": "commodity_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Four-digit RMA commodity code."
+        },
+        {
+          "name": "commodity_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "RMA commodity description."
+        },
+        {
+          "name": "insurance_plan_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 4,
+          "description": "Two-digit RMA insurance plan code."
+        },
+        {
+          "name": "insurance_plan_abbr",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "RMA insurance plan abbreviation (for example RP, YP, PRF)."
+        },
+        {
+          "name": "coverage_category",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 5,
+          "description": "RMA coverage category code (for example A for Buy-Up, C for CAT)."
+        },
+        {
+          "name": "delivery_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 6,
+          "description": "RMA policy delivery type code."
+        },
+        {
+          "name": "coverage_level_pct",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 7,
+          "description": "Coverage level fraction reported by RMA (for example 0.75 for 75 percent)."
+        },
+        {
+          "name": "policies_sold_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Number of federal crop insurance policies sold for this county-crop-plan-coverage line, including policies that did not earn premium and excluding cancelled applications."
+        },
+        {
+          "name": "policies_earning_prem_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Number of policies earning premium."
+        },
+        {
+          "name": "policies_indemnified_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Number of policies receiving an indemnity payout."
+        },
+        {
+          "name": "units_earning_prem_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Number of insured units earning premium."
+        },
+        {
+          "name": "units_indemnified_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Number of insured units receiving an indemnity payout."
+        },
+        {
+          "name": "quantity_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher quantity unit (for example Acres,"
+        },
+        {
+          "name": "net_reported_quantity",
+          "logicalType": "number",
+          "physicalType": "decimal128(18,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(18,2)"
+            }
+          ],
+          "description": "Verbatim net reported quantity in the units named by quantity_type."
+        },
+        {
+          "name": "insured_acres",
+          "logicalType": "number",
+          "physicalType": "decimal128(18,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(18,2)"
+            }
+          ],
+          "description": "Net insured acres populated strictly when quantity_type is Acres (NULL for all non-acre units)."
+        },
+        {
+          "name": "companion_endorsed_acres",
+          "logicalType": "number",
+          "physicalType": "decimal128(18,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(18,2)"
+            }
+          ],
+          "description": "Endorsed or companion acres reported by RMA."
+        },
+        {
+          "name": "liability_amount_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(18,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(18,2)"
+            }
+          ],
+          "description": "Total insured liability in exact USD."
+        },
+        {
+          "name": "total_premium_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(18,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(18,2)"
+            }
+          ],
+          "description": "Total gross crop insurance premium in exact USD before federal subsidy."
+        },
+        {
+          "name": "subsidy_amount_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(18,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(18,2)"
+            }
+          ],
+          "description": "Federal premium subsidy paid by FCIC/RMA in exact USD."
+        },
+        {
+          "name": "producer_paid_premium_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(18,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(18,2)"
+            }
+          ],
+          "description": "Derived producer-paid premium (total premium minus subsidies and EFA discount) in exact USD."
+        },
+        {
+          "name": "state_private_subsidy_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(18,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(18,2)"
+            }
+          ],
+          "description": "State or private premium subsidy in exact USD when applicable."
+        },
+        {
+          "name": "additional_subsidy_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(18,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(18,2)"
+            }
+          ],
+          "description": "Additional federal premium subsidy in exact USD when applicable."
+        },
+        {
+          "name": "efa_premium_discount_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(18,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(18,2)"
+            }
+          ],
+          "description": "Enterprise/beginning-farmer or EFA premium discount in exact USD."
+        },
+        {
+          "name": "indemnity_amount_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(18,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(18,2)"
+            }
+          ],
+          "description": "Total indemnity claims paid to producers in exact USD."
+        },
+        {
+          "name": "net_farmer_benefit_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(18,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(18,2)"
+            }
+          ],
+          "description": "Derived net farmer benefit (indemnity_amount_usd minus producer_paid_premium_usd) in exact USD."
+        },
+        {
+          "name": "loss_ratio",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Reported ratio of indemnities to total premiums."
+        },
+        {
+          "name": "source_archive_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 hex digest of the retained original RMA SOBCOV ZIP archive."
+        }
+      ],
+      "dataGranularityDescription": "One reinsurance year, county (or state '999' residual), commodity, insurance plan, coverage category, delivery type, and coverage level from RMA Summary of Business.",
+      "tags": [
+        "subject:spending",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-usda_rma_sob_county_crop-commodity_year_county_fips-to-usda_rma_county_year_summary-commodity_year_county_fips",
+          "type": "foreignKey",
+          "from": [
+            "usda_rma_sob_county_crop.commodity_year",
+            "usda_rma_sob_county_crop.county_fips"
+          ],
+          "to": [
+            "usda_rma_county_year_summary.commodity_year",
+            "usda_rma_county_year_summary.county_fips"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "usda-rma-insurance"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Every RMA Summary of Business county-crop policy row rolls up into its (commodity_year, county_fips) summary row."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "7a7d0f4a03516229f3acd56bfd13d6fac2fccab2ecf33847ff02c23fb24c9f6b"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Enforces an Acres-only firewall: insured_acres is populated strictly when quantity_type is Acres and left NULL for clams, trees, vines, colonies, and other non-acre units. Residual COUNTY_CODE 999 rows keep county_fips_2020 and county_fips_2022 NULL. Connecticut shifts from legacy counties to Planning Regions starting in commodity_year 2024."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "commodity_year",
+            "county_fips",
+            "commodity_code",
+            "insurance_plan_code",
+            "coverage_category",
+            "delivery_type",
+            "coverage_level_pct"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": []
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "usda-rma-insurance"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "86aaffd0647e95afd975b0b637907a14e90279dd7ecd7113a563834c671612d7"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "b12ec9c12d5fa0f0f0fc93e03be1441a5f856fc7d630ade1f0aae46e15e362e5"
+    }
+  ]
+}

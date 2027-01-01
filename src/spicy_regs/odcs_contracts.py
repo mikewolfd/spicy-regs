@@ -459,6 +459,32 @@ FAMILY_TABLES: dict[str, tuple[str, ...]] = {
     ),
     "usaspending-recipients": ("usaspending_recipients",),
     "uscode-editions": ("uscode_edition_sections", "uscode_edition_structure", "uscode_editions"),
+    "usda-ers-context": (
+        "usda_ers_county_typology_2025",
+        "usda_ers_far_2020_zips",
+        "usda_ers_farm_income",
+        "usda_ers_poverty_area_2025",
+        "usda_ers_ruca_2020_tracts",
+        "usda_ers_ruca_2020_zips",
+        "usda_ers_snap_policy",
+        "usda_ers_sram_2025",
+    ),
+    "usda-fns-nutrition": (
+        "usda_fns_cacfp_sfsp_eligibility",
+        "usda_fns_snap_retailers",
+        "usda_fns_snap_state_monthly",
+    ),
+    "usda-rd-housing": (
+        "usda_rd_mfh_active_projects",
+        "usda_rd_mfh_program_exits",
+        "usda_rd_mfh_tenant_summary",
+        "usda_rd_mfh_transfers",
+    ),
+    "usda-rma-insurance": (
+        "usda_rma_cause_of_loss_monthly",
+        "usda_rma_county_year_summary",
+        "usda_rma_sob_county_crop",
+    ),
     "white-house-actions": ("white_house_action_versions",),
     **{family: tuple(sorted(tables)) for family, tables in DISBURSEMENT_SUMMARY_FAMILIES.items()},
 }
@@ -596,6 +622,10 @@ FAMILY_DOMAIN_ASSIGNMENTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "treasury-fiscal": ("spicygov", ()),
     "unified-agenda": ("spicygov", ("RefSpec",)),
     "usaspending-awards": ("spicygov", ("SpicyEntities",)),
+    "usda-ers-context": ("RefSpec", ("spicygov",)),
+    "usda-fns-nutrition": ("spicygov", ("SpicyEntities",)),
+    "usda-rd-housing": ("spicygov", ("SpicyEntities",)),
+    "usda-rma-insurance": ("spicygov", ()),
     "white-house-actions": ("spicygov", ()),
 }
 
@@ -684,6 +714,12 @@ _CONCEPT_DESCRIPTIONS = {
     "urn:ddk:entity:concept:uei": "Unique Entity Identifier used by SAM.gov to identify an organization or other entity.",
     "urn:ddk:fec:concept:candidate-id": "Federal Election Commission identifier for a candidate.",
     "urn:ddk:fec:concept:committee-id": "Federal Election Commission identifier for a committee.",
+    "urn:ddk:geography:concept:census-block-group-geoid": (
+        "Twelve-digit zero-padded U.S. Census block-group GEOID (state, county, tract, and block-group digit)."
+    ),
+    "urn:ddk:geography:concept:census-tract-geoid": (
+        "Eleven-digit zero-padded U.S. Census tract GEOID (state, county, and six-digit tract code)."
+    ),
     "urn:ddk:gpo:concept:package-id": "GovInfo identifier for a Government Publishing Office content package.",
     "urn:ddk:healthcare:concept:ccn": "Centers for Medicare & Medicaid Services Certification Number identifying a certified provider or facility.",
     "urn:ddk:healthcare:concept:npi": "National Provider Identifier assigned to a health care provider.",
@@ -1059,6 +1095,51 @@ _GEOGRAPHY_FIELDS = {
     ("irs527_related_entities", "entity_address_state"): "state-abbr",
     ("scorecard_member_links", "normalized_state"): "state-abbr",
     ("usaspending_transactions", "recipient_state_code"): "state-abbr",
+    ("usda_ers_county_typology_2025", "county_fips_2020"): "county-fips-2020",
+    ("usda_ers_county_typology_2025", "county_fips_2022"): "county-fips-2022",
+    ("usda_ers_county_typology_2025", "state_abbr"): "state-abbr",
+    ("usda_ers_county_typology_2025", "state_fips"): "state-fips",
+    ("usda_ers_far_2020_zips", "state_abbr"): "state-abbr",
+    ("usda_ers_far_2020_zips", "zcta5"): "zcta5",
+    ("usda_ers_poverty_area_2025", "county_fips_2022"): "county-fips-2022",
+    ("usda_ers_poverty_area_2025", "state_fips"): "state-fips",
+    ("usda_ers_ruca_2020_tracts", "county_fips_2020"): "county-fips-2020",
+    ("usda_ers_ruca_2020_tracts", "county_fips_2023"): "county-fips-2022",
+    ("usda_ers_ruca_2020_tracts", "state_abbr"): "state-abbr",
+    ("usda_ers_ruca_2020_tracts", "state_fips"): "state-fips",
+    ("usda_ers_ruca_2020_zips", "state_abbr"): "state-abbr",
+    ("usda_ers_ruca_2020_zips", "zcta5"): "zcta5",
+    ("usda_ers_snap_policy", "state_abbr"): "state-abbr",
+    ("usda_ers_snap_policy", "state_fips"): "state-fips",
+    ("usda_ers_sram_2025", "county_fips_2020"): "county-fips-2020",
+    ("usda_ers_sram_2025", "state_fips"): "state-fips",
+    ("usda_fns_cacfp_sfsp_eligibility", "state_fips"): "state-fips",
+    ("usda_fns_snap_retailers", "state_abbr"): "state-abbr",
+    ("usda_fns_snap_retailers", "state_fips"): "state-fips",
+    ("usda_rd_mfh_active_projects", "county_fips_2020"): "county-fips-2020",
+    ("usda_rd_mfh_active_projects", "county_fips_2022"): "county-fips-2022",
+    ("usda_rd_mfh_active_projects", "state_abbr"): "state-abbr",
+    ("usda_rd_mfh_active_projects", "state_fips"): "state-fips",
+    ("usda_rd_mfh_program_exits", "county_fips_2020"): "county-fips-2020",
+    ("usda_rd_mfh_program_exits", "county_fips_2022"): "county-fips-2022",
+    ("usda_rd_mfh_program_exits", "state_abbr"): "state-abbr",
+    ("usda_rd_mfh_program_exits", "state_fips"): "state-fips",
+    ("usda_rd_mfh_tenant_summary", "state_abbr"): "state-abbr",
+    ("usda_rd_mfh_tenant_summary", "state_fips"): "state-fips",
+    ("usda_rd_mfh_transfers", "state_abbr"): "state-abbr",
+    ("usda_rd_mfh_transfers", "state_fips"): "state-fips",
+    ("usda_rma_cause_of_loss_monthly", "county_fips_2020"): "county-fips-2020",
+    ("usda_rma_cause_of_loss_monthly", "county_fips_2022"): "county-fips-2022",
+    ("usda_rma_cause_of_loss_monthly", "state_abbr"): "state-abbr",
+    ("usda_rma_cause_of_loss_monthly", "state_fips"): "state-fips",
+    ("usda_rma_county_year_summary", "county_fips_2020"): "county-fips-2020",
+    ("usda_rma_county_year_summary", "county_fips_2022"): "county-fips-2022",
+    ("usda_rma_county_year_summary", "state_abbr"): "state-abbr",
+    ("usda_rma_county_year_summary", "state_fips"): "state-fips",
+    ("usda_rma_sob_county_crop", "county_fips_2020"): "county-fips-2020",
+    ("usda_rma_sob_county_crop", "county_fips_2022"): "county-fips-2022",
+    ("usda_rma_sob_county_crop", "state_abbr"): "state-abbr",
+    ("usda_rma_sob_county_crop", "state_fips"): "state-fips",
 }
 _REFSPEC_BUNDLE = Path(__file__).with_name("reference") / "refspec" / "definitions-bundle.v1.json"
 _REFSPEC_BUNDLE_SHA256 = "cce56c00320e86a4ba9325e2aa143a3315c3ed9547aaadaf880ff1d6e0c67e39"
@@ -1236,6 +1317,46 @@ def resolve_refspec_mapping(
                 refspec_facet="urn:ref:facet:entity",
                 ddk_concept="urn:ddk:regulatory:concept:federal-register-agency",
                 ddk_concept_kind="attribute",
+            ),
+            documented,
+        )
+    if column_name == "agency_slug" and table_name in (
+        "usda_fns_snap_state_monthly",
+        "usda_fns_snap_retailers",
+        "usda_fns_cacfp_sfsp_eligibility",
+    ):
+        return (
+            RefSpecMapping(
+                refspec_urn=None,
+                refspec_facet="urn:ref:facet:entity",
+                ddk_concept="urn:ddk:regulatory:concept:federal-register-agency",
+                ddk_concept_kind="attribute",
+                pattern=r"^(?:fns|fna)$",
+            ),
+            documented,
+        )
+    if column_name in ("tract_fips_2020", "tract_fips_2023", "tract_fips") and table_name in (
+        "usda_ers_ruca_2020_tracts",
+        "usda_ers_poverty_area_2025",
+        "usda_ers_sram_2025",
+        "usda_fns_cacfp_sfsp_eligibility",
+    ):
+        return (
+            RefSpecMapping(
+                refspec_urn=None,
+                refspec_facet="urn:ref:facet:entity",
+                ddk_concept="urn:ddk:geography:concept:census-tract-geoid",
+                pattern=r"^[0-9]{11}$",
+            ),
+            documented,
+        )
+    if column_name == "block_group_fips" and table_name == "usda_fns_cacfp_sfsp_eligibility":
+        return (
+            RefSpecMapping(
+                refspec_urn=None,
+                refspec_facet="urn:ref:facet:entity",
+                ddk_concept="urn:ddk:geography:concept:census-block-group-geoid",
+                pattern=r"^[0-9]{12}$",
             ),
             documented,
         )

@@ -16962,6 +16962,306 @@
           "nonempty"
         ]
       }
+    },
+    {
+      "child": "usda_ers_county_typology_2025",
+      "child_columns": [
+        "county_fips_2022"
+      ],
+      "parent": "census_acs_county_observations",
+      "parent_columns": [
+        "county_geoid"
+      ],
+      "kind": "unmeasured",
+      "reason": "2022-modern ERS typology county rows (including 9 CT Planning Regions) join 2020-2024 Census ACS counties; legacy CT rows keep county_fips_2022=NULL.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_ers_ruca_2020_tracts",
+      "child_columns": [
+        "county_fips_2023"
+      ],
+      "parent": "census_acs_county_observations",
+      "parent_columns": [
+        "county_geoid"
+      ],
+      "kind": "unmeasured",
+      "reason": "2020 RUCA tracts link via CountyFIPS23 to 2020-2024 Census ACS county observations (literal N/A water tracts keep county_fips_2023=NULL).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_ers_poverty_area_2025",
+      "child_columns": [
+        "county_fips_2022"
+      ],
+      "parent": "census_acs_county_observations",
+      "parent_columns": [
+        "county_geoid"
+      ],
+      "kind": "unmeasured",
+      "reason": "Non-quarantined Sep 2025 ERS Poverty Area tracts link to Census ACS counties; corrupt CT tracts (upstream_erratum_flag=True) keep county_fips_2022=NULL.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_ers_sram_2025",
+      "child_columns": [
+        "tract_fips_2020"
+      ],
+      "parent": "usda_ers_ruca_2020_tracts",
+      "parent_columns": [
+        "tract_fips_2020"
+      ],
+      "kind": "unmeasured",
+      "reason": "2025 ERS SNAP Retailer Access Map tracts join 1:1 to 2020 ERS RUCA tracts on 11-digit tract_fips_2020.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "usda_ers_far_2020_zips",
+      "child_columns": [
+        "zcta5"
+      ],
+      "parent": "usda_ers_ruca_2020_zips",
+      "parent_columns": [
+        "zcta5"
+      ],
+      "kind": "unmeasured",
+      "reason": "2020 ERS Frontier and Remote (FAR) ZIP areas link to 2020 ERS RUCA ZIP classifications on 5-digit zcta5.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "usda_rma_sob_county_crop",
+      "child_columns": [
+        "commodity_year",
+        "county_fips"
+      ],
+      "parent": "usda_rma_county_year_summary",
+      "parent_columns": [
+        "commodity_year",
+        "county_fips"
+      ],
+      "kind": "unmeasured",
+      "reason": "Every RMA Summary of Business county-crop policy row rolls up into its (commodity_year, county_fips) summary row.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "usda_rma_cause_of_loss_monthly",
+      "child_columns": [
+        "commodity_year",
+        "county_fips"
+      ],
+      "parent": "usda_rma_county_year_summary",
+      "parent_columns": [
+        "commodity_year",
+        "county_fips"
+      ],
+      "kind": "unmeasured",
+      "reason": "Every RMA monthly cause-of-loss row rolls up into its (commodity_year, county_fips) summary row.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "usda_rma_county_year_summary",
+      "child_columns": [
+        "county_fips_2022"
+      ],
+      "parent": "census_acs_county_observations",
+      "parent_columns": [
+        "county_geoid"
+      ],
+      "kind": "unmeasured",
+      "reason": "2024+ non-residual RMA county summaries (excluding COUNTY_CODE='999') join 2020-2024 Census ACS counties; pre-2024 rows use county_fips_2020.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_rd_mfh_program_exits",
+      "child_columns": [
+        "project_mfis_id",
+        "snapshot_date"
+      ],
+      "parent": "usda_rd_mfh_active_projects",
+      "parent_columns": [
+        "project_mfis_id",
+        "snapshot_date"
+      ],
+      "kind": "unmeasured",
+      "reason": "Each Section 515/514 exit-schedule property joins to its active project record on (project_mfis_id, snapshot_date) to inherit county FIPS and subsidy stacking.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "usda_rd_mfh_transfers",
+      "child_columns": [
+        "project_mfis_id"
+      ],
+      "parent": "usda_rd_mfh_active_projects",
+      "parent_columns": [
+        "project_mfis_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "Ownership transfer records reference their Section 515/514 property in usda_rd_mfh_active_projects (exited properties may remain unjoined).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_rd_mfh_tenant_summary",
+      "child_columns": [
+        "project_mfis_id",
+        "snapshot_date"
+      ],
+      "parent": "usda_rd_mfh_active_projects",
+      "parent_columns": [
+        "project_mfis_id",
+        "snapshot_date"
+      ],
+      "kind": "unmeasured",
+      "reason": "Each property-level k>=11 tenant summary joins 1:1 to its active project metadata on (project_mfis_id, snapshot_date).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "usda_rd_mfh_active_projects",
+      "child_columns": [
+        "county_fips_2022"
+      ],
+      "parent": "census_acs_county_observations",
+      "parent_columns": [
+        "county_geoid"
+      ],
+      "kind": "unmeasured",
+      "reason": "2022-modern RD multifamily housing county assignments join Census ACS counties; legacy CT rows use county_fips_2020.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_fns_snap_state_monthly",
+      "child_columns": [
+        "state_fips"
+      ],
+      "parent": "usda_ers_farm_income",
+      "parent_columns": [
+        "state_fips"
+      ],
+      "kind": "unmeasured",
+      "reason": "State-level SNAP monthly series shares canonical 2-digit state_fips with ERS Farm Income (DC and territories outside Farm Income stay unjoined).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_fns_snap_state_monthly",
+      "child_columns": [
+        "state_fips",
+        "calendar_year",
+        "calendar_month"
+      ],
+      "parent": "usda_ers_snap_policy",
+      "parent_columns": [
+        "state_fips",
+        "year",
+        "month"
+      ],
+      "kind": "unmeasured",
+      "reason": "SNAP monthly caseloads join ERS SNAP Policy Database state-month rules through 202012 (post-2020 months stay unjoined; never extrapolate 2020 rules).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "usda_fns_snap_retailers",
+      "child_columns": [
+        "county_fips"
+      ],
+      "parent": "census_acs_county_observations",
+      "parent_columns": [
+        "county_geoid"
+      ],
+      "kind": "unmeasured",
+      "reason": "Active SNAP retailers join Census ACS counties on 5-digit county_fips (unresolved '00000' rows stay unjoined).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_fns_cacfp_sfsp_eligibility",
+      "child_columns": [
+        "tract_fips"
+      ],
+      "parent": "usda_ers_ruca_2020_tracts",
+      "parent_columns": [
+        "tract_fips_2020"
+      ],
+      "kind": "unmeasured",
+      "reason": "CACFP/SFSP block-group eligibility rolls up via 11-digit tract_fips to 2020 ERS RUCA tracts (FY27 truncated erratum rows keep tract_fips=NULL).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
     }
   ],
   "processing_joins": [
@@ -25521,6 +25821,192 @@
         "parent_table": "gleif_lei_entities",
         "parent_columns": [
           "lei"
+        ]
+      }
+    ],
+    "usda_ers_county_typology_2025": [
+      {
+        "child_columns": [
+          "county_fips_2022"
+        ],
+        "parent_table": "census_acs_county_observations",
+        "parent_columns": [
+          "county_geoid"
+        ]
+      }
+    ],
+    "usda_ers_ruca_2020_tracts": [
+      {
+        "child_columns": [
+          "county_fips_2023"
+        ],
+        "parent_table": "census_acs_county_observations",
+        "parent_columns": [
+          "county_geoid"
+        ]
+      }
+    ],
+    "usda_ers_poverty_area_2025": [
+      {
+        "child_columns": [
+          "county_fips_2022"
+        ],
+        "parent_table": "census_acs_county_observations",
+        "parent_columns": [
+          "county_geoid"
+        ]
+      }
+    ],
+    "usda_ers_sram_2025": [
+      {
+        "child_columns": [
+          "tract_fips_2020"
+        ],
+        "parent_table": "usda_ers_ruca_2020_tracts",
+        "parent_columns": [
+          "tract_fips_2020"
+        ]
+      }
+    ],
+    "usda_ers_far_2020_zips": [
+      {
+        "child_columns": [
+          "zcta5"
+        ],
+        "parent_table": "usda_ers_ruca_2020_zips",
+        "parent_columns": [
+          "zcta5"
+        ]
+      }
+    ],
+    "usda_rma_sob_county_crop": [
+      {
+        "child_columns": [
+          "commodity_year",
+          "county_fips"
+        ],
+        "parent_table": "usda_rma_county_year_summary",
+        "parent_columns": [
+          "commodity_year",
+          "county_fips"
+        ]
+      }
+    ],
+    "usda_rma_cause_of_loss_monthly": [
+      {
+        "child_columns": [
+          "commodity_year",
+          "county_fips"
+        ],
+        "parent_table": "usda_rma_county_year_summary",
+        "parent_columns": [
+          "commodity_year",
+          "county_fips"
+        ]
+      }
+    ],
+    "usda_rma_county_year_summary": [
+      {
+        "child_columns": [
+          "county_fips_2022"
+        ],
+        "parent_table": "census_acs_county_observations",
+        "parent_columns": [
+          "county_geoid"
+        ]
+      }
+    ],
+    "usda_rd_mfh_program_exits": [
+      {
+        "child_columns": [
+          "project_mfis_id",
+          "snapshot_date"
+        ],
+        "parent_table": "usda_rd_mfh_active_projects",
+        "parent_columns": [
+          "project_mfis_id",
+          "snapshot_date"
+        ]
+      }
+    ],
+    "usda_rd_mfh_transfers": [
+      {
+        "child_columns": [
+          "project_mfis_id"
+        ],
+        "parent_table": "usda_rd_mfh_active_projects",
+        "parent_columns": [
+          "project_mfis_id"
+        ]
+      }
+    ],
+    "usda_rd_mfh_tenant_summary": [
+      {
+        "child_columns": [
+          "project_mfis_id",
+          "snapshot_date"
+        ],
+        "parent_table": "usda_rd_mfh_active_projects",
+        "parent_columns": [
+          "project_mfis_id",
+          "snapshot_date"
+        ]
+      }
+    ],
+    "usda_rd_mfh_active_projects": [
+      {
+        "child_columns": [
+          "county_fips_2022"
+        ],
+        "parent_table": "census_acs_county_observations",
+        "parent_columns": [
+          "county_geoid"
+        ]
+      }
+    ],
+    "usda_fns_snap_state_monthly": [
+      {
+        "child_columns": [
+          "state_fips"
+        ],
+        "parent_table": "usda_ers_farm_income",
+        "parent_columns": [
+          "state_fips"
+        ]
+      },
+      {
+        "child_columns": [
+          "state_fips",
+          "calendar_year",
+          "calendar_month"
+        ],
+        "parent_table": "usda_ers_snap_policy",
+        "parent_columns": [
+          "state_fips",
+          "year",
+          "month"
+        ]
+      }
+    ],
+    "usda_fns_snap_retailers": [
+      {
+        "child_columns": [
+          "county_fips"
+        ],
+        "parent_table": "census_acs_county_observations",
+        "parent_columns": [
+          "county_geoid"
+        ]
+      }
+    ],
+    "usda_fns_cacfp_sfsp_eligibility": [
+      {
+        "child_columns": [
+          "tract_fips"
+        ],
+        "parent_table": "usda_ers_ruca_2020_tracts",
+        "parent_columns": [
+          "tract_fips_2020"
         ]
       }
     ]

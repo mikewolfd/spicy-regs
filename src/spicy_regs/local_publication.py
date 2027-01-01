@@ -100,6 +100,10 @@ LOCAL_FAMILIES = frozenset({
     "usac-erate",
     "usaspending-awards",
     "uscode-editions",
+    "usda-ers-context",
+    "usda-fns-nutrition",
+    "usda-rd-housing",
+    "usda-rma-insurance",
     "white-house-actions",
     *_HISTORICAL_DISBURSEMENT_FAMILIES,
 })
@@ -283,6 +287,18 @@ def _family_schemas(family: str) -> Mapping | None:
         return SCHEMAS
     if family == "uscode-editions":
         from spicy_regs.sources.uscode_editions import SCHEMAS
+        return SCHEMAS
+    if family == "usda-ers-context":
+        from spicy_regs.transforms.build_usda_ers_context import SCHEMAS
+        return SCHEMAS
+    if family == "usda-fns-nutrition":
+        from spicy_regs.transforms.build_usda_fns_nutrition import SCHEMAS
+        return SCHEMAS
+    if family == "usda-rd-housing":
+        from spicy_regs.transforms.build_usda_rd_housing import SCHEMAS
+        return SCHEMAS
+    if family == "usda-rma-insurance":
+        from spicy_regs.transforms.build_usda_rma_insurance import SCHEMAS
         return SCHEMAS
     if family == "white-house-actions":
         from spicy_regs.pipelines.white_house import SCHEMA, TABLE

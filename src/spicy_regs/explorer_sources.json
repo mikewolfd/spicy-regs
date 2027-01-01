@@ -371,7 +371,7 @@
       "name": "Internal Revenue Service Form 990 series",
       "url": "https://www.irs.gov/charities-non-profits/form-990-series-downloads",
       "kind": "government",
-      "note": "Multi-year streaming IRS TEOS annual index and bulk XML Form 990 series population (qualified 2016v3.*\u20132025v4.* cohorts), partitioned by submission_year. Covers Form 990/990-EZ/990-PF/990-T filings, Part VII personnel/corporate trustees, Schedule I domestic organization grants, Form 990-PF foundation grants (irs990_pf_grants), and Schedules C, F, J, and R; Form 990-N e-Postcards and Section 527 filings (irs-527) are separate."
+      "note": "Multi-year streaming IRS TEOS annual index and bulk XML Form 990 series population (qualified 2016v3.*–2025v4.* cohorts), partitioned by submission_year. Covers Form 990/990-EZ/990-PF/990-T filings, Part VII personnel/corporate trustees, Schedule I domestic organization grants, Form 990-PF foundation grants (irs990_pf_grants), and Schedules C, F, J, and R; Form 990-N e-Postcards and Section 527 filings (irs-527) are separate."
     },
     "irs-eo-bmf": {
       "id": "irs-eo-bmf",
@@ -673,32 +673,76 @@
       "url": "https://www.fjc.gov/sites/default/files/idb/textfiles/",
       "kind": "government",
       "note": "Raw civil, criminal, and appellate archives remain private; published table keeps only approved columns and PII-redacted party labels."
+    },
+    "usda-ers": {
+      "id": "usda-ers",
+      "name": "USDA Economic Research Service (ERS) geographic, poverty, SRAM, SNAP policy, and farm income datasets",
+      "url": "https://www.ers.usda.gov/data-products/",
+      "kind": "government",
+      "note": "Public-domain CSV and ZIP releases from www.ers.usda.gov covering County Typology, RUCA, FAR, Poverty Area Measures, SRAM, SNAP Policy Database (through 202012), and Farm Income and Wealth Statistics."
+    },
+    "usda-rma": {
+      "id": "usda-rma",
+      "name": "USDA Risk Management Agency (RMA) Summary of Business and Cause of Loss",
+      "url": "https://pubfs-rma.fpac.usda.gov/pub/Web_Data_Files/Summary_of_Business/",
+      "kind": "government",
+      "note": "Official headerless pipe-delimited reinsurance-year ZIP archives (sobcov and colsom) with Acres-only insured acreage guards and Connecticut 2024 Planning Region vintage tracking."
+    },
+    "usda-rd-mfh": {
+      "id": "usda-rd-mfh",
+      "name": "USDA Rural Development Section 515/514 Multi-Family Housing datasets (PII-filtered)",
+      "url": "https://www.sc.egov.usda.gov/data/MFH_section_515.html",
+      "kind": "government",
+      "note": "Official Active Projects, Program Exit, Transfer, and Tenant workbooks from www.sc.egov.usda.gov filtered to remove embedded phones, personal manager/borrower names, and enforce two-sided k>=11 suppression."
+    },
+    "usda-fns-snap": {
+      "id": "usda-fns-snap",
+      "name": "USDA Food and Nutrition Service (FNS / FNA) SNAP monthly workbooks and ArcGIS layers",
+      "url": "https://www.fns.usda.gov/pd/supplemental-nutrition-assistance-program-snap",
+      "kind": "government",
+      "note": "SNAP historical monthly participation and benefit ZIP workbooks (fns-prod.azureedge.us) and FNS ArcGIS FeatureServer layers for authorized retailers and CACFP/SFSP area eligibility, stamped with June 24, 2026 FNS-to-FNA agency succession."
     }
   },
   "families": {
     "oira-reviews": {
-      "sources": ["oira"]
+      "sources": [
+        "oira"
+      ]
     },
     "oira-meetings": {
-      "sources": ["oira"]
+      "sources": [
+        "oira"
+      ]
     },
     "fara": {
-      "sources": ["fara"]
+      "sources": [
+        "fara"
+      ]
     },
     "gsa-iolp": {
-      "sources": ["gsa-iolp"]
+      "sources": [
+        "gsa-iolp"
+      ]
     },
     "hospital-cost-reports": {
-      "sources": ["cms-cost-reports"]
+      "sources": [
+        "cms-cost-reports"
+      ]
     },
     "cms-open-payments": {
-      "sources": ["cms-open-payments"]
+      "sources": [
+        "cms-open-payments"
+      ]
     },
     "usaspending-awards": {
-      "sources": ["spending"]
+      "sources": [
+        "spending"
+      ]
     },
     "house-disbursement-pages": {
-      "sources": ["house-spending-pdf"]
+      "sources": [
+        "house-spending-pdf"
+      ]
     },
     "bill-family": {
       "sources": [
@@ -1242,7 +1286,9 @@
       ]
     },
     "sec-company-tickers": {
-      "sources": ["sec-company-tickers"],
+      "sources": [
+        "sec-company-tickers"
+      ],
       "evidence": "src/spicy_regs/pipelines/sec_company_tickers.py"
     },
     "sec-edgar": {
@@ -1410,15 +1456,22 @@
       ]
     },
     "sec-insider-trades": {
-      "sources": ["sec-dera-bulk"],
+      "sources": [
+        "sec-dera-bulk"
+      ],
       "evidence": "src/spicy_regs/transforms/build_sec_insider_trades.py"
     },
     "sec-enforcement-actions": {
-      "sources": ["sec-enforcement"],
+      "sources": [
+        "sec-enforcement"
+      ],
       "evidence": "src/spicy_regs/transforms/build_sec_enforcement_actions.py"
     },
     "person-identity-decisions": {
-      "sources": ["person-identity-reviews", "lobbying"],
+      "sources": [
+        "person-identity-reviews",
+        "lobbying"
+      ],
       "evidence": "src/spicy_regs/pipelines/rollups/person_identity_decisions.py"
     },
     "accountability-wave-b1": {
@@ -1431,23 +1484,60 @@
         "fjc-idb"
       ],
       "evidence": "src/spicy_regs/pipelines/accountability_wave_b1.py"
+    },
+    "usda-ers-context": {
+      "sources": [
+        "usda-ers"
+      ],
+      "evidence": "src/spicy_regs/pipelines/usda_ers_context.py"
+    },
+    "usda-rma-insurance": {
+      "sources": [
+        "usda-rma"
+      ],
+      "evidence": "src/spicy_regs/pipelines/usda_rma_insurance.py"
+    },
+    "usda-rd-housing": {
+      "sources": [
+        "usda-rd-mfh"
+      ],
+      "evidence": "src/spicy_regs/pipelines/usda_rd_housing.py"
+    },
+    "usda-fns-nutrition": {
+      "sources": [
+        "usda-fns-snap"
+      ],
+      "evidence": "src/spicy_regs/pipelines/usda_fns_nutrition.py"
     }
   },
   "tables": {
     "cbo_estimate_cards": {
-      "sources": ["cbo"]
+      "sources": [
+        "cbo"
+      ]
     },
     "congress_bills": {
-      "sources": ["govinfo-billstatus", "congress"]
+      "sources": [
+        "govinfo-billstatus",
+        "congress"
+      ]
     },
     "laws": {
-      "sources": ["congress", "govinfo-laws"]
+      "sources": [
+        "congress",
+        "govinfo-laws"
+      ]
     },
     "committee_directory_entries": {
-      "sources": ["govinfo-cdir"]
+      "sources": [
+        "govinfo-cdir"
+      ]
     },
     "bill_subjects": {
-      "sources": ["govinfo-billstatus", "congress"]
+      "sources": [
+        "govinfo-billstatus",
+        "congress"
+      ]
     },
     "bill_actions": {
       "sources": [
@@ -2502,6 +2592,96 @@
     "fjc_idb_cases": {
       "sources": [
         "fjc-idb"
+      ]
+    },
+    "usda_ers_county_typology_2025": {
+      "sources": [
+        "usda-ers"
+      ]
+    },
+    "usda_ers_ruca_2020_tracts": {
+      "sources": [
+        "usda-ers"
+      ]
+    },
+    "usda_ers_ruca_2020_zips": {
+      "sources": [
+        "usda-ers"
+      ]
+    },
+    "usda_ers_far_2020_zips": {
+      "sources": [
+        "usda-ers"
+      ]
+    },
+    "usda_ers_poverty_area_2025": {
+      "sources": [
+        "usda-ers"
+      ]
+    },
+    "usda_ers_sram_2025": {
+      "sources": [
+        "usda-ers"
+      ]
+    },
+    "usda_ers_snap_policy": {
+      "sources": [
+        "usda-ers"
+      ]
+    },
+    "usda_ers_farm_income": {
+      "sources": [
+        "usda-ers"
+      ]
+    },
+    "usda_rma_sob_county_crop": {
+      "sources": [
+        "usda-rma"
+      ]
+    },
+    "usda_rma_cause_of_loss_monthly": {
+      "sources": [
+        "usda-rma"
+      ]
+    },
+    "usda_rma_county_year_summary": {
+      "sources": [
+        "usda-rma"
+      ]
+    },
+    "usda_rd_mfh_active_projects": {
+      "sources": [
+        "usda-rd-mfh"
+      ]
+    },
+    "usda_rd_mfh_program_exits": {
+      "sources": [
+        "usda-rd-mfh"
+      ]
+    },
+    "usda_rd_mfh_transfers": {
+      "sources": [
+        "usda-rd-mfh"
+      ]
+    },
+    "usda_rd_mfh_tenant_summary": {
+      "sources": [
+        "usda-rd-mfh"
+      ]
+    },
+    "usda_fns_snap_state_monthly": {
+      "sources": [
+        "usda-fns-snap"
+      ]
+    },
+    "usda_fns_snap_retailers": {
+      "sources": [
+        "usda-fns-snap"
+      ]
+    },
+    "usda_fns_cacfp_sfsp_eligibility": {
+      "sources": [
+        "usda-fns-snap"
       ]
     }
   }

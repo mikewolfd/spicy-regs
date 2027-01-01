@@ -53,7 +53,7 @@ COPY src ./src
 COPY packaging ./packaging
 COPY data_dictionary ./data_dictionary
 COPY vendor/refspec-0.1.0.dev32-py3-none-any.whl /app/vendor/
-COPY vendor/spicy_docs_citations-1.2.3+ss.kew8.20261231.5-py3-none-any.whl /app/vendor/
+COPY vendor/spicy_docs_citations-1.2.3+ss.kew8.20270101.1-py3-none-any.whl /app/vendor/
 COPY vendor/spicy_docs_persons-0.1.8-py3-none-any.whl /app/vendor/
 RUN python /app/lock/lock_pins.py local-wheel /app/lock/uv.lock spicy-docs-citations > /app/lock/citation-reader.txt \
     && python /app/lock/lock_pins.py local-wheel /app/lock/uv.lock spicy-docs-persons > /app/lock/person-reader.txt \

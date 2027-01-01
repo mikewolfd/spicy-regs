@@ -19072,8 +19072,9 @@ tables:
       award_id_piid: Procurement Instrument Identifier (PIID) of the prime contract, with leading zeros intact.
       award_id_fain: Federal Award Identification Number (FAIN) of an individual assistance award.
       award_id_uri: Publisher identifier for an aggregate assistance record when it has no FAIN.
-      record_type_code: Assistance record type. Code 1 identifies an aggregate, 2 an individual award and 3 a
-        redacted individual award.
+      record_type_code: Assistance record type. Code 1 identifies an aggregate, 2 an organization or
+        non-redacted assistance award, and 3 a PII-redacted individual award. Each action keeps its literal
+        code while mixed 2 and 3 awards scrub unredacted sibling rows fail-closed.
       recipient_uei: Prime recipient Unique Entity Identifier (UEI). Check recipient_level before joining to
         usaspending_recipients.uei.
       funding_agency_code: Agency providing the funds, which may differ from the awarding agency.
@@ -19141,8 +19142,10 @@ tables:
       award_id_piid: Procurement Instrument Identifier (PIID) of the prime contract, with leading zeros intact.
       award_id_fain: Federal Award Identification Number (FAIN) of an individual assistance award.
       award_id_uri: Publisher identifier for an aggregate assistance record when it has no FAIN.
-      record_type_code: Assistance record type. Code 1 identifies an aggregate, 2 an individual award and 3 a
-        redacted individual award.
+      record_type_code: Assistance record type. Code 1 identifies an aggregate, 2 an organization or
+        non-redacted assistance award, and 3 a PII-redacted individual award. When modifications on the same
+        award mix codes 2 and 3, the award summary conservatively records 3 and suppresses recipient_zip and
+        recipient_uei.
       recipient_uei: Prime recipient Unique Entity Identifier (UEI). Check recipient_level before joining to
         usaspending_recipients.uei.
       funding_agency_code: Agency providing the funds, which may differ from the awarding agency.
@@ -22352,3 +22355,675 @@ tables:
       transfer_date: Case transfer date string preserved in original source format.
       trial_start_date: Trial start date string preserved in original source format.
       trial_end_date: Trial end date string preserved in original source format.
+  usda_ers_county_typology_2025:
+    label: USDA ERS 2025 County Typology Codes
+    summary: >-
+      Economic, policy, and metropolitan classifications for U.S. counties and Connecticut Planning Regions
+      from the 2025 USDA Economic Research Service County Typology release.
+    technical_notes: >-
+      Retains both legacy Connecticut counties (geo_vintage 2020_legacy) and modern Connecticut Planning
+      Regions (geo_vintage 2022_modern). Publisher sentinel values 99 and -1 stay NULL in value_num with
+      raw strings preserved in value_raw and value_sentinel.
+    coverage: Not a range. Pinned 2025 edition USDA ERS County Typology Codes covering U.S. counties and Connecticut Planning Regions.
+    measured_on: '2027-01-01'
+    subject: reference
+    grain: One U.S. county or Connecticut Planning Region, geographic vintage, and ERS 2025 County Typology economic or policy indicator.
+    identity_columns:
+    - county_fips
+    - geo_vintage
+    - attribute_code
+    columns:
+      county_fips: Five-digit zero-padded county or Connecticut Planning Region FIPS code used as the primary lookup sort key.
+      geo_vintage: Geographic vintage label distinguishing 2020_legacy Connecticut counties from 2022_modern counties and Planning Regions.
+      county_fips_2020: Five-digit 2020-vintage county FIPS code (NULL on modern Connecticut Planning Region rows).
+      county_fips_2022: Five-digit 2022-modern county or Connecticut Planning Region FIPS code (NULL on legacy Connecticut county rows).
+      state_fips: Two-digit zero-padded Census/ANSI state FIPS code.
+      state_abbr: Two-letter uppercase USPS state postal abbreviation.
+      county_name: County or Connecticut Planning Region display name reported by ERS.
+      attribute_code: Publisher typology attribute identifier such as an economic dependence or policy indicator code.
+      attribute_group: High-level typology classification group (economic_type, policy_type, or metro_status).
+      value_num: Numeric indicator value (NULL when the publisher supplied a sentinel code such as 99 or -1).
+      value_raw: Literal source value string retained verbatim for auditability.
+      value_sentinel: Explicit status tag distinguishing numeric values from code_99_not_applicable, code_neg1_missing, or blank cells.
+      source_sha256: SHA-256 hex digest of the retained original ERS CSV file.
+
+  usda_ers_ruca_2020_tracts:
+    label: USDA ERS 2020 RUCA Codes (Census Tracts)
+    summary: >-
+      Rural-Urban Commuting Area (RUCA) primary and secondary classifications for 2020 U.S. Census tracts
+      with dual 2020 and 2023 county FIPS crosswalks.
+    technical_notes: >-
+      Maps publisher code 99 (zero-population and water-only tracts) and literal N/A cells to NULL with
+      explicit ruca_sentinel tags so averages never mix sentinel codes with real RUCA values.
+    coverage: Not a range. Pinned 2020 USDA ERS Rural-Urban Commuting Area tract classifications.
+    measured_on: '2027-01-01'
+    subject: reference
+    grain: One 2020 U.S. Census tract with 2020 Rural-Urban Commuting Area (RUCA) primary and secondary codes and dual 2020/2023 county FIPS.
+    identity_columns:
+    - tract_fips_2020
+    columns:
+      tract_fips_2020: Eleven-digit zero-padded 2020 Census tract GEOID.
+      state_fips: Two-digit zero-padded Census/ANSI state FIPS code.
+      state_abbr: Two-letter uppercase USPS state or territory postal abbreviation.
+      county_fips_2020: Five-digit 2020-vintage county FIPS code (NULL when source records literal N/A).
+      county_fips_2023: Five-digit 2023/2022-modern county or Connecticut Planning Region FIPS code (NULL when literal N/A).
+      county_name_2020: County name under 2020 geography.
+      county_name_2023: County or Connecticut Planning Region name under 2023 geography.
+      primary_ruca: Primary RUCA integer code 1 through 10 (NULL when publisher reports sentinel code 99 or N/A).
+      secondary_ruca: Secondary RUCA decimal code 1.0 through 10.3 (NULL when publisher reports sentinel code 99 or N/A).
+      ruca_sentinel: Status tag indicating coded, code_99_zero_pop_or_water, or na_literal.
+      population_2020: 2020 Decennial Census tract population reported by ERS.
+      land_area_sqmi: Tract land area in square miles.
+      pop_density_per_sqmi: Tract population density per square mile.
+      source_sha256: SHA-256 hex digest of the retained original ERS RUCA tracts CSV file.
+
+  usda_ers_ruca_2020_zips:
+    label: USDA ERS 2020 RUCA Codes (ZIP/ZCTA Areas)
+    summary: >-
+      Rural-Urban Commuting Area (RUCA) classifications for five-digit ZIP/ZCTA areas from the 2020 USDA
+      ERS release.
+    technical_notes: >-
+      Zero-pads five-digit ZIP/ZCTA keys and converts sentinel code 99 and N/A values to NULL with explicit
+      ruca_sentinel status tags.
+    coverage: Not a range. Pinned 2020 USDA ERS Rural-Urban Commuting Area ZIP/ZCTA classifications.
+    measured_on: '2027-01-01'
+    subject: reference
+    grain: One five-digit ZIP/ZCTA area with 2020 ERS Rural-Urban Commuting Area (RUCA) codes.
+    identity_columns:
+    - zcta5
+    columns:
+      zcta5: Five-digit zero-padded Census ZCTA/ZIP area code.
+      state_abbr: Two-letter uppercase USPS state or territory postal abbreviation.
+      zip_type: Publisher ZIP code classification label when reported.
+      primary_ruca: Primary RUCA integer code 1 through 10 (NULL on sentinel code 99 or N/A).
+      secondary_ruca: Secondary RUCA decimal code (NULL on sentinel code 99 or N/A).
+      ruca_sentinel: Status tag indicating coded, code_99_zero_pop_or_water, or na_literal.
+      population_2020: 2020 area population when reported by ERS.
+      source_sha256: SHA-256 hex digest of the retained original ERS RUCA ZIP CSV file.
+
+  usda_ers_far_2020_zips:
+    label: USDA ERS 2020 Frontier and Remote (FAR) Area Codes
+    summary: >-
+      Frontier and Remote (FAR) geographic remoteness levels 1 through 4 for five-digit ZIP/ZCTA areas from
+      the 2020 USDA ERS release.
+    technical_notes: >-
+      Exposes each nested FAR level indicator (far_level_1 through far_level_4) alongside highest_far_level
+      (0 for non-FAR areas through 4 for most remote).
+    coverage: Not a range. Pinned 2020 USDA ERS Frontier and Remote Area ZIP/ZCTA classifications.
+    measured_on: '2027-01-01'
+    subject: reference
+    grain: One five-digit ZIP/ZCTA area with 2020 ERS Frontier and Remote (FAR) Area levels 1 through 4.
+    identity_columns:
+    - zcta5
+    columns:
+      zcta5: Five-digit zero-padded Census ZCTA/ZIP area code.
+      state_abbr: Two-letter uppercase USPS state postal abbreviation.
+      far_level_1: Whether the area qualifies as Frontier and Remote Level 1.
+      far_level_2: Whether the area qualifies as Frontier and Remote Level 2.
+      far_level_3: Whether the area qualifies as Frontier and Remote Level 3.
+      far_level_4: Whether the area qualifies as Frontier and Remote Level 4.
+      highest_far_level: Highest FAR remoteness level attained (0 if non-FAR, otherwise 1 through 4).
+      population_2020: Grid-allocated 2020 population reported by ERS.
+      source_sha256: SHA-256 hex digest of the retained original ERS FAR ZIP archive.
+
+  usda_ers_poverty_area_2025:
+    label: USDA ERS 2025 Poverty Area Measures (Census Tracts)
+    summary: >-
+      Tract-level high-poverty and persistent-poverty designations from the September 2025 USDA ERS Poverty
+      Area Measures release, with Connecticut erratum quarantine.
+    technical_notes: >-
+      Strips UTF-8 BOMs, zero-pads 11-digit tract_fips_2023 keys, and quarantines upstream Connecticut
+      county-mismatch errata by setting upstream_erratum_flag true and county_fips_2022 NULL while retaining
+      raw county_fips_raw and county_name_raw for audit.
+    coverage: Not a range. Pinned September 2025 USDA ERS Poverty Area Measures release for 2023-vintage Census tracts.
+    measured_on: '2027-01-01'
+    subject: reference
+    grain: One 2023-vintage Census tract with September 2025 ERS Poverty Area Measures and Connecticut county-mismatch erratum quarantine flags.
+    identity_columns:
+    - tract_fips_2023
+    columns:
+      tract_fips_2023: Eleven-digit zero-padded 2023-vintage Census tract GEOID.
+      state_fips: Two-digit zero-padded Census/ANSI state FIPS code.
+      county_fips_2022: Verified five-digit 2022-modern county or Planning Region FIPS (NULL whenever upstream_erratum_flag is true).
+      county_fips_raw: Literal raw five-digit county FIPS code reported by ERS prior to erratum quarantine.
+      county_name_raw: Literal raw county or Planning Region name reported by ERS.
+      tract_name: Full Census tract display name reported by ERS.
+      is_poverty_area: Whether ERS classifies the tract as a poverty area.
+      is_persistent_poverty: Whether ERS classifies the tract as persistent poverty.
+      poverty_rate_pct: Estimated tract poverty rate percentage when reported.
+      poverty_rate_moe_pct: Margin of error for the tract poverty rate percentage when reported.
+      acs_vintage: American Community Survey five-year vintage underlying the ERS poverty release.
+      upstream_erratum_flag: True when upstream ERS county assignment disagrees with the tract GEOID prefix or TractName Planning Region.
+      upstream_erratum_reason: Plain-language explanation of the detected upstream geography discrepancy.
+      source_sha256: SHA-256 hex digest of the retained original ERS Poverty Area Measures CSV file.
+
+  usda_ers_sram_2025:
+    label: USDA ERS 2025 SNAP Retailer Access Map (SRAM)
+    summary: >-
+      Tract-level SNAP-authorized retailer counts, store-format mix, and low-access indicators from the 2025
+      USDA ERS SNAP Retailer Access Map.
+    technical_notes: >-
+      Decodes cp1252 county names cleanly into UTF-8 (preserving accents such as Doña Ana), repairs
+      leading-zero-stripped 11-digit tract_fips_2020 keys, and preserves all additional SRAM metrics in
+      deterministic sorted metrics_json.
+    coverage: Not a range. Pinned 2025 USDA ERS SNAP Authorized Retailer Access Map tract dataset.
+    measured_on: '2027-01-01'
+    subject: reference
+    grain: One 2020 Census tract with 2025 ERS SNAP Retailer Access Map (SRAM) store-access indicators and distance metrics.
+    identity_columns:
+    - tract_fips_2020
+    columns:
+      tract_fips_2020: Eleven-digit zero-padded 2020 Census tract GEOID.
+      state_fips: Two-digit zero-padded Census/ANSI state FIPS code.
+      county_fips_2020: Five-digit 2020-vintage county FIPS prefix derived from tract_fips_2020.
+      county_name: UTF-8 normalized county name decoded from the cp1252 ERS release.
+      is_urban: Urban tract indicator when reported in the SRAM general table.
+      population_total: Tract total population when reported in SRAM.
+      low_income_tract: Low-income tract indicator when reported in SRAM.
+      snap_retailer_count_total: Total SNAP-authorized retailers in the tract when reported.
+      supermarket_or_large_grocery_count: Count of supermarkets and large grocery stores when reported.
+      convenience_store_count: Count of convenience stores when reported.
+      dollar_or_combo_store_count: Count of dollar or combination grocery stores when reported.
+      low_access_half_mile_flag: Low-access food store flag at half-mile threshold when reported.
+      low_access_1mile_10mile_flag: Low-access food store flag at 1-mile urban / 10-mile rural threshold when reported.
+      metrics_json: Canonical sorted JSON object retaining all remaining numeric and text SRAM metrics verbatim.
+      source_sha256: SHA-256 hex digest of the retained original ERS SRAM ZIP archive.
+
+  usda_ers_snap_policy:
+    label: USDA ERS SNAP Policy Database (Monthly State Rules)
+    summary: >-
+      Monthly state-level SNAP administrative eligibility, broad-based categorical eligibility (BBCE),
+      recertification, and access rules from January 1996 through December 2020.
+    technical_notes: >-
+      Maps publisher -9 not-applicable sentinels to NULL inside typed columns and policy_fields_json, and
+      enforces series_end_month = 202012 so downstream analyses never extrapolate 2020 rules into later years.
+    coverage: True range. Monthly state observations from January 1996 through December 2020 (series_end_month 202012).
+    measured_on: '2027-01-01'
+    subject: reference
+    grain: One state and calendar month (199601–202012) of ERS SNAP Policy Database state administrative eligibility and burden rules.
+    identity_columns:
+    - state_fips
+    - year_month
+    columns:
+      state_fips: Two-digit zero-padded Census/ANSI state FIPS code.
+      state_abbr: Two-letter uppercase USPS state postal abbreviation.
+      year_month: Six-digit YYYYMM calendar month key (199601 through 202012).
+      year: Four-digit calendar year.
+      month: Calendar month number 1 through 12.
+      bbce_flag: Whether the state operated Broad-Based Categorical Eligibility in that month.
+      bbce_income_limit_pct_fpl: BBCE gross income limit as a percentage of the federal poverty line when applicable.
+      bbce_asset_test_eliminated: Whether BBCE eliminated the asset test for most households.
+      vehicle_exempt_all: Whether all vehicles were exempted from the SNAP asset test.
+      simplified_reporting_flag: Whether simplified reporting was active for households with earnings.
+      short_cert_1_to_3_months_share: Share of working households with short 1-to-3-month certification periods.
+      call_center_flag: Whether the state operated a SNAP call center.
+      online_application_flag: Whether online SNAP applications were accepted statewide or in part of the state.
+      biometric_fingerprint_flag: Whether biometric fingerprinting was required for SNAP applicants.
+      drug_felon_ban_status: State drug-felony disqualification policy status code when reported.
+      series_end_month: Explicit coverage ceiling sentinel (202012) warning against post-2020 extrapolation.
+      policy_fields_json: Canonical sorted JSON preserving all raw SNAP policy variables and sentinel_fields ledger.
+      source_sha256: SHA-256 hex digest of the retained original ERS SNAP Policy Database archive.
+
+  usda_ers_farm_income:
+    label: USDA ERS Farm Income and Wealth Statistics
+    summary: >-
+      Annual national and state farm cash receipts, production expenses, government payments, net farm
+      income, and balance-sheet wealth series from 1910 onward.
+    technical_notes: >-
+      Decodes cp1252 descriptions and strips non-breaking space padding from unit_desc. State FIPS 00
+      represents the U.S. national total; District of Columbia is absent from ERS Farm Income releases.
+    coverage: True range. Annual national and 50-state farm financial series from 1910 through the pinned ERS release year.
+    measured_on: '2027-01-01'
+    subject: reference
+    grain: One state or U.S. total, calendar year (1910–2026), and ERS Farm Income and Wealth Statistics financial line item.
+    identity_columns:
+    - state_fips
+    - year
+    - variable_code
+    columns:
+      state_fips: Two-digit state FIPS code (00 for U.S. national total; 50 states only, DC absent).
+      state_abbr: Two-letter uppercase USPS state abbreviation or US for national total.
+      year: Four-digit calendar year of the farm income observation.
+      variable_code: ERS artificialKey identifier for the financial line item.
+      variable_description: Full UTF-8 cleaned financial variable description.
+      chain_type_basis: Valuation basis distinguishing nominal dollars from real_chained_dollars.
+      unit_desc: Normalized reporting unit string with non-breaking space padding stripped.
+      amount_thousands_usd: Exact decimal amount in thousands of dollars (scale 3).
+      release_date: Publication release date of the ERS Farm Income vintage.
+      source_sha256: SHA-256 hex digest of the retained original ERS Farm Income archive.
+
+  usda_rma_sob_county_crop:
+    label: USDA RMA Crop Insurance Summary of Business (County-Crop)
+    summary: >-
+      Reinsurance-year county and crop federal crop insurance participation, liabilities, total premiums,
+      federal premium subsidies, producer-paid premiums, and indemnities from USDA RMA.
+    technical_notes: >-
+      Enforces an Acres-only firewall: insured_acres is populated strictly when quantity_type is Acres and
+      left NULL for clams, trees, vines, colonies, and other non-acre units. Residual COUNTY_CODE 999 rows
+      keep county_fips_2020 and county_fips_2022 NULL. Connecticut shifts from legacy counties to Planning
+      Regions starting in commodity_year 2024.
+    coverage: Window. Reinsurance-year RMA Summary of Business archives included in the pinned generation.
+    measured_on: '2027-01-01'
+    subject: spending
+    grain: One reinsurance year, county (or state '999' residual), commodity, insurance plan, coverage category, delivery type, and coverage level from RMA Summary of Business.
+    identity_columns:
+    - commodity_year
+    - county_fips
+    - commodity_code
+    - insurance_plan_code
+    - coverage_category
+    - delivery_type
+    - coverage_level_pct
+    columns:
+      county_fips: Five-digit state-plus-county code (including state '999' All Other Counties residual) used for block-sorted lookup.
+      commodity_year: Four-digit federal crop insurance reinsurance year.
+      state_fips: Two-digit zero-padded Census/ANSI state FIPS code.
+      state_abbr: Two-letter uppercase USPS state postal abbreviation.
+      county_code: Three-digit RMA county code ('999' denotes state residual All Other Counties).
+      county_name: County or residual name reported by RMA.
+      county_geo_vintage: Geographic vintage (2020_legacy for commodity_year <= 2023; 2022_modern for >= 2024).
+      county_fips_2020: Five-digit 2020-vintage county FIPS code (NULL on 2024+ rows and '999' residuals).
+      county_fips_2022: Five-digit 2022-modern county or Planning Region FIPS code (NULL on <= 2023 rows and '999' residuals).
+      is_residual_all_other_county: True when county_code is '999' (aggregated small-county residual).
+      commodity_code: Four-digit RMA commodity code.
+      commodity_name: RMA commodity description.
+      insurance_plan_code: Two-digit RMA insurance plan code.
+      insurance_plan_abbr: RMA insurance plan abbreviation (for example RP, YP, PRF).
+      coverage_category: RMA coverage category code (for example A for Buy-Up, C for CAT).
+      delivery_type: RMA policy delivery type code.
+      coverage_level_pct: Coverage level fraction reported by RMA (for example 0.75 for 75 percent).
+      policies_sold_count: Number of federal crop insurance policies sold for this county-crop-plan-coverage line, including policies that did not earn premium and excluding cancelled applications.
+      policies_earning_prem_count: Number of policies earning premium.
+      policies_indemnified_count: Number of policies receiving an indemnity payout.
+      units_earning_prem_count: Number of insured units earning premium.
+      units_indemnified_count: Number of insured units receiving an indemnity payout.
+      quantity_type: Publisher quantity unit (for example Acres, # of Clams, Trees, Vines, Colonies).
+      net_reported_quantity: Verbatim net reported quantity in the units named by quantity_type.
+      insured_acres: Net insured acres populated strictly when quantity_type is Acres (NULL for all non-acre units).
+      companion_endorsed_acres: Endorsed or companion acres reported by RMA.
+      liability_amount_usd: Total insured liability in exact USD.
+      total_premium_usd: Total gross crop insurance premium in exact USD before federal subsidy.
+      subsidy_amount_usd: Federal premium subsidy paid by FCIC/RMA in exact USD.
+      producer_paid_premium_usd: Derived producer-paid premium (total premium minus subsidies and EFA discount) in exact USD.
+      state_private_subsidy_usd: State or private premium subsidy in exact USD when applicable.
+      additional_subsidy_usd: Additional federal premium subsidy in exact USD when applicable.
+      efa_premium_discount_usd: Enterprise/beginning-farmer or EFA premium discount in exact USD.
+      indemnity_amount_usd: Total indemnity claims paid to producers in exact USD.
+      net_farmer_benefit_usd: Derived net farmer benefit (indemnity_amount_usd minus producer_paid_premium_usd) in exact USD.
+      loss_ratio: Reported ratio of indemnities to total premiums.
+      source_archive_sha256: SHA-256 hex digest of the retained original RMA SOBCOV ZIP archive.
+
+  usda_rma_cause_of_loss_monthly:
+    label: USDA RMA Crop Insurance Cause of Loss (Monthly)
+    summary: >-
+      Monthly county, crop, and weather/peril cause-of-loss indemnity filings from USDA RMA Cause of Loss
+      Summary of Business archives.
+    technical_notes: >-
+      Preserves publisher producer_paid_premium_usd separately from subsidy_amount_usd and
+      indemnity_amount_usd, flags residual COUNTY_CODE 999 rows, and splits county_fips_2020 vs
+      county_fips_2022 at the 2024 Connecticut Planning Region transition.
+    coverage: Window. Reinsurance-year RMA Cause of Loss archives included in the pinned generation.
+    measured_on: '2027-01-01'
+    subject: spending
+    grain: One reinsurance year, loss month, county (or '999' residual), commodity, plan, cause of loss, and crop stage from RMA Cause of Loss monthly files.
+    identity_columns:
+    - commodity_year
+    - month_of_loss
+    - county_fips
+    - commodity_code
+    - insurance_plan_code
+    - cause_of_loss_code
+    - stage_code
+    columns:
+      county_fips: Five-digit state-plus-county code (including state '999' residual) used for block-sorted lookup.
+      commodity_year: Four-digit federal crop insurance reinsurance year.
+      month_of_loss: Calendar month of loss 1 through 12 (NULL when blank in RMA source).
+      month_of_loss_name: Uppercase month abbreviation reported by RMA.
+      state_fips: Two-digit zero-padded Census/ANSI state FIPS code.
+      state_abbr: Two-letter uppercase USPS state postal abbreviation.
+      county_code: Three-digit RMA county code ('999' denotes state residual).
+      county_name: County or residual name reported by RMA.
+      county_geo_vintage: Geographic vintage (2020_legacy for <= 2023; 2022_modern for >= 2024).
+      county_fips_2020: Five-digit 2020-vintage county FIPS code (NULL on 2024+ rows and '999' residuals).
+      county_fips_2022: Five-digit 2022-modern county or Planning Region FIPS code (NULL on <= 2023 rows and '999' residuals).
+      is_residual_all_other_county: True when county_code is '999'.
+      commodity_code: Four-digit RMA commodity code.
+      commodity_name: RMA commodity description.
+      insurance_plan_code: Two-digit RMA insurance plan code.
+      insurance_plan_abbr: RMA insurance plan abbreviation.
+      coverage_category: RMA coverage category code.
+      stage_code: Crop growth or harvest stage code reported by RMA.
+      cause_of_loss_code: Two-digit RMA peril or cause-of-loss code.
+      cause_of_loss_desc: Peril description (for example Drought, Excess Moisture, Hail, Freeze).
+      policies_earning_prem_count: Policies earning premium associated with the loss line.
+      policies_indemnified_count: Policies indemnified for this cause of loss.
+      net_planted_quantity: Net planted quantity reported by RMA.
+      net_endorsed_acres: Net endorsed acres reported by RMA.
+      net_determined_acres: Net determined loss quantity/acres reported by RMA.
+      liability_amount_usd: Insured liability in exact USD.
+      total_premium_usd: Gross crop insurance premium in exact USD.
+      producer_paid_premium_usd: Publisher-reported producer-paid premium in exact USD.
+      subsidy_amount_usd: Federal premium subsidy in exact USD.
+      state_private_subsidy_usd: State or private premium subsidy in exact USD.
+      additional_subsidy_usd: Additional federal premium subsidy in exact USD.
+      efa_premium_discount_usd: EFA premium discount in exact USD.
+      indemnity_amount_usd: Indemnity payout for this peril and month in exact USD.
+      loss_ratio: Reported ratio of indemnity to total premium.
+      source_archive_sha256: SHA-256 hex digest of the retained original RMA COLSOM ZIP archive.
+
+  usda_rma_county_year_summary:
+    label: USDA RMA Crop Insurance County-Year Summary
+    summary: >-
+      County-year rollup of USDA RMA crop insurance liabilities, premiums, federal subsidies, indemnities,
+      Acres-only insured acreage, 5- and 10-year rolling loss ratios, and top cause of loss.
+    technical_notes: >-
+      Derived deterministically from usda_rma_sob_county_crop and usda_rma_cause_of_loss_monthly. Sums
+      insured_acres strictly over Acres rows and computes trailing 5- and 10-year cumulative loss ratios per
+      county_fips.
+    coverage: Derived. Aggregates every reinsurance year present in usda_rma_sob_county_crop and usda_rma_cause_of_loss_monthly.
+    measured_on: '2027-01-01'
+    subject: spending
+    grain: One reinsurance year and county rollup combining RMA Summary of Business premiums, federal subsidies, indemnities, insured acres (Acres-only), and 5- and 10-year rolling loss ratios.
+    identity_columns:
+    - commodity_year
+    - county_fips
+    columns:
+      county_fips: Five-digit state-plus-county code (including state '999' residual) sorted for direct lookup.
+      commodity_year: Four-digit federal crop insurance reinsurance year.
+      state_fips: Two-digit zero-padded Census/ANSI state FIPS code.
+      state_abbr: Two-letter uppercase USPS state postal abbreviation.
+      county_name: County or residual display name.
+      county_geo_vintage: Geographic vintage (2020_legacy for <= 2023; 2022_modern for >= 2024).
+      county_fips_2020: Five-digit 2020-vintage county FIPS code (NULL on 2024+ rows and '999' residuals).
+      county_fips_2022: Five-digit 2022-modern county or Planning Region FIPS code (NULL on <= 2023 rows and '999' residuals).
+      is_residual_all_other_county: True when county_code is '999'.
+      policies_earning_prem_count: Sum of policies earning premium in the county-year.
+      policies_indemnified_count: Sum of policies receiving indemnities in the county-year.
+      insured_acres: Sum of Acres-only insured_acres (NULL when a county-year insures only non-acre units).
+      liability_amount_usd: Total insured liability across all commodities in exact USD.
+      total_premium_usd: Total gross crop insurance premiums in exact USD.
+      subsidy_amount_usd: Total federal premium subsidies in exact USD.
+      producer_paid_premium_usd: Total producer-paid premiums in exact USD.
+      indemnity_amount_usd: Total crop insurance indemnities paid in exact USD.
+      net_farmer_benefit_usd: Total net farmer benefit (indemnities minus producer-paid premiums) in exact USD.
+      loss_ratio_1yr: Single-year ratio of indemnity_amount_usd to total_premium_usd.
+      loss_ratio_5yr_rolling: Trailing five-year cumulative indemnity divided by five-year total premium.
+      loss_ratio_10yr_rolling: Trailing ten-year cumulative indemnity divided by ten-year total premium.
+      top_cause_of_loss_code: Cause-of-loss code accounting for the largest county-year indemnity payout.
+      top_cause_of_loss_desc: Description of the leading cause of loss for the county-year.
+      top_cause_indemnity_usd: Indemnity dollars paid for the leading cause of loss in exact USD.
+      top_cause_indemnity_share: Leading cause-of-loss share of total county-year Cause of Loss indemnities.
+      source_archive_sha256: Combined SHA-256 hex digest of the contributing RMA SOBCOV and COLSOM archives.
+
+  usda_rd_mfh_active_projects:
+    label: USDA RD Section 515/514 Active Multifamily Housing Projects
+    summary: >-
+      Active USDA Rural Development Section 515, 514, and 516 rural multifamily housing properties with
+      PII-filtered corporate management metadata, LIHTC stacking indicators, and vintage-tagged county FIPS.
+    technical_notes: >-
+      Raw workbooks stay private (hash_only). Strips embedded phone numbers and emails from street
+      addresses, redacts natural-person management and borrower names to NULL fail-closed, tags mixed
+      Connecticut legacy vs Planning Region county codes, and quarantines impossible pre-1970 dates.
+    coverage: Not a range. Point-in-time snapshot of active USDA RD Section 515/514/516 multifamily properties.
+    measured_on: '2027-01-01'
+    subject: spending
+    grain: One active USDA Rural Development Section 515/514/516 multifamily housing property per snapshot, with PII-filtered corporate management metadata and stacking flags.
+    identity_columns:
+    - project_mfis_id
+    - snapshot_date
+    columns:
+      county_fips: Five-digit zero-padded county FIPS code ('00000' only when unmapped in source).
+      project_mfis_id: Canonical nine-digit zero-padded USDA RD Multifamily Information System property key.
+      snapshot_date: Report snapshot date of the RD Active Projects workbook.
+      state_fips: Two-digit zero-padded Census/ANSI state FIPS code.
+      state_abbr: Two-letter uppercase USPS state or territory postal abbreviation.
+      county_name: County display name when supplied.
+      county_geo_vintage: Geographic vintage distinguishing 2020_legacy Connecticut counties from 2022_modern counties and Planning Regions.
+      county_fips_2020: Five-digit 2020-vintage county FIPS code (NULL on modern Connecticut Planning Regions or unmapped rows).
+      county_fips_2022: Five-digit 2022-modern county or Planning Region FIPS code (NULL on legacy Connecticut counties or unmapped rows).
+      zip5: Five-digit zero-padded property ZIP code.
+      city: Property city name.
+      project_name: Multifamily housing property name.
+      street_address_sanitized: Street address with embedded phone numbers, emails, and SSNs stripped.
+      address_phone_stripped_flag: True when phone or contact PII was stripped from raw address lines.
+      borrower_id: Nine-digit zero-padded USDA RD borrower identifier.
+      borrower_name: Corporate or public borrower entity name (NULL when absent or redacted as a natural person).
+      borrower_is_organization: True when borrower_name is verified as an organization rather than an individual.
+      management_agent_name: Corporate or housing-authority management entity name (NULL when redacted as a natural person).
+      management_agent_redacted_pii: True when a natural-person management name was redacted to NULL fail-closed.
+      program_type: Housing program section (515, 514, 516, or other).
+      labor_housing_type: Section 514 farmworker labor housing classification when present.
+      profit_type_code: Owner profit classification (Limited Profit, Full Profit, Non-Profit, or Public).
+      total_units: Total housing units at the property.
+      rental_assistance_units: Units backed by USDA Rental Assistance contracts.
+      has_stacked_lihtc: Whether Low-Income Housing Tax Credit stacking is reported on the property.
+      is_unstacked_profit_motivated: True for profit-motivated properties without stacked LIHTC affordability protections.
+      origination_date: Property date of operation (NULL when quarantined as pre-1970).
+      date_quarantine_flag: True when an upstream date fell before 1970-01-01 and was quarantined to NULL.
+      origination_date_raw: Raw ISO date string preserved for audit when present or quarantined.
+      latitude: Property latitude coordinate in decimal degrees.
+      longitude: Property longitude coordinate in decimal degrees.
+      source_sha256: SHA-256 hex digest of the privately retained RD Active Projects workbook.
+
+  usda_rd_mfh_program_exits:
+    label: USDA RD Section 515/514 Multifamily Program Exits
+    summary: >-
+      Projected mortgage-maturity and restrictive-use expiration schedules for Section 515/514 rural rental
+      properties, joined to active county geography and unstacked profit-motivated exit risk flags.
+    technical_notes: >-
+      Joins Program_Exit to Active_Projects on project_mfis_id to attach county FIPS, profit type, and LIHTC
+      stacking flags. Quarantines impossible pre-1970 expiration dates to NULL while preserving raw strings.
+    coverage: Not a range. Point-in-time snapshot of USDA RD Section 515/514 multifamily exit schedules.
+    measured_on: '2027-01-01'
+    subject: spending
+    grain: One Section 515/514 property exit-risk schedule joined to active county geography and unstacked profit-motivated risk flags.
+    identity_columns:
+    - project_mfis_id
+    - snapshot_date
+    columns:
+      county_fips: Five-digit county FIPS joined from active projects ('00000' if orphan).
+      project_mfis_id: Canonical USDA RD Multifamily Information System property key.
+      snapshot_date: Report snapshot date of the RD Program Exit workbook.
+      state_fips: Two-digit zero-padded Census/ANSI state FIPS code.
+      state_abbr: Two-letter uppercase USPS state or territory postal abbreviation.
+      county_geo_vintage: Geographic vintage inherited from the matched active project record.
+      county_fips_2020: Five-digit 2020-vintage county FIPS code (NULL on modern Connecticut Planning Regions or unmatched rows).
+      county_fips_2022: Five-digit 2022-modern county or Planning Region FIPS code (NULL on legacy Connecticut counties or unmatched rows).
+      borrower_id: Nine-digit zero-padded borrower identifier.
+      program_type: Housing program section (515, 514, 516, or other).
+      profit_type_code: Owner profit classification inherited from active projects or borrower type.
+      total_units: Total housing units at the property.
+      rental_assistance_units: Units backed by USDA Rental Assistance.
+      estimated_exit_date: Estimated program exit date (NULL when quarantined as pre-1970).
+      estimated_exit_year: Estimated four-digit program exit year (NULL when quarantined as pre-1970).
+      restrictive_clause_expiry_year: Four-digit year when restrictive-use affordability covenants expire.
+      exit_cohort: Horizon bucket (2026_2030, 2031_2035, 2036_plus, or pre_2026_or_unknown).
+      has_stacked_lihtc: Whether LIHTC affordability covenants are stacked on the property.
+      is_unstacked_profit_motivated_expiring: True for unstacked profit-motivated properties in the 2026_2030 or 2031_2035 exit cohorts.
+      date_quarantine_flag: True when an upstream expiration date or year fell before 1970 and was quarantined.
+      estimated_exit_date_raw: Raw ISO exit date or year string preserved for audit.
+      source_sha256: SHA-256 hex digest of the privately retained RD Program Exit workbook.
+
+  usda_rd_mfh_transfers:
+    label: USDA RD Section 515/514 Multifamily Ownership Transfers
+    summary: >-
+      Ownership transfer history for USDA Rural Development Section 515/514 multifamily properties with
+      normalized 9-digit borrower IDs, revitalization flags, and PII-redacted buyer labels.
+    technical_notes: >-
+      Normalizes the upstream Revitilization_Indicator column spelling, links transfers to active county
+      geography via project_mfis_id, and redacts natural-person buyer names to NULL fail-closed.
+    coverage: Not a range. Point-in-time snapshot of USDA RD Section 515/514 ownership transfer events.
+    measured_on: '2027-01-01'
+    subject: spending
+    grain: One USDA RD multifamily housing ownership transfer event with normalized revitalization indicator and PII-filtered corporate buyer/seller names.
+    identity_columns:
+    - project_mfis_id
+    - transfer_seq
+    - snapshot_date
+    columns:
+      county_fips: Five-digit county FIPS joined from active projects ('00000' if exited or unmatched).
+      project_mfis_id: Canonical USDA RD Multifamily Information System property key.
+      transfer_seq: Deterministic one-based transfer sequence counter within each project_mfis_id.
+      snapshot_date: Report snapshot date of the RD Transfer workbook.
+      state_fips: Two-digit zero-padded Census/ANSI state FIPS code.
+      state_abbr: Two-letter uppercase USPS state or territory postal abbreviation.
+      transfer_date: Effective date of the ownership transfer action (NULL if quarantined as pre-1970).
+      transfer_date_raw: Raw ISO transfer date string preserved for audit.
+      date_quarantine_flag: True when the raw transfer date fell before 1970-01-01 and was quarantined.
+      transfer_type: USDA RD transfer action type code.
+      revitalization_indicator: Whether the transfer involved Multi-Family Preservation and Revitalization (MPR).
+      seller_borrower_id: Nine-digit zero-padded seller (old) borrower identifier.
+      buyer_borrower_id: Nine-digit zero-padded buyer (new) borrower identifier.
+      buyer_name: Corporate buyer entity name (NULL when absent or redacted as a natural person).
+      buyer_redacted_pii: True when a natural-person buyer name was redacted to NULL fail-closed.
+      total_units: Property unit count inherited from the matched active project when available.
+      source_sha256: SHA-256 hex digest of the privately retained RD Transfer workbook.
+
+  usda_rd_mfh_tenant_summary:
+    label: USDA RD Section 515/514 Multifamily Tenant Summary (k >= 11)
+    summary: >-
+      Property-level tenant income, rent burden, elderly, disability, and household summaries for USDA RD
+      Section 515/514 properties with fail-closed two-sided k >= 11 disclosure control.
+    technical_notes: >-
+      Derived with fail-closed privacy guards: whenever household_count is NULL or below 11, is_k_suppressed
+      is true and every demographic and income column is set to NULL. On properties with 11 or more
+      households, individual cells in the lower or upper tail (< 11 or household_count - count < 11) are
+      also suppressed to NULL.
+    coverage: Derived. Point-in-time snapshot of disclosure-controlled USDA RD Section 515/514 tenant summaries.
+    measured_on: '2027-01-01'
+    subject: spending
+    grain: One Section 515/514 property tenant demographic and income summary with fail-closed k >= 11 small-property disclosure suppression.
+    identity_columns:
+    - project_mfis_id
+    - snapshot_date
+    columns:
+      county_fips: Five-digit zero-padded county FIPS code ('00000' if unmapped).
+      project_mfis_id: Canonical USDA RD Multifamily Information System property key.
+      snapshot_date: Report snapshot date of the RD Tenant workbook.
+      state_fips: Two-digit zero-padded Census/ANSI state FIPS code.
+      state_abbr: Two-letter uppercase USPS state or territory postal abbreviation.
+      borrower_id: Nine-digit zero-padded borrower identifier.
+      household_count: Total occupied households at the property.
+      is_k_suppressed: True whenever household_count is NULL or strictly below 11 (all demographic and income columns NULL).
+      suppression_threshold: Minimum cell disclosure threshold applied (literal 11).
+      over_30pct_income_count: Households paying over 30 percent of income toward rent (NULL when k-suppressed).
+      no_income_tenants_count: Households reporting zero income (NULL when k-suppressed).
+      elderly_count: Elderly tenant households (NULL when k-suppressed).
+      disabled_count: Disabled tenant households normalizing publisher Disabled_COunt typo (NULL when k-suppressed).
+      female_headed_count: Female-headed households (NULL when k-suppressed).
+      avg_annual_income_usd: Mean annual household income in exact USD (NULL when k-suppressed).
+      avg_tenant_rent_usd: Mean monthly tenant rent in exact USD when reported (NULL when k-suppressed).
+      minority_household_count: Non-white minority household count computed only when all component cells pass two-sided k >= 11 control.
+      source_sha256: SHA-256 hex digest of the privately retained RD Tenant workbook.
+
+  usda_fns_snap_state_monthly:
+    label: USDA FNS/FNA SNAP Monthly Participation and Benefits (State)
+    summary: >-
+      Monthly national, state, and territory Supplemental Nutrition Assistance Program (SNAP) household
+      participation, person participation, and benefit issuance from official USDA FNS/FNA workbooks.
+    technical_notes: >-
+      Uses header-text column resolution plus a benefit_cost / households cross-check to guard against the
+      FY14 to FY15 column-order swap. Preserves NAP block-grant '--' territories (Puerto Rico, American
+      Samoa, CNMI) as program_status not_applicable_nap_block_grant with NULL amounts. Tracks the June 24,
+      2026 FNS (200) to FNA (625) agency succession via agency_slug and fr_agency_id.
+    coverage: Window. Monthly SNAP workbook rows from FY1969 through the newest official FNS/FNA workbook in the pinned archive.
+    measured_on: '2027-01-01'
+    subject: spending
+    grain: One state or territory and calendar month of USDA FNS/FNA SNAP participation, household counts, and benefit issuance (FY1969–FY2026), preserving NAP block-grant '--' sentinels.
+    identity_columns:
+    - state_fips
+    - fiscal_year
+    - calendar_year
+    - calendar_month
+    columns:
+      state_fips: Two-digit state or territory FIPS code ('00' for U.S. national summary).
+      state_abbr: Two-letter uppercase USPS abbreviation or US for national summary.
+      state_name: Canonical state, territory, or United States name.
+      fns_region: Trimmed USDA FNS regional office code (for example NERO, SWRO, WRO) when applicable.
+      fiscal_year: Federal fiscal year of the workbook block.
+      calendar_year: Four-digit calendar year of the monthly observation.
+      calendar_month: Calendar month number 1 through 12.
+      report_month_date: First day of the observed calendar month (YYYY-MM-01).
+      program_status: Program status (snap_active, not_applicable_nap_block_grant, or missing).
+      households_participating: Participating SNAP households in the month (NULL for NAP block grants).
+      persons_participating: Participating SNAP individuals in the month (NULL for NAP block grants).
+      benefits_cost_usd: Total monthly SNAP benefit issuance in exact USD (header-verified across FY14/FY15 layout flip).
+      cost_per_household_usd: Monthly average benefit per participating household in exact USD.
+      cost_per_person_usd: Monthly average benefit per participating person in exact USD.
+      agency_slug: Date-scoped RefSpec agency slug ('fns' before 2026-06-24; 'fna' on or after 2026-06-24).
+      fr_agency_id: Federal Register agency ID (200 for FNS pre-2026-06-24; 625 for FNA on/after 2026-06-24).
+      observed_date: Workbook report or observation date governing the date-scoped agency lineage.
+      source_workbook_name: Exact .xls or .xlsx member filename inside the FNS ZIP archive.
+      source_archive_sha256: SHA-256 hex digest of the retained original FNS SNAP ZIP archive.
+
+  usda_fns_snap_retailers:
+    label: USDA FNS/FNA SNAP-Authorized Food Retailers
+    summary: >-
+      Active SNAP-authorized retail food stores from the FNS ArcGIS FeatureServer with standardized
+      store-type categories, normalized street addresses, and date-scoped FNS/FNA agency lineage.
+    technical_notes: >-
+      Normalizes the upstream ArcGIS Additonal_Address spelling typo, maps heterogeneous publisher store
+      types into store_type_group categories, and stamps date-scoped agency_slug and fr_agency_id across
+      the June 24, 2026 FNS to FNA transition.
+    coverage: Not a range. Point-in-time snapshot of active SNAP-authorized retailers from the FNS ArcGIS FeatureServer.
+    measured_on: '2027-01-01'
+    subject: spending
+    grain: One active SNAP-authorized retail food store from FNS ArcGIS with standardized store-type category and normalized street address.
+    identity_columns:
+    - record_id
+    - snapshot_date
+    columns:
+      county_fips: Five-digit zero-padded county FIPS code ('00000' when county could not be resolved).
+      record_id: Lowercase FNS retailer record identifier.
+      snapshot_date: Snapshot date of the ArcGIS retailer extract.
+      state_fips: Two-digit zero-padded Census/ANSI state FIPS code.
+      state_abbr: Two-letter uppercase USPS state or territory postal abbreviation.
+      county_name: County name reported in the ArcGIS feature.
+      city: Store city name.
+      zip5: Five-digit zero-padded store ZIP code.
+      zip4: Four-digit ZIP+4 add-on when present.
+      store_name: Authorized retailer store name.
+      street_address: Normalized primary store street address.
+      additional_address: Secondary address line normalizing upstream Additonal_Address typo.
+      store_type_raw: Verbatim store type string reported by FNS.
+      store_type_group: Standardized store category (convenience, dollar_combo_other, grocery, super_store, supermarket, farmers_market, or specialty_other).
+      authorization_date: SNAP authorization effective date when supplied.
+      end_date: Authorization end date when supplied.
+      latitude: Store latitude coordinate in decimal degrees.
+      longitude: Store longitude coordinate in decimal degrees.
+      agency_slug: Date-scoped RefSpec agency slug ('fns' before 2026-06-24; 'fna' on or after 2026-06-24).
+      fr_agency_id: Federal Register agency ID (200 for FNS; 625 for FNA).
+      observed_date: Observation date governing date-scoped FNS/FNA agency lineage.
+      source_sha256: SHA-256 hex digest of the retained ArcGIS retailer extract.
+
+  usda_fns_cacfp_sfsp_eligibility:
+    label: USDA FNS/FNA CACFP and SFSP Area Eligibility (Block Groups)
+    summary: >-
+      Census block-group area eligibility for USDA Child and Adult Care Food Program (CACFP) and Summer
+      Food Service Program (SFSP) meal sites, with FY27 county-truncation erratum flagging.
+    technical_notes: >-
+      Validates 12-digit block_group_fips keys and flags upstream truncation or prefix-mismatch errata
+      (such as FY27 truncated Connecticut 09130 county names or truncated GEOIDs) by setting
+      upstream_erratum_flag true and nulling county_fips and tract_fips so corrupt rows never pollute joins.
+    coverage: Window. Fiscal-year FNS/FNA CACFP and SFSP block-group eligibility layers included in the pinned generation.
+    measured_on: '2027-01-01'
+    subject: spending
+    grain: One fiscal year and 12-digit Census block group of USDA CACFP and SFSP child-nutrition area eligibility with FY27 truncation erratum flagging.
+    identity_columns:
+    - fiscal_year
+    - block_group_fips
+    columns:
+      block_group_fips: Twelve-digit zero-padded Census block-group GEOID.
+      fiscal_year: Four-digit federal fiscal year of the eligibility release.
+      state_fips: Two-digit zero-padded Census/ANSI state FIPS code.
+      county_fips: Five-digit county FIPS code (NULL when upstream_erratum_flag is true).
+      tract_fips: Eleven-digit Census tract GEOID prefix (NULL when upstream_erratum_flag is true).
+      is_area_eligible: Boolean area eligibility status for CACFP and SFSP meal reimbursement.
+      eligible_status_raw: Literal area eligibility status text reported by FNS.
+      pct_eligible_children: Percentage of children eligible for free or reduced-price meals in the block group.
+      upstream_erratum_flag: True when an upstream FY27 truncation or FIPS prefix erratum was detected.
+      upstream_erratum_reason: Plain-language description of the detected upstream truncation or FIPS erratum.
+      agency_slug: Date-scoped RefSpec agency slug ('fns' before 2026-06-24; 'fna' on or after 2026-06-24).
+      fr_agency_id: Federal Register agency ID (200 for FNS; 625 for FNA).
+      observed_date: Observation date governing date-scoped FNS/FNA agency lineage.
+      source_sha256: SHA-256 hex digest of the retained ArcGIS CACFP/SFSP extract.

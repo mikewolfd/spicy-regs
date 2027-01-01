@@ -1,0 +1,107 @@
+name: Refresh — usda_ers_context
+# USDA Economic Research Service geographic, poverty, SRAM, SNAP policy, and farm income tables.
+# Local-family workflow: rehearses by default unless skip_upload is explicitly false on main.
+on:
+  schedule:
+    - cron: '17 7 15 2,9,12 *'
+  workflow_dispatch:
+    inputs:
+      skip_upload:
+        description: 'Build and dry-run without publishing to R2'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refresh-usda-ers-context
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SKIP_UPLOAD: ${{ github.ref != 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.skip_upload) }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          filter: blob:none
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+
+      - name: Install pinned dependencies
+        run: uv sync --frozen --group source-readers
+
+      - name: Download pinned ERS datasets politely
+        run: |
+          set -euo pipefail
+          ERS="$RUNNER_TEMP/usda-ers"
+          mkdir -p "$ERS" output
+          uv run --frozen python - "$ERS" <<'PY'
+          import sys
+          from pathlib import Path
+          from spicy_docs.sources.usda_ers import ERS_DATASETS, acquire_ers_asset
+
+          out = Path(sys.argv[1])
+          for key, url in ERS_DATASETS.items():
+              _, body = acquire_ers_asset(url)
+              (out / f"{key}{Path(url).suffix}").write_bytes(body)
+          PY
+
+      - name: Build generation
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP"
+          ERS="$RUNNER_TEMP/usda-ers"
+          uv run --frozen python -m spicy_regs.pipelines.usda_ers_context \
+            --county-typology "$ERS/county_typology_2025.csv" \
+            --ruca-tracts "$ERS/ruca_tracts_2020.csv" \
+            --ruca-zips "$ERS/ruca_zips_2020.csv" \
+            --far-zips "$ERS/far_zips_2020.zip" \
+            --poverty-area "$ERS/poverty_area_2025.csv" \
+            --sram "$ERS/sram_2025.zip" \
+            --snap-policy "$ERS/snap_policy_db.zip" \
+            --farm-income "$ERS/farm_income_dec_2026.zip" \
+            --output-dir "$ERS/build" | tee output/build.json
+
+      - name: Dry run, then publish
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP"
+          ERS="$RUNNER_TEMP/usda-ers"
+          EVIDENCE=$(jq -r '.sourceEvidence' output/build.json)
+          ARGS=(--generation "$ERS/build/generation" --family usda-ers-context --evidence "$EVIDENCE" --require-odcs-contract)
+          uv run --frozen publish-local-generation "${ARGS[@]}" --dry-run --output "$ERS/dry-run"
+          cp "$ERS/dry-run/dry-run.json" output/
+          if [ "$SKIP_UPLOAD" = "true" ]; then exit 0; fi
+          uv run --frozen publish-local-generation "${ARGS[@]}" --output "$ERS/publish"
+          cp "$ERS/publish/receipt.json" output/
+
+      - name: Keep the receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: refresh-usda-ers-context-${{ github.run_id }}-${{ github.run_attempt }}
+          path: output/
+          if-no-files-found: ignore
+          retention-days: 30

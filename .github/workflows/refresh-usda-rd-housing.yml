@@ -1,0 +1,132 @@
+name: Refresh — usda_rd_housing
+# USDA Rural Development Section 515/514 multifamily housing tables with PII and k>=11 suppression.
+# Local-family workflow: raw workbooks remain private (hash_only); rehearses by default.
+on:
+  schedule:
+    - cron: '29 8 18 * *'
+  workflow_dispatch:
+    inputs:
+      active_url:
+        description: 'Official www.sc.egov.usda.gov Active Projects XLSX URL'
+        required: true
+        type: string
+      exit_url:
+        description: 'Official www.sc.egov.usda.gov Program Exit XLSX URL'
+        required: true
+        type: string
+      transfer_url:
+        description: 'Official www.sc.egov.usda.gov Transfer XLSX URL'
+        required: true
+        type: string
+      tenant_url:
+        description: 'Official www.sc.egov.usda.gov Tenant XLSX URL'
+        required: true
+        type: string
+      skip_upload:
+        description: 'Build and dry-run without publishing to R2'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refresh-usda-rd-housing
+  cancel-in-progress: false
+
+jobs:
+  run:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SKIP_UPLOAD: ${{ github.ref != 'refs/heads/main' || inputs.skip_upload }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          filter: blob:none
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+
+      - name: Install pinned dependencies
+        run: uv sync --frozen --group source-readers
+
+      - name: Download pinned RD workbooks politely
+        env:
+          ACTIVE_URL: ${{ inputs.active_url }}
+          EXIT_URL: ${{ inputs.exit_url }}
+          TRANSFER_URL: ${{ inputs.transfer_url }}
+          TENANT_URL: ${{ inputs.tenant_url }}
+        run: |
+          set -euo pipefail
+          RD="$RUNNER_TEMP/usda-rd"
+          mkdir -p "$RD" output
+          uv run --frozen python - "$RD" <<'PY'
+          import os, sys
+          from pathlib import Path
+          from spicy_docs.sources.usda_rd_housing import acquire_rd_workbook
+
+          out = Path(sys.argv[1])
+          for name, env_key in (
+              ("active.xlsx", "ACTIVE_URL"),
+              ("exit.xlsx", "EXIT_URL"),
+              ("transfer.xlsx", "TRANSFER_URL"),
+              ("tenant.xlsx", "TENANT_URL"),
+          ):
+              _, body = acquire_rd_workbook(os.environ[env_key])
+              (out / name).write_bytes(body)
+          PY
+
+      - name: Build generation
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP"
+          RD="$RUNNER_TEMP/usda-rd"
+          SNAP=$(date -u +%Y-%m-%d)
+          uv run --frozen python -m spicy_regs.pipelines.usda_rd_housing \
+            --active-projects "$RD/active.xlsx" \
+            --program-exits "$RD/exit.xlsx" \
+            --transfers "$RD/transfer.xlsx" \
+            --tenant-summary "$RD/tenant.xlsx" \
+            --snapshot-date "$SNAP" \
+            --output-dir "$RD/build" | tee output/build.json
+
+      - name: Dry run, then publish
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP"
+          RD="$RUNNER_TEMP/usda-rd"
+          EVIDENCE=$(jq -r '.sourceEvidence' output/build.json)
+          ARGS=(--generation "$RD/build/generation" --family usda-rd-housing --evidence "$EVIDENCE" --require-odcs-contract)
+          uv run --frozen publish-local-generation "${ARGS[@]}" --dry-run --output "$RD/dry-run"
+          cp "$RD/dry-run/dry-run.json" output/
+          if [ "$SKIP_UPLOAD" = "true" ]; then exit 0; fi
+          uv run --frozen publish-local-generation "${ARGS[@]}" --output "$RD/publish"
+          cp "$RD/publish/receipt.json" output/
+
+      - name: Keep the receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: refresh-usda-rd-housing-${{ github.run_id }}-${{ github.run_attempt }}
+          path: output/
+          if-no-files-found: ignore
+          retention-days: 30

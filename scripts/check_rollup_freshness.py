@@ -254,6 +254,30 @@ FAMILY_CADENCE: dict[str, Cadence] = {
         release_lag=1,
         grace=27,
     ),
+    "usda-ers-context": Cadence(
+        "USDA ERS Farm Income updates three times per year (Feb/Sep/Dec); geographic/poverty/RUCA/FAR/SRAM releases update annually or decennially (refresh-usda-ers-context.yml)",
+        months=6,
+        release_lag=15,
+        grace=45,
+    ),
+    "usda-rma-insurance": Cadence(
+        "USDA RMA Summary of Business and Cause of Loss weekly/monthly reinsurance-year files polled monthly (refresh-usda-rma-insurance.yml)",
+        months=1,
+        release_lag=10,
+        grace=30,
+    ),
+    "usda-rd-housing": Cadence(
+        "USDA Rural Development Section 515/514 multifamily housing quarterly workbooks polled monthly (refresh-usda-rd-housing.yml)",
+        months=3,
+        release_lag=15,
+        grace=30,
+    ),
+    "usda-fns-nutrition": Cadence(
+        "USDA FNS/FNA SNAP monthly participation ZIP and ArcGIS retailer/CACFP layers polled monthly (refresh-usda-fns-nutrition.yml)",
+        months=1,
+        release_lag=65,
+        grace=30,
+    ),
 }
 
 

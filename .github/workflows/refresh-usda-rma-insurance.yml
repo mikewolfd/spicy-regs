@@ -1,0 +1,116 @@
+name: Refresh — usda_rma_insurance
+# USDA RMA Summary of Business, Cause of Loss, and county-year crop insurance rollups.
+# Local-family workflow: rehearses by default unless skip_upload is explicitly false on main.
+on:
+  schedule:
+    - cron: '23 8 12 * *'
+  workflow_dispatch:
+    inputs:
+      years:
+        description: 'Space-separated reinsurance years to build (default: 2024 2025 2026)'
+        required: false
+        default: '2024 2025 2026'
+        type: string
+      skip_upload:
+        description: 'Build and dry-run without publishing to R2'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refresh-usda-rma-insurance
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      SKIP_UPLOAD: ${{ github.ref != 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.skip_upload) }}
+      RMA_YEARS: ${{ inputs.years || '2024 2025 2026' }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          filter: blob:none
+
+      - name: Free preinstalled toolchains
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+
+      - name: Install pinned dependencies
+        run: uv sync --frozen --group source-readers
+
+      - name: Download RMA SOBCOV and COLSOM ZIPs
+        run: |
+          set -euo pipefail
+          RMA="$RUNNER_TEMP/usda-rma"
+          mkdir -p "$RMA/sob" "$RMA/col" output
+          uv run --frozen python - "$RMA" "$RMA_YEARS" <<'PY'
+          import sys
+          from pathlib import Path
+          from spicy_docs.sources.usda_rma import acquire_rma_zip, colsom_url, sobcov_url
+
+          root = Path(sys.argv[1])
+          for raw_y in sys.argv[2].split():
+              year = int(raw_y)
+              _, sob = acquire_rma_zip(sobcov_url(year))
+              (root / "sob" / f"sobcov_{year}.zip").write_bytes(sob)
+              _, col = acquire_rma_zip(colsom_url(year))
+              (root / "col" / f"colsom_{year}.zip").write_bytes(col)
+          PY
+
+      - name: Build generation
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP"
+          RMA="$RUNNER_TEMP/usda-rma"
+          ARGS=()
+          for f in "$RMA"/sob/*.zip; do ARGS+=(--sobcov "$f"); done
+          for f in "$RMA"/col/*.zip; do ARGS+=(--colsom "$f"); done
+          uv run --frozen python -m spicy_regs.pipelines.usda_rma_insurance \
+            "${ARGS[@]}" --output-dir "$RMA/build" | tee output/build.json
+
+      - name: Dry run, then publish
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP"
+          RMA="$RUNNER_TEMP/usda-rma"
+          EVIDENCE=$(jq -r '.sourceEvidence' output/build.json)
+          ARGS=(--generation "$RMA/build/generation" --family usda-rma-insurance --evidence "$EVIDENCE" --require-odcs-contract)
+          uv run --frozen publish-local-generation "${ARGS[@]}" --dry-run --output "$RMA/dry-run"
+          cp "$RMA/dry-run/dry-run.json" output/
+          if [ "$SKIP_UPLOAD" = "true" ]; then exit 0; fi
+          uv run --frozen publish-local-generation "${ARGS[@]}" --output "$RMA/publish"
+          cp "$RMA/publish/receipt.json" output/
+
+      - name: Keep the receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: refresh-usda-rma-insurance-${{ github.run_id }}-${{ github.run_attempt }}
+          path: output/
+          if-no-files-found: ignore
+          retention-days: 30

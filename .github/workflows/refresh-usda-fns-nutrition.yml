@@ -1,0 +1,117 @@
+name: Refresh — usda_fns_nutrition
+# USDA FNS/FNA SNAP monthly participation, SNAP authorized retailers, and CACFP/SFSP area eligibility.
+# Local-family workflow: rehearses by default unless skip_upload is explicitly false on main.
+on:
+  schedule:
+    - cron: '37 8 20 * *'
+  workflow_dispatch:
+    inputs:
+      skip_upload:
+        description: 'Build and dry-run without publishing to R2'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refresh-usda-fns-nutrition
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      SKIP_UPLOAD: ${{ github.ref != 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.skip_upload) }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          filter: blob:none
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+
+      - name: Install pinned dependencies
+        run: uv sync --frozen --group source-readers
+
+      - name: Acquire FNS SNAP ZIP and ArcGIS FeatureServer layers
+        run: |
+          set -euo pipefail
+          FNS="$RUNNER_TEMP/usda-fns"
+          mkdir -p "$FNS" output
+          uv run --frozen python - "$FNS" <<'PY'
+          import json, sys
+          from pathlib import Path
+          from spicy_docs.sources.usda_fns import (
+              acquire_snap_zip,
+              iter_cacfp_sfsp_eligibility,
+              iter_snap_retailers,
+          )
+
+          out = Path(sys.argv[1])
+          _, snap_bytes = acquire_snap_zip()
+          (out / "snap.zip").write_bytes(snap_bytes)
+
+          _, ret_rows = iter_snap_retailers()
+          with (out / "retailers.jsonl").open("w", encoding="utf-8") as fh:
+              for row in ret_rows:
+                  fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+          _, cacfp_rows = iter_cacfp_sfsp_eligibility()
+          with (out / "cacfp.jsonl").open("w", encoding="utf-8") as fh:
+              for row in cacfp_rows:
+                  fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+          PY
+
+      - name: Build generation
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP"
+          FNS="$RUNNER_TEMP/usda-fns"
+          OBS=$(date -u +%Y-%m-%d)
+          uv run --frozen python -m spicy_regs.pipelines.usda_fns_nutrition \
+            --snap-zip "$FNS/snap.zip" \
+            --retailers-jsonl "$FNS/retailers.jsonl" \
+            --cacfp-jsonl "$FNS/cacfp.jsonl" \
+            --observed-date "$OBS" \
+            --output-dir "$FNS/build" | tee output/build.json
+
+      - name: Dry run, then publish
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP"
+          FNS="$RUNNER_TEMP/usda-fns"
+          EVIDENCE=$(jq -r '.sourceEvidence' output/build.json)
+          ARGS=(--generation "$FNS/build/generation" --family usda-fns-nutrition --evidence "$EVIDENCE" --require-odcs-contract)
+          uv run --frozen publish-local-generation "${ARGS[@]}" --dry-run --output "$FNS/dry-run"
+          cp "$FNS/dry-run/dry-run.json" output/
+          if [ "$SKIP_UPLOAD" = "true" ]; then exit 0; fi
+          uv run --frozen publish-local-generation "${ARGS[@]}" --output "$FNS/publish"
+          cp "$FNS/publish/receipt.json" output/
+
+      - name: Keep the receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: refresh-usda-fns-nutrition-${{ github.run_id }}-${{ github.run_attempt }}
+          path: output/
+          if-no-files-found: ignore
+          retention-days: 30
