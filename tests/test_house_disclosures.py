@@ -542,3 +542,61 @@ def test_house_mask_text_handles_r6_p1_blockers(raw, forbidden):
         assert leak not in masked
     frag = json.dumps([{"words": [{"text": tok} for tok in raw.split()]}])
     assert house._fragments_need_mask(frag), raw
+
+
+@pytest.mark.parametrize(
+    ("raw", "forbidden"),
+    [
+        # R7 P1 Fix 1: bare_utma wrapped separators before \n and cross-line / and for wraps.
+        ("UTMA Fund:\nJane Example", ("Jane",)),
+        ("UTMA Fund -\nJane Example", ("Jane",)),
+        ("UTMA Fund /\nJane Example", ("Jane",)),
+        ("UTMA Fund,\nJane Example", ("Jane",)),
+        ("UTMA Schwab:\nJane Example", ("Jane",)),
+        ("UTMA Schwab -\nJane Example", ("Jane",)),
+        ("UTMA Schwab /\nJane Example", ("Jane",)),
+        ("UTMA Schwab,\nJane Example", ("Jane",)),
+        ("UTMA Schwab\n/\nJane Example", ("Jane",)),
+        ("UTMA Fund\n/\nJane Example", ("Jane",)),
+        ("UTMA Schwab\nfor\nJane Example", ("Jane",)),
+        # R7 P1 Fix 2: trailing EOL continuation separators (/, -, ,) handled by _advance_continuation.
+        ("529 Plan (VA) - Jane Example /\nBobby Example", ("Jane", "Bobby")),
+        ("529 Plan (VA) - Vanguard Target 2035 Portfolio /\nBobby Example", ("Bobby",)),
+        ("UTMA Account - Jane Example /\nBobby Example", ("Jane", "Bobby")),
+        ("529 Plan (VA) - Jane Example,\nBobby Example", ("Jane", "Bobby")),
+        ("529 Plan (VA) - Vanguard Target 2035 Portfolio -\nBobby Example", ("Bobby",)),
+        # R7 P1 Fix 3: 1-letter-dot initials and post-[5P] ticker loop closed.
+        ("529 Plan (VA) - Vanguard Target 2035 Portfolio (J.E) [5P]", ("J.E",)),
+        ("529 Plan (VA) - Vanguard Target 2035 Portfolio [5P] (BOBBY) [5P]", ("BOBBY",)),
+        ("529 Plan (VA) - Berkshire Hathaway Inc. (BRK.B) [ST]", ("Berkshire",)),
+    ],
+)
+def test_house_mask_text_handles_r7_p1_blockers(raw, forbidden):
+    import json
+
+    masked = house._mask_text(raw)
+    assert "[redacted]" in masked
+    for leak in forbidden:
+        assert leak not in masked
+    frag = json.dumps([{"words": [{"text": tok} for tok in line.split()]} for line in raw.splitlines()])
+    assert house._fragments_need_mask(frag), raw
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # R7 P2: bare_utma cross-line (SP) stays verbatim; multi-line UTMA holdings stay false in _fragments_need_mask.
+        "UTMA Account\n(SP) - Apple Inc.",
+        "UTMA Account\n(SP) [ST] Apple Inc.",
+        "UTMA Account\nBerkshire Hathaway (Class B) [ST]",
+        "UTMA Index Fund\nVanguard 500, Admiral Shares",
+    ],
+)
+def test_house_mask_text_preserves_r7_p2_utma_multiline_and_fragments(text):
+    import json
+
+    assert house._mask_text(text) == text
+    single_word_frag = json.dumps([{"words": [{"text": text}]}])
+    assert not house._fragments_need_mask(single_word_frag), text
+    multi_line_frag = json.dumps([{"words": [{"text": tok} for tok in line.split()]} for line in text.splitlines()])
+    assert not house._fragments_need_mask(multi_line_frag), text

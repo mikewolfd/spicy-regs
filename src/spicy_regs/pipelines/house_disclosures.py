@@ -511,7 +511,7 @@ _OPT_ASSET_TAG = re.compile(r"[ \t]+\[[A-Z0-9]{1,5}\]")
 _KNOWN_PAREN_SET = frozenset({"DC", "SP", "JT", "S", "P"} | _STATE_CODES)
 _PTR_MODIFIER_PARENS = frozenset({"partial", "full"})
 _KNOWN_PAREN_CODES = "|".join(sorted(_KNOWN_PAREN_SET))
-_TICKER_SYM_PAT = r"[A-Z]{1,5}(?:\.[A-Z])?"
+_TICKER_SYM_PAT = r"(?:[A-Z]{2,5}\.[A-Z]|[A-Z]{1,5})"
 _TICKER_SYM_RE = re.compile(_TICKER_SYM_PAT)
 _TRAILING_TAG_NO_TICKER = re.compile(rf"[ \t]+(?:\[[A-Z0-9]{{1,5}}\]|\((?:{_KNOWN_PAREN_CODES})\))")
 _TRAILING_TAG_WITH_TICKER = re.compile(
@@ -560,7 +560,7 @@ _UTMA_SAFE_PREFIX = re.compile(
     re.I,
 )
 _UTMA_SAME_LINE_SEP = re.compile(
-    r"[ \t]+for\b[ \t]+"
+    r"[ \t]+for\b(?:[ \t]*\n[ \t]*|[ \t]+)"
     r"|[ \t]+[-–—](?:[ \t]*\n[ \t]*|[ \t]+)"
     r"|[ \t]*(?::|(?<!\d)/(?!\d)|,)(?:[ \t]*\n[ \t]*|[ \t]*)"
     r"|[ \t]*(?=\((?!partial\)|full\)))",
@@ -568,10 +568,10 @@ _UTMA_SAME_LINE_SEP = re.compile(
 )
 _UTMA_CROSS_LINE_SEP = re.compile(
     r"\n[ \t]*(?:"
-    r"for\b[ \t]+"
+    r"for\b(?:[ \t]*\n[ \t]*|[ \t]+)"
     r"|[-–—]+(?:[ \t]*\n[ \t]*|[ \t]+)"
     r"|:(?![ \t]*(?:\n|$))[ \t]*"
-    r"|(?<!\d)/(?!\d)[ \t]*"
+    r"|(?<!\d)/(?!\d)(?:[ \t]*\n[ \t]*|[ \t]*)"
     r"|(?=\((?!partial\)|full\)))"
     r")",
     re.I,
@@ -579,6 +579,7 @@ _UTMA_CROSS_LINE_SEP = re.compile(
 _CLAUSE_STOP = re.compile(r"[;|$\n]")
 _END_NAME = re.compile(
     r"[;|$\n]|,(?=[ \t]*(?:529|utma|ugma|custodial|custodian|coverdell|minor|dependent|f[./]?b[./]?o|itf|beneficiary)\b)"
+    r"|[ \t]*(?:(?<!\d)/(?!\d)|[-–—]|[,:])(?=[ \t]*\n)"
     rf"|(?<!\s)[ \t]+(?:(?=\()|\[[A-Z0-9]{{1,5}}\]|(?P<dash>[-–—][ \t]+)|\*[ \t]|{_PTR_COLUMN_START.pattern}"
     r"|(?i:filing status:|subholding of:|description:|location:|comments:|account\b|acct\b|ira\b"
     r"|digitally signed:|investment vehicle details))"
@@ -735,6 +736,8 @@ def _advance_continuation(
     tag_re = _TRAILING_TAG_WITH_TICKER if allow_ticker else _TRAILING_TAG_NO_TICKER
     while tag := tag_re.match(text, after):
         consumed_asset_tag = "[" in tag.group(0)
+        if consumed_asset_tag:
+            tag_re = _TRAILING_TAG_NO_TICKER
         after = tag.end()
     if dash := _AFTER_SEGMENT_DASH.match(text, after):
         return after, dash.end(), is_education_plan, False
@@ -750,7 +753,7 @@ def _advance_continuation(
         next_paren = _PARENTHETICAL.match(text, paren.end())
         if "\n" in paren.group(0) and next_paren and _is_known_ptr_paren(next_paren[0][1:-1]):
             return None
-        return after, paren.end(), False, allow_ticker and "\n" not in paren.group(0)
+        return after, paren.end(), False, (allow_ticker and not consumed_asset_tag and "\n" not in paren.group(0))
     if consumed_asset_tag and (nxt := _same_line_minor_space(text, after)) is not None:
         return after, nxt, is_education_plan, False
     return None
@@ -804,6 +807,8 @@ def _scan_plan_tail(
         if nxt is None:
             tag_re = _TRAILING_TAG_WITH_TICKER if seg_was_fund else _TRAILING_TAG_NO_TICKER
             while tag := tag_re.match(text, end):
+                if "[" in tag.group(0):
+                    tag_re = _TRAILING_TAG_NO_TICKER
                 end = tag.end()
             break
         end, start, used_dash_from_plan, prev_was_fund = nxt
@@ -840,7 +845,11 @@ def _minor_spans(text: str, *, strict_beneficiary: bool = False) -> list[tuple[i
             if starts_non_name_or_broker:
                 if _INLINE_BENEFICIARY_CUE.search(text, rest_start, same_line_end):
                     continue
-                if sep := _UTMA_SAME_LINE_SEP.search(text, rest_start, same_line_end):
+                if (
+                    (sep := _UTMA_SAME_LINE_SEP.search(text, rest_start))
+                    and sep.start() < same_line_end
+                    and not _ENTRY_FIELD_START.match(text, sep.end())
+                ):
                     end = _scan_plan_tail(
                         text, sep.end(), is_education_plan=False, used_dash_from_plan=False, spans=spans
                     )
@@ -851,7 +860,10 @@ def _minor_spans(text: str, *, strict_beneficiary: bool = False) -> list[tuple[i
                     and text[clause_end] == "\n"
                     and (cross := _UTMA_CROSS_LINE_SEP.match(text, clause_end))
                 ):
-                    if not _ENTRY_FIELD_START.match(text, cross.end()):
+                    next_paren = _PARENTHETICAL.match(text, cross.end())
+                    if not _ENTRY_FIELD_START.match(text, cross.end()) and not (
+                        next_paren and _is_known_ptr_paren(next_paren[0][1:-1])
+                    ):
                         end = _scan_plan_tail(
                             text, cross.end(), is_education_plan=False, used_dash_from_plan=False, spans=spans
                         )
@@ -877,6 +889,9 @@ def _minor_spans(text: str, *, strict_beneficiary: bool = False) -> list[tuple[i
         if parenthesis := _PARENTHETICAL.match(text, start):
             symbol = parenthesis[0][1:-1].strip()
             p_end = parenthesis.end()
+            if "\n" in cue.group(0) and (symbol in _QUALIFIERS or symbol.lower() in _PTR_MODIFIER_PARENS):
+                end = start
+                continue
             if _is_plan_code_paren(symbol):
                 if not cue["plan"]:
                     end = p_end
@@ -948,16 +963,7 @@ def _fragments_need_mask(fragments_json: str) -> bool:
                 " ".join(str(word.get("text", "")) for word in fragment["words"] if isinstance(word, dict))
                 for fragment in fragments
             )
-            space_joined = " ".join(
-                str(word.get("text", ""))
-                for fragment in fragments
-                for word in fragment["words"]
-                if isinstance(word, dict)
-            )
-            return (
-                _mask_text(newline_joined, strict_beneficiary=True) != newline_joined
-                or _mask_text(space_joined, strict_beneficiary=True) != space_joined
-            )
+            return _mask_text(newline_joined, strict_beneficiary=True) != newline_joined
     return _mask_text(fragments_json, strict_beneficiary=True) != fragments_json
 
 
