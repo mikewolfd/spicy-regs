@@ -144,7 +144,9 @@ def capture_bodies(evidence, reader, prior: dict, results: Path, *, transport=No
     return bodies, reused
 
 
-def capture(evidence, *, prior: dict, results: Path, through: date, fetch=None, transport=None) -> dict:
+def capture(
+    evidence, *, prior: dict, results: Path, through: date, fetch=None, transport=None, rebuild: bool = False
+) -> dict:
     """List every order, then capture the bodies a build needs unless nothing changed; returns the selection.
 
     A selection without ``bodies`` means the listing equals the published rows: there is nothing to build.
@@ -160,7 +162,7 @@ def capture(evidence, *, prior: dict, results: Path, through: date, fetch=None, 
         # A record the release refused would otherwise read as removed, or as nothing new.
         require_all_orders(reader.collection_outcome)
         selection = {"listing": listing, "changes": changes(reader, prior)}
-        if not any(selection["changes"].values()):
+        if not any(selection["changes"].values()) and not rebuild:
             return selection
         bodies, reused = capture_bodies(evidence, reader, prior, results, transport=transport)
     # A row kept unchanged points to its published page; both it and the reused bodies must be in raw for the build.

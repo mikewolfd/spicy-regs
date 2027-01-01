@@ -533,6 +533,42 @@ class RollupPipeline(Pipeline):
 
         return expected_schemas()
 
+    def prior_schemas_match(self, prior_index: Mapping | None = None) -> bool:
+        """Whether the captured live family's table set and declared column schemas match this rollup."""
+        family = self.publication_family or self.name
+        snapshot = prior_index
+        if snapshot is None and self.source_evidence is not None:
+            snapshot = self.source_evidence.read_snapshot
+        prior = (snapshot or {}).get("families", {}).get(family)
+        prior_tables: Mapping[str, Any] | None = prior.get("tables") if isinstance(prior, Mapping) else None
+        if prior_tables is None:
+            prior_root = getattr(self.source_evidence, "prior_root", None)
+            if isinstance(prior_root, Mapping):
+                root_tables = prior_root.get("spec", {}).get("tables")
+                if isinstance(root_tables, Mapping):
+                    prior_tables = root_tables
+        if prior_tables is None:
+            return True
+        expected_keys = tuple(
+            key for key in (self.outputs or (self.output,)) if key not in self.receipt_only_tables
+        )
+        if self.publication_family is None:
+            if set(prior_tables) != set(expected_keys):
+                return False
+        elif not set(expected_keys) <= set(prior_tables):
+            return False
+        schemas = self.generation_schemas() or {}
+        for key in expected_keys:
+            declared = schemas.get(Path(key).stem)
+            if declared is None:
+                continue
+            descriptor = prior_tables.get(key)
+            if not isinstance(descriptor, Mapping) or "columns" not in descriptor:
+                continue
+            if descriptor["columns"] != [list(column) for column in declared]:
+                return False
+        return True
+
     def generation_kwargs(self, out_paths):
         """Additional shared generation admission arguments supplied by an adopter."""
         return {}
@@ -1059,6 +1095,10 @@ class RollupPipeline(Pipeline):
             or self.receipt_policies or set(expected_keys) != set(prior["tables"])
         ):
             raise publication.PublicationError("Unchanged hint cannot carry a different table or receipt family")
+        if not self.prior_schemas_match(prior_index):
+            raise publication.PublicationError(
+                f"Unchanged hint cannot carry prior tables whose schema differs from declared schemas ({family})"
+            )
         if evidence.prior_root is None:
             raise publication.PublicationError("Unchanged hint has no verified prior root")
         if (
