@@ -1513,3 +1513,5 @@ def test_summarize_narrow_window_projection_and_configurable_memory_limit(tmp_pa
     monkeypatch.setenv(SUMMARY_MEMORY_LIMIT_ENV, "not-a-size")
     with pytest.raises(RuntimeError, match=SUMMARY_MEMORY_LIMIT_ENV):
         _summarize(tx_path, tmp_path / "bad_awards.parquet")
+    with pytest.raises(RuntimeError, match="memory_limit"):
+        _summarize(tx_path, tmp_path / "empty_awards.parquet", memory_limit="")

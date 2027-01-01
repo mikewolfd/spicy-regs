@@ -555,3 +555,54 @@ def test_opportunities_scrub_consumer_emails_preserving_official_contacts_and_js
     assert raw_official["SecondaryContactEmail"] == "support@navy.mil"
     assert official["description_raw"] == "Contact bids@example-vendor.org or contracting@va.gov."
     assert raw_official["Description"] == official["description_raw"]
+
+
+def test_opportunities_scrub_html_entity_and_c0_evasion_preserving_non_email_html(tmp_path):
+    body = csv_body(
+        "opportunities",
+        [
+            {
+                "NoticeId": "n-evasion",
+                "CGAC": "047",
+                "PostedDate": "2026-11-03 12:00:00",
+                "Title": "Evaded contact fixture.c0@gma\x00il.com",
+                "PrimaryContactEmail": "fixture.dec&#64;gmail.com",
+                "SecondaryContactEmail": "fixture.hex&#x40;yahoo.com",
+                "Description": (
+                    "Reach fixture.named&commat;outlook.com or officer&#64;gsa.gov "
+                    "with scope &amp; terms."
+                ),
+            },
+            {
+                "NoticeId": "n-literal-html",
+                "CGAC": "047",
+                "PostedDate": "2026-11-04 12:00:00",
+                "Title": "Scope &amp; Deliverables",
+                "PrimaryContactEmail": "officer&#64;gsa.gov",
+                "Description": "Keep &amp; literal entities &amp; officer&#64;gsa.gov untouched.",
+            },
+        ],
+    )
+    paths, _ = module.build_sam_source(
+        csv_records(io.BytesIO(body), kind="opportunities"),
+        tmp_path,
+        kind="opportunities",
+        capture=capture(body, "opportunities", "ContractOpportunitiesFullCSV.csv"),
+        selection={"population": "all-rows-in-public-extract"},
+    )
+    by_id = {row["native_id"]: row for row in pq.read_table(paths[0]).to_pylist()}
+
+    evaded = by_id["n-evasion"]
+    assert evaded["title_raw"] == "Evaded contact [redacted]"
+    raw_evaded = json.loads(evaded["raw_fields_json"])
+    assert raw_evaded["PrimaryContactEmail"] == "[redacted]"
+    assert raw_evaded["SecondaryContactEmail"] == "[redacted]"
+    assert "outlook.com" not in evaded["description_raw"]
+    assert "gmail.com" not in evaded["raw_fields_json"]
+    assert "yahoo.com" not in evaded["raw_fields_json"]
+    assert "officer@gsa.gov" in evaded["description_raw"]
+
+    literal = by_id["n-literal-html"]
+    assert literal["title_raw"] == "Scope &amp; Deliverables"
+    assert literal["description_raw"] == "Keep &amp; literal entities &amp; officer&#64;gsa.gov untouched."
+    assert json.loads(literal["raw_fields_json"])["PrimaryContactEmail"] == "officer&#64;gsa.gov"

@@ -784,10 +784,13 @@ def _records(archive, base, members, *, enclave_writer: EnclaveParquetWriter | N
 
 def _summarize(transactions: Path, awards: Path, *, memory_limit: str | None = None):
     """Group only the narrow prime columns. Spill under the system temp directory when needed."""
-    effective_memory_limit = validated_memory_limit(
-        memory_limit or os.environ.get(SUMMARY_MEMORY_LIMIT_ENV) or DEFAULT_SUMMARY_MEMORY_LIMIT,
-        "memory_limit" if memory_limit else SUMMARY_MEMORY_LIMIT_ENV,
-    )
+    if memory_limit is not None:
+        effective_memory_limit = validated_memory_limit(memory_limit, "memory_limit")
+    else:
+        effective_memory_limit = validated_memory_limit(
+            os.environ.get(SUMMARY_MEMORY_LIMIT_ENV) or DEFAULT_SUMMARY_MEMORY_LIMIT,
+            SUMMARY_MEMORY_LIMIT_ENV,
+        )
     with (
         TemporaryDirectory() as spill,
         duckdb.connect(config={

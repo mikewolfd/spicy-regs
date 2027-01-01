@@ -1,7 +1,10 @@
 """Source-faithful SAM public file observations, separate from entity registrations.
 
-Rows retain every native CSV cell and its original locator. Repeated native IDs
-and amendments survive. Snapshot replacement never edits the registration flag.
+Rows retain every native CSV cell and its original locator; opportunity rows mask
+consumer personal email addresses to ``[redacted]`` across ``raw_fields_json`` and
+projected notice cells while preserving agency/business contacts and non-email bytes.
+Repeated native IDs and amendments survive. Snapshot replacement never edits the
+registration flag.
 """
 
 from __future__ import annotations
@@ -18,7 +21,8 @@ import pyarrow as pa
 
 from spicy_regs.parquet_layout import table_layout
 from spicy_regs.parquet_rows import write_rows
-from spicy_regs.transforms.public_contacts import redact_consumer_emails
+from spicy_regs.transforms.html_text import _decode_charrefs_once, decode_nested_at_signs
+from spicy_regs.transforms.public_contacts import clean_public_text, redact_consumer_emails
 
 COMMON = ["snapshot_id", "native_id", "source_url", "source_sha256", "observed_at", "snapshot_date", "text_encoding",
           "text_interpretation_status", "unqualified_text_fields_json", "member_name", "member_sha256",
@@ -63,10 +67,29 @@ def _json(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
+_DISALLOWED_C0_PATTERN = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
+def _unescape_text(value: str) -> str:
+    """Decode complete entities once and expose nested at signs before masking contacts."""
+    decoded = decode_nested_at_signs(_decode_charrefs_once(value))
+    return _DISALLOWED_C0_PATTERN.sub("", decoded.replace("\xa0", " "))
+
+
+def _public_opportunity_cell(value: str) -> str:
+    """Keep literal CSV cells unless direct or decoded scanning reveals a consumer mailbox."""
+    if "@" in value or "&" in value or "%40" in value:
+        literal = redact_consumer_emails(value)
+        decoded = _unescape_text(literal)
+        cleaned = clean_public_text(decoded)
+        return cleaned if cleaned != decoded else literal
+    return value
+
+
 def _scrub_opportunity_fields(fields: Mapping[str, str]) -> dict[str, str]:
     """Mask consumer personal email addresses while preserving official and business contacts."""
     return {
-        name: redact_consumer_emails(value) if isinstance(value, str) else value
+        name: _public_opportunity_cell(value) if isinstance(value, str) else value
         for name, value in fields.items()
     }
 
@@ -196,7 +219,7 @@ def build_sam_source(records, output_dir: Path, *, kind, capture, selection, sna
             identities.add(native_id)
             public_fields = _scrub_opportunity_fields(fields) if kind == "opportunities" else fields
             raw = _json(public_fields)
-            uncertain = [name for name, value in fields.items()
+            uncertain = [name for name, value in public_fields.items()
                          if text_encoding == "latin-1" and not value.isascii()]
             unqualified_count += bool(uncertain)
             projected = (

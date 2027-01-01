@@ -57,28 +57,33 @@ _REVIEWED_2020_INDEX_SHA256 = "sha256:b7b0586ed868d301ed150edb0a18ba5952189ec2b9
 
 _SHA256_RE = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
 _PARTITION_YEAR_RE = re.compile(r"submission_year=(20\d{2})", re.ASCII)
-_APACHE_ETAG_RE = re.compile(r'^(?:W/)?"([0-9a-f]+)-([0-9a-f]+)"$', re.IGNORECASE | re.ASCII)
+_APACHE_ETAG_RE = re.compile(r'^"([0-9a-f]+)-([0-9a-f]+)"$', re.IGNORECASE | re.ASCII)
 _CHUNK_BYTES = 1024 * 1024
 
 
 def _is_cdn_origin_etag_rotation(
     expected_etag: str, actual_etag: str, *, expected_size: int | None
 ) -> bool:
-    """Return True when two Apache/Akamai ETags share the same hex byte size.
+    """Return True only for a strong cross-format Apache/Akamai ETag slot swap.
 
     ``apps.irs.gov`` serves the same static archive behind multiple origins that
-    format ETags as either ``"<inode>-<hex_size>"`` or ``"<hex_size>-<mtime>"``.
+    format strong ETags as either ``"<inode>-<hex_size>"`` or ``"<hex_size>-<mtime>"``.
+    Require ``hex_size`` to move between slot 1 and slot 2 so same-slot mtime
+    changes still fail closed.
     """
-    if expected_size is None or expected_size <= 0:
+    if expected_size is None or expected_size <= 0 or expected_etag == actual_etag:
         return False
     expected_match = _APACHE_ETAG_RE.fullmatch(expected_etag)
     actual_match = _APACHE_ETAG_RE.fullmatch(actual_etag)
     if expected_match is None or actual_match is None:
         return False
     hex_size = f"{expected_size:x}"
-    expected_parts = {part.lower() for part in expected_match.groups()}
-    actual_parts = {part.lower() for part in actual_match.groups()}
-    return hex_size in expected_parts and hex_size in actual_parts
+    e1, e2 = (part.lower() for part in expected_match.groups())
+    a1, a2 = (part.lower() for part in actual_match.groups())
+    return (
+        (e1 == hex_size and a2 == hex_size and e2 != hex_size and a1 != hex_size)
+        or (e2 == hex_size and a1 == hex_size and e1 != hex_size and a2 != hex_size)
+    )
 
 
 def _peak_rss_bytes() -> int:
