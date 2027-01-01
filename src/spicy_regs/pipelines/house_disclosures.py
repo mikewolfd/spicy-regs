@@ -508,9 +508,15 @@ _STATE_NAMES = frozenset({
     "puerto rico", "american samoa", "guam", "virgin islands", "northern mariana islands",
 })
 _OPT_ASSET_TAG = re.compile(r"[ \t]+\[[A-Z0-9]{1,5}\]")
-_KNOWN_PAREN_CODES = "|".join(sorted({"DC", "SP", "JT", "S", "P"} | _STATE_CODES))
-_PAREN_TAG_PAT = rf"\((?:{_KNOWN_PAREN_CODES})\)|\([A-Z.]{{1,8}}\)(?=[ \t]+\[[A-Z0-9]{{1,5}}\])"
-_TRAILING_TAG = re.compile(rf"[ \t]+(?:\[[A-Z0-9]{{1,5}}\]|{_PAREN_TAG_PAT})")
+_KNOWN_PAREN_SET = frozenset({"DC", "SP", "JT", "S", "P"} | _STATE_CODES)
+_PTR_MODIFIER_PARENS = frozenset({"partial", "full"})
+_KNOWN_PAREN_CODES = "|".join(sorted(_KNOWN_PAREN_SET))
+_TICKER_SYM_PAT = r"[A-Z]{1,5}(?:\.[A-Z])?"
+_TICKER_SYM_RE = re.compile(_TICKER_SYM_PAT)
+_TRAILING_TAG_NO_TICKER = re.compile(rf"[ \t]+(?:\[[A-Z0-9]{{1,5}}\]|\((?:{_KNOWN_PAREN_CODES})\))")
+_TRAILING_TAG_WITH_TICKER = re.compile(
+    rf"[ \t]+(?:\[[A-Z0-9]{{1,5}}\]|\((?:{_KNOWN_PAREN_CODES})\)|\({_TICKER_SYM_PAT}\)(?=[ \t]+\[[A-Z0-9]{{1,5}}\]))"
+)
 _LEADING_ASSET_TAG = re.compile(r"\[[A-Z0-9]{1,5}\]")
 _PTR_COLUMN_START = re.compile(
     r"(?:\d{1,2}/\d{1,2}/\d{2,4}\b"
@@ -519,7 +525,7 @@ _PTR_COLUMN_START = re.compile(
 )
 _AFTER_PLAN_CODE_DASH = re.compile(r"(?:[ \t]*\n)?[ \t]*[-–—](?:[ \t]*\n[ \t]*|[ \t]*)")
 _AFTER_PLAN_CODE_COLON = re.compile(r"(?:[ \t]*\n)?[ \t]*:(?:[ \t]*\n[ \t]*|[ \t]*)")
-_AFTER_PLAN_CODE_SLASH = re.compile(r"[ \t]*/[ \t]*")
+_AFTER_SLASH = re.compile(r"(?:[ \t]*\n)?[ \t]*(?<!\d)/(?!\d)(?:[ \t]*\n[ \t]*|[ \t]*)")
 _AFTER_PLAN_CODE_CUE = re.compile(rf"(?:[ \t]*\n[ \t]*|[ \t]+)(?:{_BENEFICIARY_PAT}|for\b)[ \t]*:?[ \t]*", re.I)
 _AFTER_PLAN_CODE_PAREN = re.compile(r"(?:[ \t]*\n)?[ \t]*(?=\()")
 _AFTER_SEGMENT_DASH = re.compile(r"(?:[ \t]*\n[ \t]*|[ \t]+)[-–—](?:[ \t]*\n[ \t]*|[ \t]+)")
@@ -542,25 +548,35 @@ _UTMA_NON_NAME_WORD = re.compile(
     r"for|f[./]?b[./]?o|itf|beneficiary|in[ \t]+trust)\b",
     re.I,
 )
-_UTMA_NON_NAME_PREFIX = re.compile(
-    r"(?:(?:account|acct|plan|trust|custodial|custodian|fees?|fund|portfolio|index|etf|option)\b[ \t]*)+",
-    re.I,
-)
 _KNOWN_BROKER = re.compile(
     r"(?:fidelity|schwab|vanguard|merrill|morgan[ \t]+stanley|e\W?trade|ameritrade|goldman[ \t]+sachs|"
     r"ubs|raymond[ \t]+james|wells[ \t]+fargo|edward[ \t]+jones|pershing|baird|stifel|northern[ \t]+trust|"
     r"rbc|lpl|jp[ \t]*morgan|blackrock|tiAA|t\.?[ \t]+rowe[ \t]+price)\b",
     re.I,
 )
-_UTMA_INNER_SEP = re.compile(
-    r"(?:[ \t]*\n[ \t]*|[ \t]+)for\b[ \t]+"
-    r"|(?:[ \t]*\n[ \t]*|[ \t]+)[-–—](?:[ \t]*\n[ \t]*|[ \t]+)"
-    r"|[ \t]*[:/,](?:[ \t]*\n[ \t]*|[ \t]*)"
-    r"|[ \t]*(?=\()",
+_UTMA_SAFE_PREFIX = re.compile(
+    rf"(?:(?:(?:account|acct|plan|trust|custodial|custodian|fees?|fund|portfolio|index|etf|option)\b"
+    rf"|{_KNOWN_BROKER.pattern}|\[[A-Z0-9]{{1,5}}\])[ \t]*)+",
+    re.I,
+)
+_UTMA_SAME_LINE_SEP = re.compile(
+    r"[ \t]+for\b[ \t]+"
+    r"|[ \t]+[-–—](?:[ \t]*\n[ \t]*|[ \t]+)"
+    r"|[ \t]*(?::|(?<!\d)/(?!\d)|,)(?:[ \t]*\n[ \t]*|[ \t]*)"
+    r"|[ \t]*(?=\((?!partial\)|full\)))",
+    re.I,
+)
+_UTMA_CROSS_LINE_SEP = re.compile(
+    r"\n[ \t]*(?:"
+    r"for\b[ \t]+"
+    r"|[-–—]+(?:[ \t]*\n[ \t]*|[ \t]+)"
+    r"|:(?![ \t]*(?:\n|$))[ \t]*"
+    r"|(?<!\d)/(?!\d)[ \t]*"
+    r"|(?=\((?!partial\)|full\)))"
+    r")",
     re.I,
 )
 _CLAUSE_STOP = re.compile(r"[;|$\n]")
-_WRAP_STOP = re.compile(r"[;|$]|\n[ \t]*\n")
 _END_NAME = re.compile(
     r"[;|$\n]|,(?=[ \t]*(?:529|utma|ugma|custodial|custodian|coverdell|minor|dependent|f[./]?b[./]?o|itf|beneficiary)\b)"
     rf"|(?<!\s)[ \t]+(?:(?=\()|\[[A-Z0-9]{{1,5}}\]|(?P<dash>[-–—][ \t]+)|\*[ \t]|{_PTR_COLUMN_START.pattern}"
@@ -700,28 +716,43 @@ def _same_line_minor_space(text: str, pos: int) -> int | None:
     return nxt
 
 
+def _is_known_ptr_paren(symbol: str) -> bool:
+    cleaned = symbol.strip()
+    return cleaned in _KNOWN_PAREN_SET or cleaned.lower() in _PTR_MODIFIER_PARENS
+
+
 def _advance_continuation(
-    text: str, pos: int, *, is_education_plan: bool, saw_asset_tag: bool = False
-) -> tuple[int, int, bool] | None:
+    text: str,
+    pos: int,
+    *,
+    is_education_plan: bool,
+    saw_asset_tag: bool = False,
+    allow_ticker: bool = False,
+) -> tuple[int, int, bool, bool] | None:
     """Consume optional trailing known tags, then advance across a continuation separator (or post-[5P] space)."""
     after = pos
     consumed_asset_tag = saw_asset_tag
-    while tag := _TRAILING_TAG.match(text, after):
-        if "[" in tag.group(0):
-            consumed_asset_tag = True
+    tag_re = _TRAILING_TAG_WITH_TICKER if allow_ticker else _TRAILING_TAG_NO_TICKER
+    while tag := tag_re.match(text, after):
+        consumed_asset_tag = "[" in tag.group(0)
         after = tag.end()
     if dash := _AFTER_SEGMENT_DASH.match(text, after):
-        return after, dash.end(), is_education_plan
+        return after, dash.end(), is_education_plan, False
     if comma := _AFTER_MARKER_COMMA.match(text, after):
-        return after, comma.end(), False
+        return after, comma.end(), False, False
     if colon := _AFTER_SEGMENT_COLON.match(text, after):
-        return after, colon.end(), False
+        return after, colon.end(), False, False
+    if slash := _AFTER_SLASH.match(text, after):
+        return after, slash.end(), False, False
     if cue := _AFTER_SEGMENT_CUE.match(text, after):
-        return after, cue.end(), False
+        return after, cue.end(), False, False
     if paren := _AFTER_SEGMENT_PAREN.match(text, after):
-        return after, paren.end(), False
+        next_paren = _PARENTHETICAL.match(text, paren.end())
+        if "\n" in paren.group(0) and next_paren and _is_known_ptr_paren(next_paren[0][1:-1]):
+            return None
+        return after, paren.end(), False, allow_ticker and "\n" not in paren.group(0)
     if consumed_asset_tag and (nxt := _same_line_minor_space(text, after)) is not None:
-        return after, nxt, is_education_plan
+        return after, nxt, is_education_plan, False
     return None
 
 
@@ -735,6 +766,7 @@ def _scan_plan_tail(
 ) -> int:
     """Uniformly scan chained segments (markers, parentheticals, asset codes, funds, and minors) after a cue."""
     end = start
+    prev_was_fund = False
     while start < len(text):
         if _CLAUSE_STOP.match(text, start) or _ENTRY_FIELD_START.match(text, start) or _PTR_COLUMN_START.match(text, start):
             break
@@ -743,8 +775,10 @@ def _scan_plan_tail(
         if following := _TRAILING_GENERIC.match(text, start):
             start = following.end()
             used_dash_from_plan = False
+            prev_was_fund = False
             continue
         saw_asset_tag = False
+        seg_was_fund = False
         if tag := _LEADING_ASSET_TAG.match(text, start):
             pos = tag.end()
             saw_asset_tag = True
@@ -753,21 +787,26 @@ def _scan_plan_tail(
         elif parenthesis := _PARENTHETICAL.match(text, start):
             symbol = parenthesis[0][1:-1].strip()
             pos = parenthesis.end()
-            is_ticker = symbol.isupper() and " " not in symbol and text.startswith(" [", pos)
-            if not is_ticker and not _EXISTING_MARKER.fullmatch(symbol):
+            is_ticker = prev_was_fund and bool(_TICKER_SYM_RE.fullmatch(symbol)) and bool(_OPT_ASSET_TAG.match(text, pos))
+            if not is_ticker and not _is_known_ptr_paren(symbol) and not _EXISTING_MARKER.fullmatch(symbol):
                 spans.append((start, pos, "[redacted]"))
         else:
             stop = _END_NAME.search(text, start)
             pos = stop.start() if stop else len(text)
-            if not (used_dash_from_plan and _is_plan_investment(text, start, pos)) and pos > start:
+            if used_dash_from_plan and _is_plan_investment(text, start, pos):
+                seg_was_fund = True
+            elif pos > start:
                 spans.append((start, pos, "[redacted]"))
         end = pos
-        nxt = _advance_continuation(text, pos, is_education_plan=is_education_plan, saw_asset_tag=saw_asset_tag)
+        nxt = _advance_continuation(
+            text, pos, is_education_plan=is_education_plan, saw_asset_tag=saw_asset_tag, allow_ticker=seg_was_fund
+        )
         if nxt is None:
-            while tag := _TRAILING_TAG.match(text, end):
+            tag_re = _TRAILING_TAG_WITH_TICKER if seg_was_fund else _TRAILING_TAG_NO_TICKER
+            while tag := tag_re.match(text, end):
                 end = tag.end()
             break
-        end, start, used_dash_from_plan = nxt
+        end, start, used_dash_from_plan, prev_was_fund = nxt
     return end
 
 
@@ -791,25 +830,34 @@ def _minor_spans(text: str, *, strict_beneficiary: bool = False) -> list[tuple[i
             rest_start = cue.end()
             clause_stop = _CLAUSE_STOP.search(text, rest_start)
             clause_end = clause_stop.start() if clause_stop else len(text)
-            wrap_stop = _WRAP_STOP.search(text, rest_start)
-            wrap_end = wrap_stop.start() if wrap_stop else len(text)
-            # Limit wrapped scan to at most one newline and never across a PTR field label.
-            if (nl := text.find("\n", rest_start, wrap_end)) != -1 and (nl2 := text.find("\n", nl + 1, wrap_end)) != -1:
-                wrap_end = nl2
+            same_line_end = clause_end
+            for boundary in (_PTR_COLUMN_START, _ENTRY_FIELD_START):
+                if hit := boundary.search(text, rest_start, same_line_end):
+                    same_line_end = hit.start()
             starts_non_name_or_broker = bool(
                 _UTMA_NON_NAME_WORD.match(text, rest_start) or _KNOWN_BROKER.match(text, rest_start)
             )
             if starts_non_name_or_broker:
-                if _INLINE_BENEFICIARY_CUE.search(text, rest_start, clause_end):
+                if _INLINE_BENEFICIARY_CUE.search(text, rest_start, same_line_end):
                     continue
-                if sep := _UTMA_INNER_SEP.search(text, rest_start, wrap_end):
-                    if not _has_entry_boundary(text[rest_start : sep.start()], allow_single_newline=True):
+                if sep := _UTMA_SAME_LINE_SEP.search(text, rest_start, same_line_end):
+                    end = _scan_plan_tail(
+                        text, sep.end(), is_education_plan=False, used_dash_from_plan=False, spans=spans
+                    )
+                    continue
+                if (
+                    same_line_end == clause_end
+                    and clause_end < len(text)
+                    and text[clause_end] == "\n"
+                    and (cross := _UTMA_CROSS_LINE_SEP.match(text, clause_end))
+                ):
+                    if not _ENTRY_FIELD_START.match(text, cross.end()):
                         end = _scan_plan_tail(
-                            text, sep.end(), is_education_plan=False, used_dash_from_plan=False, spans=spans
+                            text, cross.end(), is_education_plan=False, used_dash_from_plan=False, spans=spans
                         )
                         continue
-                if prefix := _UTMA_NON_NAME_PREFIX.match(text, rest_start, clause_end):
-                    if prefix.end() >= clause_end or not text[prefix.end() : clause_end].strip():
+                if prefix := _UTMA_SAFE_PREFIX.match(text, rest_start, same_line_end):
+                    if prefix.end() >= same_line_end or not text[prefix.end() : same_line_end].strip():
                         continue
                     end = _scan_plan_tail(
                         text, prefix.end(), is_education_plan=False, used_dash_from_plan=False, spans=spans
@@ -840,7 +888,7 @@ def _minor_spans(text: str, *, strict_beneficiary: bool = False) -> list[tuple[i
                     start, used_dash_from_plan = dash.end(), is_education_plan
                 elif colon := _AFTER_PLAN_CODE_COLON.match(text, after_code):
                     start, used_dash_from_plan = colon.end(), False
-                elif slash := _AFTER_PLAN_CODE_SLASH.match(text, after_code):
+                elif slash := _AFTER_SLASH.match(text, after_code):
                     start, used_dash_from_plan = slash.end(), False
                 elif after_cue := _AFTER_PLAN_CODE_CUE.match(text, after_code):
                     start, used_dash_from_plan = after_cue.end(), False

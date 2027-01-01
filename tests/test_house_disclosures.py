@@ -472,3 +472,73 @@ def test_house_mask_text_preserves_r5_ptr_dates_and_known_tags(text):
     if "\n" not in text:
         frag = json.dumps([{"words": [{"text": tok} for tok in text.split()]}])
         assert not house._fragments_need_mask(frag), text
+
+
+@pytest.mark.parametrize(
+    ("text", "check_single_frag"),
+    [
+        # R6 P1 Fix 1: UTMA PTR rows, actions, dates, metadata lines, and subsequent holdings stay 100% verbatim.
+        ("UTMA Account P 01/15/2025 01/20/2025 $1,001 - $15,000", True),
+        ("UTMA Account [OT] P 01/15/2025 01/20/2025 $1,001 - $15,000", True),
+        ("UTMA Custodial Account [OT] P 01/15/2025 01/20/2025 $1,001 - $15,000", True),
+        ("UTMA Fund P 01/15/2025 01/20/2025 $1,001 - $15,000", True),
+        ("UTMA Schwab [OT] P 01/15/2025 01/20/2025 $1,001 - $15,000", True),
+        ("UTMA Account S (partial) 03/10/2025 03/14/2025 $15,001 - $50,000", True),
+        ("UTMA Schwab S (partial) 03/10/2025 03/14/2025 $15,001 - $50,000", True),
+        ("UTMA Fund S (partial) 03/10/2025 03/14/2025 $15,001 - $50,000", True),
+        ("UTMA Account\nFiling Status: New", True),
+        ("UTMA Account\nSubholding Of: Family Trust", True),
+        ("UTMA Account\nLocation: Richmond, VA", True),
+        ("UTMA Account\nComments: Quarterly contribution", True),
+        ("UTMA Schwab\nFiling Status: New", True),
+        ("UTMA Account\nBerkshire Hathaway (Class B) [ST]", False),
+        ("UTMA Index Fund\nVanguard 500, Admiral Shares", False),
+        # R6 P1 Fix 2: real tickers after genuine investment labels stay intact.
+        ("529 Plan (VA) - Vanguard Target 2035 Portfolio (VFIFX) [5P]", True),
+        ("529 Plan (VA) - Vanguard Target 2035 Portfolio (BRK.B) [ST]", True),
+        # R6 P2 Fix 4: cross-line (SP) / (partial) PTR continuations stay verbatim.
+        ("529 Plan (VA) - Vanguard Target 2035 Portfolio [5P]\n(SP) Apple Inc. (AAPL) [ST]", True),
+        ("529 Plan (VA) - Vanguard Target 2035 Portfolio\n(partial) 03/10/2025", True),
+    ],
+)
+def test_house_mask_text_preserves_r6_utma_ptr_and_known_parens(text, check_single_frag):
+    import json
+
+    assert house._mask_text(text) == text
+    if check_single_frag:
+        frag = json.dumps([{"words": [{"text": tok} for tok in text.split()]}])
+        assert not house._fragments_need_mask(frag), text
+
+
+@pytest.mark.parametrize(
+    ("raw", "forbidden"),
+    [
+        # R6 P1 Fix 2: strict ticker shape & investment-context requirement closes ALL-CAPS/initial/long-word leaks.
+        ("529 Plan (VA) - Vanguard Target 2035 Portfolio (J.E.) [5P]", ("J.E.",)),
+        ("529 Plan (VA) - (J.E.) [5P]", ("J.E.",)),
+        ("529 Plan (VA) (J.E.) [5P]", ("J.E.",)),
+        ("529 Plan (VA) - [minor redacted] (J.E.) [5P]", ("J.E.",)),
+        ("529 Plan (VA) - Jane Example (J.E.) [5P]", ("Jane", "J.E.")),
+        ("529 Plan (VA) - Vanguard Target 2035 Portfolio (BENJAMIN) [5P]", ("BENJAMIN",)),
+        ("529 Plan (VA) - (ELIZABETH) [5P]", ("ELIZABETH",)),
+        ("529 Plan (VA) - (JANE-DOE) [5P]", ("JANE-DOE",)),
+        ("529 Plan (VA) - [minor redacted] (BENJAMIN) [5P]", ("BENJAMIN",)),
+        ("529 Plan (VA) - (BOBBY) [5P]", ("BOBBY",)),
+        ("UTMA Account (J.E.) [OT]", ("J.E.",)),
+        ("UTMA Account (BENJAMIN) [OT]", ("BENJAMIN",)),
+        # R6 P1 Fix 3: slash continuations and newline-wrapped slashes.
+        ("529 Plan (VA) - [minor redacted] / Bobby Example", ("Bobby",)),
+        ("529 Plan (VA) (Jane Example) / Bobby Example", ("Jane", "Bobby")),
+        ("529 Plan (VA)\n/ Jane Example", ("Jane",)),
+        ("529 Plan (VA) /\nJane Example", ("Jane",)),
+    ],
+)
+def test_house_mask_text_handles_r6_p1_blockers(raw, forbidden):
+    import json
+
+    masked = house._mask_text(raw)
+    assert "[redacted]" in masked
+    for leak in forbidden:
+        assert leak not in masked
+    frag = json.dumps([{"words": [{"text": tok} for tok in raw.split()]}])
+    assert house._fragments_need_mask(frag), raw
