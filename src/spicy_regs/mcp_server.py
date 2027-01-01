@@ -8,6 +8,7 @@ reading either the public R2 bucket or an explicitly configured local directory
 
 from __future__ import annotations
 
+from spicy_regs import epa_catalog
 from spicy_regs.subject_catalog import subject_tables
 from spicy_regs.spicyentities_remote_client import RelationshipFamily
 from spicy_regs.disbursement_summary_tables import TABLES as DISBURSEMENT_SUMMARY_TABLES
@@ -491,7 +492,7 @@ TABLES = (
     "usda_coa_state_series",
     "usda_coa_suppression_ledger",
 )
-TABLES = subject_tables((*TABLES, *ATTACHMENT_TABLES))
+TABLES = subject_tables((*TABLES, *epa_catalog.TABLES, *ATTACHMENT_TABLES))
 
 STATEMENT_TIMEOUT = os.environ.get("SPICY_REGS_STATEMENT_TIMEOUT", "790s")
 #: The kinds resolve_document_citations accepts, and its schema lists with their tables: the kinds a writer emits.
@@ -1773,6 +1774,7 @@ def _build_connection_inputs(con, publication):
         "usda_fns_snap_state_monthly",
         "usda_fns_snap_retailers",
         "usda_fns_cacfp_sfsp_eligibility",
+        *epa_catalog.TABLES,
         "usda_coa_county_core",
         "usda_coa_cd118_profiles",
         "usda_coa_producer_demographics",

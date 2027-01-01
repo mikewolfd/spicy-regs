@@ -513,6 +513,90 @@
       "kind": "government",
       "note": "E-Rate service providers (SPIN) and billed entities (BEN) carrying leading-zero-preserving 10-digit TEXT FCC FRNs."
     },
+    "epa-echo": {
+      "id": "epa-echo",
+      "name": "EPA Enforcement and Compliance History Online",
+      "url": "https://echo.epa.gov/tools/data-downloads",
+      "kind": "government",
+      "note": "Check both program fields and the observation period. EPA can merge or split facilities."
+    },
+    "epa-sems": {
+      "id": "epa-sems",
+      "name": "EPA Superfund Enterprise Management System",
+      "url": "https://www.epa.gov/superfund/superfund-data-and-reports",
+      "kind": "government",
+      "note": "Report coverage differs. Count distinct site identifiers across cleanup units and contaminants."
+    },
+    "epa-sdwis": {
+      "id": "epa-sdwis",
+      "name": "EPA Safe Drinking Water Information System",
+      "url": "https://echo.epa.gov/tools/data-downloads/sdwis-download-summary",
+      "kind": "government",
+      "note": "Supplier and consecutive populations overlap. System identifiers do not establish county boundaries."
+    },
+    "epa-ucmr5": {
+      "id": "epa-ucmr5",
+      "name": "EPA Unregulated Contaminant Monitoring Rule 5",
+      "url": "https://www.epa.gov/dwucmr/occurrence-data-unregulated-contaminant-monitoring-rule",
+      "kind": "government",
+      "note": "Censored samples retain the limit. The 2024 rule reference alone cannot establish a violation. Check subsequent litigation and rulemaking."
+    },
+    "epa-emts": {
+      "id": "epa-emts",
+      "name": "EPA Renewable Fuel Standard public credit reports",
+      "url": "https://www.epa.gov/fuels-registration-reporting-and-compliance-help/rins-generated-transactions",
+      "kind": "government",
+      "note": "Select a single release and reporting level. Feedstock units can differ between materials."
+    },
+    "epa-sre": {
+      "id": "epa-sre",
+      "name": "EPA Small refinery exemption reports",
+      "url": "https://www.epa.gov/fuels-registration-reporting-and-compliance-help/rfs-small-refinery-exemptions",
+      "kind": "government",
+      "note": "Reconsidered petitions can change status. A national total cannot identify local effects."
+    },
+    "epa-ppls": {
+      "id": "epa-ppls",
+      "name": "EPA Pesticide Product Label System",
+      "url": "https://www.epa.gov/pesticide-labels/pesticide-product-label-system-ppls-more-information",
+      "kind": "government",
+      "note": "A distributor record can have a different status from its primary registration."
+    },
+    "epa-blt": {
+      "id": "epa-blt",
+      "name": "EPA Bulletins Live! Two",
+      "url": "https://www.epa.gov/endangered-species/bulletins-live-two-view-bulletins",
+      "kind": "government",
+      "note": "County context requires an explicit spatial intersection. Consult the bulletin for the application location and month."
+    },
+    "epa-cdr": {
+      "id": "epa-cdr",
+      "name": "EPA Chemical Data Reporting",
+      "url": "https://www.epa.gov/system/files/other-files/2026-04/2024-cdr-public-csv-data.zip",
+      "kind": "government",
+      "note": "Masked identifiers can repeat. The ordinal only identifies a row within its source file."
+    },
+    "epa-ghgrp": {
+      "id": "epa-ghgrp",
+      "name": "EPA Greenhouse Gas Reporting Program",
+      "url": "https://www.epa.gov/ghgreporting/data-sets",
+      "kind": "government",
+      "note": "Separate suppliers from emitters. Warming potential revisions and reporting thresholds affect comparisons."
+    },
+    "epa-campd": {
+      "id": "epa-campd",
+      "name": "EPA Clean Air Markets Program Data",
+      "url": "https://campd.epa.gov/data/bulk-data-files",
+      "kind": "government",
+      "note": "Separate hourly mercury records and annual totals. Check mass units before comparing programs."
+    },
+    "epa-aqs": {
+      "id": "epa-aqs",
+      "name": "EPA Air Quality System design values",
+      "url": "https://www.epa.gov/air-trends/air-quality-design-values",
+      "kind": "government",
+      "note": "Use the stated standard, validity and exceptional event treatment. Treatment alone cannot attribute pollution to wildfire."
+    },
     "epa-tri": {
       "id": "epa-tri",
       "name": "EPA Toxics Release Inventory (TRI) Basic Data Files",
@@ -1500,6 +1584,22 @@
     "usda-fsis-afida": {
       "sources": ["usda-fsis-mpi", "usda-fsa-afida"],
       "evidence": "src/spicy_regs/pipelines/usda_fsis_afida.py"
+    },
+    "epa-echo-water": {
+      "sources": ["epa-echo", "epa-sems"],
+      "evidence": "src/spicy_regs/pipelines/epa.py"
+    },
+    "epa-sdwis-pfas": {
+      "sources": ["epa-sdwis", "epa-ucmr5"],
+      "evidence": "src/spicy_regs/pipelines/epa.py"
+    },
+    "epa-rfs-fifra": {
+      "sources": ["epa-emts", "epa-sre", "epa-ppls", "epa-blt", "epa-cdr"],
+      "evidence": "src/spicy_regs/pipelines/epa.py"
+    },
+    "epa-air-ghgrp": {
+      "sources": ["epa-ghgrp", "epa-campd", "epa-aqs"],
+      "evidence": "src/spicy_regs/pipelines/epa.py"
     },
     "usda-census-ag": {
       "sources": ["usda-nass-coa"],
@@ -2636,6 +2736,66 @@
     },
     "usda_fns_cacfp_sfsp_eligibility": {
       "sources": ["usda-fns-snap"]
+    },
+    "epa_frs_crosswalk": {
+      "sources": ["epa-echo"]
+    },
+    "epa_frs": {
+      "sources": ["epa-echo"]
+    },
+    "epa_echo_facilities": {
+      "sources": ["epa-echo"]
+    },
+    "epa_echo_cafo_permits": {
+      "sources": ["epa-echo"]
+    },
+    "epa_echo_cases": {
+      "sources": ["epa-echo"]
+    },
+    "epa_sems_sites": {
+      "sources": ["epa-sems"]
+    },
+    "epa_sdwis_systems": {
+      "sources": ["epa-sdwis"]
+    },
+    "epa_sdwis_violations": {
+      "sources": ["epa-sdwis"]
+    },
+    "epa_ucmr5_results": {
+      "sources": ["epa-ucmr5"]
+    },
+    "epa_rfs_generation": {
+      "sources": ["epa-emts"]
+    },
+    "epa_rfs_origins": {
+      "sources": ["epa-emts"]
+    },
+    "epa_rfs_retirement": {
+      "sources": ["epa-emts"]
+    },
+    "epa_rfs_sre": {
+      "sources": ["epa-sre"]
+    },
+    "epa_fifra_ppls": {
+      "sources": ["epa-ppls"]
+    },
+    "epa_fifra_products": {
+      "sources": ["epa-ppls"]
+    },
+    "epa_fifra_blt": {
+      "sources": ["epa-blt"]
+    },
+    "epa_tsca_cdr": {
+      "sources": ["epa-cdr"]
+    },
+    "epa_ghgrp_facilities": {
+      "sources": ["epa-ghgrp"]
+    },
+    "epa_campd_emissions": {
+      "sources": ["epa-campd"]
+    },
+    "epa_aqs_design_values": {
+      "sources": ["epa-aqs"]
     },
     "usda_coa_county_core": {
       "sources": ["usda-nass-coa"]

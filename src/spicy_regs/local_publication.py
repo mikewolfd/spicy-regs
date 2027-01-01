@@ -25,6 +25,7 @@ import shutil
 from tempfile import TemporaryDirectory
 from typing import Any
 
+from spicy_regs import epa_catalog
 from spicy_regs.catalog_refresh_request import REQUEST_ENV
 from spicy_regs.disbursement_summary_tables import (
     FAMILY_TABLES as DISBURSEMENT_SUMMARY_FAMILIES,
@@ -42,6 +43,10 @@ from spicy_regs.sources import publication, r2
 from spicy_regs.sources.publication import PublicationError
 
 _HISTORICAL_DISBURSEMENT_FAMILIES = frozenset({"senate-disbursements", *DISBURSEMENT_SUMMARY_FAMILIES})
+
+# ODCS export needs this classification even in a query-only installation
+# without the optional source processors. Tests check it against _family_schemas.
+ODCS_ONLY_LOCAL_FAMILIES = frozenset({"court-opinions"})
 
 #: Families refreshed by hand. A family with a hosted workflow is published by that workflow, never from here.
 #: court-opinions has none: its 51.5 GiB export takes longer to download than a hosted job may run
@@ -61,11 +66,12 @@ LOCAL_FAMILIES = frozenset({
     "cms-part-b-associations",
     "cms-part-d",
     "court-opinion-texts",
-    "court-opinions",
+    *ODCS_ONLY_LOCAL_FAMILIES,
     "courtlistener-bankruptcy-dockets",
     "courtlistener-reference",
     "crs-report-files",
     "cms-medicare-provider",
+    *epa_catalog.FAMILIES,
     "epa-tri",
     "executive-disclosures",
     "fec-election-results",
@@ -290,6 +296,9 @@ def _family_schemas(family: str) -> Mapping | None:
     if family == "uscode-editions":
         from spicy_regs.sources.uscode_editions import SCHEMAS
         return SCHEMAS
+    if family in epa_catalog.FAMILIES:
+        from spicy_regs.schemas.epa import SCHEMAS
+        return {table: SCHEMAS[table] for table in epa_catalog.FAMILIES[family]}
     if family == "usda-census-ag":
         from spicy_regs.transforms.build_usda_census_ag import SCHEMAS
         return SCHEMAS

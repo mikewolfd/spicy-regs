@@ -29,6 +29,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import yaml
 
+from spicy_regs import epa_catalog
 from spicy_regs.disbursement_summary_tables import FAMILY_TABLES as DISBURSEMENT_SUMMARY_FAMILIES
 from spicy_regs.transforms.build_cbo_data import SCHEMAS as CBO_DATA_SCHEMAS
 from spicy_regs.transforms.build_cbo_eval_projections import SCHEMAS as CBO_EVAL_SCHEMAS
@@ -203,6 +204,7 @@ FAMILY_TABLES: dict[str, tuple[str, ...]] = {
     "dockets": ("dockets",),
     "document-attributes": ("document_attributes",),
     "documents": ("documents",),
+    **epa_catalog.FAMILIES,
     "epa-tri": ("epa_tri_facilities", "epa_tri_releases"),
     "executive-disclosures": (
         "executive_disclosure_facts",
@@ -583,6 +585,7 @@ FAMILY_DOMAIN_ASSIGNMENTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "dockets": ("spicygov", ()),
     "document-attributes": ("spicygov", ()),
     "documents": ("spicygov", ()),
+    **{name: ("spicygov", ("RefSpec",)) for name in epa_catalog.FAMILIES},
     "epa-tri": ("spicygov", ("SpicyEntities",)),
     "executive-disclosures": ("spicygov", ()),
     "executive-orders": ("spicygov", ("RefSpec",)),
@@ -699,6 +702,27 @@ class RefSpecMapping:
 
 
 _CONCEPT_DESCRIPTIONS = {
+    "urn:ddk:environment:concept:epa-fifra-reg-no": (
+        "EPA pesticide registration number under the Federal Insecticide, Fungicide, and Rodenticide Act (FIFRA), in Company-Product or Company-Product-Distributor form."
+    ),
+    "urn:ddk:environment:concept:epa-frs-registry-id": (
+        "The Environmental Protection Agency (EPA) Facility Registry Service (FRS) REGISTRY_ID identifies a facility with twelve digits."
+    ),
+    "urn:ddk:environment:concept:epa-ghgrp-id": (
+        "Seven-digit EPA Greenhouse Gas Reporting Program (GHGRP) facility identifier."
+    ),
+    "urn:ddk:environment:concept:epa-npdes-id": (
+        "EPA National Pollutant Discharge Elimination System (NPDES) permit identifier, published as NPDES_ID or EXTERNAL_PERMIT_NMBR."
+    ),
+    "urn:ddk:environment:concept:epa-orispl": (
+        "Power plant code (ORISPL) used in EPA Clean Air Markets Program Data (CAMPD) and U.S. Energy Information Administration (EIA) plant data."
+    ),
+    "urn:ddk:environment:concept:epa-pwsid": (
+        "EPA Safe Drinking Water Information System (SDWIS) public water system identifier (PWSID) with a two-letter prefix and seven letters or digits."
+    ),
+    "urn:ddk:environment:concept:epa-sems-site-id": (
+        "EPA Superfund Enterprise Management System (SEMS) twelve-character site identifier, published as EPA_ID or an equivalent SITE_ID."
+    ),
     "urn:ddk:cbo:concept:publication-id": "Congressional Budget Office publication number from the publication URL.",
     "urn:ddk:common:concept:billstatus-action-code": "Library of Congress code for an action reported in a bill status record.",
     "urn:ddk:common:concept:billstatus-action-type": "Publisher category for an action reported in a bill status record.",
@@ -1128,6 +1152,8 @@ _GEOGRAPHY_FIELDS = {
     ("afida_foreign_land_county", "county_fips_2020"): "county-fips-2020",
     ("fsis_mpi_establishments", "county_fips_2022"): "county-fips-2022",
     ("fsis_mpi_establishments", "state_abbr"): "state-abbr",
+    ("epa_echo_cafo_permits", "county_fips_2020"): "county-fips-2020",
+    ("epa_fifra_blt", "county_fips_2020"): "county-fips-2020",
     ("usda_coa_cd118_profiles", "cd_geoid_118"): "cd-118",
     ("usda_coa_cd118_profiles", "state_abbr"): "state-abbr",
     ("usda_coa_cd118_profiles", "state_fips"): "state-fips",
@@ -1282,6 +1308,14 @@ def resolve_refspec_mapping(
     """Return ``(RefSpecMapping | None, documented_values_entry | None)`` for one column."""
     subject = table_meta.get("subject")
     documented = (table_meta.get("documented_values") or {}).get(column_name)
+
+    if table_name in epa_catalog.TABLES and (scheme := epa_catalog.SCHEMES.get(column_name)):
+        return RefSpecMapping(
+            refspec_urn=None,
+            refspec_facet="urn:ref:facet:entity",
+            ddk_concept=f"urn:ddk:environment:concept:{scheme}",
+            pattern=epa_catalog.PATTERNS[scheme],
+        ), documented
 
     if geography := _GEOGRAPHY_FIELDS.get((table_name, column_name)):
         return _geography_mappings()[geography], documented
@@ -2238,6 +2272,10 @@ def build_table_schema_object(
                 if field["target"] is not None and field.get("nullable") is False}
     if table_name in {"oira_reviews", "oira_meetings"}:
         required.update(table_meta.get("identity_columns") or ())
+    if table_name in epa_catalog.TABLES:
+        from spicy_regs.schemas.epa import SCHEMAS
+
+        required.update(field.name for field in SCHEMAS[table_name] if not field.nullable)
     metadata_schema = _metadata_arrow_schema(table_meta, required=required)
     if verified_parquet_schema is not None:
         issues = parquet_schema_diff(metadata_schema, verified_parquet_schema, check_order=True)
@@ -2669,20 +2707,19 @@ def tracked_catalog_gaps(
     rulemaking_manifest: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build an explicit, never-silently-suppressed inventory of non-live or legacy catalog gaps."""
-    from spicy_regs.local_publication import LOCAL_FAMILIES, _family_schemas
+    from spicy_regs.local_publication import ODCS_ONLY_LOCAL_FAMILIES
 
     child_views = sorted(t for t, meta in table_metadata.items() if meta.get("view_role") == "child_query")
     shared_processing = sorted(t for t in table_metadata if t == "etl_receipts")
     unmapped_tables = sorted(
         t for t in table_metadata if t not in _TABLE_TO_FAMILY and t not in child_views and t not in shared_processing
     )
-    local_without_inline_schema = sorted(fam for fam in LOCAL_FAMILIES if _family_schemas(fam) is None)
 
     gaps: dict[str, Any] = {
         "derived_child_views": child_views,
         "shared_processing_tables": shared_processing,
         "unassigned_metadata_tables": unmapped_tables,
-        "local_families_without_inline_arrow_schema": local_without_inline_schema,
+        "local_families_without_inline_arrow_schema": sorted(ODCS_ONLY_LOCAL_FAMILIES),
     }
 
     if published_index is not None:
