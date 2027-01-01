@@ -267,7 +267,7 @@ FAMILY_CADENCE: dict[str, Cadence] = {
         grace=30,
     ),
     "usda-rd-housing": Cadence(
-        "USDA Rural Development Section 515/514 multifamily housing quarterly workbooks polled monthly (refresh-usda-rd-housing.yml)",
+        "USDA Rural Development Section 515/514 multifamily housing quarterly workbooks refreshed via manual workflow_dispatch with pinned official URLs (refresh-usda-rd-housing.yml)",
         months=3,
         release_lag=15,
         grace=30,

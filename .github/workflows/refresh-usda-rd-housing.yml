@@ -2,8 +2,6 @@ name: Refresh — usda_rd_housing
 # USDA Rural Development Section 515/514 multifamily housing tables with PII and k>=11 suppression.
 # Local-family workflow: raw workbooks remain private (hash_only); rehearses by default.
 on:
-  schedule:
-    - cron: '29 8 18 * *'
   workflow_dispatch:
     inputs:
       active_url:
@@ -37,7 +35,6 @@ concurrency:
 
 jobs:
   run:
-    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -89,6 +86,11 @@ jobs:
           PY
 
       - name: Build generation
+        env:
+          ACTIVE_URL: ${{ inputs.active_url }}
+          EXIT_URL: ${{ inputs.exit_url }}
+          TRANSFER_URL: ${{ inputs.transfer_url }}
+          TENANT_URL: ${{ inputs.tenant_url }}
         run: |
           set -euo pipefail
           export TMPDIR="$RUNNER_TEMP"
@@ -99,6 +101,10 @@ jobs:
             --program-exits "$RD/exit.xlsx" \
             --transfers "$RD/transfer.xlsx" \
             --tenant-summary "$RD/tenant.xlsx" \
+            --active-url "$ACTIVE_URL" \
+            --exit-url "$EXIT_URL" \
+            --transfer-url "$TRANSFER_URL" \
+            --tenant-url "$TENANT_URL" \
             --snapshot-date "$SNAP" \
             --output-dir "$RD/build" | tee output/build.json
 

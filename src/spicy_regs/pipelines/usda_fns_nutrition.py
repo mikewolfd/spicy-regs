@@ -21,7 +21,9 @@ from spicy_regs.source_evidence import CaptureEvidence
 from spicy_regs.transforms.build_usda_fns_nutrition import (
     FAMILY,
     SCHEMAS,
+    build_county_fips_lookup_from_cacfp,
     build_usda_fns_nutrition,
+    load_county_fips_map,
 )
 
 
@@ -47,11 +49,25 @@ def build(
     cacfp_fiscal_year: int = 2025,
     snapshot_date: date | None = None,
     county_fips_lookup: dict[tuple[str, str], str] | None = None,
+    county_fips_map_path: Path | None = None,
 ):
-    """Retain pinned FNS SNAP ZIP and ArcGIS JSONL extracts and build all 3 FNS/FNA Parquet tables."""
+    """Retain pinned FNS SNAP ZIP and ArcGIS JSONL extracts and build all 3 FNS/FNA Parquet tables.
+
+    Automatically derives a deterministic ``(state_abbr, county_name) -> county_fips`` lookup from
+    ``cacfp_jsonl_path`` (merged with any explicit ``county_fips_map_path`` / ``county_fips_lookup``)
+    so raw FNS retailer features (which carry ``County`` + ``State``, not ``County_FIPS``) resolve to
+    canonical 5-digit county FIPS codes.
+    """
     output_dir = Path(output_dir)
     if (output_dir / "generation").exists():
         raise ValueError("Use a fresh output directory for each USDA FNS nutrition generation")
+
+    # Derive baseline county name -> FIPS map from CACFP features, overlaid with explicit overrides.
+    resolved_lookup = build_county_fips_lookup_from_cacfp(_iter_jsonl_records(Path(cacfp_jsonl_path)))
+    if county_fips_map_path is not None:
+        resolved_lookup.update(load_county_fips_map(Path(county_fips_map_path)))
+    if county_fips_lookup is not None:
+        resolved_lookup.update(county_fips_lookup)
 
     evidence = CaptureEvidence(output_dir, FAMILY)
     try:
@@ -86,7 +102,7 @@ def build(
             cacfp_source_sha256=_hex_digest(cacfp_ret),
             observed_date=observed_date,
             snapshot_date=snapshot_date,
-            county_fips_lookup=county_fips_lookup,
+            county_fips_lookup=resolved_lookup,
             output_dir=output_dir,
         )
         artifact = build_generation(
@@ -112,6 +128,7 @@ def main() -> None:
     parser.add_argument("--cacfp-jsonl", type=Path, required=True)
     parser.add_argument("--observed-date", required=True)
     parser.add_argument("--cacfp-fiscal-year", type=int, default=2025)
+    parser.add_argument("--county-fips-map", type=Path, default=None)
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args()
     artifact, evidence_dir = build(
@@ -121,6 +138,7 @@ def main() -> None:
         output_dir=args.output_dir,
         observed_date=date.fromisoformat(args.observed_date),
         cacfp_fiscal_year=args.cacfp_fiscal_year,
+        county_fips_map_path=args.county_fips_map,
     )
     print(
         json.dumps(

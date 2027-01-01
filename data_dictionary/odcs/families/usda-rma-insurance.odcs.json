@@ -497,7 +497,7 @@
           "description": "Net endorsed acres reported by RMA."
         },
         {
-          "name": "net_determined_acres",
+          "name": "net_determined_quantity",
           "logicalType": "number",
           "physicalType": "decimal128(18,2)",
           "customProperties": [
@@ -507,7 +507,7 @@
               "value": "DECIMAL(18,2)"
             }
           ],
-          "description": "Net determined loss quantity/acres reported by RMA."
+          "description": "Net determined loss quantity reported by RMA (unit matches the commodity's reporting unit, not strictly acres)."
         },
         {
           "name": "liability_amount_usd",
@@ -703,7 +703,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "c7acf472273b272da79f154be50341e3c3cdcccce4fd1819d0612469e23ebd91"
+          "value": "333b0bb0c1bad3e29fbd177cdd6dc5370ed7eaecc43031f0b209d93a29908e59"
         },
         {
           "vendor": "spicy-regs",
@@ -1177,7 +1177,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Cause-of-loss code accounting for the largest county-year indemnity payout."
+          "description": "Cause-of-loss code accounting for the largest county-year indemnity payout (NULL when total indemnity is zero)."
         },
         {
           "name": "top_cause_of_loss_desc",
@@ -1190,7 +1190,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Description of the leading cause of loss for the county-year."
+          "description": "Description of the leading cause of loss for the county-year (NULL when total indemnity is zero)."
         },
         {
           "name": "top_cause_indemnity_usd",
@@ -1203,7 +1203,7 @@
               "value": "DECIMAL(18,2)"
             }
           ],
-          "description": "Indemnity dollars paid for the leading cause of loss in exact USD."
+          "description": "Indemnity dollars paid for the leading cause of loss in exact USD (NULL when total indemnity is zero)."
         },
         {
           "name": "top_cause_indemnity_share",
@@ -1219,7 +1219,7 @@
               "value": "DOUBLE"
             }
           ],
-          "description": "Leading cause-of-loss share of total county-year Cause of Loss indemnities."
+          "description": "Leading cause-of-loss share of total county-year Cause of Loss indemnities (NULL when total indemnity is zero)."
         },
         {
           "name": "source_archive_sha256",
@@ -2089,7 +2089,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "86aaffd0647e95afd975b0b637907a14e90279dd7ecd7113a563834c671612d7"
+      "value": "dfc539de61fbe8214db8bc7890e7aa2be17f3ef2825545ca0f0661bd77debd2f"
     },
     {
       "vendor": "spicy-regs",

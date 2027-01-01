@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Iterable, Mapping
+import csv
 from datetime import UTC, date, datetime
 from decimal import Decimal
+import json
 from pathlib import Path
 import re
 from typing import Any
+import unicodedata
 
 import pyarrow as pa
 from spicy_docs.sources.usda_fns import (
@@ -106,12 +110,127 @@ SCHEMAS: dict[str, pa.Schema] = {
 
 _DECIMAL_2 = Decimal("0.01")
 _TRUNCATING_COUNTIES = frozenset({"lower connecticut river valley planning reg"})
+_FY_WORKBOOK_RE = re.compile(r"FY([0-9]{2,4})", re.IGNORECASE)
+_COUNTY_SUFFIX_RE = re.compile(
+    r"\s+(?:city and borough|planning region|planning reg|census area|municipality|municipio|borough|parish|county)$"
+)
 
 
-def fns_agency_lineage(observed: date | datetime | str) -> tuple[str, int]:
+def fns_agency_lineage(effective_date: date | datetime | str) -> tuple[str, int]:
     """Return RefSpec date-scoped ``(agency_slug, fr_agency_id)`` across the 2026-06-24 FNS -> FNA transition."""
-    slug = agency_slug_for_date(observed)
+    slug = agency_slug_for_date(effective_date)
     return slug, (FNS_FR_AGENCY_ID if slug == "fns" else FNA_FR_AGENCY_ID)
+
+
+def _workbook_fiscal_year_rank(workbook_name: str, fallback_fy: int | None = None) -> tuple[int, str]:
+    """Order workbooks chronologically by parsed 4-digit FY so FY26 always outranks FY99."""
+    match = _FY_WORKBOOK_RE.search(workbook_name)
+    if match:
+        raw = int(match.group(1))
+        fy = raw if raw >= 1900 else (1900 + raw if raw >= 69 else 2000 + raw)
+        return (fy, workbook_name)
+    return (fallback_fy or 0, workbook_name)
+
+
+def normalize_county_name(name: str) -> str:
+    """Normalize a county/equivalent display name for deterministic matching."""
+    norm = unicodedata.normalize("NFKC", name).casefold()
+    norm = re.sub(r"[.,'’\"-]+", " ", norm)
+    return re.sub(r"\s+", " ", norm).strip()
+
+
+def _strip_county_suffix(norm_name: str) -> str:
+    return _COUNTY_SUFFIX_RE.sub("", norm_name).strip()
+
+
+def build_county_fips_lookup(
+    entries: Iterable[tuple[str, str, str]],
+) -> dict[tuple[str, str], str]:
+    """Build ``{(state_abbr, normalized_county_name): fips5}`` with unambiguous suffix-stripped aliases.
+
+    Preserves exact names (e.g., ``baltimore city`` vs ``baltimore county``) and only adds a
+    suffix-stripped base alias (e.g., ``polk`` from ``polk county``) when it maps to a single
+    unique 5-digit FIPS within that state.
+    """
+    exact: dict[tuple[str, str], str] = {}
+    base_candidates: dict[tuple[str, str], set[str]] = defaultdict(set)
+
+    for state_abbr, county_name, fips in entries:
+        st = state_abbr.strip().upper()
+        fips_digits = re.sub(r"[^0-9]", "", fips)
+        if len(st) != 2 or len(fips_digits) != 5:
+            continue
+        norm = normalize_county_name(county_name)
+        if not norm:
+            continue
+        exact[(st, norm)] = fips_digits
+        base = _strip_county_suffix(norm)
+        if base and base != norm:
+            base_candidates[(st, base)].add(fips_digits)
+
+    result = dict(exact)
+    for key, fips_set in base_candidates.items():
+        if key not in result and len(fips_set) == 1:
+            result[key] = next(iter(fips_set))
+    return result
+
+
+def build_county_fips_lookup_from_cacfp(
+    records: Iterable[Mapping[str, Any]],
+) -> dict[tuple[str, str], str]:
+    """Derive a deterministic ``(state_abbr, county_name) -> county_fips`` lookup from CACFP ArcGIS features."""
+    pairs: list[tuple[str, str, str]] = []
+    for raw in records:
+        state_fips_raw = str(raw.get("STATEFP") or raw.get("STFIPS2") or raw.get("state_fips") or "").strip()
+        county_fp_raw = str(raw.get("COUNTYFP") or raw.get("CTYFIPS") or raw.get("county_code") or "").strip()
+        explicit_fips = str(raw.get("county_fips") or "").strip()
+        if explicit_fips.isdigit() and len(explicit_fips) == 5:
+            county_fips = explicit_fips
+            state_fips = explicit_fips[:2]
+        elif state_fips_raw.isdigit() and county_fp_raw.isdigit():
+            state_fips = state_fips_raw.zfill(2)
+            county_fips = f"{state_fips}{county_fp_raw.zfill(3)}"
+        else:
+            continue
+
+        state_info = STATE_FIPS_TO_INFO.get(state_fips)
+        if state_info is None:
+            continue
+        state_abbr = state_info[0]
+        county_label = str(raw.get("County") or raw.get("county") or "").strip()
+        if not county_label:
+            continue
+        pairs.append((state_abbr, county_label, county_fips))
+    return build_county_fips_lookup(pairs)
+
+
+def load_county_fips_map(path: Path) -> dict[tuple[str, str], str]:
+    """Load a county lookup map from JSON or CSV (including ERS County Typology CSVs)."""
+    path = Path(path)
+    entries: list[tuple[str, str, str]] = []
+    if path.suffix.lower() == ".json":
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(payload, dict):
+            raise ValueError(f"County FIPS map JSON must be an object: {path.name}")
+        for key, val in payload.items():
+            if isinstance(val, dict):
+                for cname, fips in val.items():
+                    entries.append((str(key), str(cname), str(fips)))
+            elif "|" in str(key):
+                st, cname = str(key).split("|", 1)
+                entries.append((st, cname, str(val)))
+        return build_county_fips_lookup(entries)
+
+    with path.open("r", encoding="utf-8-sig", newline="") as handle:
+        reader = csv.DictReader(handle)
+        for row in reader:
+            lowered = {(k or "").strip().casefold(): (v or "").strip() for k, v in row.items()}
+            st = lowered.get("state_abbr") or lowered.get("state") or ""
+            cname = lowered.get("county_name") or lowered.get("county") or ""
+            fips = lowered.get("county_fips") or lowered.get("fipstxt") or lowered.get("county_fips_2022") or ""
+            if st and cname and fips:
+                entries.append((st, cname, fips))
+    return build_county_fips_lookup(entries)
 
 
 def _coerce_date(value: Any, *, fallback: date | None = None) -> date | None:
@@ -186,8 +305,14 @@ def transform_snap_state_monthly(
     source_archive_sha256: str,
     observed_date: date | None = None,
 ) -> list[dict[str, Any]]:
-    """Transform ``spicy_docs.sources.usda_fns`` SNAP monthly records into typed schema rows."""
-    by_key: dict[tuple[str, int, int, int], dict[str, Any]] = {}
+    """Transform ``spicy_docs.sources.usda_fns`` SNAP monthly records into typed schema rows.
+
+    Agency lineage (``agency_slug``, ``fr_agency_id``) is governed strictly by ``report_month_date``
+    (never by scrape ``observed_date``) so historical pre-2026-06-24 SNAP months always preserve
+    ``("fns", 200)`` while months on/after 2026-06-24 transition to ``("fna", 625)``. Overlapping
+    months across workbooks prefer the newer parsed 4-digit fiscal-year workbook deterministically.
+    """
+    by_key: dict[tuple[str, int, int, int], tuple[tuple[int, str], dict[str, Any]]] = {}
     for rec in records:
         kind = str(rec.get("record_kind") or "")
         if kind not in ("state_monthly", "national_monthly"):
@@ -207,7 +332,8 @@ def transform_snap_state_monthly(
         state_fips, state_abbr, state_name = _resolve_jurisdiction(str(rec["jurisdiction"]))
         report_month = date(cal_year_i, cal_month_i, 1)
         obs = observed_date or _coerce_date(rec.get("report_date"), fallback=report_month) or report_month
-        agency_slug, fr_agency_id = fns_agency_lineage(obs)
+        # Drive historical monthly agency lineage from report_month_date, never scrape observed_date.
+        agency_slug, fr_agency_id = fns_agency_lineage(report_month)
 
         nap = bool(rec.get("nap_block_grant"))
         hh = _as_int_count(rec.get("households"))
@@ -221,6 +347,8 @@ def transform_snap_state_monthly(
             status = "missing"
 
         fns_region = rec.get("fns_region")
+        wb_name = str(rec.get("workbook_name") or "").strip()
+        wb_rank = _workbook_fiscal_year_rank(wb_name, fallback_fy=fiscal_year_i)
         row = {
             "state_fips": state_fips,
             "state_abbr": state_abbr,
@@ -239,11 +367,34 @@ def transform_snap_state_monthly(
             "agency_slug": agency_slug,
             "fr_agency_id": fr_agency_id,
             "observed_date": obs,
-            "source_workbook_name": str(rec.get("workbook_name") or "").strip(),
-            "source_archive_sha256": source_archive_sha256,
+            "source_workbook_name": wb_name,
+            "source_archive_sha256": str(rec.get("_source_archive_sha256") or source_archive_sha256),
         }
-        by_key[(state_fips, fiscal_year_i, cal_year_i, cal_month_i)] = row
-    return list(by_key.values())
+        key = (state_fips, fiscal_year_i, cal_year_i, cal_month_i)
+        prev = by_key.get(key)
+        if prev is None or wb_rank >= prev[0]:
+            by_key[key] = (wb_rank, row)
+    return [entry[1] for entry in by_key.values()]
+
+
+def _lookup_retailer_county_fips(
+    state_abbr: str,
+    county_name: str | None,
+    lookup: Mapping[tuple[str, str], str] | None,
+) -> str:
+    if not lookup or not state_abbr or not county_name:
+        return "00000"
+    norm = normalize_county_name(county_name)
+    if not norm:
+        return "00000"
+    st = state_abbr.upper()
+    for candidate in (norm, _strip_county_suffix(norm)):
+        if not candidate:
+            continue
+        found = lookup.get((st, candidate))
+        if found and len(found) == 5 and found.isdigit():
+            return found
+    return "00000"
 
 
 def transform_snap_retailers(
@@ -257,9 +408,14 @@ def transform_snap_retailers(
     """Transform FNS SNAP ArcGIS retailer records (raw ArcGIS attrs or reader-normalized dicts)."""
     snap = snapshot_date or observed_date
     agency_slug, fr_agency_id = fns_agency_lineage(observed_date)
+    normalized_lookup = (
+        {(st.strip().upper(), normalize_county_name(cname)): fips for (st, cname), fips in county_fips_lookup.items()}
+        if county_fips_lookup
+        else None
+    )
     rows: list[dict[str, Any]] = []
     for raw in raw_or_normalized_records:
-        if "Store_Name" in raw or "Record_ID" in raw or "Additonal_Address" in raw:
+        if "Store_Name" in raw or "Record_ID" in raw or "Additonal_Address" in raw or "Authorization_Date" in raw:
             rec = normalize_snap_retailer_record(raw, observed_at=observed_date)
             auth_raw = raw.get("Authorization_Date")
             end_raw = raw.get("End_Date")
@@ -278,10 +434,8 @@ def transform_snap_retailers(
             digits = re.sub(r"[^0-9]", "", str(explicit_county_fips))
             if len(digits) == 5:
                 county_fips = digits
-        elif county_fips_lookup and state_abbr and county_name:
-            found = county_fips_lookup.get((state_abbr, str(county_name).strip().casefold()))
-            if found and len(found) == 5 and found.isdigit():
-                county_fips = found
+        if county_fips == "00000":
+            county_fips = _lookup_retailer_county_fips(state_abbr, county_name, normalized_lookup)
 
         raw_id = rec.get("record_id") if rec.get("record_id") is not None else rec.get("object_id")
         if raw_id is None:
@@ -333,17 +487,28 @@ def transform_cacfp_sfsp_eligibility(
     source_sha256: str,
     observed_date: date,
 ) -> list[dict[str, Any]]:
-    """Transform FNS CACFP/SFSP block-group eligibility records with FY27 truncation erratum flagging."""
+    """Transform FNS CACFP/SFSP block-group eligibility records with raw GEOID & FY27 truncation erratum checks."""
     agency_slug, fr_agency_id = fns_agency_lineage(observed_date)
     rows: list[dict[str, Any]] = []
     for raw in raw_or_normalized_records:
-        if "GEOID" in raw or "STATEFP" in raw or "ELIGFY25" in raw or "ELIGFY27" in raw:
+        # Inspect raw GEOID BEFORE normalize_cacfp_sfsp_record() pads it with zfill(12).
+        raw_unpadded_geoid_val = raw.get("GEOID") if raw.get("GEOID") is not None else raw.get("GEOID_1")
+        raw_unpadded_geoid = str(raw_unpadded_geoid_val).strip() if raw_unpadded_geoid_val is not None else None
+
+        is_raw_arcgis = any(
+            k in raw for k in ("GEOID", "GEOID_1", "STATEFP", "STFIPS2", "ELIGFY25", "ELIGFY26", "ELIGFY27")
+        )
+        if is_raw_arcgis:
             rec = normalize_cacfp_sfsp_record(raw, observed_at=observed_date)
+            fy2 = f"{fiscal_year % 100:02d}"
             raw_elig = (
-                raw.get("ELIGFY27")
+                raw.get(f"ELIGFY{fy2}")
+                or raw.get(f"BGELIGFY{fy2}")
+                or raw.get("ELIGFY27")
                 or raw.get("ELIGFY26")
                 or raw.get("ELIGFY25")
                 or raw.get("BGELIGFY27")
+                or raw.get("BGELIGFY26")
                 or raw.get("BGELIGFY25")
                 or rec.get("elig_fy25")
             )
@@ -355,7 +520,6 @@ def transform_cacfp_sfsp_eligibility(
         bg_digits = re.sub(r"[^0-9]", "", bg_raw)
         if not bg_digits or len(bg_digits) > 12:
             raise ValueError(f"Invalid CACFP/SFSP block_group_geoid: {bg_raw!r}")
-        bg_was_short = len(bg_digits) < 12
         block_group_fips = bg_digits.zfill(12)
 
         state_fips = str(rec.get("state_fips") or block_group_fips[:2]).strip().zfill(2)
@@ -364,8 +528,14 @@ def transform_cacfp_sfsp_eligibility(
         raw_county_label = str(rec.get("raw_county") or rec.get("county") or "").strip()
 
         erratum_reasons: list[str] = []
-        if bg_was_short and not bg_raw.isdigit():
-            erratum_reasons.append(f"non-12-digit block group identifier {bg_raw!r}")
+        raw_check = raw_unpadded_geoid if raw_unpadded_geoid is not None else bg_raw
+        if not raw_check.isdigit():
+            erratum_reasons.append(f"non-digit block group identifier {raw_check!r}")
+        elif len(raw_check) < 11:
+            erratum_reasons.append(f"truncated raw GEOID {raw_check!r} (length {len(raw_check)} < 11)")
+        elif fiscal_year >= 2027 and len(raw_check) != 12:
+            erratum_reasons.append(f"FY{fiscal_year} truncated raw GEOID {raw_check!r} (length {len(raw_check)} != 12)")
+
         if county_fips_raw and county_fips_raw != block_group_fips[:5]:
             erratum_reasons.append(
                 f"county_fips {county_fips_raw!r} disagrees with block_group_fips prefix {block_group_fips[:5]!r}"
@@ -375,8 +545,6 @@ def transform_cacfp_sfsp_eligibility(
                 erratum_reasons.append(
                     f"FY{fiscal_year} upstream county truncation erratum ({raw_county_label!r}, county {county_fips_raw!r})"
                 )
-        if fiscal_year >= 2027 and len(bg_raw) < 12:
-            erratum_reasons.append(f"FY{fiscal_year} truncated block_group_geoid {bg_raw!r}")
 
         erratum_flag = bool(erratum_reasons)
         county_fips = None if erratum_flag else county_fips_raw
@@ -420,34 +588,38 @@ def build_usda_fns_nutrition(
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    monthly_rows: list[dict[str, Any]] = []
+    raw_monthly: list[dict[str, Any]] = []
+    archive_sha_for_monthly = ""
     if snap_zip_source is not None:
-        monthly_rows.extend(
-            transform_snap_state_monthly(
-                iter_snap_zip(
-                    snap_zip_source[0],
-                    observed_at=observed_date,
-                    include_totals=False,
-                    include_regional_subtotals=False,
-                ),
-                source_archive_sha256=snap_zip_source[1],
-                observed_date=observed_date,
+        archive_sha_for_monthly = snap_zip_source[1]
+        raw_monthly.extend(
+            iter_snap_zip(
+                snap_zip_source[0],
+                observed_at=observed_date,
+                include_totals=False,
+                include_regional_subtotals=False,
             )
         )
-    for wb_bytes, wb_name, wb_sha in snap_workbook_sources:
-        monthly_rows.extend(
-            transform_snap_state_monthly(
-                iter_snap_workbook(
-                    wb_bytes,
-                    filename=wb_name,
-                    observed_at=observed_date,
-                    include_totals=False,
-                    include_regional_subtotals=False,
-                ),
-                source_archive_sha256=wb_sha,
-                observed_date=observed_date,
-            )
-        )
+    # Sort standalone workbooks chronologically by parsed 4-digit FY (not alphabetical where FY99 > FY26).
+    ordered_workbooks = sorted(snap_workbook_sources, key=lambda item: _workbook_fiscal_year_rank(item[1]))
+    for wb_bytes, wb_name, wb_sha in ordered_workbooks:
+        archive_sha_for_monthly = wb_sha
+        for rec in iter_snap_workbook(
+            wb_bytes,
+            filename=wb_name,
+            observed_at=observed_date,
+            include_totals=False,
+            include_regional_subtotals=False,
+        ):
+            rec_with_sha = dict(rec)
+            rec_with_sha["_source_archive_sha256"] = wb_sha
+            raw_monthly.append(rec_with_sha)
+
+    monthly_rows = transform_snap_state_monthly(
+        raw_monthly,
+        source_archive_sha256=archive_sha_for_monthly,
+        observed_date=observed_date,
+    )
 
     retailer_rows = transform_snap_retailers(
         retailer_records,

@@ -60515,9 +60515,9 @@
         "description": "Net endorsed acres reported by RMA."
       },
       {
-        "column_name": "net_determined_acres",
+        "column_name": "net_determined_quantity",
         "column_type": "DECIMAL(18,2)",
-        "description": "Net determined loss quantity/acres reported by RMA."
+        "description": "Net determined loss quantity reported by RMA (unit matches the commodity's reporting unit, not strictly acres)."
       },
       {
         "column_name": "liability_amount_usd",
@@ -60700,22 +60700,22 @@
       {
         "column_name": "top_cause_of_loss_code",
         "column_type": "VARCHAR",
-        "description": "Cause-of-loss code accounting for the largest county-year indemnity payout."
+        "description": "Cause-of-loss code accounting for the largest county-year indemnity payout (NULL when total indemnity is zero)."
       },
       {
         "column_name": "top_cause_of_loss_desc",
         "column_type": "VARCHAR",
-        "description": "Description of the leading cause of loss for the county-year."
+        "description": "Description of the leading cause of loss for the county-year (NULL when total indemnity is zero)."
       },
       {
         "column_name": "top_cause_indemnity_usd",
         "column_type": "DECIMAL(18,2)",
-        "description": "Indemnity dollars paid for the leading cause of loss in exact USD."
+        "description": "Indemnity dollars paid for the leading cause of loss in exact USD (NULL when total indemnity is zero)."
       },
       {
         "column_name": "top_cause_indemnity_share",
         "column_type": "DOUBLE",
-        "description": "Leading cause-of-loss share of total county-year Cause of Loss indemnities."
+        "description": "Leading cause-of-loss share of total county-year Cause of Loss indemnities (NULL when total indemnity is zero)."
       },
       {
         "column_name": "source_archive_sha256",
@@ -61331,17 +61331,17 @@
       {
         "column_name": "agency_slug",
         "column_type": "VARCHAR",
-        "description": "Date-scoped RefSpec agency slug ('fns' before 2026-06-24; 'fna' on or after 2026-06-24)."
+        "description": "Date-scoped RefSpec agency slug governed by report_month_date ('fns' before 2026-06-24; 'fna' on or after 2026-06-24)."
       },
       {
         "column_name": "fr_agency_id",
         "column_type": "INTEGER",
-        "description": "Federal Register agency ID (200 for FNS pre-2026-06-24; 625 for FNA on/after 2026-06-24)."
+        "description": "Federal Register agency ID governed by report_month_date (200 for FNS pre-2026-06-24; 625 for FNA on/after 2026-06-24)."
       },
       {
         "column_name": "observed_date",
         "column_type": "DATE",
-        "description": "Workbook report or observation date governing the date-scoped agency lineage."
+        "description": "Workbook report or archive capture observation date (recorded for provenance without altering historical monthly agency lineage)."
       },
       {
         "column_name": "source_workbook_name",

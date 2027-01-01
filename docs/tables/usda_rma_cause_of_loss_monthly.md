@@ -43,7 +43,7 @@ Monthly county, crop, and weather/peril cause-of-loss indemnity filings from USD
 | `policies_indemnified_count` | `BIGINT` | Policies indemnified for this cause of loss. |
 | `net_planted_quantity` | `DECIMAL(18,2)` | Net planted quantity reported by RMA. |
 | `net_endorsed_acres` | `DECIMAL(18,2)` | Net endorsed acres reported by RMA. |
-| `net_determined_acres` | `DECIMAL(18,2)` | Net determined loss quantity/acres reported by RMA. |
+| `net_determined_quantity` | `DECIMAL(18,2)` | Net determined loss quantity reported by RMA (unit matches the commodity's reporting unit, not strictly acres). |
 | `liability_amount_usd` | `DECIMAL(18,2)` | Insured liability in exact USD. |
 | `total_premium_usd` | `DECIMAL(18,2)` | Gross crop insurance premium in exact USD. |
 | `producer_paid_premium_usd` | `DECIMAL(18,2)` | Publisher-reported producer-paid premium in exact USD. |

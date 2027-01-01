@@ -5,9 +5,12 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
+import io
 from pathlib import Path
+import re
 from typing import Any
+import unicodedata
 
 import pyarrow as pa
 from spicy_docs.sources.usda_rd_housing import (
@@ -18,6 +21,7 @@ from spicy_docs.sources.usda_rd_housing import (
     iter_program_exit,
     iter_tenant_demographics,
     iter_transfers,
+    strip_address_pii,
 )
 
 from spicy_regs.transforms.usda_parquet import (
@@ -152,6 +156,81 @@ _MINORITY_RACE_COLS = (
     "race_code_m_count",
     "race_code_p_count",
 )
+_SPLIT_HYPHEN_PHONE_RE = re.compile(r"([2-9][0-9]{2})[./-]\s+([0-9]{3}[\s.-][0-9]{4})")
+_SPLIT_PAREN_PHONE_RE = re.compile(r"(\([2-9][0-9]{2}\)),?\s+([0-9]{3}[\s.-][0-9]{4})")
+_INCOME_SUPPRESSION_TRIGGERS = frozenset(
+    {"annual_income_average", "no_income_tenants_count", "average_tenant_rent"}
+)
+
+
+def _canonical_header_key(name: object) -> str:
+    if name is None:
+        return ""
+    norm = unicodedata.normalize("NFKC", str(name)).lstrip("\ufeff").strip().lower()
+    return re.sub(r"[^a-z0-9]+", "_", norm).strip("_")
+
+
+def _read_rd_aux_columns(
+    source: Path | bytes,
+    field_aliases: Mapping[str, tuple[str, ...]],
+) -> dict[int, dict[str, Any]]:
+    """Read optional workbook columns not yet emitted by the 20270101.1 reader, keyed by 1-based row_number.
+
+    Only called on already-validated XLSX workbooks (after ``spicy_docs.sources.usda_rd_housing``
+    has performed bounded-ZIP and ``defusedxml`` DTD checks).
+    """
+    from openpyxl import load_workbook
+
+    stream = io.BytesIO(source) if isinstance(source, bytes) else source.open("rb")
+    try:
+        wb = load_workbook(stream, read_only=True, data_only=True, keep_links=False)
+        try:
+            ws = wb.worksheets[0]
+            ws.reset_dimensions()
+            row_iter = ws.iter_rows(values_only=True)
+            raw_header = list(next(row_iter, ()))
+            header_keys = [_canonical_header_key(col) for col in raw_header]
+            idx_map = {key: i for i, key in enumerate(header_keys) if key}
+            resolved_cols: dict[str, int] = {}
+            for target_key, aliases in field_aliases.items():
+                for alias in aliases:
+                    if alias in idx_map:
+                        resolved_cols[target_key] = idx_map[alias]
+                        break
+            if not resolved_cols:
+                return {}
+            aux_by_row: dict[int, dict[str, Any]] = {}
+            for row_num, cells in enumerate(row_iter, 2):
+                if not any(cell is not None for cell in cells):
+                    continue
+                extra: dict[str, Any] = {}
+                for target_key, col_i in resolved_cols.items():
+                    if col_i < len(cells) and cells[col_i] is not None:
+                        extra[target_key] = cells[col_i]
+                if extra:
+                    aux_by_row[row_num] = extra
+            return aux_by_row
+        finally:
+            wb.close()
+    finally:
+        stream.close()
+
+
+def _merge_aux(
+    records: Iterable[Mapping[str, Any]],
+    aux_by_row: Mapping[int, Mapping[str, Any]],
+) -> Iterable[dict[str, Any]]:
+    for rec in records:
+        row_num = rec.get("row_number")
+        extra = aux_by_row.get(int(row_num)) if isinstance(row_num, int) else None
+        if not extra:
+            yield dict(rec)
+            continue
+        merged = dict(rec)
+        for key, val in extra.items():
+            if key not in merged or merged[key] is None:
+                merged[key] = val
+        yield merged
 
 
 def _parse_date_with_quarantine(
@@ -230,20 +309,50 @@ def _exit_cohort(exit_year: int | None) -> str:
     return "2036_plus"
 
 
-def _redact_to_null(raw_name: Any, entity_class: str | None = None, *, borrower_type: str | None = None) -> tuple[str | None, bool, bool]:
-    """Return ``(corporate_name_or_none, is_organization, was_redacted_pii)`` fail-closed."""
+def _redact_to_null(
+    raw_name: Any,
+    entity_class: str | None = None,
+    *,
+    borrower_type: str | None = None,
+) -> tuple[str | None, bool, bool]:
+    """Return ``(corporate_name_or_none, is_organization, was_redacted_pii)`` fail-closed.
+
+    Defense in depth: NEVER trusts an upstream ``entity_class == "organization"`` claim without
+    re-running ``classify_and_redact_entity_name`` on ``raw_name``.
+    """
     if raw_name is None or str(raw_name).strip() == "":
         return None, False, False
     if entity_class == "individual" or raw_name == REDACTED_INDIVIDUAL:
         return None, False, True
-    if entity_class == "organization":
-        return str(raw_name).strip(), True, False
     cleaned, inferred_class = classify_and_redact_entity_name(raw_name, borrower_type=borrower_type)
     if inferred_class == "organization" and cleaned and cleaned != REDACTED_INDIVIDUAL:
         return cleaned, True, False
     if inferred_class == "absent":
         return None, False, False
     return None, False, True
+
+
+def _sanitize_address_lines(*raw_lines: Any) -> tuple[str | None, bool]:
+    """Re-run ``strip_address_pii`` on each line AND across concatenated lines (catching split phones)."""
+    cleaned_parts: list[str] = []
+    stripped_any = False
+    for line in raw_lines:
+        cleaned, stripped = strip_address_pii(line)
+        stripped_any = stripped_any or stripped
+        if cleaned:
+            cleaned_parts.append(cleaned)
+    if not cleaned_parts:
+        return None, stripped_any
+    joined = ", ".join(cleaned_parts)
+    # Catch phones split across adjacent address lines (e.g., line1="123 OAK ST 555-", line2="234-5678").
+    rejoined_check = " ".join(cleaned_parts)
+    rejoined_check = _SPLIT_HYPHEN_PHONE_RE.sub(r"\1-\2", rejoined_check)
+    rejoined_check = _SPLIT_PAREN_PHONE_RE.sub(r"\1 \2", rejoined_check)
+    final_rejoined, stripped_across = strip_address_pii(rejoined_check)
+    if stripped_across:
+        return final_rejoined, True
+    final_joined, stripped_joined = strip_address_pii(joined)
+    return final_joined, (stripped_any or stripped_joined)
 
 
 def _snapshot_date(raw_iso: str | None, fallback: date) -> date:
@@ -255,8 +364,19 @@ def _snapshot_date(raw_iso: str | None, fallback: date) -> date:
     return fallback
 
 
-def _q2(val: Decimal | None) -> Decimal | None:
-    return val.quantize(_DECIMAL_2) if val is not None else None
+def _q2(val: Any) -> Decimal | None:
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, Decimal):
+        return val.quantize(_DECIMAL_2) if val.is_finite() else None
+    text = str(val).strip().replace(",", "").lstrip("$")
+    if not text:
+        return None
+    try:
+        dec = Decimal(text)
+    except InvalidOperation:
+        return None
+    return dec.quantize(_DECIMAL_2) if dec.is_finite() else None
 
 
 def transform_active_projects(
@@ -281,17 +401,20 @@ def transform_active_projects(
         county_fips, state_fips, vintage, fips_2020, fips_2022 = _county_geo_fields(
             rec.get("county_fips"), state_abbr
         )
-        addr_parts = [
-            part.strip()
-            for part in (rec.get("main_address_line1"), rec.get("main_address_line2"), rec.get("main_address_line3"))
-            if part and str(part).strip()
-        ]
-        street_sanitized = ", ".join(addr_parts) if addr_parts else None
+        street_sanitized, transform_stripped = _sanitize_address_lines(
+            rec.get("main_address_line1"),
+            rec.get("main_address_line2"),
+            rec.get("main_address_line3"),
+        )
+        address_stripped = bool(rec.get("address_pii_stripped")) or transform_stripped
+
         mgmt_name, _, mgmt_redacted = _redact_to_null(
             rec.get("management_name"), rec.get("management_entity_class")
         )
         borrower_name, borrower_is_org, _ = _redact_to_null(
-            rec.get("borrower_name"), rec.get("borrower_entity_class")
+            rec.get("borrower_name"),
+            rec.get("borrower_entity_class"),
+            borrower_type=rec.get("borrower_type"),
         )
 
         quarantined = rec.get("quarantined_dates") or {}
@@ -308,13 +431,15 @@ def transform_active_projects(
         unstacked_profit = _is_profit_motivated(profit_code) and (has_lihtc is not True)
 
         snap_date = _snapshot_date(rec.get("report_date"), default_snapshot_date)
+        county_name_raw = rec.get("county_name")
+        county_name = str(county_name_raw).strip() if county_name_raw and str(county_name_raw).strip() else None
         row = {
             "county_fips": county_fips,
             "project_mfis_id": mfis_id,
             "snapshot_date": snap_date,
             "state_fips": state_fips,
             "state_abbr": state_abbr,
-            "county_name": rec.get("county_name"),
+            "county_name": county_name,
             "county_geo_vintage": vintage,
             "county_fips_2020": fips_2020,
             "county_fips_2022": fips_2022,
@@ -322,7 +447,7 @@ def transform_active_projects(
             "city": rec.get("city"),
             "project_name": rec.get("project_name"),
             "street_address_sanitized": street_sanitized,
-            "address_phone_stripped_flag": bool(rec.get("address_pii_stripped")),
+            "address_phone_stripped_flag": address_stripped,
             "borrower_id": rec.get("borrower_id"),
             "borrower_name": borrower_name,
             "borrower_is_organization": borrower_is_org,
@@ -383,6 +508,9 @@ def transform_program_exits(
             exit_q = True
             if exit_raw is None:
                 exit_raw = str(rec.get("estimated_property_exit_year"))
+        if exit_raw is None and quarantined.get("estimated_property_exit_year"):
+            exit_q = True
+            exit_raw = str(quarantined["estimated_property_exit_year"])
         if exit_year is None and exit_date is not None:
             exit_year = exit_date.year
 
@@ -469,9 +597,10 @@ def transform_transfers(
         county_fips, state_fips, _, _, _ = _county_geo_fields(raw_fips, state_abbr)
 
         tx_date, tx_q, tx_raw = _parse_date_with_quarantine(rec.get("date_action_effective"))
-        buyer_name, _, buyer_redacted = _redact_to_null(
-            rec.get("buyer_name") or (active["borrower_name"] if active else None)
-        )
+        raw_buyer = rec.get("buyer_name")
+        if raw_buyer is None and active is not None:
+            raw_buyer = active["borrower_name"]
+        buyer_name, _, buyer_redacted = _redact_to_null(raw_buyer, rec.get("buyer_entity_class"))
         revit = _parse_yn_bool(rec.get("revitalization_indicator"))
         rows.append({
             "county_fips": county_fips,
@@ -518,6 +647,7 @@ def transform_tenant_summary(
         county_fips, state_fips, _, _, _ = _county_geo_fields(rec.get("county_fips"), state_abbr)
         hh = rec.get("household_count")
         is_row_suppressed = hh is None or hh < K_SUPPRESSION_THRESHOLD
+        suppressed_cols = {str(col) for col in (rec.get("suppressed_columns") or ())}
 
         if is_row_suppressed:
             over_30 = no_inc = elderly = disabled = female = minority = None
@@ -531,9 +661,14 @@ def transform_tenant_summary(
             female = _two_sided_cell(rec.get("head_of_household_female_count"), hh)
             avg_income = _q2(rec.get("annual_income_average"))
             avg_rent = _q2(rec.get("average_tenant_rent"))
-            # Suppress income/rent averages if upper-tail no-income count leaves < 11 earners.
+            # Suppress income & rent averages whenever upper-tail no-income count leaves < 11 earners
+            # OR the reader already flagged income/no-income suppression in suppressed_columns.
             raw_no_inc = rec.get("no_income_tenants_count")
-            if raw_no_inc is not None and raw_no_inc > 0 and 0 < (hh - raw_no_inc) < K_SUPPRESSION_THRESHOLD:
+            upper_tail_earners_suppressed = (
+                (raw_no_inc is not None and raw_no_inc > 0 and 0 < (hh - raw_no_inc) < K_SUPPRESSION_THRESHOLD)
+                or bool(suppressed_cols & _INCOME_SUPPRESSION_TRIGGERS)
+            )
+            if upper_tail_earners_suppressed:
                 avg_income = None
                 avg_rent = None
             # Only compute minority_household_count if all 5 minority race cells are unsuppressed and safe two-sided.
@@ -579,25 +714,52 @@ def build_usda_rd_housing(
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
+    active_raw = list(iter_active_projects(active_projects_source[0]))
+    active_aux = _read_rd_aux_columns(
+        active_projects_source[0],
+        {
+            "county_name": ("county_name", "county"),
+            "borrower_name": ("borrower_name",),
+            "borrower_type": ("borrower_type",),
+        },
+    )
     active_rows, active_by_mfis = transform_active_projects(
-        iter_active_projects(active_projects_source[0]),
+        _merge_aux(active_raw, active_aux),
         source_sha256=active_projects_source[1],
         default_snapshot_date=default_snapshot_date,
     )
+
     exit_rows = transform_program_exits(
         iter_program_exit(program_exits_source[0]),
         active_by_mfis=active_by_mfis,
         source_sha256=program_exits_source[1],
         default_snapshot_date=default_snapshot_date,
     )
+
+    transfer_raw = list(iter_transfers(transfers_source[0]))
+    transfer_aux = _read_rd_aux_columns(
+        transfers_source[0],
+        {
+            "revitalization_indicator": ("revitalization_indicator", "revitilization_indicator"),
+            "buyer_name": ("buyer_name", "new_borrower_name"),
+        },
+    )
     transfer_rows = transform_transfers(
-        iter_transfers(transfers_source[0]),
+        _merge_aux(transfer_raw, transfer_aux),
         active_by_mfis=active_by_mfis,
         source_sha256=transfers_source[1],
         default_snapshot_date=default_snapshot_date,
     )
+
+    tenant_raw = list(iter_tenant_demographics(tenant_summary_source[0]))
+    tenant_aux = _read_rd_aux_columns(
+        tenant_summary_source[0],
+        {
+            "average_tenant_rent": ("average_tenant_rent", "avg_tenant_rent", "tenant_rent_average"),
+        },
+    )
     tenant_rows = transform_tenant_summary(
-        iter_tenant_demographics(tenant_summary_source[0]),
+        _merge_aux(tenant_raw, tenant_aux),
         source_sha256=tenant_summary_source[1],
         default_snapshot_date=default_snapshot_date,
     )

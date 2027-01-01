@@ -371,7 +371,7 @@
       "name": "Internal Revenue Service Form 990 series",
       "url": "https://www.irs.gov/charities-non-profits/form-990-series-downloads",
       "kind": "government",
-      "note": "Multi-year streaming IRS TEOS annual index and bulk XML Form 990 series population (qualified 2016v3.*–2025v4.* cohorts), partitioned by submission_year. Covers Form 990/990-EZ/990-PF/990-T filings, Part VII personnel/corporate trustees, Schedule I domestic organization grants, Form 990-PF foundation grants (irs990_pf_grants), and Schedules C, F, J, and R; Form 990-N e-Postcards and Section 527 filings (irs-527) are separate."
+      "note": "Multi-year streaming IRS TEOS annual index and bulk XML Form 990 series population (qualified 2016v3.*\u20132025v4.* cohorts), partitioned by submission_year. Covers Form 990/990-EZ/990-PF/990-T filings, Part VII personnel/corporate trustees, Schedule I domestic organization grants, Form 990-PF foundation grants (irs990_pf_grants), and Schedules C, F, J, and R; Form 990-N e-Postcards and Section 527 filings (irs-527) are separate."
     },
     "irs-eo-bmf": {
       "id": "irs-eo-bmf",
@@ -705,44 +705,28 @@
   },
   "families": {
     "oira-reviews": {
-      "sources": [
-        "oira"
-      ]
+      "sources": ["oira"]
     },
     "oira-meetings": {
-      "sources": [
-        "oira"
-      ]
+      "sources": ["oira"]
     },
     "fara": {
-      "sources": [
-        "fara"
-      ]
+      "sources": ["fara"]
     },
     "gsa-iolp": {
-      "sources": [
-        "gsa-iolp"
-      ]
+      "sources": ["gsa-iolp"]
     },
     "hospital-cost-reports": {
-      "sources": [
-        "cms-cost-reports"
-      ]
+      "sources": ["cms-cost-reports"]
     },
     "cms-open-payments": {
-      "sources": [
-        "cms-open-payments"
-      ]
+      "sources": ["cms-open-payments"]
     },
     "usaspending-awards": {
-      "sources": [
-        "spending"
-      ]
+      "sources": ["spending"]
     },
     "house-disbursement-pages": {
-      "sources": [
-        "house-spending-pdf"
-      ]
+      "sources": ["house-spending-pdf"]
     },
     "bill-family": {
       "sources": [
@@ -1286,9 +1270,7 @@
       ]
     },
     "sec-company-tickers": {
-      "sources": [
-        "sec-company-tickers"
-      ],
+      "sources": ["sec-company-tickers"],
       "evidence": "src/spicy_regs/pipelines/sec_company_tickers.py"
     },
     "sec-edgar": {
@@ -1456,22 +1438,15 @@
       ]
     },
     "sec-insider-trades": {
-      "sources": [
-        "sec-dera-bulk"
-      ],
+      "sources": ["sec-dera-bulk"],
       "evidence": "src/spicy_regs/transforms/build_sec_insider_trades.py"
     },
     "sec-enforcement-actions": {
-      "sources": [
-        "sec-enforcement"
-      ],
+      "sources": ["sec-enforcement"],
       "evidence": "src/spicy_regs/transforms/build_sec_enforcement_actions.py"
     },
     "person-identity-decisions": {
-      "sources": [
-        "person-identity-reviews",
-        "lobbying"
-      ],
+      "sources": ["person-identity-reviews", "lobbying"],
       "evidence": "src/spicy_regs/pipelines/rollups/person_identity_decisions.py"
     },
     "accountability-wave-b1": {
@@ -1486,58 +1461,37 @@
       "evidence": "src/spicy_regs/pipelines/accountability_wave_b1.py"
     },
     "usda-ers-context": {
-      "sources": [
-        "usda-ers"
-      ],
+      "sources": ["usda-ers"],
       "evidence": "src/spicy_regs/pipelines/usda_ers_context.py"
     },
     "usda-rma-insurance": {
-      "sources": [
-        "usda-rma"
-      ],
+      "sources": ["usda-rma"],
       "evidence": "src/spicy_regs/pipelines/usda_rma_insurance.py"
     },
     "usda-rd-housing": {
-      "sources": [
-        "usda-rd-mfh"
-      ],
+      "sources": ["usda-rd-mfh"],
       "evidence": "src/spicy_regs/pipelines/usda_rd_housing.py"
     },
     "usda-fns-nutrition": {
-      "sources": [
-        "usda-fns-snap"
-      ],
+      "sources": ["usda-fns-snap"],
       "evidence": "src/spicy_regs/pipelines/usda_fns_nutrition.py"
     }
   },
   "tables": {
     "cbo_estimate_cards": {
-      "sources": [
-        "cbo"
-      ]
+      "sources": ["cbo"]
     },
     "congress_bills": {
-      "sources": [
-        "govinfo-billstatus",
-        "congress"
-      ]
+      "sources": ["govinfo-billstatus", "congress"]
     },
     "laws": {
-      "sources": [
-        "congress",
-        "govinfo-laws"
-      ]
+      "sources": ["congress", "govinfo-laws"]
     },
     "committee_directory_entries": {
-      "sources": [
-        "govinfo-cdir"
-      ]
+      "sources": ["govinfo-cdir"]
     },
     "bill_subjects": {
-      "sources": [
-        "govinfo-billstatus",
-        "congress"
-      ]
+      "sources": ["govinfo-billstatus", "congress"]
     },
     "bill_actions": {
       "sources": [
@@ -2595,94 +2549,58 @@
       ]
     },
     "usda_ers_county_typology_2025": {
-      "sources": [
-        "usda-ers"
-      ]
+      "sources": ["usda-ers"]
     },
     "usda_ers_ruca_2020_tracts": {
-      "sources": [
-        "usda-ers"
-      ]
+      "sources": ["usda-ers"]
     },
     "usda_ers_ruca_2020_zips": {
-      "sources": [
-        "usda-ers"
-      ]
+      "sources": ["usda-ers"]
     },
     "usda_ers_far_2020_zips": {
-      "sources": [
-        "usda-ers"
-      ]
+      "sources": ["usda-ers"]
     },
     "usda_ers_poverty_area_2025": {
-      "sources": [
-        "usda-ers"
-      ]
+      "sources": ["usda-ers"]
     },
     "usda_ers_sram_2025": {
-      "sources": [
-        "usda-ers"
-      ]
+      "sources": ["usda-ers"]
     },
     "usda_ers_snap_policy": {
-      "sources": [
-        "usda-ers"
-      ]
+      "sources": ["usda-ers"]
     },
     "usda_ers_farm_income": {
-      "sources": [
-        "usda-ers"
-      ]
+      "sources": ["usda-ers"]
     },
     "usda_rma_sob_county_crop": {
-      "sources": [
-        "usda-rma"
-      ]
+      "sources": ["usda-rma"]
     },
     "usda_rma_cause_of_loss_monthly": {
-      "sources": [
-        "usda-rma"
-      ]
+      "sources": ["usda-rma"]
     },
     "usda_rma_county_year_summary": {
-      "sources": [
-        "usda-rma"
-      ]
+      "sources": ["usda-rma"]
     },
     "usda_rd_mfh_active_projects": {
-      "sources": [
-        "usda-rd-mfh"
-      ]
+      "sources": ["usda-rd-mfh"]
     },
     "usda_rd_mfh_program_exits": {
-      "sources": [
-        "usda-rd-mfh"
-      ]
+      "sources": ["usda-rd-mfh"]
     },
     "usda_rd_mfh_transfers": {
-      "sources": [
-        "usda-rd-mfh"
-      ]
+      "sources": ["usda-rd-mfh"]
     },
     "usda_rd_mfh_tenant_summary": {
-      "sources": [
-        "usda-rd-mfh"
-      ]
+      "sources": ["usda-rd-mfh"]
     },
     "usda_fns_snap_state_monthly": {
-      "sources": [
-        "usda-fns-snap"
-      ]
+      "sources": ["usda-fns-snap"]
     },
     "usda_fns_snap_retailers": {
-      "sources": [
-        "usda-fns-snap"
-      ]
+      "sources": ["usda-fns-snap"]
     },
     "usda_fns_cacfp_sfsp_eligibility": {
-      "sources": [
-        "usda-fns-snap"
-      ]
+      "sources": ["usda-fns-snap"]
     }
   }
 }

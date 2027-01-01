@@ -594,10 +594,12 @@ def transform_farm_income(
             raise ValueError(f"Unrecognized ERS Farm Income state abbreviation: {state_abbr!r}")
         unit_desc = str(rec.get("unit_desc") or "").replace("\xa0", " ").strip()
         var_desc = str(rec.get("variable_description_total") or "").replace("\xa0", " ").strip()
-        deflator = rec.get("chain_type_gdp_deflator")
+        # Official ERS Farm Income CSVs attach ChainType_GDP_Deflator to nominal rows as well;
+        # derive chain_type_basis strictly from explicit unit/variable descriptors.
+        basis_haystack = f"{unit_desc} {var_desc}".casefold()
         chain_basis = (
             "real_chained_dollars"
-            if (deflator is not None or "chained" in unit_desc.casefold() or "real" in unit_desc.casefold())
+            if any(tok in basis_haystack for tok in ("chained", "real", "constant"))
             else "nominal"
         )
         rows.append({

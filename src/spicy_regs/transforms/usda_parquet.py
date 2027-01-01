@@ -11,11 +11,14 @@ Enforces all client-side direct-read constraints from ``spicydash/src/server/cor
 
 Provides both an in-memory sorter (:func:`write_sorted_usda_table`) and a bounded-RAM streaming
 external DuckDB sorter (:func:`write_duckdb_sorted_usda_table`) for multi-million-row RMA tables.
+Both writers verify layout on a staged file BEFORE atomically replacing ``destination`` so failed
+verification never leaves an invalid Parquet artifact behind.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
+from itertools import islice
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -25,7 +28,8 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
-from spicy_regs.parquet_layout import BufferedParquetWriter
+from spicy_regs.native_types import extra_field_checker
+from spicy_regs.parquet_layout import BufferedParquetWriter, statistics_columns
 from spicy_regs.parquet_rows import write_rows
 
 # Matches spicydash/src/server/core/sourceBlocks.ts:MAX_BLOCK_BYTES
@@ -237,7 +241,7 @@ def verify_source_blocks_layout(
     if avg_bytes > max_block_bytes or max_bytes > max_block_bytes:
         raise ValueError(
             f"{parquet_path.name}: compressed row-group size exceeds {max_block_bytes:,} B "
-            f"(avg={avg_bytes:,.0f} B, max={max_bytes:,} B); lower batch_size or max_bytes"
+            f"(avg={avg_bytes:,.0f} B, max={max_bytes:,.0f} B); lower max_bytes to split row groups smaller"
         )
     return {
         "rows": meta.num_rows,
@@ -265,7 +269,11 @@ def write_sorted_usda_table(
     max_block_bytes: int = SPICYDASH_MAX_BLOCK_BYTES,
     require_lowercase: bool = True,
 ) -> Path:
-    """Sort deterministically on ``(key_column, *secondary_sort)``, write compact ZSTD RGs, and verify layout."""
+    """Sort on ``(key_column, *secondary_sort)``, stage ZSTD RGs, verify layout, then atomically commit."""
+    if type(batch_size) is not int or batch_size <= 0:
+        raise ValueError("batch_size must be a positive integer")
+    if type(max_bytes) is not int or max_bytes <= 0:
+        raise ValueError("max_bytes must be a positive integer")
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
     _validate_odcs_arrow_types(schema, label=destination.name)
@@ -275,15 +283,33 @@ def write_sorted_usda_table(
     for col in sort_cols:
         if schema.get_field_index(col) < 0:
             raise ValueError(f"{destination.name}: sort column {col!r} not in schema")
+
     ordered = sorted(rows, key=lambda r: tuple(_sort_value(r.get(c)) for c in sort_cols))
-    path = write_rows(ordered, destination, schema, batch_size=batch_size, max_bytes=max_bytes)
-    verify_source_blocks_layout(
-        path,
-        key_column,
-        max_block_bytes=max_block_bytes,
-        require_lowercase=require_lowercase,
-    )
-    return path
+    stats_cols = statistics_columns(schema, required=(key_column,))
+
+    with TemporaryDirectory(dir=destination.parent) as scratch:
+        staged = Path(scratch) / destination.name
+        with BufferedParquetWriter(
+            staged,
+            schema,
+            compression="zstd",
+            max_bytes=max_bytes,
+            write_statistics=stats_cols,
+        ) as writer:
+            check_fields = extra_field_checker(schema)
+            row_iter = iter(ordered)
+            while batch := list(islice(row_iter, batch_size)):
+                for row in batch:
+                    check_fields(row)
+                writer.write_table(pa.Table.from_pylist(batch, schema=schema))
+        verify_source_blocks_layout(
+            staged,
+            key_column,
+            max_block_bytes=max_block_bytes,
+            require_lowercase=require_lowercase,
+        )
+        staged.replace(destination)
+    return destination
 
 
 def write_duckdb_sorted_usda_table(
@@ -299,7 +325,11 @@ def write_duckdb_sorted_usda_table(
     memory_limit: str = DEFAULT_DUCKDB_MEMORY_LIMIT,
     require_lowercase: bool = True,
 ) -> Path:
-    """Stream rows through an external-spill DuckDB sort into compact ZSTD RGs verified for ``sourceBlocks.ts``."""
+    """Stream rows through external-spill DuckDB sort, verify staged ZSTD RGs, then atomically commit."""
+    if type(batch_size) is not int or batch_size <= 0:
+        raise ValueError("batch_size must be a positive integer")
+    if type(max_bytes) is not int or max_bytes <= 0:
+        raise ValueError("max_bytes must be a positive integer")
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
     _validate_odcs_arrow_types(schema, label=destination.name)
@@ -308,6 +338,8 @@ def write_duckdb_sorted_usda_table(
         if schema.get_field_index(col) < 0:
             raise ValueError(f"{destination.name}: sort column {col!r} not in schema")
 
+    stats_cols = statistics_columns(schema, required=(key_column,))
+
     with TemporaryDirectory(dir=destination.parent) as scratch:
         scratch_dir = Path(scratch)
         unsorted_path = scratch_dir / "unsorted.parquet"
@@ -315,20 +347,28 @@ def write_duckdb_sorted_usda_table(
         spill_dir.mkdir()
         write_rows(rows, unsorted_path, schema, batch_size=max(batch_size, 4_096), max_bytes=8 * 1024 * 1024)
 
+        staged_out = scratch_dir / destination.name
         unsorted_meta = pq.read_metadata(unsorted_path)
         if unsorted_meta.num_rows == 0:
-            empty_out = write_rows((), destination, schema, batch_size=batch_size, max_bytes=max_bytes)
+            with BufferedParquetWriter(
+                staged_out,
+                schema,
+                compression="zstd",
+                max_bytes=max_bytes,
+                write_statistics=stats_cols,
+            ):
+                pass
             verify_source_blocks_layout(
-                empty_out,
+                staged_out,
                 key_column,
                 max_block_bytes=max_block_bytes,
                 require_lowercase=require_lowercase,
             )
-            return empty_out
+            staged_out.replace(destination)
+            return destination
 
         order_expr = ", ".join(f"{_quote_ident(col)} ASC NULLS FIRST" for col in sort_cols)
         select_expr = ", ".join(_quote_ident(field.name) for field in schema)
-        staged_out = scratch_dir / "sorted.parquet"
 
         conn = duckdb.connect(database=":memory:")
         try:
@@ -345,6 +385,7 @@ def write_duckdb_sorted_usda_table(
                 schema,
                 compression="zstd",
                 max_bytes=max_bytes,
+                write_statistics=stats_cols,
             ) as writer:
                 for batch in reader:
                     table = pa.Table.from_batches([batch]).cast(schema)
@@ -352,12 +393,11 @@ def write_duckdb_sorted_usda_table(
         finally:
             conn.close()
 
+        verify_source_blocks_layout(
+            staged_out,
+            key_column,
+            max_block_bytes=max_block_bytes,
+            require_lowercase=require_lowercase,
+        )
         staged_out.replace(destination)
-
-    verify_source_blocks_layout(
-        destination,
-        key_column,
-        max_block_bytes=max_block_bytes,
-        require_lowercase=require_lowercase,
-    )
     return destination

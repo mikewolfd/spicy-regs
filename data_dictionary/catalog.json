@@ -15241,7 +15241,7 @@
         "policies_indemnified_count",
         "net_planted_quantity",
         "net_endorsed_acres",
-        "net_determined_acres",
+        "net_determined_quantity",
         "liability_amount_usd",
         "total_premium_usd",
         "producer_paid_premium_usd",

@@ -90,7 +90,7 @@ USDA_RMA_CAUSE_OF_LOSS_MONTHLY_SCHEMA = pa.schema([
     pa.field("policies_indemnified_count", pa.int64(), nullable=True),
     pa.field("net_planted_quantity", pa.decimal128(18, 2), nullable=True),
     pa.field("net_endorsed_acres", pa.decimal128(18, 2), nullable=True),
-    pa.field("net_determined_acres", pa.decimal128(18, 2), nullable=True),
+    pa.field("net_determined_quantity", pa.decimal128(18, 2), nullable=True),
     pa.field("liability_amount_usd", pa.decimal128(18, 2), nullable=True),
     pa.field("total_premium_usd", pa.decimal128(18, 2), nullable=True),
     pa.field("producer_paid_premium_usd", pa.decimal128(18, 2), nullable=True),
@@ -147,6 +147,19 @@ def _q2(value: Decimal | None) -> Decimal | None:
     return value.quantize(_DECIMAL_2)
 
 
+def _validate_rma_geo_codes(rec: Mapping[str, Any], *, dataset: str) -> tuple[str, str]:
+    """Fail closed if RMA state_code or county_code is missing or non-numeric."""
+    raw_state = rec.get("state_code")
+    raw_county = rec.get("county_code")
+    state_str = "" if raw_state is None else str(raw_state).strip()
+    county_str = "" if raw_county is None else str(raw_county).strip()
+    if not state_str.isdigit() or len(state_str) > 2:
+        raise ValueError(f"{dataset}: missing or non-numeric state_code {raw_state!r}")
+    if not county_str.isdigit() or len(county_str) > 3:
+        raise ValueError(f"{dataset}: missing or non-numeric county_code {raw_county!r}")
+    return state_str.zfill(2), county_str.zfill(3)
+
+
 def _geo_columns(
     *,
     commodity_year: int,
@@ -170,8 +183,7 @@ def iter_sob_rows(
     """Transform ``spicy_docs.sources.usda_rma.iter_sobcov`` records into SOB schema rows."""
     for rec in records:
         year = int(rec["commodity_year"])
-        state_fips = str(rec["state_code"]).strip().zfill(2)
-        county_code = str(rec["county_code"]).strip().zfill(3)
+        state_fips, county_code = _validate_rma_geo_codes(rec, dataset="RMA SOBCOV")
         county_fips, vintage, fips_2020, fips_2022, is_residual = _geo_columns(
             commodity_year=year,
             state_fips=state_fips,
@@ -255,8 +267,7 @@ def iter_col_rows(
     """Transform ``spicy_docs.sources.usda_rma.iter_colsom`` records into COL schema rows."""
     for rec in records:
         year = int(rec["commodity_year"])
-        state_fips = str(rec["state_code"]).strip().zfill(2)
-        county_code = str(rec["county_code"]).strip().zfill(3)
+        state_fips, county_code = _validate_rma_geo_codes(rec, dataset="RMA COLSOM")
         county_fips, vintage, fips_2020, fips_2022, is_residual = _geo_columns(
             commodity_year=year,
             state_fips=state_fips,
@@ -288,7 +299,7 @@ def iter_col_rows(
             "policies_indemnified_count": rec.get("policies_indemnified_count"),
             "net_planted_quantity": _q2(rec.get("net_planted_quantity")),
             "net_endorsed_acres": _q2(rec.get("net_endorsed_acres")),
-            "net_determined_acres": _q2(rec.get("net_determined_quantity")),
+            "net_determined_quantity": _q2(rec.get("net_determined_quantity")),
             "liability_amount_usd": _q2(rec.get("liability_amount")),
             "total_premium_usd": _q2(rec.get("total_premium")),
             "producer_paid_premium_usd": _q2(rec.get("producer_paid_premium")),
@@ -386,6 +397,7 @@ def build_county_year_summary(
                     CAST(COALESCE(SUM(indemnity_amount_usd), 0) AS DECIMAL(18, 2)) AS cause_indemnity_usd
                 FROM read_parquet(?)
                 GROUP BY county_fips, commodity_year, cause_of_loss_code
+                HAVING COALESCE(SUM(indemnity_amount_usd), 0) > 0
             ),
             col_ranked AS (
                 SELECT

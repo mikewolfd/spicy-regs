@@ -45,7 +45,7 @@ jobs:
       - name: Install pinned dependencies
         run: uv sync --frozen --group source-readers
 
-      - name: Acquire FNS SNAP ZIP and ArcGIS FeatureServer layers
+      - name: Acquire FNS SNAP ZIP and raw ArcGIS FeatureServer layers
         run: |
           set -euo pipefail
           FNS="$RUNNER_TEMP/usda-fns"
@@ -54,21 +54,33 @@ jobs:
           import json, sys
           from pathlib import Path
           from spicy_docs.sources.usda_fns import (
+              ARCGIS_CACFP_SFSP_FY2025_URL,
+              ARCGIS_SNAP_RETAILERS_URL,
               acquire_snap_zip,
-              iter_cacfp_sfsp_eligibility,
-              iter_snap_retailers,
+              iter_arcgis_features,
           )
 
           out = Path(sys.argv[1])
           _, snap_bytes = acquire_snap_zip()
           (out / "snap.zip").write_bytes(snap_bytes)
 
-          _, ret_rows = iter_snap_retailers()
+          # Retain raw ArcGIS feature attributes so Authorization_Date, End_Date, County, State,
+          # Additonal_Address, ELIGFY25/26/27, and raw unpadded GEOID remain intact for the pipeline.
+          _, ret_rows = iter_arcgis_features(
+              ARCGIS_SNAP_RETAILERS_URL,
+              order_by_fields="ObjectId ASC",
+              page_size=1000,
+              max_pages=1500,
+          )
           with (out / "retailers.jsonl").open("w", encoding="utf-8") as fh:
               for row in ret_rows:
                   fh.write(json.dumps(row, ensure_ascii=False) + "\n")
 
-          _, cacfp_rows = iter_cacfp_sfsp_eligibility()
+          _, cacfp_rows = iter_arcgis_features(
+              ARCGIS_CACFP_SFSP_FY2025_URL,
+              order_by_fields="OBJECTID_1 ASC",
+              page_size=2000,
+          )
           with (out / "cacfp.jsonl").open("w", encoding="utf-8") as fh:
               for row in cacfp_rows:
                   fh.write(json.dumps(row, ensure_ascii=False) + "\n")

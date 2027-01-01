@@ -33,8 +33,8 @@ Monthly national, state, and territory Supplemental Nutrition Assistance Program
 | `benefits_cost_usd` | `DECIMAL(18,2)` | Total monthly SNAP benefit issuance in exact USD (header-verified across FY14/FY15 layout flip). |
 | `cost_per_household_usd` | `DECIMAL(12,2)` | Monthly average benefit per participating household in exact USD. |
 | `cost_per_person_usd` | `DECIMAL(12,2)` | Monthly average benefit per participating person in exact USD. |
-| `agency_slug` | `VARCHAR` | Date-scoped RefSpec agency slug ('fns' before 2026-06-24; 'fna' on or after 2026-06-24). |
-| `fr_agency_id` | `INTEGER` | Federal Register agency ID (200 for FNS pre-2026-06-24; 625 for FNA on/after 2026-06-24). |
-| `observed_date` | `DATE` | Workbook report or observation date governing the date-scoped agency lineage. |
+| `agency_slug` | `VARCHAR` | Date-scoped RefSpec agency slug governed by report_month_date ('fns' before 2026-06-24; 'fna' on or after 2026-06-24). |
+| `fr_agency_id` | `INTEGER` | Federal Register agency ID governed by report_month_date (200 for FNS pre-2026-06-24; 625 for FNA on/after 2026-06-24). |
+| `observed_date` | `DATE` | Workbook report or archive capture observation date (recorded for provenance without altering historical monthly agency lineage). |
 | `source_workbook_name` | `VARCHAR` | Exact .xls or .xlsx member filename inside the FNS ZIP archive. |
 | `source_archive_sha256` | `VARCHAR` | SHA-256 hex digest of the retained original FNS SNAP ZIP archive. |

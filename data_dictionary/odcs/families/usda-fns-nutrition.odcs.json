@@ -1198,7 +1198,7 @@
               "value": "Agency as represented by the Federal Register's agency registry."
             }
           ],
-          "description": "Date-scoped RefSpec agency slug ('fns' before 2026-06-24; 'fna' on or after 2026-06-24).",
+          "description": "Date-scoped RefSpec agency slug governed by report_month_date ('fns' before 2026-06-24; 'fna' on or after 2026-06-24).",
           "logicalTypeOptions": {
             "pattern": "^(?:fns|fna)$"
           }
@@ -1247,7 +1247,7 @@
               "value": "RefSpec REF-038 / REF-072 Federal Register agency registry"
             }
           ],
-          "description": "Federal Register agency ID (200 for FNS pre-2026-06-24; 625 for FNA on/after 2026-06-24)."
+          "description": "Federal Register agency ID governed by report_month_date (200 for FNS pre-2026-06-24; 625 for FNA on/after 2026-06-24)."
         },
         {
           "name": "observed_date",
@@ -1263,7 +1263,7 @@
               "value": "DATE"
             }
           ],
-          "description": "Workbook report or observation date governing the date-scoped agency lineage."
+          "description": "Workbook report or archive capture observation date (recorded for provenance without altering historical monthly agency lineage)."
         },
         {
           "name": "source_workbook_name",
@@ -1448,7 +1448,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "86aaffd0647e95afd975b0b637907a14e90279dd7ecd7113a563834c671612d7"
+      "value": "dfc539de61fbe8214db8bc7890e7aa2be17f3ef2825545ca0f0661bd77debd2f"
     },
     {
       "vendor": "spicy-regs",

@@ -40,8 +40,8 @@ County-year rollup of USDA RMA crop insurance liabilities, premiums, federal sub
 | `loss_ratio_1yr` | `DOUBLE` | Single-year ratio of indemnity_amount_usd to total_premium_usd. |
 | `loss_ratio_5yr_rolling` | `DOUBLE` | Trailing five-year cumulative indemnity divided by five-year total premium. |
 | `loss_ratio_10yr_rolling` | `DOUBLE` | Trailing ten-year cumulative indemnity divided by ten-year total premium. |
-| `top_cause_of_loss_code` | `VARCHAR` | Cause-of-loss code accounting for the largest county-year indemnity payout. |
-| `top_cause_of_loss_desc` | `VARCHAR` | Description of the leading cause of loss for the county-year. |
-| `top_cause_indemnity_usd` | `DECIMAL(18,2)` | Indemnity dollars paid for the leading cause of loss in exact USD. |
-| `top_cause_indemnity_share` | `DOUBLE` | Leading cause-of-loss share of total county-year Cause of Loss indemnities. |
+| `top_cause_of_loss_code` | `VARCHAR` | Cause-of-loss code accounting for the largest county-year indemnity payout (NULL when total indemnity is zero). |
+| `top_cause_of_loss_desc` | `VARCHAR` | Description of the leading cause of loss for the county-year (NULL when total indemnity is zero). |
+| `top_cause_indemnity_usd` | `DECIMAL(18,2)` | Indemnity dollars paid for the leading cause of loss in exact USD (NULL when total indemnity is zero). |
+| `top_cause_indemnity_share` | `DOUBLE` | Leading cause-of-loss share of total county-year Cause of Loss indemnities (NULL when total indemnity is zero). |
 | `source_archive_sha256` | `VARCHAR` | Combined SHA-256 hex digest of the contributing RMA SOBCOV and COLSOM archives. |

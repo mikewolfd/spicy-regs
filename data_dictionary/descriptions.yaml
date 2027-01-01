@@ -22699,7 +22699,7 @@ tables:
       policies_indemnified_count: Policies indemnified for this cause of loss.
       net_planted_quantity: Net planted quantity reported by RMA.
       net_endorsed_acres: Net endorsed acres reported by RMA.
-      net_determined_acres: Net determined loss quantity/acres reported by RMA.
+      net_determined_quantity: Net determined loss quantity reported by RMA (unit matches the commodity's reporting unit, not strictly acres).
       liability_amount_usd: Insured liability in exact USD.
       total_premium_usd: Gross crop insurance premium in exact USD.
       producer_paid_premium_usd: Publisher-reported producer-paid premium in exact USD.
@@ -22749,10 +22749,10 @@ tables:
       loss_ratio_1yr: Single-year ratio of indemnity_amount_usd to total_premium_usd.
       loss_ratio_5yr_rolling: Trailing five-year cumulative indemnity divided by five-year total premium.
       loss_ratio_10yr_rolling: Trailing ten-year cumulative indemnity divided by ten-year total premium.
-      top_cause_of_loss_code: Cause-of-loss code accounting for the largest county-year indemnity payout.
-      top_cause_of_loss_desc: Description of the leading cause of loss for the county-year.
-      top_cause_indemnity_usd: Indemnity dollars paid for the leading cause of loss in exact USD.
-      top_cause_indemnity_share: Leading cause-of-loss share of total county-year Cause of Loss indemnities.
+      top_cause_of_loss_code: Cause-of-loss code accounting for the largest county-year indemnity payout (NULL when total indemnity is zero).
+      top_cause_of_loss_desc: Description of the leading cause of loss for the county-year (NULL when total indemnity is zero).
+      top_cause_indemnity_usd: Indemnity dollars paid for the leading cause of loss in exact USD (NULL when total indemnity is zero).
+      top_cause_indemnity_share: Leading cause-of-loss share of total county-year Cause of Loss indemnities (NULL when total indemnity is zero).
       source_archive_sha256: Combined SHA-256 hex digest of the contributing RMA SOBCOV and COLSOM archives.
 
   usda_rd_mfh_active_projects:
@@ -22950,9 +22950,9 @@ tables:
       benefits_cost_usd: Total monthly SNAP benefit issuance in exact USD (header-verified across FY14/FY15 layout flip).
       cost_per_household_usd: Monthly average benefit per participating household in exact USD.
       cost_per_person_usd: Monthly average benefit per participating person in exact USD.
-      agency_slug: Date-scoped RefSpec agency slug ('fns' before 2026-06-24; 'fna' on or after 2026-06-24).
-      fr_agency_id: Federal Register agency ID (200 for FNS pre-2026-06-24; 625 for FNA on/after 2026-06-24).
-      observed_date: Workbook report or observation date governing the date-scoped agency lineage.
+      agency_slug: Date-scoped RefSpec agency slug governed by report_month_date ('fns' before 2026-06-24; 'fna' on or after 2026-06-24).
+      fr_agency_id: Federal Register agency ID governed by report_month_date (200 for FNS pre-2026-06-24; 625 for FNA on/after 2026-06-24).
+      observed_date: Workbook report or archive capture observation date (recorded for provenance without altering historical monthly agency lineage).
       source_workbook_name: Exact .xls or .xlsx member filename inside the FNS ZIP archive.
       source_archive_sha256: SHA-256 hex digest of the retained original FNS SNAP ZIP archive.
 

@@ -192,6 +192,39 @@ def test_write_duckdb_sorted_usda_table_streams_and_sorts(tmp_path: Path):
     assert table.column("commodity_year").to_pylist() == [2023, 2025, 2024]
 
 
+def test_usda_parquet_verify_before_replace_and_payload_stats_shield(tmp_path: Path):
+    # P1 #7: Failed verification MUST NOT leave an invalid Parquet file behind at destination.
+    schema = pa.schema([
+        pa.field("county_geo_key", pa.string(), nullable=False),
+        pa.field("val", pa.int64(), nullable=True),
+    ])
+    bad_rows = [{"county_geo_key": "AK_AG:02020", "val": 1}]
+    dest_mem = tmp_path / "never_written_mem.parquet"
+    with pytest.raises(ValueError, match="uppercase"):
+        write_sorted_usda_table(bad_rows, dest_mem, schema, key_column="county_geo_key")
+    assert not dest_mem.exists()
+
+    dest_duck = tmp_path / "never_written_duck.parquet"
+    with pytest.raises(ValueError, match="uppercase"):
+        write_duckdb_sorted_usda_table(bad_rows, dest_duck, schema, key_column="county_geo_key")
+    assert not dest_duck.exists()
+
+    # P2 #9: keyColumn matching _PAYLOAD (e.g. raw_key) still gets min/max stats via statistics_columns(required=...).
+    payload_key_schema = pa.schema([
+        pa.field("raw_key", pa.string(), nullable=False),
+        pa.field("val", pa.int64(), nullable=True),
+    ])
+    dest_shield = tmp_path / "shield.parquet"
+    write_sorted_usda_table(
+        [{"raw_key": "01001", "val": 1}, {"raw_key": "02020", "val": 2}],
+        dest_shield,
+        payload_key_schema,
+        key_column="raw_key",
+    )
+    stats = verify_source_blocks_layout(dest_shield, "raw_key")
+    assert stats["rows"] == 2
+
+
 # ---------------------------------------------------------------------------
 # 2. Family 1: USDA ERS Context (8 tables) + planted negative controls
 # ---------------------------------------------------------------------------
@@ -259,10 +292,11 @@ def _write_ers_fixtures(root: Path) -> dict[str, Path]:
     snap_policy_zip.write_bytes(_make_zip_bytes({"SNAPPolicyDatabase.csv": snap_policy_csv}))
 
     farm_income_zip = root / "farm_income_dec_2026.zip"
+    # Nominal row carries ChainType_GDP_Deflator=124.5 (as in official ERS CSVs) and MUST stay nominal!
     farm_income_csv = (
         "Year,State,artificialKey,VariableDescriptionTotal,Amount,unit_desc,PublicationDate,Source,ChainType_GDP_Deflator\n"
-        '2025,US,NFI_TOTAL,Net farm income,140000000.125,"$1,000\xa0\xa0\xa0",2026-12-02,ERS,\n'
-        '2025,IA,NFI_REAL,Net farm income (real),9500000.500,"$1,000\xa0",2026-12-02,ERS,1.02\n'
+        '2025,US,NFI_TOTAL,Net farm income,140000000.125,"$1,000\xa0\xa0\xa0",2026-12-02,ERS,124.5\n'
+        '2025,IA,NFI_REAL,Net farm income (real),9500000.500,"Chained 2025 $1,000\xa0",2026-12-02,ERS,1.02\n'
     ).encode("cp1252")
     farm_income_zip.write_bytes(_make_zip_bytes({"December-2-2026-release.csv": farm_income_csv}))
 
@@ -326,11 +360,13 @@ def test_usda_ers_context_pipeline_and_negative_controls(tmp_path: Path):
     assert "01001020100" in sram_rows
     assert sram_rows["35013000101"]["county_name"] == "Doña Ana County"
 
-    # Farm Income NBSP strip & US "00" aggregate.
-    fi_rows = pq.read_table(gen_dir / "usda_ers_farm_income.parquet").to_pylist()
-    assert fi_rows[0]["state_fips"] == "00"
-    assert fi_rows[0]["unit_desc"] == "$1,000"
-    assert "\xa0" not in fi_rows[0]["unit_desc"]
+    # Farm Income NBSP strip, US "00" aggregate, and P1 #4 nominal-with-deflator guard.
+    fi_rows = {r["variable_code"]: r for r in pq.read_table(gen_dir / "usda_ers_farm_income.parquet").to_pylist()}
+    assert fi_rows["NFI_TOTAL"]["state_fips"] == "00"
+    assert fi_rows["NFI_TOTAL"]["unit_desc"] == "$1,000"
+    assert "\xa0" not in fi_rows["NFI_TOTAL"]["unit_desc"]
+    assert fi_rows["NFI_TOTAL"]["chain_type_basis"] == "nominal"
+    assert fi_rows["NFI_REAL"]["chain_type_basis"] == "real_chained_dollars"
 
     # County Typology CT dual vintage & 99 / -1 sentinels.
     typ_rows = {(r["county_fips"], r["geo_vintage"]): r for r in pq.read_table(gen_dir / "usda_ers_county_typology_2025.parquet").to_pylist()}
@@ -423,6 +459,8 @@ def test_usda_rma_insurance_pipeline_and_negative_controls(tmp_path: Path):
     col_2023 = "\n".join([
         _col_line(2023, "19", "IA", "153", "Polk", "11", "Drought", "7", "JUL", "100000", "40000", "60000", "40000"),
         _col_line(2023, "19", "IA", "153", "Polk", "21", "Hail", "8", "AUG", "100000", "40000", "60000", "10000"),
+        # P2 #8: Zero-indemnity cause row must NOT populate top_cause_of_loss_* on summary!
+        _col_line(2023, "09", "CT", "001", "Fairfield", "11", "Drought", "7", "JUL", "20000", "8000", "12000", "0"),
     ]).encode("cp1252")
     col_2024 = "\n".join([
         _col_line(2024, "19", "IA", "153", "Polk", "31", "Excess Moisture/Precip/Rain", "6", "JUN", "100000", "40000", "60000", "150000"),
@@ -482,6 +520,21 @@ def test_usda_rma_insurance_pipeline_and_negative_controls(tmp_path: Path):
     assert polk_2024["loss_ratio_5yr_rolling"] == pytest.approx(1.0)
     assert polk_2024["loss_ratio_10yr_rolling"] == pytest.approx(1.0)
 
+    # P2 #8: COL uses net_determined_quantity (never net_determined_acres), $0-indemnity top cause is None,
+    # and missing/non-numeric state_code or county_code fails closed.
+    col_schema = pq.read_schema(gen_dir / "usda_rma_cause_of_loss_monthly.parquet")
+    assert "net_determined_quantity" in col_schema.names
+    assert "net_determined_acres" not in col_schema.names
+    ct_zero_indem = sum_rows[(2023, "09001")]
+    assert ct_zero_indem["top_cause_of_loss_code"] is None
+    assert ct_zero_indem["top_cause_of_loss_desc"] is None
+    assert ct_zero_indem["top_cause_indemnity_usd"] is None
+    assert ct_zero_indem["top_cause_indemnity_share"] is None
+    with pytest.raises(ValueError, match="county_code"):
+        list(rma_mod.iter_sob_rows([{"commodity_year": 2024, "state_code": "19", "county_code": None}], source_archive_sha256="0" * 64))
+    with pytest.raises(ValueError, match="state_code"):
+        list(rma_mod.iter_col_rows([{"commodity_year": 2024, "state_code": "XX", "county_code": "153"}], source_archive_sha256="0" * 64))
+
 
 # ---------------------------------------------------------------------------
 # 4. Family 3: USDA RD Section 515/514 Housing (4 tables) + negative controls
@@ -495,22 +548,22 @@ def test_usda_rd_housing_pipeline_and_negative_controls(tmp_path: Path):
             "mfhd_active_projects": [
                 [
                     "Report_Date", "#Borrower_ID", "Project_ID", "Project_Check_Digit", "Project_Mfis_Id_Key",
-                    "State_County_FIPS_Code", "Project_Name", "Main_Address_Line1", "City", "State_Abbreviation",
+                    "State_County_FIPS_Code", "County_Name", "Project_Name", "Main_Address_Line1", "City", "State_Abbreviation",
                     "Zip_Code", "Project_Size", "Rental_Assistance_Units", "Labor_Housing_Type",
-                    "Tax_Status_Indicator", "Profit_Type_Code", "Management_Name", "Date_of_Operation",
+                    "Tax_Status_Indicator", "Profit_Type_Code", "Borrower_Name", "Management_Name", "Date_of_Operation",
                     "Latitude", "Longitude",
                 ],
                 # Planted phone in address, personal manager TONY PUETZ, pre-1970 date 1954-01-01, legacy CT 09001!
                 [
-                    "2026-12-31", 12345, "01", 1, 10001, 9001.0, "Oak Manor",
+                    "2026-12-31", 12345, "01", 1, 10001, 9001.0, "Fairfield", "Oak Manor",
                     "123 OAK ST PH 555-234-5678", "Danbury", "CT", 6810.0, 24, 12, None,
-                    "N", "Limited Profit", "TONY PUETZ", "1954-01-01", 41.39, -73.45,
+                    "N", "Limited Profit", "SCHAIBLE, GARY L", "TONY PUETZ", "1954-01-01", 41.39, -73.45,
                 ],
                 # Corporate manager retained, modern CT 09140, LIHTC stacked!
                 [
-                    "2026-12-31", 67890, "02", 2, 10002, 9140.0, "River Commons",
+                    "2026-12-31", 67890, "02", 2, 10002, 9140.0, "Lower CT River Valley", "River Commons",
                     "450 MAIN ST", "Middletown", "CT", 6457.0, 48, 30, None,
-                    "Y", "Limited Profit", "RURAL HOUSING AUTHORITY", "1985-06-15", 41.56, -72.65,
+                    "Y", "Limited Profit", "RIVER COMMONS LLC", "RURAL HOUSING AUTHORITY", "1985-06-15", 41.56, -72.65,
                 ],
             ]
         })
@@ -546,9 +599,10 @@ def test_usda_rd_housing_pipeline_and_negative_controls(tmp_path: Path):
                 [
                     "Report_Date", "New_Borrower_ID", "New_Project_ID", "Old_Borrower_ID", "Old_Project_ID",
                     "Action_Type_Code", "Date_Action_Effective", "New_Project_Mfis_Id_Key", "Old_Project_Mfis_Id_Key",
-                    "Revitilization_Indicator",
+                    "Revitilization_Indicator", "Buyer_Name",
                 ],
-                ["2026-12-31", 67890, "02", 12345, "01", "TR", "2024-03-15", 10002, 10002, "Y"],
+                ["2026-12-31", 67890, "02", 12345, "01", "TR", "2024-03-15", 10002, 10002, "Y", "RIVER COMMONS LLC"],
+                ["2026-12-31", 12345, "01", 67890, "02", "TR", "2024-04-01", 10001, 10001, "N", "TONY PUETZ"],
             ]
         })
     )
@@ -561,19 +615,25 @@ def test_usda_rd_housing_pipeline_and_negative_controls(tmp_path: Path):
                     "Report_Date", "#Borrower_ID", "Project_ID", "State_County_FIPS_Code", "Project_Mfis_Id_Key",
                     "State_Abbreviation", "Household_Count", "Over_30_Percent_Income_Count",
                     "No_Income_Tenants_Count", "Head_of_Household_Female_Count", "Elderly_Count",
-                    "Disabled_COunt", "Annual_Income_Average",
+                    "Disabled_COunt", "Annual_Income_Average", "Average_Tenant_Rent",
                     "Race_Code_A_Count", "Race_Code_B_Count", "Race_Code_I_Count",
                     "Race_Code_M_Count", "Race_Code_P_Count", "Race_Code_W_Count", "Race_Code_X_Count",
                 ],
                 # Planted negative control: Household_Count = 10 (< 11) -> ALL 8 sensitive cols MUST be None!
-                ["2026-12-31", 12345, "01", 9001.0, 10001, "CT", 10, 4, 1, 6, 8, 3, 18500.00, 0, 2, 0, 0, 0, 8, 0],
+                ["2026-12-31", 12345, "01", 9001.0, 10001, "CT", 10, 4, 1, 6, 8, 3, 18500.00, 350.00, 0, 2, 0, 0, 0, 8, 0],
                 # Larger property (40 HH): elderly=20 passes two-sided k>=11, disabled=3 suppressed to None!
-                ["2026-12-31", 67890, "02", 9140.0, 10002, "CT", 40, 15, 0, 22, 20, 3, 21400.50, 0, 15, 0, 0, 0, 25, 0],
+                ["2026-12-31", 67890, "02", 9140.0, 10002, "CT", 40, 15, 0, 22, 20, 3, 21400.50, 425.75, 0, 15, 0, 0, 0, 25, 0],
             ]
         })
     )
 
     out_dir = tmp_path / "rd_build"
+    pinned_urls = {
+        "active_projects": "https://www.sc.egov.usda.gov/data/files/MFH_Section_515/Active_Projects.xlsx",
+        "program_exits": "https://www.sc.egov.usda.gov/data/files/MFH_Section_515/Program_Exit.xlsx",
+        "transfers": "https://www.sc.egov.usda.gov/data/files/MFH_Section_515/Transfer.xlsx",
+        "tenant_summary": "https://www.sc.egov.usda.gov/data/files/MFH_Section_515/Tenant.xlsx",
+    }
     _, evidence_dir = rd_pipeline.build(
         active_projects_path=active_xlsx,
         program_exits_path=exit_xlsx,
@@ -581,6 +641,7 @@ def test_usda_rd_housing_pipeline_and_negative_controls(tmp_path: Path):
         tenant_summary_path=tenant_xlsx,
         output_dir=out_dir,
         default_snapshot_date=date(2026, 12, 31),
+        source_urls=pinned_urls,
     )
     gen_dir = out_dir / "generation"
     for table_name in rd_mod.SCHEMAS:
@@ -599,9 +660,27 @@ def test_usda_rd_housing_pipeline_and_negative_controls(tmp_path: Path):
     retained_events = [e for e in journal_entries if e.get("event") == "retained-file"]
     assert len(retained_events) == 4
     assert all(e["body_retained"] is False for e in retained_events)
+    # P1 #6: Official pinned source URLs recorded verbatim in CaptureEvidence journal (resolved_url under hash_only).
+    assert {e["resolved_url"] for e in retained_events} == set(pinned_urls.values())
+    assert all("/data/Active_Projects.xlsx" not in e["resolved_url"] for e in retained_events)
+
+    # P1 #6 negative control: unofficial source URL must fail closed before writing generation.
+    with pytest.raises(ValueError):
+        rd_pipeline.build(
+            active_projects_path=active_xlsx,
+            program_exits_path=exit_xlsx,
+            transfers_path=transfer_xlsx,
+            tenant_summary_path=tenant_xlsx,
+            output_dir=tmp_path / "rd_bad_url",
+            default_snapshot_date=date(2026, 12, 31),
+            source_urls={**pinned_urls, "active_projects": "https://evil.example/Active_Projects.xlsx"},
+        )
 
     active_rows = {r["project_mfis_id"]: r for r in pq.read_table(gen_dir / "usda_rd_mfh_active_projects.parquet").to_pylist()}
     oak = active_rows["000010001"]
+    assert oak["county_name"] == "Fairfield"
+    assert oak["borrower_name"] is None
+    assert oak["borrower_is_organization"] is False
     assert oak["address_phone_stripped_flag"] is True
     assert "555-234-5678" not in (oak["street_address_sanitized"] or "")
     assert oak["management_agent_name"] is None
@@ -612,9 +691,21 @@ def test_usda_rd_housing_pipeline_and_negative_controls(tmp_path: Path):
     assert (oak["county_geo_vintage"], oak["county_fips_2020"], oak["county_fips_2022"]) == ("2020_legacy", "09001", None)
 
     river = active_rows["000010002"]
+    assert river["county_name"] == "Lower CT River Valley"
+    assert river["borrower_name"] == "RIVER COMMONS LLC"
+    assert river["borrower_is_organization"] is True
     assert river["management_agent_name"] == "RURAL HOUSING AUTHORITY"
     assert river["management_agent_redacted_pii"] is False
     assert (river["county_geo_vintage"], river["county_fips_2020"], river["county_fips_2022"]) == ("2022_modern", None, "09140")
+
+    # P1 #5: Verify usda_rd_mfh_transfers revitalization_indicator normalization and buyer PII redaction!
+    transfer_rows = {r["project_mfis_id"]: r for r in pq.read_table(gen_dir / "usda_rd_mfh_transfers.parquet").to_pylist()}
+    assert transfer_rows["000010002"]["revitalization_indicator"] is True
+    assert transfer_rows["000010002"]["buyer_name"] == "RIVER COMMONS LLC"
+    assert transfer_rows["000010002"]["buyer_redacted_pii"] is False
+    assert transfer_rows["000010001"]["revitalization_indicator"] is False
+    assert transfer_rows["000010001"]["buyer_name"] is None
+    assert transfer_rows["000010001"]["buyer_redacted_pii"] is True
 
     # Exit -> Active join attaches county_fips & flags unstacked profit-motivated expiring property!
     exit_rows = {r["project_mfis_id"]: r for r in pq.read_table(gen_dir / "usda_rd_mfh_program_exits.parquet").to_pylist()}
@@ -648,6 +739,74 @@ def test_usda_rd_housing_pipeline_and_negative_controls(tmp_path: Path):
     assert large["elderly_count"] == 20
     assert large["disabled_count"] is None  # 3 < 11 suppressed two-sided!
     assert large["avg_annual_income_usd"] == Decimal("21400.50")
+    assert large["avg_tenant_rent_usd"] == Decimal("425.75")
+
+
+def test_usda_rd_pii_defense_in_depth_and_exit_year_quarantine_negative_controls():
+    # P0 #1a: Spoofed management_entity_class="organization" with personal name STILL redacts fail-closed!
+    rows, _ = rd_mod.transform_active_projects(
+        [
+            {
+                "report_date": "2026-12-31",
+                "project_mfis_id_key": "000020001",
+                "county_fips": "19153",
+                "state_abbr": "IA",
+                "management_name": "TONY PUETZ",
+                "management_entity_class": "organization",
+                # P0 #1b: Phone split across two lines with address_pii_stripped=False STILL strips!
+                "main_address_line1": "123 OAK ST 555-",
+                "main_address_line2": "234-5678",
+                "address_pii_stripped": False,
+            }
+        ],
+        source_sha256="b" * 64,
+        default_snapshot_date=date(2026, 12, 31),
+    )
+    assert rows[0]["management_agent_name"] is None
+    assert rows[0]["management_agent_redacted_pii"] is True
+    assert rows[0]["address_phone_stripped_flag"] is True
+    assert "234-5678" not in (rows[0]["street_address_sanitized"] or "")
+
+    # P0 #1c: Reader-pre-suppressed upper-tail tenant row suppresses BOTH avg_annual_income_usd and avg_tenant_rent_usd!
+    t_rows = rd_mod.transform_tenant_summary(
+        [
+            {
+                "report_date": "2026-12-31",
+                "project_mfis_id_key": "000020001",
+                "county_fips": "19153",
+                "state_abbr": "IA",
+                "household_count": 40,
+                "no_income_tenants_count": None,
+                "annual_income_average": None,
+                "average_tenant_rent": Decimal("425.00"),
+                "suppressed_columns": ("no_income_tenants_count", "annual_income_average"),
+            }
+        ],
+        source_sha256="b" * 64,
+        default_snapshot_date=date(2026, 12, 31),
+    )
+    assert t_rows[0]["avg_annual_income_usd"] is None
+    assert t_rows[0]["avg_tenant_rent_usd"] is None
+
+    # P2 #10: Quarantined exit year preserved in estimated_exit_date_raw when estimated_property_exit_date is blank.
+    e_rows = rd_mod.transform_program_exits(
+        [
+            {
+                "report_date": "2026-12-31",
+                "project_mfis_id_key": "000020001",
+                "state_abbr": "IA",
+                "estimated_property_exit_date": None,
+                "estimated_property_exit_year": None,
+                "invalid_upstream_date": True,
+                "quarantined_dates": {"estimated_property_exit_year": "1954"},
+            }
+        ],
+        active_by_mfis={},
+        source_sha256="b" * 64,
+        default_snapshot_date=date(2026, 12, 31),
+    )
+    assert e_rows[0]["date_quarantine_flag"] is True
+    assert e_rows[0]["estimated_exit_date_raw"] == "1954"
 
 
 def test_usda_rd_active_projects_dedup_exact_and_refuse_conflicting_duplicates():
@@ -715,10 +874,22 @@ def test_usda_fns_nutrition_pipeline_and_negative_controls(tmp_path: Path):
             ["Oct 2014", 22_500_000, 46_000_000, 5_900_000_000.00, 262.22, 128.26],
         ],
     })
+    # Post-succession FY26 month (Jul 2026 >= 2026-06-24 -> fna / 625) alongside pre-succession Jun 2026 (2026-06-01 -> fns / 200).
+    fy26_wb = _make_xlsx_bytes({
+        "US Summary": [
+            ["SNAP Participation and Costs", "", "", "", "", "2026-08-15"],
+            ["Fiscal Year and Month", "Participation 1/", "", "Cost", "Cost Per", ""],
+            ["", "Household", "Persons", "", "Household", "Person"],
+            ["US Summary", None, None, None, None, None],
+            ["Jun 2026", 21_000_000, 41_000_000, 7_000_000_000.00, 333.33, 170.73],
+            ["Jul 2026", 21_100_000, 41_200_000, 7_100_000_000.00, 336.49, 172.33],
+        ],
+    })
 
     snap_zip = tmp_path / "snap-zip.zip"
-    snap_zip.write_bytes(_make_zip_bytes({"FY14.xlsx": fy14_wb, "FY15.xlsx": fy15_wb}))
+    snap_zip.write_bytes(_make_zip_bytes({"FY14.xlsx": fy14_wb, "FY15.xlsx": fy15_wb, "FY26.xlsx": fy26_wb}))
 
+    # P0 #3: Realistic raw ArcGIS retailer payload (NO County_FIPS! Must resolve via CACFP-derived County+State lookup!)
     retailers_jsonl = tmp_path / "retailers.jsonl"
     retailers_jsonl.write_text(
         "\n".join([
@@ -731,9 +902,10 @@ def test_usda_fns_nutrition_pipeline_and_negative_controls(tmp_path: Path):
                 "State": "IA",
                 "Zip_Code": "50309",
                 "Zip4": "1234",
-                "County": "Polk",
-                "County_FIPS": "19153",
+                "County": "POLK",
                 "Store_Type": "Supermarket",
+                "Authorization_Date": 1704067200000,  # 2024-01-01 UTC
+                "End_Date": "2026-12-31",
                 "Latitude": 41.5868,
                 "Longitude": -93.6250,
             }),
@@ -741,7 +913,7 @@ def test_usda_fns_nutrition_pipeline_and_negative_controls(tmp_path: Path):
         encoding="utf-8",
     )
 
-    # Planted FY27 09130 truncation erratum + clean row.
+    # Planted FY27 09130 truncation erratum + raw 10-digit truncated GEOID + clean row.
     cacfp_jsonl = tmp_path / "cacfp.jsonl"
     cacfp_jsonl.write_text(
         "\n".join([
@@ -767,11 +939,23 @@ def test_usda_fns_nutrition_pipeline_and_negative_controls(tmp_path: Path):
                 "ELIGFY27": "Not Eligible",
                 "BGPct18": 22.0,
             }),
+            # Planted raw 10-digit truncated FY27 GEOID (must be caught BEFORE zfill(12)!).
+            json.dumps({
+                "OBJECTID_1": 3,
+                "STATEFP": "19",
+                "COUNTYFP": "153",
+                "GEOID": "1915300010",
+                "GEOIDTRACT": "19153000100",
+                "County": "Polk County",
+                "State": "Iowa",
+                "ELIGFY27": "Eligible",
+                "BGPct18": 61.0,
+            }),
         ]) + "\n",
         encoding="utf-8",
     )
 
-    # Test pre-succession date 2026-06-23 -> ("fns", 200).
+    # Test pre-succession observation date 2026-06-23.
     out_pre = tmp_path / "fns_pre"
     fns_pipeline.build(
         snap_zip_path=snap_zip,
@@ -791,39 +975,52 @@ def test_usda_fns_nutrition_pipeline_and_negative_controls(tmp_path: Path):
         assert stats["rows"] >= 1
         assert stats["max_rg_bytes"] <= SPICYDASH_MAX_BLOCK_BYTES
 
-    monthly_pre = {(r["state_fips"], r["fiscal_year"]): r for r in pq.read_table(gen_pre / "usda_fns_snap_state_monthly.parquet").to_pylist()}
+    monthly_pre = {
+        (r["state_fips"], r["calendar_year"], r["calendar_month"]): r
+        for r in pq.read_table(gen_pre / "usda_fns_snap_state_monthly.parquet").to_pylist()
+    }
     # FY14 vs FY15 column-order verification: benefits_cost_usd holds billions, never ~$265/HH!
-    assert monthly_pre[("00", 2014)]["benefits_cost_usd"] == Decimal("6095000000.00")
-    assert monthly_pre[("00", 2014)]["cost_per_household_usd"] == Decimal("265.00")
-    assert monthly_pre[("00", 2015)]["benefits_cost_usd"] == Decimal("5900000000.00")
-    assert monthly_pre[("00", 2015)]["cost_per_household_usd"] == Decimal("262.22")
-    assert monthly_pre[("00", 2014)]["agency_slug"] == "fns"
-    assert monthly_pre[("00", 2014)]["fr_agency_id"] == 200
+    assert monthly_pre[("00", 2013, 10)]["benefits_cost_usd"] == Decimal("6095000000.00")
+    assert monthly_pre[("00", 2013, 10)]["cost_per_household_usd"] == Decimal("265.00")
+    assert monthly_pre[("00", 2014, 10)]["benefits_cost_usd"] == Decimal("5900000000.00")
+    assert monthly_pre[("00", 2014, 10)]["cost_per_household_usd"] == Decimal("262.22")
+    assert (monthly_pre[("00", 2013, 10)]["agency_slug"], monthly_pre[("00", 2013, 10)]["fr_agency_id"]) == ("fns", 200)
+    # Jul 2026 transitions to fna (625) based on report_month_date!
+    assert (monthly_pre[("00", 2026, 6)]["agency_slug"], monthly_pre[("00", 2026, 6)]["fr_agency_id"]) == ("fns", 200)
+    assert (monthly_pre[("00", 2026, 7)]["agency_slug"], monthly_pre[("00", 2026, 7)]["fr_agency_id"]) == ("fna", 625)
 
     # Puerto Rico '--' NAP block grant preserved.
-    pr_row = monthly_pre[("72", 2014)]
+    pr_row = monthly_pre[("72", 2013, 10)]
     assert pr_row["program_status"] == "not_applicable_nap_block_grant"
     assert pr_row["benefits_cost_usd"] is None
     assert pr_row["households_participating"] is None
 
-    # Retailer Additonal_Address typo normalized.
+    # P0 #3: Retailer resolves county_fips="19153" from CACFP lookup, parses Authorization_Date/End_Date, fixes typo!
     ret_rows = pq.read_table(gen_pre / "usda_fns_snap_retailers.parquet").to_pylist()
+    assert ret_rows[0]["county_fips"] == "19153"
     assert ret_rows[0]["additional_address"] == "Suite B"
     assert ret_rows[0]["store_type_group"] == "supermarket"
+    assert ret_rows[0]["authorization_date"] == date(2024, 1, 1)
+    assert ret_rows[0]["end_date"] == date(2026, 12, 31)
     assert (ret_rows[0]["agency_slug"], ret_rows[0]["fr_agency_id"]) == ("fns", 200)
 
-    # FY27 09130 truncation erratum flagged & county_fips/tract_fips nulled!
+    # FY27 09130 truncation erratum AND raw short GEOID flagged & county_fips/tract_fips nulled!
     cacfp_rows = {r["block_group_fips"]: r for r in pq.read_table(gen_pre / "usda_fns_cacfp_sfsp_eligibility.parquet").to_pylist()}
     bad_ct = cacfp_rows["091306101001"]
     assert bad_ct["upstream_erratum_flag"] is True
     assert bad_ct["county_fips"] is None
     assert bad_ct["tract_fips"] is None
+    bad_geoid = cacfp_rows["001915300010"]
+    assert bad_geoid["upstream_erratum_flag"] is True
+    assert bad_geoid["county_fips"] is None
+    assert bad_geoid["tract_fips"] is None
     ok_ia = cacfp_rows["191530001001"]
     assert ok_ia["upstream_erratum_flag"] is False
     assert ok_ia["county_fips"] == "19153"
     assert ok_ia["tract_fips"] == "19153000100"
 
-    # Test post-succession date 2026-06-24 -> ("fna", 625) across all 3 tables!
+    # P0 #2: Running on post-succession date 2026-06-24 transitions snapshot tables (retailers, CACFP) to ("fna", 625)
+    # while NEVER retroactively rewriting historical pre-2026-06-24 SNAP monthly rows!
     out_post = tmp_path / "fns_post"
     fns_pipeline.build(
         snap_zip_path=snap_zip,
@@ -834,9 +1031,67 @@ def test_usda_fns_nutrition_pipeline_and_negative_controls(tmp_path: Path):
         output_dir=out_post,
     )
     gen_post = out_post / "generation"
-    for table_name in fns_mod.SCHEMAS:
+    for table_name in ("usda_fns_snap_retailers", "usda_fns_cacfp_sfsp_eligibility"):
         rows = pq.read_table(gen_post / f"{table_name}.parquet").to_pylist()
         assert rows and all((r["agency_slug"], r["fr_agency_id"]) == ("fna", 625) for r in rows)
+
+    monthly_post = {
+        (r["state_fips"], r["calendar_year"], r["calendar_month"]): r
+        for r in pq.read_table(gen_post / "usda_fns_snap_state_monthly.parquet").to_pylist()
+    }
+    assert (monthly_post[("00", 2013, 10)]["agency_slug"], monthly_post[("00", 2013, 10)]["fr_agency_id"]) == ("fns", 200)
+    assert (monthly_post[("00", 2014, 10)]["agency_slug"], monthly_post[("00", 2014, 10)]["fr_agency_id"]) == ("fns", 200)
+    assert (monthly_post[("00", 2026, 7)]["agency_slug"], monthly_post[("00", 2026, 7)]["fr_agency_id"]) == ("fna", 625)
+    assert monthly_post[("00", 2013, 10)]["observed_date"] == date(2026, 6, 24)
+
+    # P2 #10: Chronological workbook precedence ensures FY26 beats FY99 on overlapping months (not alphabetical).
+    overlap = fns_mod.transform_snap_state_monthly(
+        [
+            {
+                "workbook_name": "FY26.xlsx",
+                "jurisdiction": "US Summary",
+                "record_kind": "national_monthly",
+                "fiscal_year": 2026,
+                "year": 2025,
+                "month": 10,
+                "benefit_cost": Decimal("7500000000.00"),
+                "nap_block_grant": False,
+            },
+            {
+                "workbook_name": "FY99.xls",
+                "jurisdiction": "US Summary",
+                "record_kind": "national_monthly",
+                "fiscal_year": 2026,
+                "year": 2025,
+                "month": 10,
+                "benefit_cost": Decimal("1000000000.00"),
+                "nap_block_grant": False,
+            },
+        ],
+        source_archive_sha256="c" * 64,
+    )
+    assert len(overlap) == 1
+    assert overlap[0]["source_workbook_name"] == "FY26.xlsx"
+    assert overlap[0]["benefits_cost_usd"] == Decimal("7500000000.00")
+
+    # P0 #3 ambiguity guard: Baltimore County vs Baltimore City stay distinct and bare "Baltimore" stays unresolved.
+    md_lookup = fns_mod.build_county_fips_lookup([
+        ("MD", "Baltimore County", "24005"),
+        ("MD", "Baltimore City", "24510"),
+        ("IA", "Polk County", "19153"),
+    ])
+    md_retailers = fns_mod.transform_snap_retailers(
+        [
+            {"Record_ID": "m1", "Store_Name": "A", "State": "MD", "County": "Baltimore City", "Store_Type": "Grocery"},
+            {"Record_ID": "m2", "Store_Name": "B", "State": "MD", "County": "Baltimore County", "Store_Type": "Grocery"},
+            {"Record_ID": "m3", "Store_Name": "C", "State": "IA", "County": "Polk", "Store_Type": "Grocery"},
+        ],
+        source_sha256="d" * 64,
+        observed_date=date(2026, 6, 23),
+        county_fips_lookup=md_lookup,
+    )
+    by_id = {r["record_id"]: r["county_fips"] for r in md_retailers}
+    assert by_id == {"m1": "24510", "m2": "24005", "m3": "19153"}
 
     # Planted negative control: corrupt swapped Cost / Per Household values fail closed!
     bad_swap_wb = _make_xlsx_bytes({
@@ -881,6 +1136,14 @@ def test_four_stage_a_usda_families_enrolled_cleanly():
         assert family in explorer["families"]
         assert (root / ".github" / "workflows" / f"refresh-{family}.yml").is_file()
         assert not (root / ".github" / "workflows" / f"rollup-{family}.yml").exists()
+
+    # P1 #6: Verify RD housing workflow has no dead schedule trigger and passes official provenance URLs.
+    rd_wf = (root / ".github" / "workflows" / "refresh-usda-rd-housing.yml").read_text(encoding="utf-8")
+    assert "schedule:" not in rd_wf
+    assert "--active-url" in rd_wf and "--tenant-url" in rd_wf
+    # P0 #3: Verify FNS workflow acquires raw ArcGIS features via iter_arcgis_features().
+    fns_wf = (root / ".github" / "workflows" / "refresh-usda-fns-nutrition.yml").read_text(encoding="utf-8")
+    assert "iter_arcgis_features" in fns_wf
 
     assert all_tables <= set(data_dictionary.TABLES)
     assert all_tables <= set(data_dictionary.MCP_QUERYABLE)

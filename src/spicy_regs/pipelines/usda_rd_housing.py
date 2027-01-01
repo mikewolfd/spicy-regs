@@ -92,9 +92,23 @@ def main() -> None:
     parser.add_argument("--program-exits", type=Path, required=True)
     parser.add_argument("--transfers", type=Path, required=True)
     parser.add_argument("--tenant-summary", type=Path, required=True)
+    parser.add_argument("--active-url", default=None)
+    parser.add_argument("--exit-url", default=None)
+    parser.add_argument("--transfer-url", default=None)
+    parser.add_argument("--tenant-url", default=None)
     parser.add_argument("--snapshot-date", default="2026-12-31")
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args()
+    source_urls = {
+        key: url
+        for key, url in (
+            ("active_projects", args.active_url),
+            ("program_exits", args.exit_url),
+            ("transfers", args.transfer_url),
+            ("tenant_summary", args.tenant_url),
+        )
+        if url
+    }
     artifact, evidence_dir = build(
         active_projects_path=args.active_projects,
         program_exits_path=args.program_exits,
@@ -102,6 +116,7 @@ def main() -> None:
         tenant_summary_path=args.tenant_summary,
         output_dir=args.output_dir,
         default_snapshot_date=date.fromisoformat(args.snapshot_date),
+        source_urls=source_urls or None,
     )
     print(
         json.dumps(
