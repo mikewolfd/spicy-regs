@@ -25,6 +25,8 @@ U.S. national and state/territory Census of Agriculture longitudinal totals cove
 | `state_name` | `VARCHAR` | State, territory, or United States display name reported in QuickStats. |
 | `coa_methodology_era` | `VARCHAR` | Census coverage-adjustment era distinguishing 2002_2007_pre_cr from 2012_2022_capture_recapture. |
 | `nass_model_era` | `VARCHAR` | NASS estimation-model era distinguishing pre_2020_asb from 2020_plus_bayesian_sae. |
+| `migrant_worker_contract_labor_break` | `BOOLEAN` | True for the 2017 census when the migrant-worker question changed its coverage of contract labor. Compare counts across the break with caution. |
+| `wetlands_program_era` | `VARCHAR` | Wetlands Reserve Program (WRP) through 2012 and Agricultural Conservation Easement Program Wetland Reserve Easements (ACEP-WRE) after 2014. Combined conservation acreage does not identify program shares. |
 | `race_schema_vintage` | `VARCHAR` | OMB race/ethnicity classification vintage (spd15_1997 on demographic metrics; NULL otherwise). |
 | `metric_group` | `VARCHAR` | Curated analytical metric family matching county core, livestock, or producer demographics. |
 | `metric_code` | `VARCHAR` | Stable snake_case metric identifier. |

@@ -6,12 +6,18 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from decimal import Decimal
 import hashlib
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 from typing import Any
 
 import duckdb
 import pyarrow as pa
-from spicy_docs.sources.usda_rma import CT_MODERN_VINTAGE_START_YEAR, iter_colsom, iter_sobcov
+from spicy_docs.sources.usda_rma import (
+    CT_MODERN_VINTAGE_START_YEAR,
+    RESIDUAL_COUNTY_CODES,
+    iter_colsom,
+    iter_sobcov,
+)
 
 from spicy_regs.transforms.usda_parquet import (
     DEFAULT_DUCKDB_MEMORY_LIMIT,
@@ -20,6 +26,8 @@ from spicy_regs.transforms.usda_parquet import (
 )
 
 FAMILY = "usda-rma-insurance"
+# Conservative publication cutoff for this historical panel. Later crop years can still be revised.
+LAST_SETTLED_CROP_YEAR = 2024
 
 SOB_TABLE = "usda_rma_sob_county_crop"
 COL_TABLE = "usda_rma_cause_of_loss_monthly"
@@ -28,6 +36,7 @@ SUMMARY_TABLE = "usda_rma_county_year_summary"
 USDA_RMA_SOB_COUNTY_CROP_SCHEMA = pa.schema([
     pa.field("county_fips", pa.string(), nullable=False),
     pa.field("commodity_year", pa.int16(), nullable=False),
+    pa.field("is_settled_crop_year", pa.bool_(), nullable=False),
     pa.field("state_fips", pa.string(), nullable=False),
     pa.field("state_abbr", pa.string(), nullable=False),
     pa.field("county_code", pa.string(), nullable=False),
@@ -43,6 +52,7 @@ USDA_RMA_SOB_COUNTY_CROP_SCHEMA = pa.schema([
     pa.field("coverage_category", pa.string(), nullable=False),
     pa.field("delivery_type", pa.string(), nullable=False),
     pa.field("coverage_level_pct", pa.float64(), nullable=True),
+    pa.field("a_and_o_subsidy_usd", pa.decimal128(18, 2), nullable=True),
     pa.field("policies_sold_count", pa.int64(), nullable=True),
     pa.field("policies_earning_prem_count", pa.int64(), nullable=True),
     pa.field("policies_indemnified_count", pa.int64(), nullable=True),
@@ -68,6 +78,8 @@ USDA_RMA_SOB_COUNTY_CROP_SCHEMA = pa.schema([
 USDA_RMA_CAUSE_OF_LOSS_MONTHLY_SCHEMA = pa.schema([
     pa.field("county_fips", pa.string(), nullable=False),
     pa.field("commodity_year", pa.int16(), nullable=False),
+    pa.field("is_settled_crop_year", pa.bool_(), nullable=False),
+    pa.field("year_of_loss", pa.int16(), nullable=True),
     pa.field("month_of_loss", pa.int16(), nullable=True),
     pa.field("month_of_loss_name", pa.string(), nullable=True),
     pa.field("state_fips", pa.string(), nullable=False),
@@ -106,6 +118,7 @@ USDA_RMA_CAUSE_OF_LOSS_MONTHLY_SCHEMA = pa.schema([
 USDA_RMA_COUNTY_YEAR_SUMMARY_SCHEMA = pa.schema([
     pa.field("county_fips", pa.string(), nullable=False),
     pa.field("commodity_year", pa.int16(), nullable=False),
+    pa.field("is_settled_crop_year", pa.bool_(), nullable=False),
     pa.field("state_fips", pa.string(), nullable=False),
     pa.field("state_abbr", pa.string(), nullable=False),
     pa.field("county_name", pa.string(), nullable=False),
@@ -113,8 +126,8 @@ USDA_RMA_COUNTY_YEAR_SUMMARY_SCHEMA = pa.schema([
     pa.field("county_fips_2020", pa.string(), nullable=True),
     pa.field("county_fips_2022", pa.string(), nullable=True),
     pa.field("is_residual_all_other_county", pa.bool_(), nullable=False),
-    pa.field("policies_earning_prem_count", pa.int64(), nullable=False),
-    pa.field("policies_indemnified_count", pa.int64(), nullable=False),
+    pa.field("policies_earning_prem_count", pa.int64(), nullable=True),
+    pa.field("policies_indemnified_count", pa.int64(), nullable=True),
     pa.field("insured_acres", pa.decimal128(18, 2), nullable=True),
     pa.field("liability_amount_usd", pa.decimal128(18, 2), nullable=False),
     pa.field("total_premium_usd", pa.decimal128(18, 2), nullable=False),
@@ -123,6 +136,8 @@ USDA_RMA_COUNTY_YEAR_SUMMARY_SCHEMA = pa.schema([
     pa.field("indemnity_amount_usd", pa.decimal128(18, 2), nullable=False),
     pa.field("net_farmer_benefit_usd", pa.decimal128(18, 2), nullable=False),
     pa.field("loss_ratio_1yr", pa.float64(), nullable=True),
+    pa.field("years_in_5yr_window", pa.int16(), nullable=False),
+    pa.field("years_in_10yr_window", pa.int16(), nullable=False),
     pa.field("loss_ratio_5yr_rolling", pa.float64(), nullable=True),
     pa.field("loss_ratio_10yr_rolling", pa.float64(), nullable=True),
     pa.field("top_cause_of_loss_code", pa.string(), nullable=True),
@@ -153,9 +168,9 @@ def _validate_rma_geo_codes(rec: Mapping[str, Any], *, dataset: str) -> tuple[st
     raw_county = rec.get("county_code")
     state_str = "" if raw_state is None else str(raw_state).strip()
     county_str = "" if raw_county is None else str(raw_county).strip()
-    if not state_str.isdigit() or len(state_str) > 2:
+    if not state_str.isascii() or not state_str.isdigit() or len(state_str) > 2:
         raise ValueError(f"{dataset}: missing or non-numeric state_code {raw_state!r}")
-    if not county_str.isdigit() or len(county_str) > 3:
+    if not county_str.isascii() or not county_str.isdigit() or len(county_str) > 3:
         raise ValueError(f"{dataset}: missing or non-numeric county_code {raw_county!r}")
     return state_str.zfill(2), county_str.zfill(3)
 
@@ -168,7 +183,7 @@ def _geo_columns(
 ) -> tuple[str, str, str | None, str | None, bool]:
     """Compute canonical county_fips (incl. xx999), vintage, and vintage-split FKs."""
     county_fips = f"{state_fips}{county_code}".lower()
-    is_residual = county_code == "999"
+    is_residual = county_code in RESIDUAL_COUNTY_CODES
     vintage = "2020_legacy" if commodity_year < CT_MODERN_VINTAGE_START_YEAR else "2022_modern"
     county_fips_2020 = None if (is_residual or vintage != "2020_legacy") else county_fips
     county_fips_2022 = None if (is_residual or vintage != "2022_modern") else county_fips
@@ -216,11 +231,12 @@ def iter_sob_rows(
         if net_benefit is None and indemnity is not None and producer_paid is not None:
             net_benefit = _q2(indemnity - producer_paid)
 
-        cov_level = rec.get("coverage_level")
+        cov_level = rec.get("coverage_level_pct", rec.get("coverage_level"))
         loss_ratio = rec.get("loss_ratio")
         yield {
             "county_fips": county_fips,
             "commodity_year": year,
+            "is_settled_crop_year": year <= LAST_SETTLED_CROP_YEAR,
             "state_fips": state_fips,
             "state_abbr": str(rec.get("state_abbr") or "").strip().upper(),
             "county_code": county_code,
@@ -236,6 +252,7 @@ def iter_sob_rows(
             "coverage_category": str(rec.get("coverage_category") or "").strip(),
             "delivery_type": str(rec.get("delivery_type") or "").strip(),
             "coverage_level_pct": float(cov_level) if cov_level is not None else None,
+            "a_and_o_subsidy_usd": _q2(rec.get("a_and_o_subsidy_usd")),
             "policies_sold_count": rec.get("policies_sold_count"),
             "policies_earning_prem_count": rec.get("policies_earning_premium_count"),
             "policies_indemnified_count": rec.get("policies_indemnified_count"),
@@ -277,6 +294,8 @@ def iter_col_rows(
         yield {
             "county_fips": county_fips,
             "commodity_year": year,
+            "is_settled_crop_year": year <= LAST_SETTLED_CROP_YEAR,
+            "year_of_loss": rec.get("year_of_loss"),
             "month_of_loss": rec.get("month_of_loss"),
             "month_of_loss_name": rec.get("month_of_loss_name"),
             "state_fips": state_fips,
@@ -342,6 +361,7 @@ def build_county_year_summary(
                 SELECT
                     county_fips,
                     commodity_year,
+                    bool_and(is_settled_crop_year) AS is_settled_crop_year,
                     any_value(state_fips) AS state_fips,
                     any_value(state_abbr) AS state_abbr,
                     min(county_name) AS county_name,
@@ -349,8 +369,8 @@ def build_county_year_summary(
                     any_value(county_fips_2020) AS county_fips_2020,
                     any_value(county_fips_2022) AS county_fips_2022,
                     bool_or(is_residual_all_other_county) AS is_residual_all_other_county,
-                    CAST(COALESCE(SUM(policies_earning_prem_count), 0) AS BIGINT) AS policies_earning_prem_count,
-                    CAST(COALESCE(SUM(policies_indemnified_count), 0) AS BIGINT) AS policies_indemnified_count,
+                    CAST(SUM(policies_earning_prem_count) AS BIGINT) AS policies_earning_prem_count,
+                    CAST(SUM(policies_indemnified_count) AS BIGINT) AS policies_indemnified_count,
                     CAST(SUM(insured_acres) AS DECIMAL(18, 2)) AS insured_acres,
                     CAST(COALESCE(SUM(liability_amount_usd), 0) AS DECIMAL(18, 2)) AS liability_amount_usd,
                     CAST(COALESCE(SUM(total_premium_usd), 0) AS DECIMAL(18, 2)) AS total_premium_usd,
@@ -367,6 +387,8 @@ def build_county_year_summary(
                     CASE WHEN total_premium_usd > 0
                          THEN CAST(indemnity_amount_usd AS DOUBLE) / CAST(total_premium_usd AS DOUBLE)
                          ELSE NULL END AS loss_ratio_1yr,
+                    COUNT(*) OVER w5 AS years_in_5yr_window,
+                    COUNT(*) OVER w10 AS years_in_10yr_window,
                     CASE WHEN SUM(total_premium_usd) OVER w5 > 0
                          THEN CAST(SUM(indemnity_amount_usd) OVER w5 AS DOUBLE)
                               / CAST(SUM(total_premium_usd) OVER w5 AS DOUBLE)
@@ -416,6 +438,7 @@ def build_county_year_summary(
             SELECT
                 s.county_fips,
                 s.commodity_year,
+                s.is_settled_crop_year,
                 s.state_fips,
                 s.state_abbr,
                 s.county_name,
@@ -433,6 +456,8 @@ def build_county_year_summary(
                 s.indemnity_amount_usd,
                 s.net_farmer_benefit_usd,
                 s.loss_ratio_1yr,
+                s.years_in_5yr_window,
+                s.years_in_10yr_window,
                 s.loss_ratio_5yr_rolling,
                 s.loss_ratio_10yr_rolling,
                 c.top_cause_of_loss_code,
@@ -479,13 +504,18 @@ def build_usda_rma_insurance(
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
+    def _archive_year(source: Path | bytes) -> int | None:
+        if isinstance(source, Path) and (match := re.fullmatch(r"(?:sobcov|colsom)_([0-9]{4})\.zip", source.name)):
+            return int(match.group(1))
+        return None
+
     def _all_sob() -> Iterator[dict[str, Any]]:
         for src, sha in sobcov_sources:
-            yield from iter_sob_rows(iter_sobcov(src), source_archive_sha256=sha)
+            yield from iter_sob_rows(iter_sobcov(src, expected_year=_archive_year(src)), source_archive_sha256=sha)
 
     def _all_col() -> Iterator[dict[str, Any]]:
         for src, sha in colsom_sources:
-            yield from iter_col_rows(iter_colsom(src), source_archive_sha256=sha)
+            yield from iter_col_rows(iter_colsom(src, expected_year=_archive_year(src)), source_archive_sha256=sha)
 
     sob_path = write_duckdb_sorted_usda_table(
         _all_sob(),
@@ -511,9 +541,11 @@ def build_usda_rma_insurance(
         key_column="county_fips",
         secondary_sort=(
             "commodity_year",
+            "year_of_loss",
             "month_of_loss",
             "commodity_code",
             "insurance_plan_code",
+            "coverage_category",
             "cause_of_loss_code",
             "stage_code",
         ),

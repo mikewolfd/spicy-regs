@@ -280,6 +280,26 @@ FAMILY_CADENCE: dict[str, Cadence] = {
         release_lag=65,
         grace=30,
     ),
+    "usda-fsa-programs": Cadence(
+        "Review retained usda-fsa-programs releases (refresh-usda-wave4-fsa-programs.yml)",
+        months=1, release_lag=15, grace=30,
+    ),
+    "usda-ams-markets": Cadence(
+        "Review retained usda-ams-markets releases (refresh-usda-wave4-ams-markets.yml)",
+        months=1, release_lag=15, grace=30,
+    ),
+    "usda-nrcs-conservation": Cadence(
+        "Review retained usda-nrcs-conservation releases (refresh-usda-wave4-nrcs-conservation.yml)",
+        months=12, release_lag=15, grace=30,
+    ),
+    "usda-fas-trade": Cadence(
+        "Review retained usda-fas-trade releases (refresh-usda-wave4-fas-trade.yml)",
+        months=1, release_lag=15, grace=30,
+    ),
+    "usda-rd-infrastructure": Cadence(
+        "Review retained usda-rd-infrastructure releases (refresh-usda-wave4-rd-infrastructure.yml)",
+        months=3, release_lag=15, grace=30,
+    ),
     "usda-census-ag": Cadence(
         "quinquennial USDA NASS Census of Agriculture retained archival releases refreshed via manual workflow_dispatch (refresh-usda-census-ag.yml)",
         months=60,

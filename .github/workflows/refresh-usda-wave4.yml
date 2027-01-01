@@ -1,0 +1,77 @@
+name: Build a retained USDA release
+on:
+  workflow_call:
+    inputs:
+      family:
+        required: true
+        type: string
+      release:
+        required: true
+        type: string
+      skip_upload:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refresh-${{ inputs.family }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      FAMILY: ${{ inputs.family }}
+      RELEASE: ${{ inputs.release }}
+      R2_RAW_BUCKET: ${{ vars.R2_RAW_BUCKET || 'spicy-regs-raw' }}
+      SKIP_UPLOAD: ${{ github.ref != 'refs/heads/main' || github.event_name != 'workflow_dispatch' || inputs.skip_upload }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v4
+      - run: uv sync --frozen --group source-readers
+      - name: Verify retained inputs and build a complete generation
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir output
+          export TMPDIR="$RUNNER_TEMP"
+          uv run --frozen python -m spicy_regs.pipelines.usda_wave4 \
+            --family "$FAMILY" --private-release "$RELEASE" \
+            --output-dir "$RUNNER_TEMP/wave4" | tee output/build.json
+      - name: Check publication and honor explicit release requests on main
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/wave4"
+          evidence=$(jq -er '.sourceEvidence' output/build.json)
+          args=(--generation "$root/generation" --family "$FAMILY" --evidence "$evidence" --require-odcs-contract)
+          uv run --frozen publish-local-generation "${args[@]}" --dry-run --output "$root/dry-run"
+          cp "$root/dry-run/dry-run.json" output/
+          if [ "$SKIP_UPLOAD" = false ]; then
+            uv run --frozen publish-local-generation "${args[@]}" --output "$root/publish"
+            cp "$root/publish/receipt.json" output/
+          fi
+      - name: Keep receipts only
+        uses: actions/upload-artifact@v4
+        with:
+          name: refresh-${{ inputs.family }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: output/
+          retention-days: 30

@@ -8,7 +8,7 @@
   "domain": "RefSpec",
   "dataProduct": "RefSpec",
   "description": {
-    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'usda-ers-context' (8 table(s)), targeting DDK domain 'RefSpec'.",
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'usda-ers-context' (10 table(s)), targeting DDK domain 'RefSpec'.",
     "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
   },
   "tags": [
@@ -1910,6 +1910,346 @@
       ]
     },
     {
+      "id": "usda_ers_rucc_2023",
+      "name": "usda_ers_rucc_2023",
+      "physicalName": "usda_ers_rucc_2023.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "USDA ERS 2023 Rural-Urban Continuum Codes",
+      "description": "The USDA Economic Research Service classifies counties by metro area population and the urban population and metro adjacency of nonmetro counties. Each row pairs the published 2023 category with its definition and 2020 population.",
+      "properties": [
+        {
+          "name": "county_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Five-digit county or county-equivalent FIPS code retained as text."
+        },
+        {
+          "name": "geo_vintage",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "County boundary vintage, 2020_legacy for former Connecticut counties and 2022_modern elsewhere."
+        },
+        {
+          "name": "county_fips_2020",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:county-fips-2020"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Five-digit zero-padded Census 2020 vintage county or county-equivalent FIPS GEOID (STATE + COUNTY), e.g. 01001, 09001, 48201."
+            }
+          ],
+          "description": "County code for joining to 2020 geography. Null for Connecticut planning regions.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{5}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "county_fips_2022",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:county-fips-2022"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Five-digit zero-padded Census 2022+ vintage county, county-equivalent, or Connecticut Planning Region FIPS GEOID (STATE + COUNTY), e.g. 01001, 09110, 48201."
+            }
+          ],
+          "description": "County code for joining to 2022 geography. Null for former Connecticut counties.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{5}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "state_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Two-digit state or territory FIPS code."
+        },
+        {
+          "name": "state_abbr",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Postal abbreviation from the USDA county file."
+        },
+        {
+          "name": "county_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Published county or county-equivalent name."
+        },
+        {
+          "name": "population_2020",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Resident population in the 2020 Census as reported by USDA."
+        },
+        {
+          "name": "rucc_2023",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "USDA 2023 Rural-Urban Continuum Codes classification number for this county."
+        },
+        {
+          "name": "description",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "USDA definition of the published classification."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 hex digest of the retained 2023 USDA Rural-Urban Continuum Codes CSV."
+        }
+      ],
+      "dataGranularityDescription": "One county or county equivalent in the 2023 USDA Economic Research Service classification.",
+      "tags": [
+        "subject:reference",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-usda_ers_rucc_2023-county_fips_2022-to-census_acs_county_observations-county_geoid",
+          "type": "foreignKey",
+          "from": "usda_ers_rucc_2023.county_fips_2022",
+          "to": "census_acs_county_observations.county_geoid",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "census-acs"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Select one ACS release and measure for counties on modern boundaries."
+            }
+          ]
+        },
+        {
+          "id": "fk-usda_ers_rucc_2023-county_fips_2020-to-usda_coa_county_core-county_fips_2020",
+          "type": "foreignKey",
+          "from": "usda_ers_rucc_2023.county_fips_2020",
+          "to": "usda_coa_county_core.county_fips_2020",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "usda-census-ag"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Select a census year and metric before joining counties on legacy boundaries."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "db4ef3e94017fd2219b959df5c04c6a927c6cbf77c4041e1725b609bab492b7f"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Connecticut planning regions have different boundaries from the former counties. Match the geographic vintage before comparing counties. Use separate eligibility rules for Medicare and federal rural health programs."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "county_fips"
+          ]
+        }
+      ]
+    },
+    {
       "id": "usda_ers_snap_policy",
       "name": "usda_ers_snap_policy",
       "physicalName": "usda_ers_snap_policy.parquet",
@@ -2656,6 +2996,346 @@
           ]
         }
       ]
+    },
+    {
+      "id": "usda_ers_uic_2024",
+      "name": "usda_ers_uic_2024",
+      "physicalName": "usda_ers_uic_2024.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "USDA ERS 2024 Urban Influence Codes",
+      "description": "The USDA Economic Research Service classifies counties by metro size, micropolitan status, metro adjacency and the presence of towns in noncore counties. Each row pairs the published 2024 category with its definition and 2020 population.",
+      "properties": [
+        {
+          "name": "county_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Five-digit county or county-equivalent FIPS code retained as text."
+        },
+        {
+          "name": "geo_vintage",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "County boundary vintage, 2020_legacy for former Connecticut counties and 2022_modern elsewhere."
+        },
+        {
+          "name": "county_fips_2020",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:county-fips-2020"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Five-digit zero-padded Census 2020 vintage county or county-equivalent FIPS GEOID (STATE + COUNTY), e.g. 01001, 09001, 48201."
+            }
+          ],
+          "description": "County code for joining to 2020 geography. Null for Connecticut planning regions.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{5}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "county_fips_2022",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:county-fips-2022"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Five-digit zero-padded Census 2022+ vintage county, county-equivalent, or Connecticut Planning Region FIPS GEOID (STATE + COUNTY), e.g. 01001, 09110, 48201."
+            }
+          ],
+          "description": "County code for joining to 2022 geography. Null for former Connecticut counties.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{5}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "state_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Two-digit state or territory FIPS code."
+        },
+        {
+          "name": "state_abbr",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Postal abbreviation from the USDA county file."
+        },
+        {
+          "name": "county_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Published county or county-equivalent name."
+        },
+        {
+          "name": "population_2020",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Resident population in the 2020 Census as reported by USDA."
+        },
+        {
+          "name": "uic_2024",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "USDA 2024 Urban Influence Codes classification number for this county."
+        },
+        {
+          "name": "description",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "USDA definition of the published classification."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 hex digest of the retained 2024 USDA Urban Influence Codes CSV."
+        }
+      ],
+      "dataGranularityDescription": "One county or county equivalent in the 2024 USDA Economic Research Service classification.",
+      "tags": [
+        "subject:reference",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-usda_ers_uic_2024-county_fips_2022-to-census_acs_county_observations-county_geoid",
+          "type": "foreignKey",
+          "from": "usda_ers_uic_2024.county_fips_2022",
+          "to": "census_acs_county_observations.county_geoid",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "census-acs"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Select one ACS release and measure for counties on modern boundaries."
+            }
+          ]
+        },
+        {
+          "id": "fk-usda_ers_uic_2024-county_fips_2020-to-usda_coa_county_core-county_fips_2020",
+          "type": "foreignKey",
+          "from": "usda_ers_uic_2024.county_fips_2020",
+          "to": "usda_coa_county_core.county_fips_2020",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "usda-census-ag"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Select a census year and metric before joining counties on legacy boundaries."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "85c27a772148785b24f66641f4e58c7f525a3b38207a19f7b3895dfbecdab707"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Connecticut planning regions have different boundaries from the former counties. Match the geographic vintage before comparing counties. Use separate eligibility rules for Medicare and federal rural health programs."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "county_fips"
+          ]
+        }
+      ]
     }
   ],
   "customProperties": [
@@ -2689,12 +3369,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "b3d6d84a9c41e2163e1f07146947c4879736cb8e6ae36039ea8353b9d8879339"
+      "value": "bf0d133e1651113dbd8a4de23b77f72ba15f72633e1302c372403d99d0a1f78f"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "88b9fcf39b8c439734e611f8b042fc2de78ead658afabfed3bbfac4f14e8feea"
+      "value": "623a5f444940f691fe889334a27201c3f35b8efa0c754913f589e5a32b01c0c2"
     }
   ]
 }

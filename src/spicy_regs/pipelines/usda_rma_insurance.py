@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 import json
 from pathlib import Path
+import re
 
-from spicy_docs.sources.usda_rma import COL_BASE_URL, SOB_BASE_URL
+from spicy_docs.sources.usda_rma import colsom_url, sobcov_url
 
 from spicy_regs.contract_types import described_schema
 from spicy_regs.generations import build_generation
@@ -20,8 +21,31 @@ from spicy_regs.transforms.build_usda_rma_insurance import (
 from spicy_regs.transforms.usda_parquet import DEFAULT_DUCKDB_MEMORY_LIMIT
 
 
-def _hex_digest(retained: dict) -> str:
-    return str(retained["sha256"]).removeprefix("sha256:")
+def _annual_inputs(
+    evidence: CaptureEvidence, paths: Sequence[Path], prefix: str, source_url: Callable[[int], str]
+) -> list[tuple[Path, str]]:
+    """One publisher URL per archive. Reject duplicates before they inflate annual sums."""
+    result: list[tuple[Path, str]] = []
+    seen = set()
+    for path in paths:
+        path = Path(path)
+        match = re.fullmatch(rf"{prefix}_([0-9]{{4}})\.zip", path.name)
+        if not match:
+            raise ValueError(f"Expected {prefix}_YYYY.zip from the RMA archive")
+        year = int(match.group(1))
+        if year in seen:
+            raise ValueError(f"Repeated RMA {prefix} archive for {year}")
+        seen.add(year)
+        url = source_url(year)
+        retained = evidence.retain_file(
+            path,
+            stage=f"usda-rma-{prefix}",
+            raw_source=True,
+            source_url=url,
+            original_location=url,
+        )
+        result.append((path, str(retained["sha256"]).removeprefix("sha256:")))
+    return result
 
 
 def build(
@@ -42,32 +66,8 @@ def build(
 
     evidence = CaptureEvidence(output_dir, FAMILY)
     try:
-        sob_inputs: list[tuple[Path, str]] = []
-        for path in sobcov_paths:
-            p = Path(path)
-            url = f"{SOB_BASE_URL}{p.name}"
-            retained = evidence.retain_file(
-                p,
-                stage="usda-rma-sobcov",
-                raw_source=True,
-                source_url=url,
-                original_location=url,
-            )
-            sob_inputs.append((p, _hex_digest(retained)))
-
-        col_inputs: list[tuple[Path, str]] = []
-        for path in colsom_paths:
-            p = Path(path)
-            url = f"{COL_BASE_URL}{p.name}"
-            retained = evidence.retain_file(
-                p,
-                stage="usda-rma-colsom",
-                raw_source=True,
-                source_url=url,
-                original_location=url,
-            )
-            col_inputs.append((p, _hex_digest(retained)))
-
+        sob_inputs = _annual_inputs(evidence, sobcov_paths, "sobcov", sobcov_url)
+        col_inputs = _annual_inputs(evidence, colsom_paths, "colsom", colsom_url)
         tables = build_usda_rma_insurance(
             sobcov_sources=sob_inputs,
             colsom_sources=col_inputs,

@@ -1,0 +1,807 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:usda-fas-trade",
+  "version": "1.0.0",
+  "name": "spicy-regs usda-fas-trade",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'usda-fas-trade' (3 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:RefSpec",
+    "family:usda-fas-trade",
+    "subject:reference"
+  ],
+  "schema": [
+    {
+      "id": "usda_fas_esr",
+      "name": "usda_fas_esr",
+      "physicalName": "usda_fas_esr.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "FAS weekly export sales",
+      "description": "FAS weekly export sales by commodity, destination, marketing year, reporting week and unit.",
+      "properties": [
+        {
+          "name": "record_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key."
+        },
+        {
+          "name": "commodity_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:usda:concept:fas-commodity-code"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Foreign Agricultural Service Export Sales Reporting or Production, Supply and Distribution commodity code."
+            }
+          ],
+          "description": "Commodity identifier in this table’s own classification. Preserve leading zeros.",
+          "logicalTypeOptions": {
+            "pattern": "^(?:[0-9]{1,4}|[0-9]{7})$"
+          }
+        },
+        {
+          "name": "country_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reporting system country or destination code. The code system differs across products."
+        },
+        {
+          "name": "market_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "Marketing year identified by FAS."
+        },
+        {
+          "name": "week_ending",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Closing date of the export sales reporting week."
+        },
+        {
+          "name": "unit",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Unit and scale that apply to the reported measure."
+        },
+        {
+          "name": "net_sales",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Sales net of reported reductions in the reporting week."
+        },
+        {
+          "name": "weekly_exports",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Shipments during the reporting week."
+        },
+        {
+          "name": "outstanding_sales",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Unshipped balance at week end. Do not sum across weeks."
+        },
+        {
+          "name": "value_sentinel",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported suppression or missing-value marker, with its field when multiple measures are present."
+        },
+        {
+          "name": "source_set_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Digest of the sorted input pins, publisher URLs and parser settings for this table."
+        }
+      ],
+      "dataGranularityDescription": "One commodity, destination, marketing year, reporting week and unit.",
+      "tags": [
+        "subject:reference",
+        "coverage:window"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "6168d86ec925de870f1426a57bbe2224bc5d0c7f1e6eb36e0bb1587f7aeb8597"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Sales include cancellations. Shipments are flows. Outstanding sales are a balance that cannot be summed across weeks."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "record_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "usda_fas_gats",
+      "name": "usda_fas_gats",
+      "physicalName": "usda_fas_gats.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "FAS monthly agricultural trade",
+      "description": "FAS monthly agricultural trade by year, month, trading partner, direction, classification, commodity and unit.",
+      "properties": [
+        {
+          "name": "record_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key."
+        },
+        {
+          "name": "year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "Calendar year of the reported series."
+        },
+        {
+          "name": "month",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "Calendar month number."
+        },
+        {
+          "name": "partner_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Partner economy identifier in GATS."
+        },
+        {
+          "name": "trade_flow",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Direction of trade from the United States perspective."
+        },
+        {
+          "name": "classification",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Commodity grouping system, such as BICO or Harmonized System."
+        },
+        {
+          "name": "commodity_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Commodity identifier in this table’s own classification. Preserve leading zeros."
+        },
+        {
+          "name": "unit",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Unit and scale that apply to the reported measure."
+        },
+        {
+          "name": "trade_value_usd",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Value of the monthly trade flow in nominal dollars."
+        },
+        {
+          "name": "quantity",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Reported volume in the associated unit."
+        },
+        {
+          "name": "secondary_quantity",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Additional reported trade volume in the secondary unit."
+        },
+        {
+          "name": "secondary_unit",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Unit for the additional trade quantity."
+        },
+        {
+          "name": "value_sentinel",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported suppression or missing-value marker, with its field when multiple measures are present."
+        },
+        {
+          "name": "source_set_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Digest of the sorted input pins, publisher URLs and parser settings for this table."
+        }
+      ],
+      "dataGranularityDescription": "One year, month, trading partner, direction, classification, commodity and unit.",
+      "tags": [
+        "subject:reference",
+        "coverage:window"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "a1b51323775f4164a93b53993cb8b3aa7f425334047a245ec6fcc7a7f6ec9478"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Separate Harmonized System codes from bulk, intermediate and consumer-oriented categories. The groupings can describe the same trade."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "record_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "usda_fas_psd",
+      "name": "usda_fas_psd",
+      "physicalName": "usda_fas_psd.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "FAS production, supply and distribution",
+      "description": "FAS production, supply and distribution by commodity, country, marketing year, release year and month, attribute and unit.",
+      "properties": [
+        {
+          "name": "record_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key."
+        },
+        {
+          "name": "commodity_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:usda:concept:fas-commodity-code"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Foreign Agricultural Service Export Sales Reporting or Production, Supply and Distribution commodity code."
+            }
+          ],
+          "description": "Commodity identifier in this table’s own classification. Preserve leading zeros.",
+          "logicalTypeOptions": {
+            "pattern": "^(?:[0-9]{1,4}|[0-9]{7})$"
+          }
+        },
+        {
+          "name": "country_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reporting system country or destination code. The code system differs across products."
+        },
+        {
+          "name": "market_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "Marketing year identified by FAS."
+        },
+        {
+          "name": "calendar_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "Calendar year of the PSD release."
+        },
+        {
+          "name": "month",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "Calendar month number."
+        },
+        {
+          "name": "attribute_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "FAS supply or demand measure identifier."
+        },
+        {
+          "name": "unit_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "FAS unit identifier, including scale."
+        },
+        {
+          "name": "commodity_description",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Commodity label from the PSD release."
+        },
+        {
+          "name": "country_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reporting economy or regional aggregate."
+        },
+        {
+          "name": "attribute_description",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Measure such as production, consumption or ending stocks."
+        },
+        {
+          "name": "unit",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Unit and scale that apply to the reported measure."
+        },
+        {
+          "name": "value",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Reported numeric observation in the stated unit and scale."
+        },
+        {
+          "name": "value_sentinel",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported suppression or missing-value marker, with its field when multiple measures are present."
+        },
+        {
+          "name": "source_set_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Digest of the sorted input pins, publisher URLs and parser settings for this table."
+        }
+      ],
+      "dataGranularityDescription": "One commodity, country, marketing year, release year and month, attribute and unit.",
+      "tags": [
+        "subject:reference",
+        "coverage:window"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "bae30471c82a0aac77d5296ef917a54f7344f06c1e3e3aabe7055d4edfae2dba"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Select one release before comparing production, consumption or ending stocks. Country marketing calendars and measurement units differ."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "record_key"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "RefSpec"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "usda-fas-trade"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "bf0d133e1651113dbd8a4de23b77f72ba15f72633e1302c372403d99d0a1f78f"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "623a5f444940f691fe889334a27201c3f35b8efa0c754913f589e5a32b01c0c2"
+    }
+  ]
+}

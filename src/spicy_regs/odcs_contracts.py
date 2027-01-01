@@ -29,6 +29,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import yaml
 
+from spicy_regs.usda_wave4_tables import FAMILY_TABLES as USDA_WAVE4_FAMILIES
 from spicy_regs.disbursement_summary_tables import FAMILY_TABLES as DISBURSEMENT_SUMMARY_FAMILIES
 from spicy_regs.transforms.build_cbo_data import SCHEMAS as CBO_DATA_SCHEMAS
 from spicy_regs.transforms.build_cbo_eval_projections import SCHEMAS as CBO_EVAL_SCHEMAS
@@ -43,6 +44,19 @@ DEFAULT_TABLE_JOINS_PATH = Path(__file__).with_name("table_joins.json")
 COLUMN_FACTS_PATH = Path(__file__).with_name("column_facts.yaml")
 DEFAULT_ODCS_DIR = REPO_ROOT / "data_dictionary" / "odcs"
 DEFAULT_ODCS_MANIFEST_PATH = DEFAULT_ODCS_DIR / "manifest.json"
+
+# Keep the vendored reader out of schema discovery until wheel integration.
+_USDA_CODES = {
+    ('usda_ams_lmr', 'slug'): ('urn:ddk:usda:concept:ams-lmr-slug', '^(?:LM_[A-Z]{2}[0-9]{3}|[1-9][0-9]{0,8})$'),
+    ('usda_ams_market_news', 'slug_id'): ('urn:ddk:usda:concept:ams-lmr-slug', '^(?:LM_[A-Z]{2}[0-9]{3}|[1-9][0-9]{0,8})$'),
+    ('usda_fas_esr', 'commodity_code'): ('urn:ddk:usda:concept:fas-commodity-code', '^(?:[0-9]{1,4}|[0-9]{7})$'),
+    ('usda_fas_psd', 'commodity_code'): ('urn:ddk:usda:concept:fas-commodity-code', '^(?:[0-9]{1,4}|[0-9]{7})$'),
+    ('usda_fsa_arc_plc', 'fsa_program_code'): ('urn:ddk:usda:concept:fsa-program-code', '^(?:ARC-CO|ARC-IC|PLC|DMC|CRP|LFP|ELAP|LIP|NAP|ERP|ECAP|MFP|CFAP)$'),
+    ('usda_fsa_payments', 'fsa_program_code'): ('urn:ddk:usda:concept:fsa-program-code', '^(?:ARC-CO|ARC-IC|PLC|DMC|CRP|LFP|ELAP|LIP|NAP|ERP|ECAP|MFP|CFAP)$'),
+    ('usda_nrcs_practices', 'practice_code'): ('urn:ddk:usda:concept:nrcs-practice-code', '^(?:[1-9][0-9]{2}[A-Z]?)$'),
+    ('usda_rma_cause_of_loss_monthly', 'insurance_plan_code'): ('urn:ddk:usda:concept:rma-plan-code', '^(?:[0-9]{2})$'),
+    ('usda_rma_sob_county_crop', 'insurance_plan_code'): ('urn:ddk:usda:concept:rma-plan-code', '^(?:[0-9]{2})$'),
+}
 
 ODCS_API_VERSION = "v3.2.0"
 ODCS_CONTRACT_VERSION = "1.0.0"
@@ -459,6 +473,7 @@ FAMILY_TABLES: dict[str, tuple[str, ...]] = {
     ),
     "usaspending-recipients": ("usaspending_recipients",),
     "uscode-editions": ("uscode_edition_sections", "uscode_edition_structure", "uscode_editions"),
+    **USDA_WAVE4_FAMILIES,
     "usda-census-ag": (
         "usda_coa_cd118_profiles",
         "usda_coa_county_core",
@@ -474,6 +489,8 @@ FAMILY_TABLES: dict[str, tuple[str, ...]] = {
         "usda_ers_poverty_area_2025",
         "usda_ers_ruca_2020_tracts",
         "usda_ers_ruca_2020_zips",
+        "usda_ers_rucc_2023",
+        "usda_ers_uic_2024",
         "usda_ers_snap_policy",
         "usda_ers_sram_2025",
     ),
@@ -630,6 +647,7 @@ FAMILY_DOMAIN_ASSIGNMENTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "treasury-fiscal": ("spicygov", ()),
     "unified-agenda": ("spicygov", ("RefSpec",)),
     "usaspending-awards": ("spicygov", ("SpicyEntities",)),
+    **{family: ("spicygov", ("RefSpec",)) for family in USDA_WAVE4_FAMILIES},
     "usda-census-ag": ("spicygov", ("RefSpec",)),
     "usda-ers-context": ("RefSpec", ("spicygov",)),
     "usda-fns-nutrition": ("spicygov", ("SpicyEntities",)),
@@ -729,6 +747,11 @@ _CONCEPT_DESCRIPTIONS = {
     "urn:ddk:geography:concept:census-tract-geoid": (
         "Eleven-digit zero-padded U.S. Census tract GEOID (state, county, and six-digit tract code)."
     ),
+    "urn:ddk:usda:concept:ams-lmr-slug": "AMS report slug or numeric Market Analysis and Reporting Services report ID.",
+    "urn:ddk:usda:concept:fas-commodity-code": "Foreign Agricultural Service Export Sales Reporting or Production, Supply and Distribution commodity code.",
+    "urn:ddk:usda:concept:fsa-program-code": "Canonical Farm Service Agency program abbreviation.",
+    "urn:ddk:usda:concept:nrcs-practice-code": "Natural Resources Conservation Service conservation practice standard code with optional letter suffix.",
+    "urn:ddk:usda:concept:rma-plan-code": "Risk Management Agency two-digit insurance plan code.",
     "urn:ddk:usda:concept:nass-ak-ag-area": (
         "Five-digit USDA NASS Alaska Agricultural Census Area code (02010, 02020, 02090, 02110, 02122), "
         "isolated from U.S. Census Alaska borough/census-area FIPS codes."
@@ -1119,6 +1142,17 @@ _GEOGRAPHY_FIELDS = {
     ("usda_coa_cd118_profiles", "cd_geoid_118"): "cd-118",
     ("usda_coa_cd118_profiles", "state_abbr"): "state-abbr",
     ("usda_coa_cd118_profiles", "state_fips"): "state-fips",
+    ("usda_fsa_578", "state_fips"): "state-fips",
+    ("usda_fsa_arc_plc", "state_fips"): "state-fips",
+    ("usda_fsa_crp", "state_fips"): "state-fips",
+    ("usda_fsa_crp_cap", "state_fips"): "state-fips",
+    ("usda_fsa_payments", "state_fips"): "state-fips",
+    ("usda_nrcs_backlog", "state_fips"): "state-fips",
+    ("usda_nrcs_practices", "state_fips"): "state-fips",
+    ("usda_ers_rucc_2023", "county_fips_2020"): "county-fips-2020",
+    ("usda_ers_rucc_2023", "county_fips_2022"): "county-fips-2022",
+    ("usda_ers_uic_2024", "county_fips_2020"): "county-fips-2020",
+    ("usda_ers_uic_2024", "county_fips_2022"): "county-fips-2022",
     ("usda_coa_county_core", "county_fips_2020"): "county-fips-2020",
     ("usda_coa_county_core", "state_fips"): "state-fips",
     ("usda_coa_livestock_concentration", "county_fips_2020"): "county-fips-2020",
@@ -1389,6 +1423,13 @@ def resolve_refspec_mapping(
                 refspec_facet="urn:ref:facet:entity",
                 ddk_concept="urn:ddk:geography:concept:census-block-group-geoid",
                 pattern=r"^[0-9]{12}$",
+            ),
+            documented,
+        )
+    if code := _USDA_CODES.get((table_name, column_name)):
+        return (
+            RefSpecMapping(
+                refspec_urn=None, refspec_facet="urn:ref:facet:entity", ddk_concept=code[0], pattern=code[1],
             ),
             documented,
         )

@@ -1,0 +1,38 @@
+name: Rebuild USDA historical panels
+on:
+  workflow_dispatch:
+    inputs:
+      panel:
+        description: Historical release to rebuild
+        type: choice
+        options: [census, insurance, both]
+        required: true
+      r2_prefix:
+        description: Private prefix with retained Census archives and 2022 district CSV
+        default: usda-pillar-20261231/nass
+        type: string
+      skip_upload:
+        description: Build and validate without publishing
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+jobs:
+  insurance:
+    if: inputs.panel != 'census'
+    uses: ./.github/workflows/refresh-usda-rma-insurance.yml
+    with:
+      years: '1989 1990 1991 1992 1993 1994 1995 1996 1997 1998 1999 2000 2001 2002 2003 2004 2005 2006 2007 2008 2009 2010 2011 2012 2013 2014 2015 2016 2017 2018 2019 2020 2021 2022 2023 2024 2025 2026'
+      skip_upload: ${{ inputs.skip_upload }}
+    secrets: inherit
+  census:
+    if: inputs.panel != 'insurance'
+    uses: ./.github/workflows/refresh-usda-census-ag.yml
+    with:
+      r2_raw_bucket: ${{ vars.R2_RAW_BUCKET || 'spicy-regs-raw' }}
+      r2_prefix: ${{ inputs.r2_prefix }}
+      quickstats_specs: 'qs.census2002.txt.gz qs.census2007.txt.gz qs.census2012.txt.gz qs.census2017.txt.gz qs.census2022.txt.gz'
+      cdp_key: cdp_2022.csv
+      skip_upload: ${{ inputs.skip_upload }}
+    secrets: inherit

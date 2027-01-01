@@ -98,7 +98,7 @@ _LAYER_FAMILIES = {
         "executive-disclosures", "federal-register-typed", "house-allowance-formula",
         "house-allowance-summary", "house-disbursement-pages", "house-financial-summary",
         "house-mailing-summary", "senate-disbursements", "senate-financial-summary",
-        "usda-census-ag",
+        "usda-census-ag", "usda-fsa-programs", "usda-nrcs-conservation", "usda-rd-infrastructure",
     ),
     TableLayerClassification("linked", "derived", "rule"): (
         "state-program-approvals",
@@ -135,7 +135,7 @@ _LAYER_TABLES = {
         "ofac_entity_feins",
         "senate_expenditures", "statute_compilation_sections", "treasury_statement_classification_cells",
         "uscode_edition_sections", "uscode_edition_structure",
-        "usda_rd_mfh_tenant_summary", "usda_rma_county_year_summary",
+        "usda_rd_mfh_tenant_summary", "usda_rma_county_year_summary", "usda_ams_lmr",
     ),
     TableLayerClassification("extracted", "derived", "model"): ("section_classifications",),
     TableLayerClassification("linked", "derived", "rule"): (
@@ -179,6 +179,12 @@ _EMPTY_MODEL_PROMPT_HASHES = {
 }
 
 _DERIVATIONS = (
+    {
+        "upstream": "usda_fsa_crp",
+        "downstream": "usda_fsa_crp_cap",
+        "label": "County CRP enrollment screen",
+        "meaning": "Use one consistent county stock for the enrollment share across contract expiration years.",
+    },
     {
         "upstream": "federal_register",
         "downstream": "proceedings",
@@ -1107,6 +1113,90 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
             "caseloads are not reported in this series."
         ),
     },
+    "usda_ams_cr4": {
+        "usage": "Use one row per year, species and slaughter market.",
+        "limitations": "Select a single market and basis. Shares measured in head, weight and purchase value have different denominators.",
+    },
+    "usda_ams_lmr": {
+        "usage": "Use one row per report series, report date, section and market observation.",
+        "limitations": "Match purchase categories by region, time and basis before comparing shares. Keep boxed beef cutouts separate from live animal prices.",
+    },
+    "usda_ams_market_news": {
+        "usage": "Use one row per numeric report identifier, report date, section and market observation.",
+        "limitations": "Compare prices only within matching commodities, units and grades. The API requires authorized access.",
+    },
+    "usda_cbo_farm_baseline": {
+        "usage": "Use one row per Congressional Budget Office release, program and projected fiscal year.",
+        "limitations": "Select one baseline vintage. Ten-year projections of commodity programs, crop insurance, conservation and SNAP differ from observed agency transactions.",
+    },
+    "usda_ers_meat_spreads": {
+        "usage": "Use one row per year, period, series and unit.",
+        "limitations": "Compare farm, wholesale and retail values on the same weight basis. Keep reported annual and monthly values separate.",
+    },
+    "usda_ers_rucc_2023": {
+        "usage": "Use one row per county and geographic vintage.",
+        "limitations": "Retain the Connecticut boundary vintage. This county classification cannot determine Medicare eligibility.",
+    },
+    "usda_ers_uic_2024": {
+        "usage": "Use one row per county and geographic vintage.",
+        "limitations": "Retain the Connecticut boundary vintage. This county classification cannot determine Medicare eligibility.",
+    },
+    "usda_fas_esr": {
+        "usage": "Use one row per commodity, destination, marketing year, reporting week and unit.",
+        "limitations": "Sales include cancellations. Shipments are flows. Outstanding sales are a balance that cannot be summed across weeks.",
+    },
+    "usda_fas_gats": {
+        "usage": "Use one row per year, month, trading partner, direction, classification, commodity and unit.",
+        "limitations": "Separate Harmonized System codes from bulk, intermediate and consumer-oriented categories. The groupings can describe the same trade.",
+    },
+    "usda_fas_psd": {
+        "usage": "Use one row per commodity, country, marketing year, release year and month, attribute and unit.",
+        "limitations": "Select one release before comparing production, consumption or ending stocks. Country marketing calendars and measurement units differ.",
+    },
+    "usda_fsa_578": {
+        "usage": "Use one row per county, crop year, crop, type, use and irrigation practice.",
+        "limitations": "Use planted acres alone as the denominator for matched insured acreage. Failed acres can overlap planted acres. Require a reviewed crop crosswalk.",
+    },
+    "usda_fsa_arc_plc": {
+        "usage": "Use one row per county, program year, election, crop, subcounty, yield designation and unit.",
+        "limitations": "Keep county and individual elections separate. Base acres measure enrollment. Benchmark yields, revenues and payment rates use the reported crop basis.",
+    },
+    "usda_fsa_crp": {
+        "usage": "Use one row per county, program year and optional contract expiration year.",
+        "limitations": "Sum expirations by expiration year. Count county stocks once. The 25 percent screen uses reported cropland and does not establish a statutory violation.",
+    },
+    "usda_fsa_crp_cap": {
+        "usage": "Use one row per county and program year with county stocks.",
+        "limitations": "Check the share once per county even when the expiration schedule repeats the stock. This screening threshold ignores exemptions and waivers.",
+    },
+    "usda_fsa_payments": {
+        "usage": "Use one row per county, program year, program and payment category.",
+        "limitations": "Compare net transactions within the published categories. Small recipient groups and complementary categories are withheld. Counts cannot be added across categories.",
+    },
+    "usda_nrcs_backlog": {
+        "usage": "Use one row per state or county, fiscal year, program and funding source.",
+        "limitations": "Select a single geographic level. Unfunded applications do not measure unique producers.",
+    },
+    "usda_nrcs_practices": {
+        "usage": "Use one row per county, fiscal year, program, practice, funding source and unit.",
+        "limitations": "Compare livestock waste and digester practices separately from soil, water and buffer practices. Activity acres can overlap. Use public aggregates only.",
+    },
+    "usda_rd_community_facilities": {
+        "usage": "Use one row per Assistance Listing 10.766 award and transaction.",
+        "limitations": "Compare hospitals, other health services, municipal facilities and emergency services separately. Loan face value describes principal even after repayment. It does not measure current debt.",
+    },
+    "usda_rd_reconnect_pfsa": {
+        "usage": "Use one row per approved service polygon, intersected tract and boundary year.",
+        "limitations": "The protected borrower layer describes historical approved areas. Positive overlap does not establish construction, current service or adoption.",
+    },
+    "usda_rus_electric_awards": {
+        "usage": "Use one row per electric program award and transaction.",
+        "limitations": "Separate traditional electric financing, New ERA and PACE. An unsplit obligation cannot be classified as a grant. Avoid stacking overlapping award lists.",
+    },
+    "usda_rus_service_areas": {
+        "usage": "Use one row per borrower, utility, intersected county and boundary year.",
+        "limitations": "Use the territory to locate service. Do not allocate a borrower’s full financing to every county served.",
+    },
     "usda_coa_county_core": {
         "usage": (
             "Check is_suppressed and value_sentinel before aggregating; NASS (D) disclosure-suppressed cells "
@@ -1321,6 +1411,132 @@ _LOOKUP_KEYS: tuple[_LookupKeySpec, ...] = (
         "fields": ["county_fips"],
         "cardinality": "one-to-many",
         "meaning": "Five-digit county FIPS ('00000' if unresolved) sorted for direct lookup of SNAP-authorized food retailers.",
+    },
+    {
+        "dataset": "usda_ams_cr4",
+        "fields": ["record_key"],
+        "cardinality": "one-to-many",
+        "meaning": "Look up a single year, species and slaughter market in Packers and Stockyards four-firm concentration.",
+    },
+    {
+        "dataset": "usda_ams_lmr",
+        "fields": ["record_key"],
+        "cardinality": "one-to-many",
+        "meaning": "Look up a single report series, report date, section and market observation in AMS Livestock Mandatory Reporting.",
+    },
+    {
+        "dataset": "usda_ams_market_news",
+        "fields": ["record_key"],
+        "cardinality": "one-to-many",
+        "meaning": "Look up a single numeric report identifier, report date, section and market observation in AMS My Market News.",
+    },
+    {
+        "dataset": "usda_cbo_farm_baseline",
+        "fields": ["record_key"],
+        "cardinality": "one-to-many",
+        "meaning": "Look up a single Congressional Budget Office release, program and projected fiscal year in CBO mandatory agriculture and nutrition baseline.",
+    },
+    {
+        "dataset": "usda_ers_meat_spreads",
+        "fields": ["record_key"],
+        "cardinality": "one-to-many",
+        "meaning": "Look up a single year, period, series and unit in ERS meat prices and spreads.",
+    },
+    {
+        "dataset": "usda_ers_rucc_2023",
+        "fields": ["county_fips"],
+        "cardinality": "one-to-many",
+        "meaning": "Look up a single county and geographic vintage in Rural-Urban Continuum Codes.",
+    },
+    {
+        "dataset": "usda_ers_uic_2024",
+        "fields": ["county_fips"],
+        "cardinality": "one-to-many",
+        "meaning": "Look up a single county and geographic vintage in Urban Influence Codes.",
+    },
+    {
+        "dataset": "usda_fas_esr",
+        "fields": ["record_key"],
+        "cardinality": "one-to-many",
+        "meaning": "Look up a single commodity, destination, marketing year, reporting week and unit in FAS weekly export sales.",
+    },
+    {
+        "dataset": "usda_fas_gats",
+        "fields": ["record_key"],
+        "cardinality": "one-to-many",
+        "meaning": "Look up a single year, month, trading partner, direction, classification, commodity and unit in FAS monthly agricultural trade.",
+    },
+    {
+        "dataset": "usda_fas_psd",
+        "fields": ["record_key"],
+        "cardinality": "one-to-many",
+        "meaning": "Look up a single commodity, country, marketing year, release year and month, attribute and unit in FAS production, supply and distribution.",
+    },
+    {
+        "dataset": "usda_fsa_578",
+        "fields": ["record_key"],
+        "cardinality": "one-to-many",
+        "meaning": "Look up a single county, crop year, crop, type, use and irrigation practice in FSA reported crop acreage.",
+    },
+    {
+        "dataset": "usda_fsa_arc_plc",
+        "fields": ["record_key"],
+        "cardinality": "one-to-many",
+        "meaning": "Look up a single county, program year, election, crop, subcounty, yield designation and unit in FSA Agriculture Risk Coverage and Price Loss Coverage.",
+    },
+    {
+        "dataset": "usda_fsa_crp",
+        "fields": ["record_key"],
+        "cardinality": "one-to-many",
+        "meaning": "Look up a single county, program year and optional contract expiration year in FSA Conservation Reserve Program acreage.",
+    },
+    {
+        "dataset": "usda_fsa_crp_cap",
+        "fields": ["record_key"],
+        "cardinality": "one-to-many",
+        "meaning": "Look up a single county and program year with county stocks in CRP county cropland screen.",
+    },
+    {
+        "dataset": "usda_fsa_payments",
+        "fields": ["record_key"],
+        "cardinality": "one-to-many",
+        "meaning": "Look up a single county, program year, program and payment category in FSA farm program payments.",
+    },
+    {
+        "dataset": "usda_nrcs_backlog",
+        "fields": ["record_key"],
+        "cardinality": "one-to-many",
+        "meaning": "Look up a single state or county, fiscal year, program and funding source in NRCS conservation application backlog.",
+    },
+    {
+        "dataset": "usda_nrcs_practices",
+        "fields": ["record_key"],
+        "cardinality": "one-to-many",
+        "meaning": "Look up a single county, fiscal year, program, practice, funding source and unit in NRCS conservation practice summaries.",
+    },
+    {
+        "dataset": "usda_rd_community_facilities",
+        "fields": ["record_key"],
+        "cardinality": "one-to-many",
+        "meaning": "Look up a single Assistance Listing 10.766 award and transaction in RD Community Facilities financing.",
+    },
+    {
+        "dataset": "usda_rd_reconnect_pfsa",
+        "fields": ["record_key"],
+        "cardinality": "one-to-many",
+        "meaning": "Look up a single approved service polygon, intersected tract and boundary year in Approved ReConnect service areas.",
+    },
+    {
+        "dataset": "usda_rus_electric_awards",
+        "fields": ["record_key"],
+        "cardinality": "one-to-many",
+        "meaning": "Look up a single electric program award and transaction in Rural Utilities Service electric financing.",
+    },
+    {
+        "dataset": "usda_rus_service_areas",
+        "fields": ["record_key"],
+        "cardinality": "one-to-many",
+        "meaning": "Look up a single borrower, utility, intersected county and boundary year in Rural electric service territories.",
     },
     {
         "dataset": "usda_coa_county_core",

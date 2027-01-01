@@ -59529,6 +59529,1598 @@
       "source_sha256"
     ]
   },
+  "usda_ams_cr4": {
+    "table": "usda_ams_cr4",
+    "label": "Packers and Stockyards four-firm concentration",
+    "summary": "Packers and Stockyards four-firm concentration by year, species, market and measurement basis.",
+    "grain": "One year, species, market and measurement basis.",
+    "technical_notes": "Select a single market and basis. Shares measured in head, weight and purchase value have different denominators.",
+    "coverage": "Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "record_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key."
+      },
+      {
+        "column_name": "year",
+        "column_type": "SMALLINT",
+        "description": "Calendar year of the reported series."
+      },
+      {
+        "column_name": "species",
+        "column_type": "VARCHAR",
+        "description": "Animal or meat group covered by the series."
+      },
+      {
+        "column_name": "market",
+        "column_type": "VARCHAR",
+        "description": "Market and measurement basis for the concentration ratio."
+      },
+      {
+        "column_name": "cr4_pct",
+        "column_type": "DOUBLE",
+        "description": "Percentage accounted for by the four largest firms on the named basis."
+      },
+      {
+        "column_name": "value_sentinel",
+        "column_type": "VARCHAR",
+        "description": "Reported suppression or missing-value marker, with its field when multiple measures are present."
+      },
+      {
+        "column_name": "source_set_sha256",
+        "column_type": "VARCHAR",
+        "description": "Digest of the sorted input pins, publisher URLs and parser settings for this table."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "record_key"
+    ]
+  },
+  "usda_ams_lmr": {
+    "table": "usda_ams_lmr",
+    "label": "AMS Livestock Mandatory Reporting",
+    "summary": "AMS Livestock Mandatory Reporting by report series, report date, section and market observation.",
+    "grain": "One report series, report date, section and market observation.",
+    "technical_notes": "Match purchase categories by region, time and basis before comparing shares. Keep boxed beef cutouts separate from live animal prices.",
+    "coverage": "Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "record_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key."
+      },
+      {
+        "column_name": "slug",
+        "column_type": "VARCHAR",
+        "description": "Legacy Livestock Mandatory Reporting series code."
+      },
+      {
+        "column_name": "report_date",
+        "column_type": "VARCHAR",
+        "description": "Date the market report covers."
+      },
+      {
+        "column_name": "section",
+        "column_type": "VARCHAR",
+        "description": "Source report section such as summary or detail."
+      },
+      {
+        "column_name": "row_id",
+        "column_type": "VARCHAR",
+        "description": "Digest distinguishing source observations within a report section."
+      },
+      {
+        "column_name": "slug_id",
+        "column_type": "VARCHAR",
+        "description": "Numeric Market Analysis and Reporting Services report identifier as a string."
+      },
+      {
+        "column_name": "published_date",
+        "column_type": "VARCHAR",
+        "description": "Publication date or timestamp reported by AMS."
+      },
+      {
+        "column_name": "purchase_type",
+        "column_type": "VARCHAR",
+        "description": "Procurement or purchase category in the source."
+      },
+      {
+        "column_name": "region",
+        "column_type": "VARCHAR",
+        "description": "Market region covered by the selected report."
+      },
+      {
+        "column_name": "head_count",
+        "column_type": "BIGINT",
+        "description": "Animals reported in the market observation."
+      },
+      {
+        "column_name": "weighted_avg_price",
+        "column_type": "DOUBLE",
+        "description": "Reported weighted average price in the source quotation basis."
+      },
+      {
+        "column_name": "choice_cutout",
+        "column_type": "DOUBLE",
+        "description": "Choice boxed beef cutout value in dollars per hundredweight."
+      },
+      {
+        "column_name": "select_cutout",
+        "column_type": "DOUBLE",
+        "description": "Select boxed beef cutout value in dollars per hundredweight."
+      },
+      {
+        "column_name": "negotiated_share_pct",
+        "column_type": "DOUBLE",
+        "description": "Negotiated cash share of matched reported cattle head, in percent."
+      },
+      {
+        "column_name": "ama_share_pct",
+        "column_type": "DOUBLE",
+        "description": "Noncash alternative marketing arrangement share within a complete matched cattle summary."
+      },
+      {
+        "column_name": "value_sentinel",
+        "column_type": "VARCHAR",
+        "description": "Reported suppression or missing-value marker, with its field when multiple measures are present."
+      },
+      {
+        "column_name": "class_description",
+        "column_type": "VARCHAR",
+        "description": "Livestock class as published."
+      },
+      {
+        "column_name": "selling_basis_description",
+        "column_type": "VARCHAR",
+        "description": "Price or delivery basis used in this observation."
+      },
+      {
+        "column_name": "grade_description",
+        "column_type": "VARCHAR",
+        "description": "Published grade of the livestock or product."
+      },
+      {
+        "column_name": "observation_date",
+        "column_type": "VARCHAR",
+        "description": "Beginning of the period reported for this observation."
+      },
+      {
+        "column_name": "formula_share_pct",
+        "column_type": "DOUBLE",
+        "description": "Formula-priced cattle head as a percentage of the matched summary."
+      },
+      {
+        "column_name": "source_set_sha256",
+        "column_type": "VARCHAR",
+        "description": "Digest of the sorted input pins, publisher URLs and parser settings for this table."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "record_key"
+    ]
+  },
+  "usda_ams_market_news": {
+    "table": "usda_ams_market_news",
+    "label": "AMS My Market News",
+    "summary": "AMS My Market News by numeric report identifier, report date, section and market observation.",
+    "grain": "One numeric report identifier, report date, section and market observation.",
+    "technical_notes": "Compare prices only within matching commodities, units and grades. The API requires authorized access.",
+    "coverage": "Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "record_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key."
+      },
+      {
+        "column_name": "slug_id",
+        "column_type": "VARCHAR",
+        "description": "Numeric Market Analysis and Reporting Services report identifier as a string."
+      },
+      {
+        "column_name": "report_date",
+        "column_type": "VARCHAR",
+        "description": "Date the market report covers."
+      },
+      {
+        "column_name": "section",
+        "column_type": "VARCHAR",
+        "description": "Source report section such as summary or detail."
+      },
+      {
+        "column_name": "row_id",
+        "column_type": "VARCHAR",
+        "description": "Digest distinguishing source observations within a report section."
+      },
+      {
+        "column_name": "slug_name",
+        "column_type": "VARCHAR",
+        "description": "Publisher’s short series name."
+      },
+      {
+        "column_name": "report_title",
+        "column_type": "VARCHAR",
+        "description": "Publisher’s full market report title."
+      },
+      {
+        "column_name": "market_type",
+        "column_type": "VARCHAR",
+        "description": "Market or sale format."
+      },
+      {
+        "column_name": "published_date",
+        "column_type": "VARCHAR",
+        "description": "Publication date or timestamp reported by AMS."
+      },
+      {
+        "column_name": "commodity",
+        "column_type": "VARCHAR",
+        "description": "Commodity offered in the report."
+      },
+      {
+        "column_name": "price_low",
+        "column_type": "DOUBLE",
+        "description": "Lower reported price on the stated basis."
+      },
+      {
+        "column_name": "price_high",
+        "column_type": "DOUBLE",
+        "description": "Upper reported price on the stated basis."
+      },
+      {
+        "column_name": "weighted_avg_price",
+        "column_type": "DOUBLE",
+        "description": "Reported weighted average price in the source quotation basis."
+      },
+      {
+        "column_name": "unit",
+        "column_type": "VARCHAR",
+        "description": "Unit and scale that apply to the reported measure."
+      },
+      {
+        "column_name": "value_sentinel",
+        "column_type": "VARCHAR",
+        "description": "Reported suppression or missing-value marker, with its field when multiple measures are present."
+      },
+      {
+        "column_name": "source_set_sha256",
+        "column_type": "VARCHAR",
+        "description": "Digest of the sorted input pins, publisher URLs and parser settings for this table."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "record_key"
+    ]
+  },
+  "usda_ers_meat_spreads": {
+    "table": "usda_ers_meat_spreads",
+    "label": "ERS meat prices and spreads",
+    "summary": "ERS meat prices and spreads by year, period, series and unit.",
+    "grain": "One year, period, series and unit.",
+    "technical_notes": "Compare farm, wholesale and retail values on the same weight basis. Keep reported annual and monthly values separate.",
+    "coverage": "Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "record_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key."
+      },
+      {
+        "column_name": "year",
+        "column_type": "SMALLINT",
+        "description": "Calendar year of the reported series."
+      },
+      {
+        "column_name": "period_number",
+        "column_type": "SMALLINT",
+        "description": "Publisher period index identifying month, quarter or annual value."
+      },
+      {
+        "column_name": "data_item",
+        "column_type": "VARCHAR",
+        "description": "Named meat price or spread series."
+      },
+      {
+        "column_name": "unit",
+        "column_type": "VARCHAR",
+        "description": "Unit and scale that apply to the reported measure."
+      },
+      {
+        "column_name": "species",
+        "column_type": "VARCHAR",
+        "description": "Animal or meat group covered by the series."
+      },
+      {
+        "column_name": "period",
+        "column_type": "VARCHAR",
+        "description": "Original period label, preserving reporting frequency."
+      },
+      {
+        "column_name": "value",
+        "column_type": "DOUBLE",
+        "description": "Reported numeric observation in the stated unit and scale."
+      },
+      {
+        "column_name": "value_sentinel",
+        "column_type": "VARCHAR",
+        "description": "Reported suppression or missing-value marker, with its field when multiple measures are present."
+      },
+      {
+        "column_name": "source_set_sha256",
+        "column_type": "VARCHAR",
+        "description": "Digest of the sorted input pins, publisher URLs and parser settings for this table."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "record_key"
+    ]
+  },
+  "usda_fas_esr": {
+    "table": "usda_fas_esr",
+    "label": "FAS weekly export sales",
+    "summary": "FAS weekly export sales by commodity, destination, marketing year, reporting week and unit.",
+    "grain": "One commodity, destination, marketing year, reporting week and unit.",
+    "technical_notes": "Sales include cancellations. Shipments are flows. Outstanding sales are a balance that cannot be summed across weeks.",
+    "coverage": "Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "record_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key."
+      },
+      {
+        "column_name": "commodity_code",
+        "column_type": "VARCHAR",
+        "description": "Commodity identifier in this table’s own classification. Preserve leading zeros."
+      },
+      {
+        "column_name": "country_code",
+        "column_type": "VARCHAR",
+        "description": "Reporting system country or destination code. The code system differs across products."
+      },
+      {
+        "column_name": "market_year",
+        "column_type": "SMALLINT",
+        "description": "Marketing year identified by FAS."
+      },
+      {
+        "column_name": "week_ending",
+        "column_type": "VARCHAR",
+        "description": "Closing date of the export sales reporting week."
+      },
+      {
+        "column_name": "unit",
+        "column_type": "VARCHAR",
+        "description": "Unit and scale that apply to the reported measure."
+      },
+      {
+        "column_name": "net_sales",
+        "column_type": "DOUBLE",
+        "description": "Sales net of reported reductions in the reporting week."
+      },
+      {
+        "column_name": "weekly_exports",
+        "column_type": "DOUBLE",
+        "description": "Shipments during the reporting week."
+      },
+      {
+        "column_name": "outstanding_sales",
+        "column_type": "DOUBLE",
+        "description": "Unshipped balance at week end. Do not sum across weeks."
+      },
+      {
+        "column_name": "value_sentinel",
+        "column_type": "VARCHAR",
+        "description": "Reported suppression or missing-value marker, with its field when multiple measures are present."
+      },
+      {
+        "column_name": "source_set_sha256",
+        "column_type": "VARCHAR",
+        "description": "Digest of the sorted input pins, publisher URLs and parser settings for this table."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "record_key"
+    ]
+  },
+  "usda_fas_gats": {
+    "table": "usda_fas_gats",
+    "label": "FAS monthly agricultural trade",
+    "summary": "FAS monthly agricultural trade by year, month, trading partner, direction, classification, commodity and unit.",
+    "grain": "One year, month, trading partner, direction, classification, commodity and unit.",
+    "technical_notes": "Separate Harmonized System codes from bulk, intermediate and consumer-oriented categories. The groupings can describe the same trade.",
+    "coverage": "Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "record_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key."
+      },
+      {
+        "column_name": "year",
+        "column_type": "SMALLINT",
+        "description": "Calendar year of the reported series."
+      },
+      {
+        "column_name": "month",
+        "column_type": "SMALLINT",
+        "description": "Calendar month number."
+      },
+      {
+        "column_name": "partner_code",
+        "column_type": "VARCHAR",
+        "description": "Partner economy identifier in GATS."
+      },
+      {
+        "column_name": "trade_flow",
+        "column_type": "VARCHAR",
+        "description": "Direction of trade from the United States perspective."
+      },
+      {
+        "column_name": "classification",
+        "column_type": "VARCHAR",
+        "description": "Commodity grouping system, such as BICO or Harmonized System."
+      },
+      {
+        "column_name": "commodity_code",
+        "column_type": "VARCHAR",
+        "description": "Commodity identifier in this table’s own classification. Preserve leading zeros."
+      },
+      {
+        "column_name": "unit",
+        "column_type": "VARCHAR",
+        "description": "Unit and scale that apply to the reported measure."
+      },
+      {
+        "column_name": "trade_value_usd",
+        "column_type": "DOUBLE",
+        "description": "Value of the monthly trade flow in nominal dollars."
+      },
+      {
+        "column_name": "quantity",
+        "column_type": "DOUBLE",
+        "description": "Reported volume in the associated unit."
+      },
+      {
+        "column_name": "secondary_quantity",
+        "column_type": "DOUBLE",
+        "description": "Additional reported trade volume in the secondary unit."
+      },
+      {
+        "column_name": "secondary_unit",
+        "column_type": "VARCHAR",
+        "description": "Unit for the additional trade quantity."
+      },
+      {
+        "column_name": "value_sentinel",
+        "column_type": "VARCHAR",
+        "description": "Reported suppression or missing-value marker, with its field when multiple measures are present."
+      },
+      {
+        "column_name": "source_set_sha256",
+        "column_type": "VARCHAR",
+        "description": "Digest of the sorted input pins, publisher URLs and parser settings for this table."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "record_key"
+    ]
+  },
+  "usda_fas_psd": {
+    "table": "usda_fas_psd",
+    "label": "FAS production, supply and distribution",
+    "summary": "FAS production, supply and distribution by commodity, country, marketing year, release year and month, attribute and unit.",
+    "grain": "One commodity, country, marketing year, release year and month, attribute and unit.",
+    "technical_notes": "Select one release before comparing production, consumption or ending stocks. Country marketing calendars and measurement units differ.",
+    "coverage": "Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "record_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key."
+      },
+      {
+        "column_name": "commodity_code",
+        "column_type": "VARCHAR",
+        "description": "Commodity identifier in this table’s own classification. Preserve leading zeros."
+      },
+      {
+        "column_name": "country_code",
+        "column_type": "VARCHAR",
+        "description": "Reporting system country or destination code. The code system differs across products."
+      },
+      {
+        "column_name": "market_year",
+        "column_type": "SMALLINT",
+        "description": "Marketing year identified by FAS."
+      },
+      {
+        "column_name": "calendar_year",
+        "column_type": "SMALLINT",
+        "description": "Calendar year of the PSD release."
+      },
+      {
+        "column_name": "month",
+        "column_type": "SMALLINT",
+        "description": "Calendar month number."
+      },
+      {
+        "column_name": "attribute_id",
+        "column_type": "VARCHAR",
+        "description": "FAS supply or demand measure identifier."
+      },
+      {
+        "column_name": "unit_id",
+        "column_type": "VARCHAR",
+        "description": "FAS unit identifier, including scale."
+      },
+      {
+        "column_name": "commodity_description",
+        "column_type": "VARCHAR",
+        "description": "Commodity label from the PSD release."
+      },
+      {
+        "column_name": "country_name",
+        "column_type": "VARCHAR",
+        "description": "Reporting economy or regional aggregate."
+      },
+      {
+        "column_name": "attribute_description",
+        "column_type": "VARCHAR",
+        "description": "Measure such as production, consumption or ending stocks."
+      },
+      {
+        "column_name": "unit",
+        "column_type": "VARCHAR",
+        "description": "Unit and scale that apply to the reported measure."
+      },
+      {
+        "column_name": "value",
+        "column_type": "DOUBLE",
+        "description": "Reported numeric observation in the stated unit and scale."
+      },
+      {
+        "column_name": "value_sentinel",
+        "column_type": "VARCHAR",
+        "description": "Reported suppression or missing-value marker, with its field when multiple measures are present."
+      },
+      {
+        "column_name": "source_set_sha256",
+        "column_type": "VARCHAR",
+        "description": "Digest of the sorted input pins, publisher URLs and parser settings for this table."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "record_key"
+    ]
+  },
+  "usda_cbo_farm_baseline": {
+    "table": "usda_cbo_farm_baseline",
+    "label": "CBO mandatory agriculture and nutrition baseline",
+    "summary": "CBO mandatory agriculture and nutrition baseline by Congressional Budget Office release, program and projected fiscal year.",
+    "grain": "One Congressional Budget Office release, program and projected fiscal year.",
+    "technical_notes": "Select one baseline vintage. Ten-year projections of commodity programs, crop insurance, conservation and SNAP differ from observed agency transactions.",
+    "coverage": "Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "record_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key."
+      },
+      {
+        "column_name": "baseline_date",
+        "column_type": "VARCHAR",
+        "description": "Date identifying the baseline release."
+      },
+      {
+        "column_name": "program",
+        "column_type": "VARCHAR",
+        "description": "Program as identified by the reporting agency."
+      },
+      {
+        "column_name": "fiscal_year",
+        "column_type": "SMALLINT",
+        "description": "Federal fiscal year of the observation or projection."
+      },
+      {
+        "column_name": "outlays_usd",
+        "column_type": "DECIMAL(20,2)",
+        "description": "Projected nominal outlays in dollars using the selected workbook scale."
+      },
+      {
+        "column_name": "source_set_sha256",
+        "column_type": "VARCHAR",
+        "description": "Digest of the sorted input pins, publisher URLs and parser settings for this table."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "record_key"
+    ]
+  },
+  "usda_fsa_578": {
+    "table": "usda_fsa_578",
+    "label": "FSA reported crop acreage",
+    "summary": "FSA reported crop acreage by county, crop year, crop, type, use and irrigation practice.",
+    "grain": "One county, crop year, crop, type, use and irrigation practice.",
+    "technical_notes": "Use planted acres alone as the denominator for matched insured acreage. Failed acres can overlap planted acres. Require a reviewed crop crosswalk.",
+    "coverage": "Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "record_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key."
+      },
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Five-digit county code. Use only with compatible boundaries. A null code cannot identify a county."
+      },
+      {
+        "column_name": "program_year",
+        "column_type": "SMALLINT",
+        "description": "Program or crop year, independent of transaction date."
+      },
+      {
+        "column_name": "crop",
+        "column_type": "VARCHAR",
+        "description": "Crop as labeled by FSA."
+      },
+      {
+        "column_name": "crop_type",
+        "column_type": "VARCHAR",
+        "description": "Crop variety or type within the reported crop."
+      },
+      {
+        "column_name": "intended_use",
+        "column_type": "VARCHAR",
+        "description": "Intended harvest or other use of the reported acreage."
+      },
+      {
+        "column_name": "irrigation",
+        "column_type": "VARCHAR",
+        "description": "Irrigation practice where the source separates it."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit state or territory code."
+      },
+      {
+        "column_name": "rma_commodity_code",
+        "column_type": "VARCHAR",
+        "description": "Explicit reviewed insurance commodity crosswalk, absent when no match is supplied."
+      },
+      {
+        "column_name": "planted_acres",
+        "column_type": "DOUBLE",
+        "description": "Acres reported planted. Use this measure as the planting denominator."
+      },
+      {
+        "column_name": "prevented_acres",
+        "column_type": "DOUBLE",
+        "description": "Acres where planting was prevented. Exclude from the planted denominator."
+      },
+      {
+        "column_name": "failed_acres",
+        "column_type": "DOUBLE",
+        "description": "Acres reported failed. They can be included in planted acres."
+      },
+      {
+        "column_name": "value_sentinel",
+        "column_type": "VARCHAR",
+        "description": "Reported suppression or missing-value marker, with its field when multiple measures are present."
+      },
+      {
+        "column_name": "source_set_sha256",
+        "column_type": "VARCHAR",
+        "description": "Digest of the sorted input pins, publisher URLs and parser settings for this table."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "record_key"
+    ]
+  },
+  "usda_fsa_arc_plc": {
+    "table": "usda_fsa_arc_plc",
+    "label": "FSA Agriculture Risk Coverage and Price Loss Coverage",
+    "summary": "FSA Agriculture Risk Coverage and Price Loss Coverage by county, program year, election, crop, subcounty, yield designation and unit.",
+    "grain": "One county, program year, election, crop, subcounty, yield designation and unit.",
+    "technical_notes": "Keep county and individual elections separate. Base acres measure enrollment. Benchmark yields, revenues and payment rates use the reported crop basis.",
+    "coverage": "Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "record_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key."
+      },
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Five-digit county code. Use only with compatible boundaries. A null code cannot identify a county."
+      },
+      {
+        "column_name": "program_year",
+        "column_type": "SMALLINT",
+        "description": "Program or crop year, independent of transaction date."
+      },
+      {
+        "column_name": "fsa_program_code",
+        "column_type": "VARCHAR",
+        "description": "Canonical Farm Service Agency program abbreviation."
+      },
+      {
+        "column_name": "crop",
+        "column_type": "VARCHAR",
+        "description": "Crop as labeled by FSA."
+      },
+      {
+        "column_name": "sub_county",
+        "column_type": "VARCHAR",
+        "description": "Administrative subdivision where the county contains several ARC areas."
+      },
+      {
+        "column_name": "yield_designation",
+        "column_type": "VARCHAR",
+        "description": "Reported yield basis, including irrigation splits when supplied."
+      },
+      {
+        "column_name": "unit",
+        "column_type": "VARCHAR",
+        "description": "Unit and scale that apply to the reported measure."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit state or territory code."
+      },
+      {
+        "column_name": "enrolled_base_acres",
+        "column_type": "DOUBLE",
+        "description": "Enrolled program base acres, independent of area planted."
+      },
+      {
+        "column_name": "benchmark_yield",
+        "column_type": "DOUBLE",
+        "description": "Benchmark yield in the stated commodity unit per acre."
+      },
+      {
+        "column_name": "benchmark_revenue",
+        "column_type": "DOUBLE",
+        "description": "ARC benchmark revenue per acre in nominal dollars."
+      },
+      {
+        "column_name": "payment_rate",
+        "column_type": "DOUBLE",
+        "description": "Published payment rate on the program’s specified basis."
+      },
+      {
+        "column_name": "value_sentinel",
+        "column_type": "VARCHAR",
+        "description": "Reported suppression or missing-value marker, with its field when multiple measures are present."
+      },
+      {
+        "column_name": "source_set_sha256",
+        "column_type": "VARCHAR",
+        "description": "Digest of the sorted input pins, publisher URLs and parser settings for this table."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "record_key"
+    ]
+  },
+  "usda_fsa_crp": {
+    "table": "usda_fsa_crp",
+    "label": "FSA Conservation Reserve Program acreage",
+    "summary": "FSA Conservation Reserve Program acreage by county, program year and optional contract expiration year.",
+    "grain": "One county, program year and optional contract expiration year.",
+    "technical_notes": "Sum expirations by expiration year. Count county stocks once. The 25 percent screen uses reported cropland and does not establish a statutory violation.",
+    "coverage": "Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "record_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key."
+      },
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Five-digit county code. Use only with compatible boundaries. A null code cannot identify a county."
+      },
+      {
+        "column_name": "program_year",
+        "column_type": "SMALLINT",
+        "description": "Program or crop year, independent of transaction date."
+      },
+      {
+        "column_name": "expiration_year",
+        "column_type": "SMALLINT",
+        "description": "Year in which the reported enrollment expires. Null denotes an undated stock."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit state or territory code."
+      },
+      {
+        "column_name": "enrolled_acres",
+        "column_type": "DOUBLE",
+        "description": "Reported county CRP stock in acres. Count once per county and year."
+      },
+      {
+        "column_name": "cropland_acres",
+        "column_type": "DOUBLE",
+        "description": "Reported county cropland denominator in acres."
+      },
+      {
+        "column_name": "expiring_acres",
+        "column_type": "DOUBLE",
+        "description": "Acres scheduled to expire in the given year."
+      },
+      {
+        "column_name": "cropland_share_pct",
+        "column_type": "DOUBLE",
+        "description": "Enrolled acres divided by positive reported cropland, expressed as a percentage."
+      },
+      {
+        "column_name": "at_or_above_25_pct",
+        "column_type": "BOOLEAN",
+        "description": "Screen for a reported share of at least 25 percent. Unknown without a valid denominator."
+      },
+      {
+        "column_name": "value_sentinel",
+        "column_type": "VARCHAR",
+        "description": "Reported suppression or missing-value marker, with its field when multiple measures are present."
+      },
+      {
+        "column_name": "source_set_sha256",
+        "column_type": "VARCHAR",
+        "description": "Digest of the sorted input pins, publisher URLs and parser settings for this table."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "record_key"
+    ]
+  },
+  "usda_fsa_crp_cap": {
+    "table": "usda_fsa_crp_cap",
+    "label": "CRP county cropland screen",
+    "summary": "CRP county cropland screen by county and program year with county stocks.",
+    "grain": "One county and program year with county stocks.",
+    "technical_notes": "Check the share once per county even when the expiration schedule repeats the stock. This screening threshold ignores exemptions and waivers.",
+    "coverage": "Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "record_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key."
+      },
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Five-digit county code. Use only with compatible boundaries. A null code cannot identify a county."
+      },
+      {
+        "column_name": "program_year",
+        "column_type": "SMALLINT",
+        "description": "Program or crop year, independent of transaction date."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit state or territory code."
+      },
+      {
+        "column_name": "enrolled_acres",
+        "column_type": "DOUBLE",
+        "description": "Reported county CRP stock in acres. Count once per county and year."
+      },
+      {
+        "column_name": "cropland_acres",
+        "column_type": "DOUBLE",
+        "description": "Reported county cropland denominator in acres."
+      },
+      {
+        "column_name": "cropland_share_pct",
+        "column_type": "DOUBLE",
+        "description": "Enrolled acres divided by positive reported cropland, expressed as a percentage."
+      },
+      {
+        "column_name": "at_or_above_25_pct",
+        "column_type": "BOOLEAN",
+        "description": "Screen for a reported share of at least 25 percent. Unknown without a valid denominator."
+      },
+      {
+        "column_name": "source_set_sha256",
+        "column_type": "VARCHAR",
+        "description": "Digest of the sorted input pins, publisher URLs and parser settings for this table."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "record_key"
+    ]
+  },
+  "usda_fsa_payments": {
+    "table": "usda_fsa_payments",
+    "label": "FSA farm program payments",
+    "summary": "FSA farm program payments by county, program year, program and payment category.",
+    "grain": "One county, program year, program and payment category.",
+    "technical_notes": "Compare net transactions within the published categories. Small recipient groups and complementary categories are withheld. Counts cannot be added across categories.",
+    "coverage": "Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "record_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key."
+      },
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Five-digit county code. Use only with compatible boundaries. A null code cannot identify a county."
+      },
+      {
+        "column_name": "program_year",
+        "column_type": "SMALLINT",
+        "description": "Program or crop year, independent of transaction date."
+      },
+      {
+        "column_name": "fsa_program_code",
+        "column_type": "VARCHAR",
+        "description": "Canonical Farm Service Agency program abbreviation."
+      },
+      {
+        "column_name": "payment_category",
+        "column_type": "VARCHAR",
+        "description": "Published transaction category, kept separate from the farm program."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit state or territory code."
+      },
+      {
+        "column_name": "recipient_count",
+        "column_type": "BIGINT",
+        "description": "Distinct customers in the released cell after combining the source parts. A customer may occur in several cells."
+      },
+      {
+        "column_name": "payment_usd",
+        "column_type": "DECIMAL(20,2)",
+        "description": "Signed net payment amount in nominal dollars, including reversals."
+      },
+      {
+        "column_name": "source_set_sha256",
+        "column_type": "VARCHAR",
+        "description": "Digest of the sorted input pins, publisher URLs and parser settings for this table."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "record_key"
+    ]
+  },
+  "usda_nrcs_backlog": {
+    "table": "usda_nrcs_backlog",
+    "label": "NRCS conservation application backlog",
+    "summary": "NRCS conservation application backlog by state or county, fiscal year, program and funding source.",
+    "grain": "One state or county, fiscal year, program and funding source.",
+    "technical_notes": "Select a single geographic level. Unfunded applications do not measure unique producers.",
+    "coverage": "Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "record_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit state or territory code."
+      },
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Five-digit county code. Use only with compatible boundaries. A null code cannot identify a county."
+      },
+      {
+        "column_name": "fiscal_year",
+        "column_type": "SMALLINT",
+        "description": "Federal fiscal year of the observation or projection."
+      },
+      {
+        "column_name": "program",
+        "column_type": "VARCHAR",
+        "description": "Program as identified by the reporting agency."
+      },
+      {
+        "column_name": "funding_source",
+        "column_type": "VARCHAR",
+        "description": "Reporting fund or initiative, including Inflation Reduction Act distinctions when supplied."
+      },
+      {
+        "column_name": "applications",
+        "column_type": "BIGINT",
+        "description": "Reported applications at the selected geographic level."
+      },
+      {
+        "column_name": "funded_applications",
+        "column_type": "BIGINT",
+        "description": "Applications receiving funding."
+      },
+      {
+        "column_name": "unfunded_applications",
+        "column_type": "BIGINT",
+        "description": "Reported unfunded applications. No remainder is imputed."
+      },
+      {
+        "column_name": "value_sentinel",
+        "column_type": "VARCHAR",
+        "description": "Reported suppression or missing-value marker, with its field when multiple measures are present."
+      },
+      {
+        "column_name": "source_set_sha256",
+        "column_type": "VARCHAR",
+        "description": "Digest of the sorted input pins, publisher URLs and parser settings for this table."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "record_key"
+    ]
+  },
+  "usda_nrcs_practices": {
+    "table": "usda_nrcs_practices",
+    "label": "NRCS conservation practice summaries",
+    "summary": "NRCS conservation practice summaries by county, fiscal year, program, practice, funding source and unit.",
+    "grain": "One county, fiscal year, program, practice, funding source and unit.",
+    "technical_notes": "Compare livestock waste and digester practices separately from soil, water and buffer practices. Activity acres can overlap. Use public aggregates only.",
+    "coverage": "Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "record_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key."
+      },
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Five-digit county code. Use only with compatible boundaries. A null code cannot identify a county."
+      },
+      {
+        "column_name": "fiscal_year",
+        "column_type": "SMALLINT",
+        "description": "Federal fiscal year of the observation or projection."
+      },
+      {
+        "column_name": "program",
+        "column_type": "VARCHAR",
+        "description": "Program as identified by the reporting agency."
+      },
+      {
+        "column_name": "practice_code",
+        "column_type": "VARCHAR",
+        "description": "Conservation Practice Standard identifier with any suffix preserved."
+      },
+      {
+        "column_name": "funding_source",
+        "column_type": "VARCHAR",
+        "description": "Reporting fund or initiative, including Inflation Reduction Act distinctions when supplied."
+      },
+      {
+        "column_name": "unit",
+        "column_type": "VARCHAR",
+        "description": "Unit and scale that apply to the reported measure."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit state or territory code."
+      },
+      {
+        "column_name": "practice_category",
+        "column_type": "VARCHAR",
+        "description": "Analytical grouping of livestock waste and methane, soil and water practices, or other codes."
+      },
+      {
+        "column_name": "quantity",
+        "column_type": "DOUBLE",
+        "description": "Reported volume in the associated unit."
+      },
+      {
+        "column_name": "contracts",
+        "column_type": "BIGINT",
+        "description": "Count of reported contracts, which may include multiple practices."
+      },
+      {
+        "column_name": "obligations_usd",
+        "column_type": "DOUBLE",
+        "description": "Public aggregate obligation amount in nominal dollars."
+      },
+      {
+        "column_name": "value_sentinel",
+        "column_type": "VARCHAR",
+        "description": "Reported suppression or missing-value marker, with its field when multiple measures are present."
+      },
+      {
+        "column_name": "source_set_sha256",
+        "column_type": "VARCHAR",
+        "description": "Digest of the sorted input pins, publisher URLs and parser settings for this table."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "record_key"
+    ]
+  },
+  "usda_rd_community_facilities": {
+    "table": "usda_rd_community_facilities",
+    "label": "RD Community Facilities financing",
+    "summary": "RD Community Facilities financing by Assistance Listing 10.766 award and transaction.",
+    "grain": "One Assistance Listing 10.766 award and transaction.",
+    "technical_notes": "Compare hospitals, other health services, municipal facilities and emergency services separately. Loan face value describes principal even after repayment. It does not measure current debt.",
+    "coverage": "Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "record_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key."
+      },
+      {
+        "column_name": "award_id",
+        "column_type": "VARCHAR",
+        "description": "Source award or application identifier."
+      },
+      {
+        "column_name": "transaction_id",
+        "column_type": "VARCHAR",
+        "description": "Obligation, transaction or letter identifier within the award."
+      },
+      {
+        "column_name": "fiscal_year",
+        "column_type": "SMALLINT",
+        "description": "Federal fiscal year of the observation or projection."
+      },
+      {
+        "column_name": "aln",
+        "column_type": "VARCHAR",
+        "description": "Assistance Listing number as a string."
+      },
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Five-digit county code. Use only with compatible boundaries. A null code cannot identify a county."
+      },
+      {
+        "column_name": "ccn",
+        "column_type": "VARCHAR",
+        "description": "Explicit CMS Certification Number for a hospital, absent without a direct link."
+      },
+      {
+        "column_name": "facility_category",
+        "column_type": "VARCHAR",
+        "description": "Facility service group identified from the program description."
+      },
+      {
+        "column_name": "instrument",
+        "column_type": "VARCHAR",
+        "description": "Financing form distinguishing grants, direct loans, guarantees and unsplit awards."
+      },
+      {
+        "column_name": "status",
+        "column_type": "VARCHAR",
+        "description": "Reported financing status, or unknown where unavailable."
+      },
+      {
+        "column_name": "loan_face_value_usd",
+        "column_type": "DECIMAL(20,2)",
+        "description": "Principal face amount in dollars. Keep separate from subsidy cost, outstanding debt and cash grants."
+      },
+      {
+        "column_name": "grant_usd",
+        "column_type": "DECIMAL(20,2)",
+        "description": "Grant obligation in dollars, excluding loan principal."
+      },
+      {
+        "column_name": "source_set_sha256",
+        "column_type": "VARCHAR",
+        "description": "Digest of the sorted input pins, publisher URLs and parser settings for this table."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "record_key"
+    ]
+  },
+  "usda_rd_reconnect_pfsa": {
+    "table": "usda_rd_reconnect_pfsa",
+    "label": "Approved ReConnect service areas",
+    "summary": "Approved ReConnect service areas by approved service polygon, intersected tract and boundary year.",
+    "grain": "One approved service polygon, intersected tract and boundary year.",
+    "technical_notes": "The protected borrower layer describes historical approved areas. Positive overlap does not establish construction, current service or adoption.",
+    "coverage": "Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "record_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key."
+      },
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Five-digit county code. Use only with compatible boundaries. A null code cannot identify a county."
+      },
+      {
+        "column_name": "pfsa_id",
+        "column_type": "VARCHAR",
+        "description": "Feature identifier of the approved proposed funded service area in the source snapshot."
+      },
+      {
+        "column_name": "tract_geoid",
+        "column_type": "VARCHAR",
+        "description": "Eleven-digit Census tract identifier for the overlapping area."
+      },
+      {
+        "column_name": "geo_vintage",
+        "column_type": "SMALLINT",
+        "description": "Year of the census boundaries used for the spatial intersection."
+      },
+      {
+        "column_name": "project_id",
+        "column_type": "VARCHAR",
+        "description": "Published project identifier when present."
+      },
+      {
+        "column_name": "overlap_area_m2",
+        "column_type": "DOUBLE",
+        "description": "Positive area of the polygon and tract intersection in square metres."
+      },
+      {
+        "column_name": "source_set_sha256",
+        "column_type": "VARCHAR",
+        "description": "Digest of the sorted input pins, publisher URLs and parser settings for this table."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "record_key"
+    ]
+  },
+  "usda_rus_electric_awards": {
+    "table": "usda_rus_electric_awards",
+    "label": "Rural Utilities Service electric financing",
+    "summary": "Rural Utilities Service electric financing by electric program award and transaction.",
+    "grain": "One electric program award and transaction.",
+    "technical_notes": "Separate traditional electric financing, New ERA and PACE. An unsplit obligation cannot be classified as a grant. Avoid stacking overlapping award lists.",
+    "coverage": "Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "record_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key."
+      },
+      {
+        "column_name": "award_id",
+        "column_type": "VARCHAR",
+        "description": "Source award or application identifier."
+      },
+      {
+        "column_name": "transaction_id",
+        "column_type": "VARCHAR",
+        "description": "Obligation, transaction or letter identifier within the award."
+      },
+      {
+        "column_name": "fiscal_year",
+        "column_type": "SMALLINT",
+        "description": "Federal fiscal year of the observation or projection."
+      },
+      {
+        "column_name": "aln",
+        "column_type": "VARCHAR",
+        "description": "Assistance Listing number as a string."
+      },
+      {
+        "column_name": "program",
+        "column_type": "VARCHAR",
+        "description": "Program as identified by the reporting agency."
+      },
+      {
+        "column_name": "borrower_id",
+        "column_type": "VARCHAR",
+        "description": "Rural Utilities Service borrower identifier where supplied."
+      },
+      {
+        "column_name": "instrument",
+        "column_type": "VARCHAR",
+        "description": "Financing form distinguishing grants, direct loans, guarantees and unsplit awards."
+      },
+      {
+        "column_name": "status",
+        "column_type": "VARCHAR",
+        "description": "Reported financing status, or unknown where unavailable."
+      },
+      {
+        "column_name": "loan_face_value_usd",
+        "column_type": "DECIMAL(20,2)",
+        "description": "Principal face amount in dollars. Keep separate from subsidy cost, outstanding debt and cash grants."
+      },
+      {
+        "column_name": "grant_usd",
+        "column_type": "DECIMAL(20,2)",
+        "description": "Grant obligation in dollars, excluding loan principal."
+      },
+      {
+        "column_name": "unallocated_obligation_usd",
+        "column_type": "DECIMAL(20,2)",
+        "description": "Reported obligation without a separate loan or grant allocation."
+      },
+      {
+        "column_name": "source_set_sha256",
+        "column_type": "VARCHAR",
+        "description": "Digest of the sorted input pins, publisher URLs and parser settings for this table."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "record_key"
+    ]
+  },
+  "usda_rus_service_areas": {
+    "table": "usda_rus_service_areas",
+    "label": "Rural electric service territories",
+    "summary": "Rural electric service territories by borrower, utility, intersected county and boundary year.",
+    "grain": "One borrower, utility, intersected county and boundary year.",
+    "technical_notes": "Use the territory to locate service. Do not allocate a borrower’s full financing to every county served.",
+    "coverage": "Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.",
+    "kind": "window",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "record_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key."
+      },
+      {
+        "column_name": "borrower_id",
+        "column_type": "VARCHAR",
+        "description": "Rural Utilities Service borrower identifier where supplied."
+      },
+      {
+        "column_name": "eia_utility_id",
+        "column_type": "VARCHAR",
+        "description": "Energy Information Administration utility identifier."
+      },
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Five-digit county code. Use only with compatible boundaries. A null code cannot identify a county."
+      },
+      {
+        "column_name": "geo_vintage",
+        "column_type": "SMALLINT",
+        "description": "Year of the census boundaries used for the spatial intersection."
+      },
+      {
+        "column_name": "source_set_sha256",
+        "column_type": "VARCHAR",
+        "description": "Digest of the sorted input pins, publisher URLs and parser settings for this table."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "record_key"
+    ]
+  },
+  "usda_ers_rucc_2023": {
+    "table": "usda_ers_rucc_2023",
+    "label": "USDA ERS 2023 Rural-Urban Continuum Codes",
+    "summary": "The USDA Economic Research Service classifies counties by metro area population and the urban population and metro adjacency of nonmetro counties. Each row pairs the published 2023 category with its definition and 2020 population.",
+    "grain": "One county or county equivalent in the 2023 USDA Economic Research Service classification.",
+    "technical_notes": "Connecticut planning regions have different boundaries from the former counties. Match the geographic vintage before comparing counties. Use separate eligibility rules for Medicare and federal rural health programs.",
+    "coverage": "Not a range. Pinned 2023 USDA Economic Research Service Rural-Urban Continuum Codes file.",
+    "kind": "not_a_range",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Five-digit county or county-equivalent FIPS code retained as text."
+      },
+      {
+        "column_name": "geo_vintage",
+        "column_type": "VARCHAR",
+        "description": "County boundary vintage, 2020_legacy for former Connecticut counties and 2022_modern elsewhere."
+      },
+      {
+        "column_name": "county_fips_2020",
+        "column_type": "VARCHAR",
+        "description": "County code for joining to 2020 geography. Null for Connecticut planning regions."
+      },
+      {
+        "column_name": "county_fips_2022",
+        "column_type": "VARCHAR",
+        "description": "County code for joining to 2022 geography. Null for former Connecticut counties."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit state or territory FIPS code."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Postal abbreviation from the USDA county file."
+      },
+      {
+        "column_name": "county_name",
+        "column_type": "VARCHAR",
+        "description": "Published county or county-equivalent name."
+      },
+      {
+        "column_name": "population_2020",
+        "column_type": "BIGINT",
+        "description": "Resident population in the 2020 Census as reported by USDA."
+      },
+      {
+        "column_name": "rucc_2023",
+        "column_type": "SMALLINT",
+        "description": "USDA 2023 Rural-Urban Continuum Codes classification number for this county."
+      },
+      {
+        "column_name": "description",
+        "column_type": "VARCHAR",
+        "description": "USDA definition of the published classification."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 hex digest of the retained 2023 USDA Rural-Urban Continuum Codes CSV."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "county_fips"
+    ]
+  },
+  "usda_ers_uic_2024": {
+    "table": "usda_ers_uic_2024",
+    "label": "USDA ERS 2024 Urban Influence Codes",
+    "summary": "The USDA Economic Research Service classifies counties by metro size, micropolitan status, metro adjacency and the presence of towns in noncore counties. Each row pairs the published 2024 category with its definition and 2020 population.",
+    "grain": "One county or county equivalent in the 2024 USDA Economic Research Service classification.",
+    "technical_notes": "Connecticut planning regions have different boundaries from the former counties. Match the geographic vintage before comparing counties. Use separate eligibility rules for Medicare and federal rural health programs.",
+    "coverage": "Not a range. Pinned 2024 USDA Economic Research Service Urban Influence Codes file.",
+    "kind": "not_a_range",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Five-digit county or county-equivalent FIPS code retained as text."
+      },
+      {
+        "column_name": "geo_vintage",
+        "column_type": "VARCHAR",
+        "description": "County boundary vintage, 2020_legacy for former Connecticut counties and 2022_modern elsewhere."
+      },
+      {
+        "column_name": "county_fips_2020",
+        "column_type": "VARCHAR",
+        "description": "County code for joining to 2020 geography. Null for Connecticut planning regions."
+      },
+      {
+        "column_name": "county_fips_2022",
+        "column_type": "VARCHAR",
+        "description": "County code for joining to 2022 geography. Null for former Connecticut counties."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit state or territory FIPS code."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Postal abbreviation from the USDA county file."
+      },
+      {
+        "column_name": "county_name",
+        "column_type": "VARCHAR",
+        "description": "Published county or county-equivalent name."
+      },
+      {
+        "column_name": "population_2020",
+        "column_type": "BIGINT",
+        "description": "Resident population in the 2020 Census as reported by USDA."
+      },
+      {
+        "column_name": "uic_2024",
+        "column_type": "SMALLINT",
+        "description": "USDA 2024 Urban Influence Codes classification number for this county."
+      },
+      {
+        "column_name": "description",
+        "column_type": "VARCHAR",
+        "description": "USDA definition of the published classification."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 hex digest of the retained 2024 USDA Urban Influence Codes CSV."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "county_fips"
+    ]
+  },
   "usda_ers_county_typology_2025": {
     "table": "usda_ers_county_typology_2025",
     "label": "USDA ERS 2025 County Typology Codes",
@@ -60179,8 +61771,8 @@
     "table": "usda_rma_sob_county_crop",
     "label": "USDA RMA Crop Insurance Summary of Business (County-Crop)",
     "summary": "Reinsurance-year county and crop federal crop insurance participation, liabilities, total premiums, federal premium subsidies, producer-paid premiums, and indemnities from USDA RMA.",
-    "grain": "One reinsurance year, county (or state '999' residual), commodity, insurance plan, coverage category, delivery type, and coverage level from RMA Summary of Business.",
-    "technical_notes": "Enforces an Acres-only firewall: insured_acres is populated strictly when quantity_type is Acres and left NULL for clams, trees, vines, colonies, and other non-acre units. Residual COUNTY_CODE 999 rows keep county_fips_2020 and county_fips_2022 NULL. Connecticut shifts from legacy counties to Planning Regions starting in commodity_year 2024.",
+    "grain": "One reinsurance year, county (or state residual), commodity, insurance plan, coverage category, delivery type, and coverage level from RMA Summary of Business.",
+    "technical_notes": "Enforces an Acres-only firewall: insured_acres is populated strictly when quantity_type is Acres and left NULL for clams, trees, vines, colonies, and other non-acre units. Residual county codes 000, 998 and 999 keep county_fips_2020 and county_fips_2022 NULL. Connecticut shifts from legacy counties to Planning Regions starting in commodity_year 2024.",
     "coverage": "Window. Reinsurance-year RMA Summary of Business archives included in the pinned generation.",
     "kind": "window",
     "measured_on": "2027-01-01",
@@ -60189,12 +61781,17 @@
       {
         "column_name": "county_fips",
         "column_type": "VARCHAR",
-        "description": "Five-digit state-plus-county code (including state '999' All Other Counties residual) used for block-sorted lookup."
+        "description": "Five-digit state-plus-county code (including state residuals) used for block-sorted lookup."
       },
       {
         "column_name": "commodity_year",
         "column_type": "SMALLINT",
         "description": "Four-digit federal crop insurance reinsurance year."
+      },
+      {
+        "column_name": "is_settled_crop_year",
+        "column_type": "BOOLEAN",
+        "description": "True for crop years through 2024 under this panel's settlement cutoff. Treat later years as preliminary."
       },
       {
         "column_name": "state_fips",
@@ -60209,7 +61806,7 @@
       {
         "column_name": "county_code",
         "column_type": "VARCHAR",
-        "description": "Three-digit RMA county code ('999' denotes state residual All Other Counties)."
+        "description": "Three-digit RMA county code (000, 998 and 999 denote residuals)."
       },
       {
         "column_name": "county_name",
@@ -60224,17 +61821,17 @@
       {
         "column_name": "county_fips_2020",
         "column_type": "VARCHAR",
-        "description": "Five-digit 2020-vintage county FIPS code (NULL on 2024+ rows and '999' residuals)."
+        "description": "Five-digit 2020-vintage county FIPS code (NULL on 2024+ rows and residuals)."
       },
       {
         "column_name": "county_fips_2022",
         "column_type": "VARCHAR",
-        "description": "Five-digit 2022-modern county or Planning Region FIPS code (NULL on <= 2023 rows and '999' residuals)."
+        "description": "Five-digit 2022-modern county or Planning Region FIPS code (NULL on <= 2023 rows and residuals)."
       },
       {
         "column_name": "is_residual_all_other_county",
         "column_type": "BOOLEAN",
-        "description": "True when county_code is '999' (aggregated small-county residual)."
+        "description": "True for county residual codes 000, 998 and 999."
       },
       {
         "column_name": "commodity_code",
@@ -60270,6 +61867,11 @@
         "column_name": "coverage_level_pct",
         "column_type": "DOUBLE",
         "description": "Coverage level fraction reported by RMA (for example 0.75 for 75 percent)."
+      },
+      {
+        "column_name": "a_and_o_subsidy_usd",
+        "column_type": "DECIMAL(18,2)",
+        "description": "Administrative and operating subsidy in USD when explicitly reported at this grain. Standard SOBCOV rows leave this null."
       },
       {
         "column_name": "policies_sold_count",
@@ -60359,7 +61961,7 @@
       {
         "column_name": "net_farmer_benefit_usd",
         "column_type": "DECIMAL(18,2)",
-        "description": "Derived net farmer benefit (indemnity_amount_usd minus producer_paid_premium_usd) in exact USD."
+        "description": "Indemnity minus producer-paid premium in USD. This insurance cash flow excludes production costs and other farm programs."
       },
       {
         "column_name": "loss_ratio",
@@ -60387,8 +61989,8 @@
     "table": "usda_rma_cause_of_loss_monthly",
     "label": "USDA RMA Crop Insurance Cause of Loss (Monthly)",
     "summary": "Monthly county, crop, and weather/peril cause-of-loss indemnity filings from USDA RMA Cause of Loss Summary of Business archives.",
-    "grain": "One reinsurance year, loss month, county (or '999' residual), commodity, plan, cause of loss, and crop stage from RMA Cause of Loss monthly files.",
-    "technical_notes": "Preserves publisher producer_paid_premium_usd separately from subsidy_amount_usd and indemnity_amount_usd, flags residual COUNTY_CODE 999 rows, and splits county_fips_2020 vs county_fips_2022 at the 2024 Connecticut Planning Region transition.",
+    "grain": "One reinsurance year, loss month, county (or state residual), commodity, plan, cause of loss, and crop stage from RMA Cause of Loss monthly files.",
+    "technical_notes": "A policy can appear in multiple month and peril rows. Use Summary of Business for total insured exposure. Preserves publisher producer_paid_premium_usd separately from subsidy_amount_usd and indemnity_amount_usd, flags residual county rows, and splits county_fips_2020 vs county_fips_2022 at the 2024 Connecticut Planning Region transition.",
     "coverage": "Window. Reinsurance-year RMA Cause of Loss archives included in the pinned generation.",
     "kind": "window",
     "measured_on": "2027-01-01",
@@ -60397,12 +61999,22 @@
       {
         "column_name": "county_fips",
         "column_type": "VARCHAR",
-        "description": "Five-digit state-plus-county code (including state '999' residual) used for block-sorted lookup."
+        "description": "Five-digit state-plus-county code (including state residual) used for block-sorted lookup."
       },
       {
         "column_name": "commodity_year",
         "column_type": "SMALLINT",
         "description": "Four-digit federal crop insurance reinsurance year."
+      },
+      {
+        "column_name": "is_settled_crop_year",
+        "column_type": "BOOLEAN",
+        "description": "True for crop years through 2024 under this panel's settlement cutoff. Treat later years as preliminary."
+      },
+      {
+        "column_name": "year_of_loss",
+        "column_type": "SMALLINT",
+        "description": "Calendar year of loss. Early files can report a null byte here, leaving this field null even when the commodity year is known."
       },
       {
         "column_name": "month_of_loss",
@@ -60427,7 +62039,7 @@
       {
         "column_name": "county_code",
         "column_type": "VARCHAR",
-        "description": "Three-digit RMA county code ('999' denotes state residual)."
+        "description": "Three-digit RMA county code (000, 998 and 999 denote residuals)."
       },
       {
         "column_name": "county_name",
@@ -60442,17 +62054,17 @@
       {
         "column_name": "county_fips_2020",
         "column_type": "VARCHAR",
-        "description": "Five-digit 2020-vintage county FIPS code (NULL on 2024+ rows and '999' residuals)."
+        "description": "Five-digit 2020-vintage county FIPS code (NULL on 2024+ rows and residuals)."
       },
       {
         "column_name": "county_fips_2022",
         "column_type": "VARCHAR",
-        "description": "Five-digit 2022-modern county or Planning Region FIPS code (NULL on <= 2023 rows and '999' residuals)."
+        "description": "Five-digit 2022-modern county or Planning Region FIPS code (NULL on <= 2023 rows and residuals)."
       },
       {
         "column_name": "is_residual_all_other_county",
         "column_type": "BOOLEAN",
-        "description": "True when county_code is '999'."
+        "description": "True for county residual codes 000, 998 and 999."
       },
       {
         "column_name": "commodity_code",
@@ -60573,10 +62185,12 @@
     "subject": "spending",
     "identity_columns": [
       "commodity_year",
+      "year_of_loss",
       "month_of_loss",
       "county_fips",
       "commodity_code",
       "insurance_plan_code",
+      "coverage_category",
       "cause_of_loss_code",
       "stage_code"
     ]
@@ -60586,7 +62200,7 @@
     "label": "USDA RMA Crop Insurance County-Year Summary",
     "summary": "County-year rollup of USDA RMA crop insurance liabilities, premiums, federal subsidies, indemnities, Acres-only insured acreage, 5- and 10-year rolling loss ratios, and top cause of loss.",
     "grain": "One reinsurance year and county rollup combining RMA Summary of Business premiums, federal subsidies, indemnities, insured acres (Acres-only), and 5- and 10-year rolling loss ratios.",
-    "technical_notes": "Derived deterministically from usda_rma_sob_county_crop and usda_rma_cause_of_loss_monthly. Sums insured_acres strictly over Acres rows and computes trailing 5- and 10-year cumulative loss ratios per county_fips.",
+    "technical_notes": "Derived deterministically from usda_rma_sob_county_crop and usda_rma_cause_of_loss_monthly. Sums insured_acres strictly over Acres rows and computes trailing 5- and 10-year cumulative loss ratios per county_fips. Ratios use available observations. For a complete historical period, require is_settled_crop_year and a year count equal to the window length.",
     "coverage": "Derived. Aggregates every reinsurance year present in usda_rma_sob_county_crop and usda_rma_cause_of_loss_monthly.",
     "kind": "derived",
     "measured_on": "2027-01-01",
@@ -60595,12 +62209,17 @@
       {
         "column_name": "county_fips",
         "column_type": "VARCHAR",
-        "description": "Five-digit state-plus-county code (including state '999' residual) sorted for direct lookup."
+        "description": "Five-digit state-plus-county code (including state residual) sorted for direct lookup."
       },
       {
         "column_name": "commodity_year",
         "column_type": "SMALLINT",
         "description": "Four-digit federal crop insurance reinsurance year."
+      },
+      {
+        "column_name": "is_settled_crop_year",
+        "column_type": "BOOLEAN",
+        "description": "True for crop years through 2024 under this panel's settlement cutoff. Treat later years as preliminary."
       },
       {
         "column_name": "state_fips",
@@ -60625,27 +62244,27 @@
       {
         "column_name": "county_fips_2020",
         "column_type": "VARCHAR",
-        "description": "Five-digit 2020-vintage county FIPS code (NULL on 2024+ rows and '999' residuals)."
+        "description": "Five-digit 2020-vintage county FIPS code (NULL on 2024+ rows and residuals)."
       },
       {
         "column_name": "county_fips_2022",
         "column_type": "VARCHAR",
-        "description": "Five-digit 2022-modern county or Planning Region FIPS code (NULL on <= 2023 rows and '999' residuals)."
+        "description": "Five-digit 2022-modern county or Planning Region FIPS code (NULL on <= 2023 rows and residuals)."
       },
       {
         "column_name": "is_residual_all_other_county",
         "column_type": "BOOLEAN",
-        "description": "True when county_code is '999'."
+        "description": "True for county residual codes 000, 998 and 999."
       },
       {
         "column_name": "policies_earning_prem_count",
         "column_type": "BIGINT",
-        "description": "Sum of policies earning premium in the county-year."
+        "description": "Sum of reported policies earning premium in the county-year. Null when all counts are missing."
       },
       {
         "column_name": "policies_indemnified_count",
         "column_type": "BIGINT",
-        "description": "Sum of policies receiving indemnities in the county-year."
+        "description": "Sum of reported policies receiving indemnities in the county-year. Null when all counts are missing."
       },
       {
         "column_name": "insured_acres",
@@ -60680,12 +62299,22 @@
       {
         "column_name": "net_farmer_benefit_usd",
         "column_type": "DECIMAL(18,2)",
-        "description": "Total net farmer benefit (indemnities minus producer-paid premiums) in exact USD."
+        "description": "Total indemnities minus producer-paid premiums in USD. Farm profitability requires separate cost and revenue data."
       },
       {
         "column_name": "loss_ratio_1yr",
         "column_type": "DOUBLE",
         "description": "Single-year ratio of indemnity_amount_usd to total_premium_usd."
+      },
+      {
+        "column_name": "years_in_5yr_window",
+        "column_type": "SMALLINT",
+        "description": "Distinct crop years represented in the trailing five calendar years."
+      },
+      {
+        "column_name": "years_in_10yr_window",
+        "column_type": "SMALLINT",
+        "description": "Distinct crop years represented in the trailing ten calendar years."
       },
       {
         "column_name": "loss_ratio_5yr_rolling",
@@ -60861,6 +62490,16 @@
         "description": "Units backed by USDA Rental Assistance contracts."
       },
       {
+        "column_name": "section_521_ra_units",
+        "column_type": "INTEGER",
+        "description": "Units explicitly identified as Section 521 Rental Assistance in this workbook. Generic assistance counts remain separate."
+      },
+      {
+        "column_name": "rup_expiration_date",
+        "column_type": "DATE",
+        "description": "Date the restrictive-use provision expires when this workbook gives a full date. A year alone leaves the date null."
+      },
+      {
         "column_name": "has_stacked_lihtc",
         "column_type": "BOOLEAN",
         "description": "Whether Low-Income Housing Tax Credit stacking is reported on the property."
@@ -60982,6 +62621,16 @@
         "column_name": "rental_assistance_units",
         "column_type": "INTEGER",
         "description": "Units backed by USDA Rental Assistance."
+      },
+      {
+        "column_name": "section_521_ra_units",
+        "column_type": "INTEGER",
+        "description": "Units explicitly identified as Section 521 Rental Assistance in this workbook. Generic assistance counts remain separate."
+      },
+      {
+        "column_name": "rup_expiration_date",
+        "column_type": "DATE",
+        "description": "Date the restrictive-use provision expires when this workbook gives a full date. A year alone leaves the date null."
       },
       {
         "column_name": "estimated_exit_date",
@@ -61640,6 +63289,16 @@
         "description": "NASS estimation-model era distinguishing pre_2020_asb from 2020_plus_bayesian_sae."
       },
       {
+        "column_name": "migrant_worker_contract_labor_break",
+        "column_type": "BOOLEAN",
+        "description": "True for the 2017 census when the migrant-worker question changed its coverage of contract labor. Compare counts across the break with caution."
+      },
+      {
+        "column_name": "wetlands_program_era",
+        "column_type": "VARCHAR",
+        "description": "Wetlands Reserve Program (WRP) through 2012 and Agricultural Conservation Easement Program Wetland Reserve Easements (ACEP-WRE) after 2014. Combined conservation acreage does not identify program shares."
+      },
+      {
         "column_name": "metric_group",
         "column_type": "VARCHAR",
         "description": "Curated analytical metric family such as farms, land_in_farms, macdonald_midpoint, sales, net_cash_income, govt_payments, ownership_legal_status, labor, irrigation, internet_broadband, size_class_distribution, or sales_class_distribution."
@@ -62147,6 +63806,16 @@
         "column_name": "nass_model_era",
         "column_type": "VARCHAR",
         "description": "NASS estimation-model era distinguishing pre_2020_asb from 2020_plus_bayesian_sae."
+      },
+      {
+        "column_name": "migrant_worker_contract_labor_break",
+        "column_type": "BOOLEAN",
+        "description": "True for the 2017 census when the migrant-worker question changed its coverage of contract labor. Compare counts across the break with caution."
+      },
+      {
+        "column_name": "wetlands_program_era",
+        "column_type": "VARCHAR",
+        "description": "Wetlands Reserve Program (WRP) through 2012 and Agricultural Conservation Easement Program Wetland Reserve Easements (ACEP-WRE) after 2014. Combined conservation acreage does not identify program shares."
       },
       {
         "column_name": "race_schema_vintage",

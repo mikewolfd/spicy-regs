@@ -17103,7 +17103,7 @@
         "county_geoid"
       ],
       "kind": "unmeasured",
-      "reason": "2024+ non-residual RMA county summaries (excluding COUNTY_CODE='999') join 2020-2024 Census ACS counties; pre-2024 rows use county_fips_2020.",
+      "reason": "Match RMA county summaries from 2024 onward to the 2020–2024 American Community Survey. Earlier years use county_fips_2020. Residual counties have no join key.",
       "measured_via": null,
       "baseline_keys": 0,
       "baseline_missing": 0,
@@ -17256,6 +17256,308 @@
       ],
       "kind": "unmeasured",
       "reason": "CACFP/SFSP block-group eligibility rolls up via 11-digit tract_fips to 2020 ERS RUCA tracts (FY27 truncated erratum rows keep tract_fips=NULL).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_ers_rucc_2023",
+      "child_columns": [
+        "county_fips_2020"
+      ],
+      "parent": "usda_coa_county_core",
+      "parent_columns": [
+        "county_fips_2020"
+      ],
+      "kind": "unmeasured",
+      "reason": "Select a census year and metric before joining counties on legacy boundaries.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_ers_rucc_2023",
+      "child_columns": [
+        "county_fips_2022"
+      ],
+      "parent": "census_acs_county_observations",
+      "parent_columns": [
+        "county_geoid"
+      ],
+      "kind": "unmeasured",
+      "reason": "Select one ACS release and measure for counties on modern boundaries.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_ers_uic_2024",
+      "child_columns": [
+        "county_fips_2020"
+      ],
+      "parent": "usda_coa_county_core",
+      "parent_columns": [
+        "county_fips_2020"
+      ],
+      "kind": "unmeasured",
+      "reason": "Select a census year and metric before joining counties on legacy boundaries.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_ers_uic_2024",
+      "child_columns": [
+        "county_fips_2022"
+      ],
+      "parent": "census_acs_county_observations",
+      "parent_columns": [
+        "county_geoid"
+      ],
+      "kind": "unmeasured",
+      "reason": "Select one ACS release and measure for counties on modern boundaries.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_fsa_payments",
+      "child_columns": [
+        "county_fips",
+        "program_year"
+      ],
+      "parent": "usda_rma_county_year_summary",
+      "parent_columns": [
+        "county_fips",
+        "commodity_year"
+      ],
+      "kind": "unmeasured",
+      "reason": "Compare with insurance only after grouping payment categories by county and year. Recipient counts overlap.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_fsa_578",
+      "child_columns": [
+        "county_fips",
+        "program_year",
+        "rma_commodity_code"
+      ],
+      "parent": "usda_rma_sob_county_crop",
+      "parent_columns": [
+        "county_fips",
+        "commodity_year",
+        "commodity_code"
+      ],
+      "kind": "unmeasured",
+      "reason": "Use a reviewed crop crosswalk and aggregate each side before dividing insured acres by planted acres. Exclude supplemental plans.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_fsa_payments",
+      "child_columns": [
+        "county_fips",
+        "program_year"
+      ],
+      "parent": "usda_coa_county_core",
+      "parent_columns": [
+        "county_fips_2020",
+        "census_year"
+      ],
+      "kind": "unmeasured",
+      "reason": "Use one core metric per census vintage. NASS agricultural regions have no county key.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_fsa_payments",
+      "child_columns": [
+        "state_fips",
+        "program_year"
+      ],
+      "parent": "usda_ers_farm_income",
+      "parent_columns": [
+        "state_fips",
+        "year"
+      ],
+      "kind": "unmeasured",
+      "reason": "Aggregate the released payment cells to state level and choose one income series. Suppression limits comparability.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_fsa_578",
+      "child_columns": [
+        "county_fips"
+      ],
+      "parent": "usda_ers_rucc_2023",
+      "parent_columns": [
+        "county_fips"
+      ],
+      "kind": "unmeasured",
+      "reason": "Match county geography before comparing planted area across rural classes.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_fsa_crp",
+      "child_columns": [
+        "county_fips"
+      ],
+      "parent": "usda_ers_uic_2024",
+      "parent_columns": [
+        "county_fips"
+      ],
+      "kind": "unmeasured",
+      "reason": "Compare expiration schedules within compatible county boundaries.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_fsa_crp",
+      "child_columns": [
+        "county_fips",
+        "program_year"
+      ],
+      "parent": "usda_fsa_crp_cap",
+      "parent_columns": [
+        "county_fips",
+        "program_year"
+      ],
+      "kind": "unmeasured",
+      "reason": "A county stock may repeat across expiration years. Read its screen once.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_nrcs_practices",
+      "child_columns": [
+        "county_fips",
+        "fiscal_year"
+      ],
+      "parent": "usda_coa_livestock_concentration",
+      "parent_columns": [
+        "county_fips_2020",
+        "census_year"
+      ],
+      "kind": "unmeasured",
+      "reason": "Choose a livestock tier and practice first. Use matching years for county context only. Animal counts cannot identify permit holders.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_rd_community_facilities",
+      "child_columns": [
+        "ccn"
+      ],
+      "parent": "hospital_cost_reports",
+      "parent_columns": [
+        "ccn"
+      ],
+      "kind": "unmeasured",
+      "reason": "Use an explicitly supplied hospital certification number and select a reporting period. A loan face amount cannot establish outstanding debt.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_rd_community_facilities",
+      "child_columns": [
+        "county_fips"
+      ],
+      "parent": "usda_rd_mfh_program_exits",
+      "parent_columns": [
+        "county_fips"
+      ],
+      "kind": "unmeasured",
+      "reason": "Compare facility and housing conditions by county after separate aggregation. The county does not identify a common borrower.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_rus_electric_awards",
+      "child_columns": [
+        "borrower_id"
+      ],
+      "parent": "usda_rus_service_areas",
+      "parent_columns": [
+        "borrower_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "Only explicit lender borrower IDs link to service counties. Do not sum financing across overlapping territories.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_rd_reconnect_pfsa",
+      "child_columns": [
+        "county_fips"
+      ],
+      "parent": "usda_ers_rucc_2023",
+      "parent_columns": [
+        "county_fips"
+      ],
+      "kind": "unmeasured",
+      "reason": "Use overlapping territory and match boundary versions. An approved polygon cannot establish a household connection.",
       "measured_via": null,
       "baseline_keys": 0,
       "baseline_missing": 0,
@@ -26123,6 +26425,182 @@
         "parent_table": "usda_ers_ruca_2020_tracts",
         "parent_columns": [
           "tract_fips_2020"
+        ]
+      }
+    ],
+    "usda_ers_rucc_2023": [
+      {
+        "child_columns": [
+          "county_fips_2020"
+        ],
+        "parent_table": "usda_coa_county_core",
+        "parent_columns": [
+          "county_fips_2020"
+        ]
+      },
+      {
+        "child_columns": [
+          "county_fips_2022"
+        ],
+        "parent_table": "census_acs_county_observations",
+        "parent_columns": [
+          "county_geoid"
+        ]
+      }
+    ],
+    "usda_ers_uic_2024": [
+      {
+        "child_columns": [
+          "county_fips_2020"
+        ],
+        "parent_table": "usda_coa_county_core",
+        "parent_columns": [
+          "county_fips_2020"
+        ]
+      },
+      {
+        "child_columns": [
+          "county_fips_2022"
+        ],
+        "parent_table": "census_acs_county_observations",
+        "parent_columns": [
+          "county_geoid"
+        ]
+      }
+    ],
+    "usda_fsa_payments": [
+      {
+        "child_columns": [
+          "county_fips",
+          "program_year"
+        ],
+        "parent_table": "usda_rma_county_year_summary",
+        "parent_columns": [
+          "county_fips",
+          "commodity_year"
+        ]
+      },
+      {
+        "child_columns": [
+          "county_fips",
+          "program_year"
+        ],
+        "parent_table": "usda_coa_county_core",
+        "parent_columns": [
+          "county_fips_2020",
+          "census_year"
+        ]
+      },
+      {
+        "child_columns": [
+          "state_fips",
+          "program_year"
+        ],
+        "parent_table": "usda_ers_farm_income",
+        "parent_columns": [
+          "state_fips",
+          "year"
+        ]
+      }
+    ],
+    "usda_fsa_578": [
+      {
+        "child_columns": [
+          "county_fips",
+          "program_year",
+          "rma_commodity_code"
+        ],
+        "parent_table": "usda_rma_sob_county_crop",
+        "parent_columns": [
+          "county_fips",
+          "commodity_year",
+          "commodity_code"
+        ]
+      },
+      {
+        "child_columns": [
+          "county_fips"
+        ],
+        "parent_table": "usda_ers_rucc_2023",
+        "parent_columns": [
+          "county_fips"
+        ]
+      }
+    ],
+    "usda_fsa_crp": [
+      {
+        "child_columns": [
+          "county_fips"
+        ],
+        "parent_table": "usda_ers_uic_2024",
+        "parent_columns": [
+          "county_fips"
+        ]
+      },
+      {
+        "child_columns": [
+          "county_fips",
+          "program_year"
+        ],
+        "parent_table": "usda_fsa_crp_cap",
+        "parent_columns": [
+          "county_fips",
+          "program_year"
+        ]
+      }
+    ],
+    "usda_nrcs_practices": [
+      {
+        "child_columns": [
+          "county_fips",
+          "fiscal_year"
+        ],
+        "parent_table": "usda_coa_livestock_concentration",
+        "parent_columns": [
+          "county_fips_2020",
+          "census_year"
+        ]
+      }
+    ],
+    "usda_rd_community_facilities": [
+      {
+        "child_columns": [
+          "ccn"
+        ],
+        "parent_table": "hospital_cost_reports",
+        "parent_columns": [
+          "ccn"
+        ]
+      },
+      {
+        "child_columns": [
+          "county_fips"
+        ],
+        "parent_table": "usda_rd_mfh_program_exits",
+        "parent_columns": [
+          "county_fips"
+        ]
+      }
+    ],
+    "usda_rus_electric_awards": [
+      {
+        "child_columns": [
+          "borrower_id"
+        ],
+        "parent_table": "usda_rus_service_areas",
+        "parent_columns": [
+          "borrower_id"
+        ]
+      }
+    ],
+    "usda_rd_reconnect_pfsa": [
+      {
+        "child_columns": [
+          "county_fips"
+        ],
+        "parent_table": "usda_ers_rucc_2023",
+        "parent_columns": [
+          "county_fips"
         ]
       }
     ],

@@ -4,6 +4,14 @@ name: Refresh — usda_rma_insurance
 on:
   schedule:
     - cron: '23 8 12 * *'
+  workflow_call:
+    inputs:
+      years:
+        required: true
+        type: string
+      skip_upload:
+        default: true
+        type: boolean
   workflow_dispatch:
     inputs:
       years:
@@ -27,9 +35,9 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 330
     env:
-      SKIP_UPLOAD: ${{ github.ref != 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.skip_upload) }}
+      SKIP_UPLOAD: ${{ github.ref != 'refs/heads/main' || github.event_name != 'workflow_dispatch' || inputs.skip_upload }}
       RMA_YEARS: ${{ inputs.years || '2024 2025 2026' }}
 
     steps:

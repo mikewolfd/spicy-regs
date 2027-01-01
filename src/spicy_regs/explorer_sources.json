@@ -702,6 +702,48 @@
       "kind": "government",
       "note": "SNAP historical monthly participation and benefit ZIP workbooks (fns-prod.azureedge.us) and FNS ArcGIS FeatureServer layers for authorized retailers and CACFP/SFSP area eligibility, stamped with June 24, 2026 FNS-to-FNA agency succession."
     },
+    "usda-fsa": {
+      "id": "usda-fsa",
+      "name": "USDA Farm Service Agency",
+      "url": "https://www.fsa.usda.gov/resources/programs/arc-plc/program-data",
+      "kind": "government",
+      "note": "Public payment aggregates exclude personal records and suppress small cells. Includes separate enrollment, acreage and conservation releases."
+    },
+    "cbo-usda": {
+      "id": "cbo-usda",
+      "name": "Congressional Budget Office farm and nutrition baselines",
+      "url": "https://www.cbo.gov/data/baseline-projections-selected-programs",
+      "kind": "government",
+      "note": "Program projections by baseline date and fiscal year."
+    },
+    "usda-ams": {
+      "id": "usda-ams",
+      "name": "USDA Agricultural Marketing Service",
+      "url": "https://mpr.datamart.ams.usda.gov/",
+      "kind": "government",
+      "note": "Livestock Mandatory Reporting, Market News and Packers and Stockyards tables."
+    },
+    "usda-fas": {
+      "id": "usda-fas",
+      "name": "USDA Foreign Agricultural Service",
+      "url": "https://apps.fas.usda.gov/OpenData/",
+      "kind": "government",
+      "note": "Export sales, trade and global production, supply and distribution."
+    },
+    "usda-nrcs": {
+      "id": "usda-nrcs",
+      "name": "USDA Natural Resources Conservation Service",
+      "url": "https://www.nrcs.usda.gov/rca-data-downloads",
+      "kind": "government",
+      "note": "Public summaries of conservation practices and application backlogs only."
+    },
+    "usda-rd-infra": {
+      "id": "usda-rd-infra",
+      "name": "USDA Rural Development infrastructure",
+      "url": "https://www.rd.usda.gov/programs-services/electric-programs",
+      "kind": "government",
+      "note": "Community Facilities, Rural Utilities Service financing, utility territories and approved ReConnect areas."
+    },
     "usda-nass-coa": {
       "id": "usda-nass-coa",
       "name": "USDA National Agricultural Statistics Service (NASS) Census of Agriculture (retained archives)",
@@ -1482,6 +1524,38 @@
     "usda-fns-nutrition": {
       "sources": ["usda-fns-snap"],
       "evidence": "src/spicy_regs/pipelines/usda_fns_nutrition.py"
+    },
+    "usda-ams-markets": {
+      "sources": [
+        "usda-ams",
+        "usda-ers"
+      ],
+      "evidence": "src/spicy_regs/pipelines/usda_wave4.py"
+    },
+    "usda-rd-infrastructure": {
+      "sources": [
+        "usda-rd-infra"
+      ],
+      "evidence": "src/spicy_regs/pipelines/usda_wave4.py"
+    },
+    "usda-fsa-programs": {
+      "sources": [
+        "usda-fsa",
+        "cbo-usda"
+      ],
+      "evidence": "src/spicy_regs/pipelines/usda_wave4.py"
+    },
+    "usda-fas-trade": {
+      "sources": [
+        "usda-fas"
+      ],
+      "evidence": "src/spicy_regs/pipelines/usda_wave4.py"
+    },
+    "usda-nrcs-conservation": {
+      "sources": [
+        "usda-nrcs"
+      ],
+      "evidence": "src/spicy_regs/pipelines/usda_wave4.py"
     },
     "usda-census-ag": {
       "sources": ["usda-nass-coa"],
@@ -2612,6 +2686,111 @@
     },
     "usda_fns_cacfp_sfsp_eligibility": {
       "sources": ["usda-fns-snap"]
+    },
+    "usda_fsa_payments": {
+      "sources": [
+        "usda-fsa"
+      ]
+    },
+    "usda_fsa_arc_plc": {
+      "sources": [
+        "usda-fsa"
+      ]
+    },
+    "usda_fsa_578": {
+      "sources": [
+        "usda-fsa"
+      ]
+    },
+    "usda_fsa_crp": {
+      "sources": [
+        "usda-fsa"
+      ]
+    },
+    "usda_cbo_farm_baseline": {
+      "sources": [
+        "cbo-usda"
+      ]
+    },
+    "usda_fsa_crp_cap": {
+      "sources": [
+        "usda-fsa"
+      ]
+    },
+    "usda_ams_lmr": {
+      "sources": [
+        "usda-ams"
+      ]
+    },
+    "usda_ams_market_news": {
+      "sources": [
+        "usda-ams"
+      ]
+    },
+    "usda_ers_meat_spreads": {
+      "sources": [
+        "usda-ers"
+      ]
+    },
+    "usda_ams_cr4": {
+      "sources": [
+        "usda-ams"
+      ]
+    },
+    "usda_nrcs_practices": {
+      "sources": [
+        "usda-nrcs"
+      ]
+    },
+    "usda_nrcs_backlog": {
+      "sources": [
+        "usda-nrcs"
+      ]
+    },
+    "usda_fas_esr": {
+      "sources": [
+        "usda-fas"
+      ]
+    },
+    "usda_fas_gats": {
+      "sources": [
+        "usda-fas"
+      ]
+    },
+    "usda_fas_psd": {
+      "sources": [
+        "usda-fas"
+      ]
+    },
+    "usda_rd_community_facilities": {
+      "sources": [
+        "usda-rd-infra"
+      ]
+    },
+    "usda_rus_electric_awards": {
+      "sources": [
+        "usda-rd-infra"
+      ]
+    },
+    "usda_rus_service_areas": {
+      "sources": [
+        "usda-rd-infra"
+      ]
+    },
+    "usda_rd_reconnect_pfsa": {
+      "sources": [
+        "usda-rd-infra"
+      ]
+    },
+    "usda_ers_rucc_2023": {
+      "sources": [
+        "usda-ers"
+      ]
+    },
+    "usda_ers_uic_2024": {
+      "sources": [
+        "usda-ers"
+      ]
     },
     "usda_coa_county_core": {
       "sources": ["usda-nass-coa"]

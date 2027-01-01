@@ -1,4 +1,4 @@
-"""Comprehensive tests and planted negative controls for Wave 2B-1 USDA families (18 tables)."""
+"""Pipeline checks and planted negative controls for USDA families introduced in Wave 2B-1."""
 
 from __future__ import annotations
 
@@ -226,7 +226,7 @@ def test_usda_parquet_verify_before_replace_and_payload_stats_shield(tmp_path: P
 
 
 # ---------------------------------------------------------------------------
-# 2. Family 1: USDA ERS Context (8 tables) + planted negative controls
+# 2. Family 1: USDA ERS Context + planted negative controls
 # ---------------------------------------------------------------------------
 
 
@@ -240,6 +240,20 @@ def _write_ers_fixtures(root: Path) -> dict[str, Path]:
         "09110,CT,Capitol Planning Region,1,Persistent_Poverty_2025,99,2025-05-01,ERS\n"
         "19153,IA,Polk County,1,Low_Education_2025,-1,2025-05-01,ERS\n".encode("utf-8")
     )
+
+    rucc = root / "rucc.csv"
+    uic = root / "uic.csv"
+    for path, header, code in [(rucc, "FIPS", "RUCC_2023"), (uic, "FIPS-UIC", "UIC_2024")]:
+        path.write_text(
+            f"{header},State,County_Name,Attribute,Value\n"
+            "09110,CT,Capitol Planning Region,Population_2020,976248\n"
+            f"09110,CT,Capitol Planning Region,{code},1\n"
+            "09110,CT,Capitol Planning Region,Description,Large metro\n"
+            "09001,CT,Fairfield County,Population_2020,957419\n"
+            f"09001,CT,Fairfield County,{code},1\n"
+            "09001,CT,Fairfield County,Description,Large metro\n",
+            encoding="cp1252",
+        )
 
     ruca_tracts = root / "ruca_tracts_2020.csv"
     ruca_tracts.write_bytes(
@@ -302,6 +316,8 @@ def _write_ers_fixtures(root: Path) -> dict[str, Path]:
 
     return {
         "county_typology_path": typology,
+        "rucc_path": rucc,
+        "uic_path": uic,
         "ruca_tracts_path": ruca_tracts,
         "ruca_zips_path": ruca_zips,
         "far_zips_path": far_zip,
@@ -317,6 +333,8 @@ def test_usda_ers_context_pipeline_and_negative_controls(tmp_path: Path):
     out_dir = tmp_path / "ers_build"
     artifact, _ = ers_pipeline.build(
         county_typology_path=fixtures["county_typology_path"],
+        rucc_path=fixtures["rucc_path"],
+        uic_path=fixtures["uic_path"],
         ruca_tracts_path=fixtures["ruca_tracts_path"],
         ruca_zips_path=fixtures["ruca_zips_path"],
         far_zips_path=fixtures["far_zips_path"],
@@ -331,6 +349,8 @@ def test_usda_ers_context_pipeline_and_negative_controls(tmp_path: Path):
 
     expected_keys = {
         "usda_ers_county_typology_2025": "county_fips",
+        "usda_ers_rucc_2023": "county_fips",
+        "usda_ers_uic_2024": "county_fips",
         "usda_ers_ruca_2020_tracts": "tract_fips_2020",
         "usda_ers_ruca_2020_zips": "zcta5",
         "usda_ers_far_2020_zips": "zcta5",
@@ -343,6 +363,12 @@ def test_usda_ers_context_pipeline_and_negative_controls(tmp_path: Path):
         stats = verify_source_blocks_layout(gen_dir / f"{table_name}.parquet", key_col)
         assert stats["rows"] >= 2
         assert stats["max_rg_bytes"] <= SPICYDASH_MAX_BLOCK_BYTES
+
+    for field in ("rucc_2023", "uic_2024"):
+        legacy, modern = pq.read_table(gen_dir / f"usda_ers_{field}.parquet").to_pylist()
+        assert (legacy["county_fips_2020"], legacy["county_fips_2022"]) == ("09001", None)
+        assert (modern["county_fips_2020"], modern["county_fips_2022"]) == (None, "09110")
+        assert modern[field] == 1 and modern["population_2020"] == 976248
 
     # Planted negative control #1: corrupt CT row quarantined!
     pov_rows = {r["tract_fips_2023"]: r for r in pq.read_table(gen_dir / "usda_ers_poverty_area_2025.parquet").to_pylist()}
@@ -1123,7 +1149,7 @@ def test_four_stage_a_usda_families_enrolled_cleanly():
         "usda-fns-nutrition": set(fns_mod.SCHEMAS),
     }
     all_tables = set().union(*stage_a_families.values())
-    assert len(all_tables) == 18
+    assert len(all_tables) == 20
 
     root = Path(__file__).resolve().parents[1]
     explorer = json.loads((root / "src/spicy_regs/explorer_sources.json").read_text(encoding="utf-8"))
@@ -1152,11 +1178,11 @@ def test_four_stage_a_usda_families_enrolled_cleanly():
     assert ddk_bridge.TABLE_LAYERS["usda_rd_mfh_tenant_summary"].layer == "extracted"
     assert ddk_bridge.TABLE_LAYERS["usda_ers_county_typology_2025"].layer == "source"
 
-    # Confirm all 16 Stage-A USDA joins are registered and free of home paths.
+    # Confirm all Stage-A USDA joins are registered and free of home paths.
     from spicy_regs.source_evidence import _LOCAL_PATH
 
     usda_joins = [j for j in table_joins.JOINS if j.child in all_tables]
-    assert len(usda_joins) == 16
+    assert len(usda_joins) == 20
     for join in usda_joins:
         assert not _LOCAL_PATH.search(join.reason)
 
@@ -1171,6 +1197,8 @@ def test_all_four_usda_families_pass_odcs_parity_local_pub_and_ddk_bridge_dry_ru
     ers_dir = tmp_path / "ers_out"
     ers_art, ers_ev = ers_pipeline.build(
         county_typology_path=ers_fixtures["county_typology_path"],
+        rucc_path=ers_fixtures["rucc_path"],
+        uic_path=ers_fixtures["uic_path"],
         ruca_tracts_path=ers_fixtures["ruca_tracts_path"],
         ruca_zips_path=ers_fixtures["ruca_zips_path"],
         far_zips_path=ers_fixtures["far_zips_path"],
@@ -1336,9 +1364,9 @@ def test_all_four_usda_families_pass_odcs_parity_local_pub_and_ddk_bridge_dry_ru
         assert rc == 0
         summary = json.loads(bridge_out.read_text(encoding="utf-8"))
         assert summary["status"] == "ok"
-        assert summary["tables"] == 18
-        assert summary["schema_parity_passed"] == 18
-        assert summary["schema_parity_total"] == 18
+        assert summary["tables"] == 20
+        assert summary["schema_parity_passed"] == 20
+        assert summary["schema_parity_total"] == 20
         assert summary["parquet_upload_count"] == 0
         assert set(summary["families"]) == {
             "usda-ers-context",

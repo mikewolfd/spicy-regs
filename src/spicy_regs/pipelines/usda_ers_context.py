@@ -26,6 +26,8 @@ def _hex_digest(retained: dict) -> str:
 def build(
     *,
     county_typology_path: Path,
+    rucc_path: Path,
+    uic_path: Path,
     ruca_tracts_path: Path,
     ruca_zips_path: Path,
     far_zips_path: Path,
@@ -37,7 +39,7 @@ def build(
     acs_vintage: str = "2019_2023_acs5",
     default_farm_income_release_date: date = date(2026, 12, 2),
 ):
-    """Retain pinned ERS input files and build all 8 sourceBlocks-compliant ERS Parquet tables."""
+    """Retain pinned ERS input files and build the sourceBlocks-compliant ERS Parquet tables."""
     output_dir = Path(output_dir)
     if (output_dir / "generation").exists():
         raise ValueError("Use a fresh output directory for each USDA ERS generation")
@@ -46,6 +48,8 @@ def build(
     try:
         inputs_spec = (
             ("county_typology_2025", Path(county_typology_path)),
+            ("rucc_2023", Path(rucc_path)),
+            ("uic_2024", Path(uic_path)),
             ("ruca_tracts_2020", Path(ruca_tracts_path)),
             ("ruca_zips_2020", Path(ruca_zips_path)),
             ("far_zips_2020", Path(far_zips_path)),
@@ -67,6 +71,8 @@ def build(
             retained_shas[key] = _hex_digest(retained)
 
         tables = build_usda_ers_context(
+            rucc_source=(Path(rucc_path), retained_shas["rucc_2023"]),
+            uic_source=(Path(uic_path), retained_shas["uic_2024"]),
             county_typology_source=(Path(county_typology_path), retained_shas["county_typology_2025"]),
             ruca_tracts_source=(Path(ruca_tracts_path), retained_shas["ruca_tracts_2020"]),
             ruca_zips_source=(Path(ruca_zips_path), retained_shas["ruca_zips_2020"]),
@@ -97,6 +103,8 @@ def build(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--rucc", type=Path, required=True)
+    parser.add_argument("--uic", type=Path, required=True)
     parser.add_argument("--county-typology", type=Path, required=True)
     parser.add_argument("--ruca-tracts", type=Path, required=True)
     parser.add_argument("--ruca-zips", type=Path, required=True)
@@ -108,6 +116,8 @@ def main() -> None:
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args()
     artifact, evidence_dir = build(
+        rucc_path=args.rucc,
+        uic_path=args.uic,
         county_typology_path=args.county_typology,
         ruca_tracts_path=args.ruca_tracts,
         ruca_zips_path=args.ruca_zips,

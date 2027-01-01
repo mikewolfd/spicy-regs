@@ -29,6 +29,8 @@ Curated county and agricultural-area farm structure, acreage, sales, net cash fa
 | `county_name` | `VARCHAR` | County or NASS agricultural area display name reported in QuickStats. |
 | `coa_methodology_era` | `VARCHAR` | Census coverage-adjustment era distinguishing 2002_2007_pre_cr from 2012_2022_capture_recapture. |
 | `nass_model_era` | `VARCHAR` | NASS estimation-model era distinguishing pre_2020_asb from 2020_plus_bayesian_sae. |
+| `migrant_worker_contract_labor_break` | `BOOLEAN` | True for the 2017 census when the migrant-worker question changed its coverage of contract labor. Compare counts across the break with caution. |
+| `wetlands_program_era` | `VARCHAR` | Wetlands Reserve Program (WRP) through 2012 and Agricultural Conservation Easement Program Wetland Reserve Easements (ACEP-WRE) after 2014. Combined conservation acreage does not identify program shares. |
 | `metric_group` | `VARCHAR` | Curated analytical metric family such as farms, land_in_farms, macdonald_midpoint, sales, net_cash_income, govt_payments, ownership_legal_status, labor, irrigation, internet_broadband, size_class_distribution, or sales_class_distribution. |
 | `metric_code` | `VARCHAR` | Stable snake_case identifier for the curated farm-structure or derived metric. |
 | `short_desc` | `VARCHAR` | Verbatim NASS QuickStats SHORT_DESC label or explicit DERIVED label for MacDonald midpoint and bucket rollups. |

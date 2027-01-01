@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from spicy_regs.comment_attachment_release import ATTACHMENT_HOST, ATTACHMENT_RELEASE, ATTACHMENT_TABLES
 from spicy_regs.subject_catalog import subject_tables, policies as subject_policies
+from spicy_regs.usda_wave4_tables import TABLES as USDA_WAVE4_TABLES
 from spicy_regs.disbursement_summary_tables import TABLES as DISBURSEMENT_SUMMARY_TABLES
 from spicy_regs.fec_research_tables import TABLES as FEC_RESEARCH_TABLES
 
@@ -792,6 +793,9 @@ TABLES: tuple[str, ...] = (
     "bill_family_backfill_walks",
     "committee_report_reads",
     "document_citation_reads",
+    *USDA_WAVE4_TABLES,
+    "usda_ers_rucc_2023",
+    "usda_ers_uic_2024",
     "usda_ers_county_typology_2025",
     "usda_ers_ruca_2020_tracts",
     "usda_ers_ruca_2020_zips",
@@ -1074,6 +1078,9 @@ MCP_QUERYABLE: frozenset[str] = frozenset(
         "scorecard_member_links",
         "scorecard_item_links",
         "scorecard_action_comparisons",
+        *USDA_WAVE4_TABLES,
+        "usda_ers_rucc_2023",
+        "usda_ers_uic_2024",
         "usda_ers_county_typology_2025",
         "usda_ers_ruca_2020_tracts",
         "usda_ers_ruca_2020_zips",
@@ -1412,6 +1419,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
     from spicy_regs.transforms.build_cbo_data import SCHEMAS as CBO_DATA_SCHEMAS
     from spicy_regs.transforms.build_cbo_eval_projections import SCHEMAS as CBO_EVAL_SCHEMAS
     from spicy_regs.transforms.build_usaspending_awards import SCHEMAS as USASPENDING_AWARD_SCHEMAS
+    from spicy_regs.schemas.usda_wave4 import SCHEMAS as USDA_WAVE4_SCHEMAS
     from spicy_regs.transforms.build_usda_census_ag import SCHEMAS as USDA_CENSUS_AG_SCHEMAS
     from spicy_regs.transforms.build_usda_ers_context import SCHEMAS as USDA_ERS_CONTEXT_SCHEMAS
     from spicy_regs.transforms.build_usda_fns_nutrition import SCHEMAS as USDA_FNS_NUTRITION_SCHEMAS
@@ -1589,6 +1597,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
         **CBO_DATA_SCHEMAS,
         **CBO_EVAL_SCHEMAS,
         **USASPENDING_AWARD_SCHEMAS,
+        **USDA_WAVE4_SCHEMAS,
         **USDA_CENSUS_AG_SCHEMAS,
         **USDA_ERS_CONTEXT_SCHEMAS,
         **USDA_FNS_NUTRITION_SCHEMAS,

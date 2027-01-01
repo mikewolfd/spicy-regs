@@ -67,6 +67,7 @@ jobs:
           export TMPDIR="$RUNNER_TEMP"
           ERS="$RUNNER_TEMP/usda-ers"
           uv run --frozen python -m spicy_regs.pipelines.usda_ers_context \
+            --rucc "$ERS/rucc_2023.csv" --uic "$ERS/uic_2024.csv" \
             --county-typology "$ERS/county_typology_2025.csv" \
             --ruca-tracts "$ERS/ruca_tracts_2020.csv" \
             --ruca-zips "$ERS/ruca_zips_2020.csv" \

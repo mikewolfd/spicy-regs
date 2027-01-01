@@ -38,8 +38,8 @@
             }
           ],
           "primaryKey": true,
-          "primaryKeyPosition": 3,
-          "description": "Five-digit state-plus-county code (including state '999' residual) used for block-sorted lookup."
+          "primaryKeyPosition": 4,
+          "description": "Five-digit state-plus-county code (including state residual) used for block-sorted lookup."
         },
         {
           "name": "commodity_year",
@@ -60,7 +60,20 @@
           "description": "Four-digit federal crop insurance reinsurance year."
         },
         {
-          "name": "month_of_loss",
+          "name": "is_settled_crop_year",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True for crop years through 2024 under this panel's settlement cutoff. Treat later years as preliminary."
+        },
+        {
+          "name": "year_of_loss",
           "logicalType": "integer",
           "logicalTypeOptions": {
             "format": "i16"
@@ -75,6 +88,24 @@
           ],
           "primaryKey": true,
           "primaryKeyPosition": 2,
+          "description": "Calendar year of loss. Early files can report a null byte here, leaving this field null even when the commodity year is known."
+        },
+        {
+          "name": "month_of_loss",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
           "description": "Calendar month of loss 1 through 12 (NULL when blank in RMA source)."
         },
         {
@@ -193,7 +224,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Three-digit RMA county code ('999' denotes state residual)."
+          "description": "Three-digit RMA county code (000, 998 and 999 denote residuals)."
         },
         {
           "name": "county_name",
@@ -252,7 +283,7 @@
               "value": "Five-digit zero-padded Census 2020 vintage county or county-equivalent FIPS GEOID (STATE + COUNTY), e.g. 01001, 09001, 48201."
             }
           ],
-          "description": "Five-digit 2020-vintage county FIPS code (NULL on 2024+ rows and '999' residuals).",
+          "description": "Five-digit 2020-vintage county FIPS code (NULL on 2024+ rows and residuals).",
           "logicalTypeOptions": {
             "pattern": "^[0-9]{5}$"
           },
@@ -298,7 +329,7 @@
               "value": "Five-digit zero-padded Census 2022+ vintage county, county-equivalent, or Connecticut Planning Region FIPS GEOID (STATE + COUNTY), e.g. 01001, 09110, 48201."
             }
           ],
-          "description": "Five-digit 2022-modern county or Planning Region FIPS code (NULL on <= 2023 rows and '999' residuals).",
+          "description": "Five-digit 2022-modern county or Planning Region FIPS code (NULL on <= 2023 rows and residuals).",
           "logicalTypeOptions": {
             "pattern": "^[0-9]{5}$"
           },
@@ -324,7 +355,7 @@
               "value": "BOOLEAN"
             }
           ],
-          "description": "True when county_code is '999'."
+          "description": "True for county residual codes 000, 998 and 999."
         },
         {
           "name": "commodity_code",
@@ -338,7 +369,7 @@
             }
           ],
           "primaryKey": true,
-          "primaryKeyPosition": 4,
+          "primaryKeyPosition": 5,
           "description": "Four-digit RMA commodity code."
         },
         {
@@ -363,11 +394,34 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:usda:concept:rma-plan-code"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Risk Management Agency two-digit insurance plan code."
             }
           ],
           "primaryKey": true,
-          "primaryKeyPosition": 5,
-          "description": "Two-digit RMA insurance plan code."
+          "primaryKeyPosition": 6,
+          "description": "Two-digit RMA insurance plan code.",
+          "logicalTypeOptions": {
+            "pattern": "^(?:[0-9]{2})$"
+          }
         },
         {
           "name": "insurance_plan_abbr",
@@ -393,6 +447,8 @@
               "value": "VARCHAR"
             }
           ],
+          "primaryKey": true,
+          "primaryKeyPosition": 7,
           "description": "RMA coverage category code."
         },
         {
@@ -407,7 +463,7 @@
             }
           ],
           "primaryKey": true,
-          "primaryKeyPosition": 7,
+          "primaryKeyPosition": 9,
           "description": "Crop growth or harvest stage code reported by RMA."
         },
         {
@@ -422,7 +478,7 @@
             }
           ],
           "primaryKey": true,
-          "primaryKeyPosition": 6,
+          "primaryKeyPosition": 8,
           "description": "Two-digit RMA peril or cause-of-loss code."
         },
         {
@@ -643,7 +699,7 @@
           "description": "SHA-256 hex digest of the retained original RMA COLSOM ZIP archive."
         }
       ],
-      "dataGranularityDescription": "One reinsurance year, loss month, county (or '999' residual), commodity, plan, cause of loss, and crop stage from RMA Cause of Loss monthly files.",
+      "dataGranularityDescription": "One reinsurance year, loss month, county (or state residual), commodity, plan, cause of loss, and crop stage from RMA Cause of Loss monthly files.",
       "tags": [
         "subject:spending",
         "coverage:window"
@@ -703,7 +759,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "333b0bb0c1bad3e29fbd177cdd6dc5370ed7eaecc43031f0b209d93a29908e59"
+          "value": "8b839d0750b777c5b5231f2f6c041568c6288eca76da975571b3866d9b770fb6"
         },
         {
           "vendor": "spicy-regs",
@@ -713,17 +769,19 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "Preserves publisher producer_paid_premium_usd separately from subsidy_amount_usd and indemnity_amount_usd, flags residual COUNTY_CODE 999 rows, and splits county_fips_2020 vs county_fips_2022 at the 2024 Connecticut Planning Region transition."
+          "value": "A policy can appear in multiple month and peril rows. Use Summary of Business for total insured exposure. Preserves publisher producer_paid_premium_usd separately from subsidy_amount_usd and indemnity_amount_usd, flags residual county rows, and splits county_fips_2020 vs county_fips_2022 at the 2024 Connecticut Planning Region transition."
         },
         {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
             "commodity_year",
+            "year_of_loss",
             "month_of_loss",
             "county_fips",
             "commodity_code",
             "insurance_plan_code",
+            "coverage_category",
             "cause_of_loss_code",
             "stage_code"
           ]
@@ -752,7 +810,7 @@
           ],
           "primaryKey": true,
           "primaryKeyPosition": 2,
-          "description": "Five-digit state-plus-county code (including state '999' residual) sorted for direct lookup."
+          "description": "Five-digit state-plus-county code (including state residual) sorted for direct lookup."
         },
         {
           "name": "commodity_year",
@@ -771,6 +829,19 @@
           "primaryKey": true,
           "primaryKeyPosition": 1,
           "description": "Four-digit federal crop insurance reinsurance year."
+        },
+        {
+          "name": "is_settled_crop_year",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True for crop years through 2024 under this panel's settlement cutoff. Treat later years as preliminary."
         },
         {
           "name": "state_fips",
@@ -921,7 +992,7 @@
               "value": "Five-digit zero-padded Census 2020 vintage county or county-equivalent FIPS GEOID (STATE + COUNTY), e.g. 01001, 09001, 48201."
             }
           ],
-          "description": "Five-digit 2020-vintage county FIPS code (NULL on 2024+ rows and '999' residuals).",
+          "description": "Five-digit 2020-vintage county FIPS code (NULL on 2024+ rows and residuals).",
           "logicalTypeOptions": {
             "pattern": "^[0-9]{5}$"
           },
@@ -967,7 +1038,7 @@
               "value": "Five-digit zero-padded Census 2022+ vintage county, county-equivalent, or Connecticut Planning Region FIPS GEOID (STATE + COUNTY), e.g. 01001, 09110, 48201."
             }
           ],
-          "description": "Five-digit 2022-modern county or Planning Region FIPS code (NULL on <= 2023 rows and '999' residuals).",
+          "description": "Five-digit 2022-modern county or Planning Region FIPS code (NULL on <= 2023 rows and residuals).",
           "logicalTypeOptions": {
             "pattern": "^[0-9]{5}$"
           },
@@ -993,7 +1064,7 @@
               "value": "BOOLEAN"
             }
           ],
-          "description": "True when county_code is '999'."
+          "description": "True for county residual codes 000, 998 and 999."
         },
         {
           "name": "policies_earning_prem_count",
@@ -1009,7 +1080,7 @@
               "value": "BIGINT"
             }
           ],
-          "description": "Sum of policies earning premium in the county-year."
+          "description": "Sum of reported policies earning premium in the county-year. Null when all counts are missing."
         },
         {
           "name": "policies_indemnified_count",
@@ -1025,7 +1096,7 @@
               "value": "BIGINT"
             }
           ],
-          "description": "Sum of policies receiving indemnities in the county-year."
+          "description": "Sum of reported policies receiving indemnities in the county-year. Null when all counts are missing."
         },
         {
           "name": "insured_acres",
@@ -1116,7 +1187,7 @@
               "value": "DECIMAL(18,2)"
             }
           ],
-          "description": "Total net farmer benefit (indemnities minus producer-paid premiums) in exact USD."
+          "description": "Total indemnities minus producer-paid premiums in USD. Farm profitability requires separate cost and revenue data."
         },
         {
           "name": "loss_ratio_1yr",
@@ -1133,6 +1204,38 @@
             }
           ],
           "description": "Single-year ratio of indemnity_amount_usd to total_premium_usd."
+        },
+        {
+          "name": "years_in_5yr_window",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "Distinct crop years represented in the trailing five calendar years."
+        },
+        {
+          "name": "years_in_10yr_window",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "Distinct crop years represented in the trailing ten calendar years."
         },
         {
           "name": "loss_ratio_5yr_rolling",
@@ -1275,7 +1378,7 @@
             {
               "vendor": "spicy-regs",
               "property": "reason",
-              "value": "2024+ non-residual RMA county summaries (excluding COUNTY_CODE='999') join 2020-2024 Census ACS counties; pre-2024 rows use county_fips_2020."
+              "value": "Match RMA county summaries from 2024 onward to the 2020–2024 American Community Survey. Earlier years use county_fips_2020. Residual counties have no join key."
             }
           ]
         }
@@ -1289,7 +1392,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "70d62624b6c89ddf04bf7e9744b5e5b6feab9e697e3819c8d47b19f51ff55903"
+          "value": "af7f731ceb645392915b82301d9ec528138824b7e8cf83ebc7f83ae2a9cdb148"
         },
         {
           "vendor": "spicy-regs",
@@ -1299,7 +1402,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "Derived deterministically from usda_rma_sob_county_crop and usda_rma_cause_of_loss_monthly. Sums insured_acres strictly over Acres rows and computes trailing 5- and 10-year cumulative loss ratios per county_fips."
+          "value": "Derived deterministically from usda_rma_sob_county_crop and usda_rma_cause_of_loss_monthly. Sums insured_acres strictly over Acres rows and computes trailing 5- and 10-year cumulative loss ratios per county_fips. Ratios use available observations. For a complete historical period, require is_settled_crop_year and a year count equal to the window length."
         },
         {
           "vendor": "ddk",
@@ -1333,7 +1436,7 @@
           ],
           "primaryKey": true,
           "primaryKeyPosition": 2,
-          "description": "Five-digit state-plus-county code (including state '999' All Other Counties residual) used for block-sorted lookup."
+          "description": "Five-digit state-plus-county code (including state residuals) used for block-sorted lookup."
         },
         {
           "name": "commodity_year",
@@ -1352,6 +1455,19 @@
           "primaryKey": true,
           "primaryKeyPosition": 1,
           "description": "Four-digit federal crop insurance reinsurance year."
+        },
+        {
+          "name": "is_settled_crop_year",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True for crop years through 2024 under this panel's settlement cutoff. Treat later years as preliminary."
         },
         {
           "name": "state_fips",
@@ -1456,7 +1572,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Three-digit RMA county code ('999' denotes state residual All Other Counties)."
+          "description": "Three-digit RMA county code (000, 998 and 999 denote residuals)."
         },
         {
           "name": "county_name",
@@ -1515,7 +1631,7 @@
               "value": "Five-digit zero-padded Census 2020 vintage county or county-equivalent FIPS GEOID (STATE + COUNTY), e.g. 01001, 09001, 48201."
             }
           ],
-          "description": "Five-digit 2020-vintage county FIPS code (NULL on 2024+ rows and '999' residuals).",
+          "description": "Five-digit 2020-vintage county FIPS code (NULL on 2024+ rows and residuals).",
           "logicalTypeOptions": {
             "pattern": "^[0-9]{5}$"
           },
@@ -1561,7 +1677,7 @@
               "value": "Five-digit zero-padded Census 2022+ vintage county, county-equivalent, or Connecticut Planning Region FIPS GEOID (STATE + COUNTY), e.g. 01001, 09110, 48201."
             }
           ],
-          "description": "Five-digit 2022-modern county or Planning Region FIPS code (NULL on <= 2023 rows and '999' residuals).",
+          "description": "Five-digit 2022-modern county or Planning Region FIPS code (NULL on <= 2023 rows and residuals).",
           "logicalTypeOptions": {
             "pattern": "^[0-9]{5}$"
           },
@@ -1587,7 +1703,7 @@
               "value": "BOOLEAN"
             }
           ],
-          "description": "True when county_code is '999' (aggregated small-county residual)."
+          "description": "True for county residual codes 000, 998 and 999."
         },
         {
           "name": "commodity_code",
@@ -1626,11 +1742,34 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:usda:concept:rma-plan-code"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Risk Management Agency two-digit insurance plan code."
             }
           ],
           "primaryKey": true,
           "primaryKeyPosition": 4,
-          "description": "Two-digit RMA insurance plan code."
+          "description": "Two-digit RMA insurance plan code.",
+          "logicalTypeOptions": {
+            "pattern": "^(?:[0-9]{2})$"
+          }
         },
         {
           "name": "insurance_plan_abbr",
@@ -1692,6 +1831,19 @@
           "primaryKey": true,
           "primaryKeyPosition": 7,
           "description": "Coverage level fraction reported by RMA (for example 0.75 for 75 percent)."
+        },
+        {
+          "name": "a_and_o_subsidy_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(18,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(18,2)"
+            }
+          ],
+          "description": "Administrative and operating subsidy in USD when explicitly reported at this grain. Standard SOBCOV rows leave this null."
         },
         {
           "name": "policies_sold_count",
@@ -1940,7 +2092,7 @@
               "value": "DECIMAL(18,2)"
             }
           ],
-          "description": "Derived net farmer benefit (indemnity_amount_usd minus producer_paid_premium_usd) in exact USD."
+          "description": "Indemnity minus producer-paid premium in USD. This insurance cash flow excludes production costs and other farm programs."
         },
         {
           "name": "loss_ratio",
@@ -1972,7 +2124,7 @@
           "description": "SHA-256 hex digest of the retained original RMA SOBCOV ZIP archive."
         }
       ],
-      "dataGranularityDescription": "One reinsurance year, county (or state '999' residual), commodity, insurance plan, coverage category, delivery type, and coverage level from RMA Summary of Business.",
+      "dataGranularityDescription": "One reinsurance year, county (or state residual), commodity, insurance plan, coverage category, delivery type, and coverage level from RMA Summary of Business.",
       "tags": [
         "subject:spending",
         "coverage:window"
@@ -2032,7 +2184,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "7a7d0f4a03516229f3acd56bfd13d6fac2fccab2ecf33847ff02c23fb24c9f6b"
+          "value": "5731ae9eb05586a7cdb20cee8425339d674f1df74d276dfcd40eec2f3b8d7ec7"
         },
         {
           "vendor": "spicy-regs",
@@ -2042,7 +2194,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "Enforces an Acres-only firewall: insured_acres is populated strictly when quantity_type is Acres and left NULL for clams, trees, vines, colonies, and other non-acre units. Residual COUNTY_CODE 999 rows keep county_fips_2020 and county_fips_2022 NULL. Connecticut shifts from legacy counties to Planning Regions starting in commodity_year 2024."
+          "value": "Enforces an Acres-only firewall: insured_acres is populated strictly when quantity_type is Acres and left NULL for clams, trees, vines, colonies, and other non-acre units. Residual county codes 000, 998 and 999 keep county_fips_2020 and county_fips_2022 NULL. Connecticut shifts from legacy counties to Planning Regions starting in commodity_year 2024."
         },
         {
           "vendor": "ddk",
@@ -2089,12 +2241,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "b3d6d84a9c41e2163e1f07146947c4879736cb8e6ae36039ea8353b9d8879339"
+      "value": "bf0d133e1651113dbd8a4de23b77f72ba15f72633e1302c372403d99d0a1f78f"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "88b9fcf39b8c439734e611f8b042fc2de78ead658afabfed3bbfac4f14e8feea"
+      "value": "623a5f444940f691fe889334a27201c3f35b8efa0c754913f589e5a32b01c0c2"
     }
   ]
 }

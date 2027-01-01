@@ -32,6 +32,8 @@ Projected mortgage-maturity and restrictive-use expiration schedules for Section
 | `profit_type_code` | `VARCHAR` | Owner profit classification inherited from active projects or borrower type. |
 | `total_units` | `INTEGER` | Total housing units at the property. |
 | `rental_assistance_units` | `INTEGER` | Units backed by USDA Rental Assistance. |
+| `section_521_ra_units` | `INTEGER` | Units explicitly identified as Section 521 Rental Assistance in this workbook. Generic assistance counts remain separate. |
+| `rup_expiration_date` | `DATE` | Date the restrictive-use provision expires when this workbook gives a full date. A year alone leaves the date null. |
 | `estimated_exit_date` | `DATE` | Estimated program exit date (NULL when quarantined as pre-1970). |
 | `estimated_exit_year` | `SMALLINT` | Estimated four-digit program exit year (NULL when quarantined as pre-1970). |
 | `restrictive_clause_expiry_year` | `SMALLINT` | Four-digit year when restrictive-use affordability covenants expire. |

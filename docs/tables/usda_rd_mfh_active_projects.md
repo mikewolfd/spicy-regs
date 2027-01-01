@@ -43,6 +43,8 @@ Active USDA Rural Development Section 515, 514, and 516 rural multifamily housin
 | `profit_type_code` | `VARCHAR` | Owner profit classification (Limited Profit, Full Profit, Non-Profit, or Public). |
 | `total_units` | `INTEGER` | Total housing units at the property. |
 | `rental_assistance_units` | `INTEGER` | Units backed by USDA Rental Assistance contracts. |
+| `section_521_ra_units` | `INTEGER` | Units explicitly identified as Section 521 Rental Assistance in this workbook. Generic assistance counts remain separate. |
+| `rup_expiration_date` | `DATE` | Date the restrictive-use provision expires when this workbook gives a full date. A year alone leaves the date null. |
 | `has_stacked_lihtc` | `BOOLEAN` | Whether Low-Income Housing Tax Credit stacking is reported on the property. |
 | `is_unstacked_profit_motivated` | `BOOLEAN` | True for profit-motivated properties without stacked LIHTC affordability protections. |
 | `origination_date` | `DATE` | Property date of operation (NULL when quarantined as pre-1970). |
