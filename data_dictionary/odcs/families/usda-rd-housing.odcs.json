@@ -485,6 +485,38 @@
           "description": "Units backed by USDA Rental Assistance contracts."
         },
         {
+          "name": "section_521_ra_units",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Units explicitly identified as Section 521 Rental Assistance in this workbook. Generic assistance counts remain separate."
+        },
+        {
+          "name": "rup_expiration_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Date the restrictive-use provision expires when this workbook gives a full date. A year alone leaves the date null."
+        },
+        {
           "name": "has_stacked_lihtc",
           "logicalType": "boolean",
           "physicalType": "Boolean",
@@ -652,7 +684,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "b3c6881ab7082da51cedaffad6e8bd8e5e94c068b429c649c09e417aff0e2965"
+          "value": "4efc9e5e5586e9d3a07b5c0409bf0f13619d80ebeb8c2ed87a19f9058b66686e"
         },
         {
           "vendor": "spicy-regs",
@@ -998,6 +1030,38 @@
           "description": "Units backed by USDA Rental Assistance."
         },
         {
+          "name": "section_521_ra_units",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Units explicitly identified as Section 521 Rental Assistance in this workbook. Generic assistance counts remain separate."
+        },
+        {
+          "name": "rup_expiration_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Date the restrictive-use provision expires when this workbook gives a full date. A year alone leaves the date null."
+        },
+        {
           "name": "estimated_exit_date",
           "logicalType": "date",
           "logicalTypeOptions": {
@@ -1184,7 +1248,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "ed6154cec39905c170e8b98e324eee9f071943d77b4ca363a7e6784f9cea51bf"
+          "value": "1e9fb7edf794e7590ba01a857f09a1f9631dea078e2a42f038587269831a9a12"
         },
         {
           "vendor": "spicy-regs",
@@ -2053,12 +2117,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "bfe3f951d0cbb7f71cabdb8bb1e8f6f21987acaf22b35c3aae5062ed27a9857d"
+      "value": "c02851a0d2064a6ec51815b2d01d7137a2eb8db204ff935a84ca3cdee6f7bbec"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "81b7769c316fef367b6d278ac3c529b1b2b7b80522f17627c7922f0ff7beedd2"
+      "value": "587a7a9b04f3b9a64401833ec2261d288d50eb8e8a5df4ac9fc907bf0893994b"
     }
   ]
 }

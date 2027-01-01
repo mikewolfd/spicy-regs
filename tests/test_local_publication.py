@@ -1081,7 +1081,7 @@ def test_dry_run_refuses_zero_row_table_with_non_empty_coverage_unless_overridde
     assert receipt["allowed_empty_tables"] == ["usaspending_subawards.parquet"]
 
 
-def test_odcs_schema_parity_source_normalizes_absolute_paths_without_leaks(tmp_path):
+def test_odcs_schema_parity_source_normalizes_absolute_paths_without_leaks(tmp_path, monkeypatch):
     """odcs_schema_parity.source emits repo-relative POSIX paths and never leaks absolute host paths."""
     family = "usaspending-awards"
     directory, _, evidence = generation(
@@ -1094,8 +1094,14 @@ def test_odcs_schema_parity_source_normalizes_absolute_paths_without_leaks(tmp_p
     live.write_text(json.dumps(publication.empty_index()))
     dry = ("--dry-run", "--scratch-raw", "--live-index", str(live))
 
+    # Keep the checkout and external bundle separate even when TMPDIR is inside the real checkout.
+    checkout = tmp_path / "checkout"
+    repo_odcs_dir = checkout / "data_dictionary" / "odcs"
+    shutil.copytree(odcs_contracts.DEFAULT_ODCS_DIR, repo_odcs_dir)
+    monkeypatch.setattr(odcs_contracts, "REPO_ROOT", checkout)
+    monkeypatch.setattr(odcs_contracts, "DEFAULT_ODCS_DIR", repo_odcs_dir)
+
     # 1. Absolute path inside the repository/worktree normalizes to a repo-relative POSIX path.
-    repo_odcs_dir = odcs_contracts.DEFAULT_ODCS_DIR.resolve()
     repo_contract_file = repo_odcs_dir / "families" / f"{family}.odcs.json"
     out_dir = run(
         tmp_path,
@@ -1174,14 +1180,9 @@ def test_odcs_schema_parity_source_normalizes_absolute_paths_without_leaks(tmp_p
     assert "corrupt.odcs.json" in str(corrupt_exc.value)
     assert str(tmp_path) not in str(corrupt_exc.value)
 
-    fake_default_dir = odcs_contracts.REPO_ROOT / "data_dictionary" / "odcs" / "__nonexistent_test_dir__"
-    orig_default = odcs_contracts.DEFAULT_ODCS_DIR
-    try:
-        odcs_contracts.DEFAULT_ODCS_DIR = fake_default_dir
-        with pytest.raises(publication.PublicationError) as unenrolled_exc:
-            run(tmp_path, "unenrolled-default", directory, evidence, *dry, "--require-odcs-contract", family=family)
-    finally:
-        odcs_contracts.DEFAULT_ODCS_DIR = orig_default
+    monkeypatch.setattr(odcs_contracts, "DEFAULT_ODCS_DIR", repo_odcs_dir / "__nonexistent_test_dir__")
+    with pytest.raises(publication.PublicationError) as unenrolled_exc:
+        run(tmp_path, "unenrolled-default", directory, evidence, *dry, "--require-odcs-contract", family=family)
     assert "data_dictionary/odcs/__nonexistent_test_dir__" in str(unenrolled_exc.value)
     assert str(odcs_contracts.REPO_ROOT.resolve()) not in str(unenrolled_exc.value)
 

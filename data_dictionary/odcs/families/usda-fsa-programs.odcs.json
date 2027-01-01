@@ -1,0 +1,1769 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:usda-fsa-programs",
+  "version": "1.0.0",
+  "name": "spicy-regs usda-fsa-programs",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'usda-fsa-programs' (6 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:RefSpec",
+    "family:usda-fsa-programs",
+    "subject:reference"
+  ],
+  "schema": [
+    {
+      "id": "usda_cbo_farm_baseline",
+      "name": "usda_cbo_farm_baseline",
+      "physicalName": "usda_cbo_farm_baseline.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "CBO mandatory agriculture and nutrition baseline",
+      "description": "CBO mandatory agriculture and nutrition baseline by Congressional Budget Office release, program and projected fiscal year.",
+      "properties": [
+        {
+          "name": "record_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key."
+        },
+        {
+          "name": "baseline_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Date identifying the baseline release."
+        },
+        {
+          "name": "program",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Program as identified by the reporting agency."
+        },
+        {
+          "name": "fiscal_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "Federal fiscal year of the observation or projection."
+        },
+        {
+          "name": "outlays_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(20,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(20,2)"
+            }
+          ],
+          "description": "Projected nominal outlays in dollars using the selected workbook scale."
+        },
+        {
+          "name": "source_set_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Digest of the sorted input pins, publisher URLs and parser settings for this table."
+        }
+      ],
+      "dataGranularityDescription": "One Congressional Budget Office release, program and projected fiscal year.",
+      "tags": [
+        "subject:reference",
+        "coverage:window"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "59a1a158b00737208c74e8ad4ed50a9194e760894fa1ae22277a1269bccde351"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Select one baseline vintage. Ten-year projections of commodity programs, crop insurance, conservation and SNAP differ from observed agency transactions."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "record_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "usda_fsa_578",
+      "name": "usda_fsa_578",
+      "physicalName": "usda_fsa_578.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "FSA reported crop acreage",
+      "description": "FSA reported crop acreage by county, crop year, crop, type, use and irrigation practice.",
+      "properties": [
+        {
+          "name": "record_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key."
+        },
+        {
+          "name": "county_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Five-digit county code. Use only with compatible boundaries. A null code cannot identify a county."
+        },
+        {
+          "name": "program_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "Program or crop year, independent of transaction date."
+        },
+        {
+          "name": "crop",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Crop as labeled by FSA."
+        },
+        {
+          "name": "crop_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Crop variety or type within the reported crop."
+        },
+        {
+          "name": "intended_use",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Intended harvest or other use of the reported acreage."
+        },
+        {
+          "name": "irrigation",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Irrigation practice where the source separates it."
+        },
+        {
+          "name": "state_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-fips"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-digit zero-padded Census/ANSI INCITS 38 state, District of Columbia, or territory FIPS code, e.g. 01, 09, 48, 72."
+            }
+          ],
+          "description": "Two-digit state or territory code.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "rma_commodity_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Explicit reviewed insurance commodity crosswalk, absent when no match is supplied."
+        },
+        {
+          "name": "planted_acres",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Acres reported planted. Use this measure as the planting denominator."
+        },
+        {
+          "name": "prevented_acres",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Acres where planting was prevented. Exclude from the planted denominator."
+        },
+        {
+          "name": "failed_acres",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Acres reported failed. They can be included in planted acres."
+        },
+        {
+          "name": "value_sentinel",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported suppression or missing-value marker, with its field when multiple measures are present."
+        },
+        {
+          "name": "source_set_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Digest of the sorted input pins, publisher URLs and parser settings for this table."
+        }
+      ],
+      "dataGranularityDescription": "One county, crop year, crop, type, use and irrigation practice.",
+      "tags": [
+        "subject:reference",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-usda_fsa_578-county_fips-to-usda_ers_rucc_2023-county_fips",
+          "type": "foreignKey",
+          "from": "usda_fsa_578.county_fips",
+          "to": "usda_ers_rucc_2023.county_fips",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "usda-ers-context"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Match county geography before comparing planted area across rural classes."
+            }
+          ]
+        },
+        {
+          "id": "fk-usda_fsa_578-county_fips_program_year_rma_commodity_code-to-usda_rma_sob_county_crop-county_fips_commodity_year_commodity_code",
+          "type": "foreignKey",
+          "from": [
+            "usda_fsa_578.county_fips",
+            "usda_fsa_578.program_year",
+            "usda_fsa_578.rma_commodity_code"
+          ],
+          "to": [
+            "usda_rma_sob_county_crop.county_fips",
+            "usda_rma_sob_county_crop.commodity_year",
+            "usda_rma_sob_county_crop.commodity_code"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "usda-rma-insurance"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Use a reviewed crop crosswalk and aggregate each side before dividing insured acres by planted acres. Exclude supplemental plans."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "e1ed85b546ebb1accc448b96cd5f1a3744511ba0c60ef2b3375ba89c6ffb0d5d"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Use planted acres alone as the denominator for matched insured acreage. Failed acres can overlap planted acres. Require a reviewed crop crosswalk."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "record_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "usda_fsa_arc_plc",
+      "name": "usda_fsa_arc_plc",
+      "physicalName": "usda_fsa_arc_plc.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "FSA Agriculture Risk Coverage and Price Loss Coverage",
+      "description": "FSA Agriculture Risk Coverage and Price Loss Coverage by county, program year, election, crop, subcounty, yield designation and unit.",
+      "properties": [
+        {
+          "name": "record_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key."
+        },
+        {
+          "name": "county_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Five-digit county code. Use only with compatible boundaries. A null code cannot identify a county."
+        },
+        {
+          "name": "program_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "Program or crop year, independent of transaction date."
+        },
+        {
+          "name": "fsa_program_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:usda:concept:fsa-program-code"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Canonical Farm Service Agency program abbreviation."
+            }
+          ],
+          "description": "Canonical Farm Service Agency program abbreviation.",
+          "logicalTypeOptions": {
+            "pattern": "^(?:ARC-CO|ARC-IC|PLC|DMC|CRP|LFP|ELAP|LIP|NAP|ERP|ECAP|MFP|CFAP)$"
+          }
+        },
+        {
+          "name": "crop",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Crop as labeled by FSA."
+        },
+        {
+          "name": "sub_county",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Administrative subdivision where the county contains several ARC areas."
+        },
+        {
+          "name": "yield_designation",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported yield basis, including irrigation splits when supplied."
+        },
+        {
+          "name": "unit",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Unit and scale that apply to the reported measure."
+        },
+        {
+          "name": "state_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-fips"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-digit zero-padded Census/ANSI INCITS 38 state, District of Columbia, or territory FIPS code, e.g. 01, 09, 48, 72."
+            }
+          ],
+          "description": "Two-digit state or territory code.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "enrolled_base_acres",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Enrolled program base acres, independent of area planted."
+        },
+        {
+          "name": "benchmark_yield",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Benchmark yield in the stated commodity unit per acre."
+        },
+        {
+          "name": "benchmark_revenue",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "ARC benchmark revenue per acre in nominal dollars."
+        },
+        {
+          "name": "payment_rate",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Published payment rate on the program’s specified basis."
+        },
+        {
+          "name": "value_sentinel",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported suppression or missing-value marker, with its field when multiple measures are present."
+        },
+        {
+          "name": "source_set_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Digest of the sorted input pins, publisher URLs and parser settings for this table."
+        }
+      ],
+      "dataGranularityDescription": "One county, program year, election, crop, subcounty, yield designation and unit.",
+      "tags": [
+        "subject:reference",
+        "coverage:window"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "c90bd88c32e3bc5325a737e3997747f2964e39785e05b878b497b99db8d50eea"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Keep county and individual elections separate. Base acres measure enrollment. Benchmark yields, revenues and payment rates use the reported crop basis."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "record_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "usda_fsa_crp",
+      "name": "usda_fsa_crp",
+      "physicalName": "usda_fsa_crp.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "FSA Conservation Reserve Program acreage",
+      "description": "FSA Conservation Reserve Program acreage by county, program year and optional contract expiration year.",
+      "properties": [
+        {
+          "name": "record_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key."
+        },
+        {
+          "name": "county_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Five-digit county code. Use only with compatible boundaries. A null code cannot identify a county."
+        },
+        {
+          "name": "program_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "Program or crop year, independent of transaction date."
+        },
+        {
+          "name": "expiration_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "Year in which the reported enrollment expires. Null denotes an undated stock."
+        },
+        {
+          "name": "state_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-fips"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-digit zero-padded Census/ANSI INCITS 38 state, District of Columbia, or territory FIPS code, e.g. 01, 09, 48, 72."
+            }
+          ],
+          "description": "Two-digit state or territory code.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "enrolled_acres",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Reported county CRP stock in acres. Count once per county and year."
+        },
+        {
+          "name": "cropland_acres",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Reported county cropland denominator in acres."
+        },
+        {
+          "name": "expiring_acres",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Acres scheduled to expire in the given year."
+        },
+        {
+          "name": "cropland_share_pct",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Enrolled acres divided by positive reported cropland, expressed as a percentage."
+        },
+        {
+          "name": "at_or_above_25_pct",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Screen for a reported share of at least 25 percent. Unknown without a valid denominator."
+        },
+        {
+          "name": "value_sentinel",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported suppression or missing-value marker, with its field when multiple measures are present."
+        },
+        {
+          "name": "source_set_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Digest of the sorted input pins, publisher URLs and parser settings for this table."
+        }
+      ],
+      "dataGranularityDescription": "One county, program year and optional contract expiration year.",
+      "tags": [
+        "subject:reference",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-usda_fsa_crp-county_fips-to-usda_ers_uic_2024-county_fips",
+          "type": "foreignKey",
+          "from": "usda_fsa_crp.county_fips",
+          "to": "usda_ers_uic_2024.county_fips",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "usda-ers-context"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Compare expiration schedules within compatible county boundaries."
+            }
+          ]
+        },
+        {
+          "id": "fk-usda_fsa_crp-county_fips_program_year-to-usda_fsa_crp_cap-county_fips_program_year",
+          "type": "foreignKey",
+          "from": [
+            "usda_fsa_crp.county_fips",
+            "usda_fsa_crp.program_year"
+          ],
+          "to": [
+            "usda_fsa_crp_cap.county_fips",
+            "usda_fsa_crp_cap.program_year"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "usda-fsa-programs"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "A county stock may repeat across expiration years. Read its screen once."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "93c22793742ddb62fb9c1a70a1a244ae03eaf37360137bafb24b1343cf378d98"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Sum expirations by expiration year. Count county stocks once. The 25 percent screen uses reported cropland and does not establish a statutory violation."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "record_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "usda_fsa_crp_cap",
+      "name": "usda_fsa_crp_cap",
+      "physicalName": "usda_fsa_crp_cap.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "CRP county cropland screen",
+      "description": "CRP county cropland screen by county and program year with county stocks.",
+      "properties": [
+        {
+          "name": "record_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key."
+        },
+        {
+          "name": "county_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Five-digit county code. Use only with compatible boundaries. A null code cannot identify a county."
+        },
+        {
+          "name": "program_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "Program or crop year, independent of transaction date."
+        },
+        {
+          "name": "state_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-fips"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-digit zero-padded Census/ANSI INCITS 38 state, District of Columbia, or territory FIPS code, e.g. 01, 09, 48, 72."
+            }
+          ],
+          "description": "Two-digit state or territory code.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "enrolled_acres",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Reported county CRP stock in acres. Count once per county and year."
+        },
+        {
+          "name": "cropland_acres",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Reported county cropland denominator in acres."
+        },
+        {
+          "name": "cropland_share_pct",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Enrolled acres divided by positive reported cropland, expressed as a percentage."
+        },
+        {
+          "name": "at_or_above_25_pct",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Screen for a reported share of at least 25 percent. Unknown without a valid denominator."
+        },
+        {
+          "name": "source_set_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Digest of the sorted input pins, publisher URLs and parser settings for this table."
+        }
+      ],
+      "dataGranularityDescription": "One county and program year with county stocks.",
+      "tags": [
+        "subject:reference",
+        "coverage:window"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "4b93b7c0e2f794bd05d16fa79b9e40cffd48de474a833e49819574f59160c64f"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Check the share once per county even when the expiration schedule repeats the stock. This screening threshold ignores exemptions and waivers."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "record_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "usda_fsa_payments",
+      "name": "usda_fsa_payments",
+      "physicalName": "usda_fsa_payments.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "FSA farm program payments",
+      "description": "FSA farm program payments by county, program year, program and payment category.",
+      "properties": [
+        {
+          "name": "record_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key."
+        },
+        {
+          "name": "county_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Five-digit county code. Use only with compatible boundaries. A null code cannot identify a county."
+        },
+        {
+          "name": "program_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "Program or crop year, independent of transaction date."
+        },
+        {
+          "name": "fsa_program_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:usda:concept:fsa-program-code"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Canonical Farm Service Agency program abbreviation."
+            }
+          ],
+          "description": "Canonical Farm Service Agency program abbreviation.",
+          "logicalTypeOptions": {
+            "pattern": "^(?:ARC-CO|ARC-IC|PLC|DMC|CRP|LFP|ELAP|LIP|NAP|ERP|ECAP|MFP|CFAP)$"
+          }
+        },
+        {
+          "name": "payment_category",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Published transaction category, kept separate from the farm program."
+        },
+        {
+          "name": "state_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-fips"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-digit zero-padded Census/ANSI INCITS 38 state, District of Columbia, or territory FIPS code, e.g. 01, 09, 48, 72."
+            }
+          ],
+          "description": "Two-digit state or territory code.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "recipient_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Distinct customers in the released cell after combining the source parts. A customer may occur in several cells."
+        },
+        {
+          "name": "payment_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(20,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(20,2)"
+            }
+          ],
+          "description": "Signed net payment amount in nominal dollars, including reversals."
+        },
+        {
+          "name": "source_set_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Digest of the sorted input pins, publisher URLs and parser settings for this table."
+        }
+      ],
+      "dataGranularityDescription": "One county, program year, program and payment category.",
+      "tags": [
+        "subject:reference",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-usda_fsa_payments-county_fips_program_year-to-usda_coa_county_core-county_fips_2020_census_year",
+          "type": "foreignKey",
+          "from": [
+            "usda_fsa_payments.county_fips",
+            "usda_fsa_payments.program_year"
+          ],
+          "to": [
+            "usda_coa_county_core.county_fips_2020",
+            "usda_coa_county_core.census_year"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "usda-census-ag"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Use one core metric per census vintage. NASS agricultural regions have no county key."
+            }
+          ]
+        },
+        {
+          "id": "fk-usda_fsa_payments-state_fips_program_year-to-usda_ers_farm_income-state_fips_year",
+          "type": "foreignKey",
+          "from": [
+            "usda_fsa_payments.state_fips",
+            "usda_fsa_payments.program_year"
+          ],
+          "to": [
+            "usda_ers_farm_income.state_fips",
+            "usda_ers_farm_income.year"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "usda-ers-context"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Aggregate the released payment cells to state level and choose one income series. Suppression limits comparability."
+            }
+          ]
+        },
+        {
+          "id": "fk-usda_fsa_payments-county_fips_program_year-to-usda_rma_county_year_summary-county_fips_commodity_year",
+          "type": "foreignKey",
+          "from": [
+            "usda_fsa_payments.county_fips",
+            "usda_fsa_payments.program_year"
+          ],
+          "to": [
+            "usda_rma_county_year_summary.county_fips",
+            "usda_rma_county_year_summary.commodity_year"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "usda-rma-insurance"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Compare with insurance only after grouping payment categories by county and year. Recipient counts overlap."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "b297e348e0ef02455267be83736e9a9e29e74b676713dfd6df5294920f1d11ed"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Each released cell has at least 11 distinct customers. Additional cells are withheld across categories, programs and counties to keep small groups private. Omitted cells are unknown. Customer counts overlap and cannot be added across cells."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "record_key"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "RefSpec"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "usda-fsa-programs"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "c02851a0d2064a6ec51815b2d01d7137a2eb8db204ff935a84ca3cdee6f7bbec"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "587a7a9b04f3b9a64401833ec2261d288d50eb8e8a5df4ac9fc907bf0893994b"
+    }
+  ]
+}

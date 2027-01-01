@@ -1,0 +1,1087 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:epa-sdwis-pfas",
+  "version": "1.0.0",
+  "name": "spicy-regs epa-sdwis-pfas",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'epa-sdwis-pfas' (3 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:RefSpec",
+    "family:epa-sdwis-pfas",
+    "subject:oversight"
+  ],
+  "schema": [
+    {
+      "id": "epa_sdwis_systems",
+      "name": "epa_sdwis_systems",
+      "physicalName": "epa_sdwis_systems.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Public drinking water systems",
+      "description": "Inspect system type, reported population and water purchasing indicators by inventory quarter.",
+      "properties": [
+        {
+          "name": "row_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained source file used for this observation."
+        },
+        {
+          "name": "pwsid",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Public water system identifier including regional and Tribal codes. Preserve leading zeros."
+        },
+        {
+          "name": "pwsid_scope",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Distinguishes numeric regional prefixes from two-letter prefixes."
+        },
+        {
+          "name": "state_pwsid",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:environment:concept:epa-pwsid"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "EPA Safe Drinking Water Information System (SDWIS) public water system identifier (PWSID) with a two-letter prefix and seven letters or digits."
+            }
+          ],
+          "description": "Canonical state or territory system identifier. Numeric regional codes stay only in pwsid.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}[A-Z0-9]{7}$"
+          }
+        },
+        {
+          "name": "submission_quarter",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Water inventory reporting quarter for this snapshot."
+        },
+        {
+          "name": "system_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "EPA classification of the public water system."
+        },
+        {
+          "name": "activity_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported water system operating status."
+        },
+        {
+          "name": "population_served_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Reported people served by this system, subject to overlap across suppliers."
+        },
+        {
+          "name": "is_wholesaler",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Explicit wholesale supplier indicator when reported."
+        },
+        {
+          "name": "is_consecutive",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Explicit receiving system indicator when reported."
+        },
+        {
+          "name": "primary_source_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "EPA water source designation including purchase status."
+        },
+        {
+          "name": "purchased_water",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Primary supply code identifies purchased water."
+        },
+        {
+          "name": "population_note",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Warning about double counting people served by interconnected systems."
+        },
+        {
+          "name": "geo_note",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Limits of inferring service geography from system identifiers."
+        }
+      ],
+      "dataGranularityDescription": "One observation per pwsid, submission_quarter.",
+      "tags": [
+        "subject:oversight",
+        "coverage:derived"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "89ced6098dba052382504868579146f516cf132bd6183f13245b1a8fcb22ad98"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Supplier and consecutive populations overlap. System identifiers do not establish county boundaries."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "row_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "epa_sdwis_violations",
+      "name": "epa_sdwis_violations",
+      "physicalName": "epa_sdwis_violations.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Drinking water violations",
+      "description": "Separate health-based violations from monitoring and reporting failures in EPA drinking water records.",
+      "properties": [
+        {
+          "name": "row_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained source file used for this observation."
+        },
+        {
+          "name": "pwsid",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Public water system identifier including regional and Tribal codes. Preserve leading zeros."
+        },
+        {
+          "name": "pwsid_scope",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Distinguishes numeric regional prefixes from two-letter prefixes."
+        },
+        {
+          "name": "state_pwsid",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:environment:concept:epa-pwsid"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "EPA Safe Drinking Water Information System (SDWIS) public water system identifier (PWSID) with a two-letter prefix and seven letters or digits."
+            }
+          ],
+          "description": "Canonical state or territory system identifier. Numeric regional codes stay only in pwsid.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}[A-Z0-9]{7}$"
+          }
+        },
+        {
+          "name": "submission_quarter",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Water inventory reporting quarter for this snapshot."
+        },
+        {
+          "name": "violation_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Violation number within the reporting water system."
+        },
+        {
+          "name": "enforcement_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Related enforcement action when supplied. Multiple actions can reference one violation."
+        },
+        {
+          "name": "violation_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Specific violation classification assigned by EPA."
+        },
+        {
+          "name": "violation_category_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "EPA violation category, including monitoring and reporting categories."
+        },
+        {
+          "name": "health_based",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Health-based violation indicator as supplied by EPA."
+        },
+        {
+          "name": "monitoring_reporting",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True for EPA monitoring or reporting categories MR, MON or RPT."
+        },
+        {
+          "name": "contaminant_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Contaminant code on the violation record."
+        },
+        {
+          "name": "noncompliance_start",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source date marking the beginning of the noncompliance period."
+        },
+        {
+          "name": "noncompliance_end",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source date marking the end of the noncompliance period when known."
+        }
+      ],
+      "dataGranularityDescription": "One observation per pwsid, submission_quarter, violation_id, enforcement_id.",
+      "tags": [
+        "subject:oversight",
+        "coverage:derived"
+      ],
+      "relationships": [
+        {
+          "id": "fk-epa_sdwis_violations-pwsid_submission_quarter-to-epa_sdwis_systems-pwsid_submission_quarter",
+          "type": "foreignKey",
+          "from": [
+            "epa_sdwis_violations.pwsid",
+            "epa_sdwis_violations.submission_quarter"
+          ],
+          "to": [
+            "epa_sdwis_systems.pwsid",
+            "epa_sdwis_systems.submission_quarter"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "epa-sdwis-pfas"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Match the reporting quarter. Deduplicate violation IDs across enforcement actions."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "8687a93ff1e94388cebe6f7b9ed7c46226fc29e38687d88fd4147e8acb7b7575"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Enforcement actions repeat violations. Count distinct system and violation pairs within one quarter."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "row_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "epa_ucmr5_results",
+      "name": "epa_ucmr5_results",
+      "physicalName": "epa_ucmr5_results.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "UCMR 5 drinking water samples",
+      "description": "Compare PFAS and lithium measurements with the laboratory reporting limit at each sampling point.",
+      "properties": [
+        {
+          "name": "row_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained source file used for this observation."
+        },
+        {
+          "name": "pwsid",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Public water system identifier including regional and Tribal codes. Preserve leading zeros."
+        },
+        {
+          "name": "pwsid_scope",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Distinguishes numeric regional prefixes from two-letter prefixes."
+        },
+        {
+          "name": "state_pwsid",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:environment:concept:epa-pwsid"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "EPA Safe Drinking Water Information System (SDWIS) public water system identifier (PWSID) with a two-letter prefix and seven letters or digits."
+            }
+          ],
+          "description": "Canonical state or territory system identifier. Numeric regional codes stay only in pwsid.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}[A-Z0-9]{7}$"
+          }
+        },
+        {
+          "name": "facility_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Sampling facility identifier within a public water system."
+        },
+        {
+          "name": "sample_point_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Sampling point within a facility."
+        },
+        {
+          "name": "sample_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Laboratory sample identifier as reported."
+        },
+        {
+          "name": "collection_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Collection date from the occurrence file."
+        },
+        {
+          "name": "method_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "EPA laboratory analytical method identifier."
+        },
+        {
+          "name": "contaminant",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Substance tested in this drinking water sample."
+        },
+        {
+          "name": "analyte_group",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "PFAS, lithium or an unclassified analyte."
+        },
+        {
+          "name": "mrl_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Minimum reporting level in the published units."
+        },
+        {
+          "name": "units",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Units of the measurement or published limit."
+        },
+        {
+          "name": "mrl_ppt",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Minimum reporting level in parts per trillion."
+        },
+        {
+          "name": "result_sign",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported analytical result comparison sign."
+        },
+        {
+          "name": "result_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original analytical result text. A censored value can have an empty cell."
+        },
+        {
+          "name": "result_ppt",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Measured concentration in parts per trillion. Missing below the reporting limit."
+        },
+        {
+          "name": "below_mrl_not_zero",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True for a result below the minimum reporting level, which cannot establish zero concentration."
+        },
+        {
+          "name": "mcl_2024_ppt",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Individual maximum contaminant level under the 2024 rule in parts per trillion where applicable."
+        },
+        {
+          "name": "hazard_index_component",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Indicates membership in the 2024 mixture hazard index. An individual sample alone cannot establish a mixture result."
+        },
+        {
+          "name": "legal_status_note",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Rule vintage and reconsideration caveats for interpreting monitoring data."
+        }
+      ],
+      "dataGranularityDescription": "One observation per pwsid, facility_id, sample_point_id, sample_id, collection_date, contaminant, method_id.",
+      "tags": [
+        "subject:oversight",
+        "coverage:derived"
+      ],
+      "relationships": [
+        {
+          "id": "fk-epa_ucmr5_results-pwsid-to-epa_sdwis_systems-pwsid",
+          "type": "foreignKey",
+          "from": "epa_ucmr5_results.pwsid",
+          "to": "epa_sdwis_systems.pwsid",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "epa-sdwis-pfas"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Select a system inventory quarter independently. Monitoring cannot establish a violation."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "44da350f60475efb21ad8803cc2b9e949407d36fb18da43ae266e0c712b13aee"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Censored samples retain the limit. The 2024 rule reference alone cannot establish a violation. Check subsequent litigation and rulemaking."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "row_key"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "RefSpec"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "epa-sdwis-pfas"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "c02851a0d2064a6ec51815b2d01d7137a2eb8db204ff935a84ca3cdee6f7bbec"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "587a7a9b04f3b9a64401833ec2261d288d50eb8e8a5df4ac9fc907bf0893994b"
+    }
+  ]
+}

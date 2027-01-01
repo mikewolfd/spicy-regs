@@ -1,0 +1,991 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:usda-rd-infrastructure",
+  "version": "1.0.0",
+  "name": "spicy-regs usda-rd-infrastructure",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'usda-rd-infrastructure' (4 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:RefSpec",
+    "family:usda-rd-infrastructure",
+    "subject:reference"
+  ],
+  "schema": [
+    {
+      "id": "usda_rd_community_facilities",
+      "name": "usda_rd_community_facilities",
+      "physicalName": "usda_rd_community_facilities.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "RD Community Facilities financing",
+      "description": "RD Community Facilities financing by Assistance Listing 10.766 award and transaction.",
+      "properties": [
+        {
+          "name": "record_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key."
+        },
+        {
+          "name": "award_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source award or application identifier."
+        },
+        {
+          "name": "transaction_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Obligation, transaction or letter identifier within the award."
+        },
+        {
+          "name": "fiscal_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "Federal fiscal year of the observation or projection."
+        },
+        {
+          "name": "aln",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Assistance Listing number as a string."
+        },
+        {
+          "name": "county_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Five-digit county code. Use only with compatible boundaries. A null code cannot identify a county."
+        },
+        {
+          "name": "ccn",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:healthcare:concept:ccn"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Centers for Medicare & Medicaid Services Certification Number identifying a certified provider or facility."
+            },
+            {
+              "vendor": "refspec",
+              "property": "authority",
+              "value": "RefSpec CMS Certification Number definition"
+            }
+          ],
+          "description": "Explicit CMS Certification Number for a hospital, absent without a direct link.",
+          "businessName": "CMS certification number"
+        },
+        {
+          "name": "facility_category",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Facility service group identified from the program description."
+        },
+        {
+          "name": "instrument",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Financing form distinguishing grants, direct loans, guarantees and unsplit awards."
+        },
+        {
+          "name": "status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported financing status, or unknown where unavailable."
+        },
+        {
+          "name": "loan_face_value_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(20,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(20,2)"
+            }
+          ],
+          "description": "Principal face amount in dollars. Keep separate from subsidy cost, outstanding debt and cash grants."
+        },
+        {
+          "name": "grant_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(20,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(20,2)"
+            }
+          ],
+          "description": "Grant obligation in dollars, excluding loan principal."
+        },
+        {
+          "name": "source_set_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Digest of the sorted input pins, publisher URLs and parser settings for this table."
+        }
+      ],
+      "dataGranularityDescription": "One Assistance Listing 10.766 award and transaction.",
+      "tags": [
+        "subject:reference",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-usda_rd_community_facilities-ccn-to-hospital_cost_reports-ccn",
+          "type": "foreignKey",
+          "from": "usda_rd_community_facilities.ccn",
+          "to": "hospital_cost_reports.ccn",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "hospital-cost-reports"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Use an explicitly supplied hospital certification number and select a reporting period. A loan face amount cannot establish outstanding debt."
+            }
+          ]
+        },
+        {
+          "id": "fk-usda_rd_community_facilities-county_fips-to-usda_rd_mfh_program_exits-county_fips",
+          "type": "foreignKey",
+          "from": "usda_rd_community_facilities.county_fips",
+          "to": "usda_rd_mfh_program_exits.county_fips",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "usda-rd-housing"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Compare facility and housing conditions by county after separate aggregation. The county does not identify a common borrower."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "908cf15e36ac3b70b2faf1a7b6a897c2bf5669d524c1fd137d38dab78a82a853"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Compare hospitals, other health services, municipal facilities and emergency services separately. Loan face value describes principal even after repayment. It does not measure current debt."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "record_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "usda_rd_reconnect_pfsa",
+      "name": "usda_rd_reconnect_pfsa",
+      "physicalName": "usda_rd_reconnect_pfsa.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Approved ReConnect service areas",
+      "description": "Approved ReConnect service areas by approved service polygon, intersected tract and boundary year.",
+      "properties": [
+        {
+          "name": "record_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key."
+        },
+        {
+          "name": "county_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Five-digit county code. Use only with compatible boundaries. A null code cannot identify a county."
+        },
+        {
+          "name": "pfsa_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Feature identifier of the approved proposed funded service area in the source snapshot."
+        },
+        {
+          "name": "tract_geoid",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:census-tract-geoid"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Eleven-digit zero-padded U.S. Census tract GEOID (state, county, and six-digit tract code)."
+            }
+          ],
+          "description": "Eleven-digit Census tract identifier for the overlapping area.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{11}$"
+          }
+        },
+        {
+          "name": "geo_vintage",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "Year of the census boundaries used for the spatial intersection."
+        },
+        {
+          "name": "project_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Published project identifier when present."
+        },
+        {
+          "name": "overlap_area_m2",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Positive area of the polygon and tract intersection in square metres."
+        },
+        {
+          "name": "source_set_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Digest of the sorted input pins, publisher URLs and parser settings for this table."
+        }
+      ],
+      "dataGranularityDescription": "One approved service polygon, intersected tract and boundary year.",
+      "tags": [
+        "subject:reference",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-usda_rd_reconnect_pfsa-county_fips-to-usda_ers_rucc_2023-county_fips",
+          "type": "foreignKey",
+          "from": "usda_rd_reconnect_pfsa.county_fips",
+          "to": "usda_ers_rucc_2023.county_fips",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "usda-ers-context"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Use overlapping territory and match boundary versions. An approved polygon cannot establish a household connection."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "b5e4c474859bd4c8ee41f050b027c37df023ddbeb5bde159b51b756567e18780"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "The protected borrower layer describes historical approved areas. Positive overlap does not establish construction, current service or adoption."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "record_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "usda_rus_electric_awards",
+      "name": "usda_rus_electric_awards",
+      "physicalName": "usda_rus_electric_awards.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Rural Utilities Service electric financing",
+      "description": "Rural Utilities Service electric financing by electric program award and transaction.",
+      "properties": [
+        {
+          "name": "record_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key."
+        },
+        {
+          "name": "award_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source award or application identifier."
+        },
+        {
+          "name": "transaction_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Obligation, transaction or letter identifier within the award."
+        },
+        {
+          "name": "fiscal_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "Federal fiscal year of the observation or projection."
+        },
+        {
+          "name": "aln",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Assistance Listing number as a string."
+        },
+        {
+          "name": "program",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Program as identified by the reporting agency."
+        },
+        {
+          "name": "borrower_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Rural Utilities Service borrower identifier where supplied."
+        },
+        {
+          "name": "instrument",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Financing form distinguishing grants, direct loans, guarantees and unsplit awards."
+        },
+        {
+          "name": "status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported financing status, or unknown where unavailable."
+        },
+        {
+          "name": "loan_face_value_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(20,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(20,2)"
+            }
+          ],
+          "description": "Principal face amount in dollars. Keep separate from subsidy cost, outstanding debt and cash grants."
+        },
+        {
+          "name": "grant_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(20,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(20,2)"
+            }
+          ],
+          "description": "Grant obligation in dollars, excluding loan principal."
+        },
+        {
+          "name": "unallocated_obligation_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(20,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(20,2)"
+            }
+          ],
+          "description": "Reported obligation without a separate loan or grant allocation."
+        },
+        {
+          "name": "source_set_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Digest of the sorted input pins, publisher URLs and parser settings for this table."
+        }
+      ],
+      "dataGranularityDescription": "One electric program award and transaction.",
+      "tags": [
+        "subject:reference",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-usda_rus_electric_awards-borrower_id-to-usda_rus_service_areas-borrower_id",
+          "type": "foreignKey",
+          "from": "usda_rus_electric_awards.borrower_id",
+          "to": "usda_rus_service_areas.borrower_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "usda-rd-infrastructure"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Only explicit lender borrower IDs link to service counties. Do not sum financing across overlapping territories."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "f4079f649fce1db32ac0bdd445a982682575f5b8789eb139900e62b8cc630c12"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Separate traditional electric financing, New ERA and PACE. An unsplit obligation cannot be classified as a grant. Avoid stacking overlapping award lists."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "record_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "usda_rus_service_areas",
+      "name": "usda_rus_service_areas",
+      "physicalName": "usda_rus_service_areas.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Rural electric service territories",
+      "description": "Rural electric service territories by borrower, utility, intersected county and boundary year.",
+      "properties": [
+        {
+          "name": "record_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key."
+        },
+        {
+          "name": "borrower_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Rural Utilities Service borrower identifier where supplied."
+        },
+        {
+          "name": "eia_utility_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Energy Information Administration utility identifier."
+        },
+        {
+          "name": "county_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Five-digit county code. Use only with compatible boundaries. A null code cannot identify a county."
+        },
+        {
+          "name": "geo_vintage",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "Year of the census boundaries used for the spatial intersection."
+        },
+        {
+          "name": "source_set_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Digest of the sorted input pins, publisher URLs and parser settings for this table."
+        }
+      ],
+      "dataGranularityDescription": "One borrower, utility, intersected county and boundary year.",
+      "tags": [
+        "subject:reference",
+        "coverage:window"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "7055b8417f58d540a015342b7322f6ab6ae3c6938565e1f21ab9cdacf713a27e"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Use the territory to locate service. Do not allocate a borrower’s full financing to every county served."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "record_key"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "RefSpec"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "usda-rd-infrastructure"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "c02851a0d2064a6ec51815b2d01d7137a2eb8db204ff935a84ca3cdee6f7bbec"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "587a7a9b04f3b9a64401833ec2261d288d50eb8e8a5df4ac9fc907bf0893994b"
+    }
+  ]
+}

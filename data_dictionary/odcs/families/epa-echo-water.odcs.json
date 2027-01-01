@@ -1,0 +1,1426 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:epa-echo-water",
+  "version": "1.0.0",
+  "name": "spicy-regs epa-echo-water",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'epa-echo-water' (6 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:RefSpec",
+    "family:epa-echo-water",
+    "subject:oversight"
+  ],
+  "schema": [
+    {
+      "id": "epa_echo_cafo_permits",
+      "name": "epa_echo_cafo_permits",
+      "physicalName": "epa_echo_cafo_permits.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Animal feeding operation permit records",
+      "description": "Find permits with an explicit concentrated animal feeding operation component.",
+      "properties": [
+        {
+          "name": "row_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained source file used for this observation."
+        },
+        {
+          "name": "npdes_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:environment:concept:epa-npdes-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "EPA National Pollutant Discharge Elimination System (NPDES) permit identifier, published as NPDES_ID or EXTERNAL_PERMIT_NMBR."
+            }
+          ],
+          "description": "National Pollutant Discharge Elimination System permit identifier.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}[A-Z0-9]{7}$"
+          }
+        },
+        {
+          "name": "component_type_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Explicit EPA animal feeding operation permit component."
+        },
+        {
+          "name": "delegated_state_coverage_caution",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True because permit coverage and state reporting vary by jurisdiction."
+        },
+        {
+          "name": "permit_floor_note",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Legal definition and coverage limits for interpreting observed permits."
+        },
+        {
+          "name": "county_code_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "County code as supplied by the source, including state-prefixed codes."
+        },
+        {
+          "name": "county_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Five-digit county code supplied directly or resolved from the facility state and county."
+        },
+        {
+          "name": "county_fips_2020",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:county-fips-2020"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Five-digit zero-padded Census 2020 vintage county or county-equivalent FIPS GEOID (STATE + COUNTY), e.g. 01001, 09001, 48201."
+            }
+          ],
+          "description": "County code eligible for comparison with the 2020 Census geography used by USDA. Ambiguous and incompatible areas remain empty.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{5}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        }
+      ],
+      "dataGranularityDescription": "One observation per npdes_id.",
+      "tags": [
+        "subject:oversight",
+        "coverage:derived"
+      ],
+      "relationships": [
+        {
+          "id": "fk-epa_echo_cafo_permits-npdes_id-to-epa_echo_facilities-npdes_id",
+          "type": "foreignKey",
+          "from": "epa_echo_cafo_permits.npdes_id",
+          "to": "epa_echo_facilities.npdes_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "epa-echo-water"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Count distinct permits across facility interests. A permit component cannot prove discharge."
+            }
+          ]
+        },
+        {
+          "id": "fk-epa_echo_cafo_permits-county_fips_2020-to-usda_coa_county_core-county_fips_2020",
+          "type": "foreignKey",
+          "from": "epa_echo_cafo_permits.county_fips_2020",
+          "to": "usda_coa_county_core.county_fips_2020",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "usda-census-ag"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Compare distinct permit counts with one county metric and vintage. USDA livestock tiers do not establish CAFO status."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "f08b672eed1ad3001c1020b485544da6934fab0f9406387fdfc0dcd1fad89b01"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Coverage varies across jurisdictions. These records cannot establish the number of unpermitted operations or current compliance. NAICS 112 live-animal agriculture falls outside routine TRI reporting under EPCRA § 313 (40 CFR § 372.23). Missing reports cannot establish zero releases."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "row_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "epa_echo_cases",
+      "name": "epa_echo_cases",
+      "physicalName": "epa_echo_cases.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Civil and administrative enforcement",
+      "description": "Compare EPA enforcement activities, case numbers, outcomes and assessed penalties.",
+      "properties": [
+        {
+          "name": "row_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained source file used for this observation."
+        },
+        {
+          "name": "activity_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Identifier of the civil or administrative enforcement activity."
+        },
+        {
+          "name": "case_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "EPA case number retained without party names."
+        },
+        {
+          "name": "fiscal_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "Fiscal year assigned by EPA to the enforcement action."
+        },
+        {
+          "name": "activity_type_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source classification of the enforcement activity."
+        },
+        {
+          "name": "activity_status_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source status of the enforcement activity."
+        },
+        {
+          "name": "outcome_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported outcome of the enforcement action."
+        },
+        {
+          "name": "penalty_assessed_usd",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Penalty assessed in US dollars. A missing assessment stays unknown."
+        }
+      ],
+      "dataGranularityDescription": "One observation per activity_id.",
+      "tags": [
+        "subject:oversight",
+        "coverage:derived"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "8685e9688aa3bae5a61aaa0a259e1718b170dad76df35ab04e32a45f876d2b34"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "An assessment does not establish payment. A case can include several activities."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "row_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "epa_echo_facilities",
+      "name": "epa_echo_facilities",
+      "physicalName": "epa_echo_facilities.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Clean Water Act facility interests",
+      "description": "Find facility interests that EPA associates with discharge permits.",
+      "properties": [
+        {
+          "name": "row_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained source file used for this observation."
+        },
+        {
+          "name": "npdes_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:environment:concept:epa-npdes-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "EPA National Pollutant Discharge Elimination System (NPDES) permit identifier, published as NPDES_ID or EXTERNAL_PERMIT_NMBR."
+            }
+          ],
+          "description": "National Pollutant Discharge Elimination System permit identifier.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}[A-Z0-9]{7}$"
+          }
+        },
+        {
+          "name": "pgm_sys_acronym",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "EPA program namespace required when matching the program identifier."
+        },
+        {
+          "name": "interest_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "EPA facility interest within the permit record."
+        },
+        {
+          "name": "registry_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:environment:concept:epa-frs-registry-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "The Environmental Protection Agency (EPA) Facility Registry Service (FRS) REGISTRY_ID identifies a facility with twelve digits."
+            }
+          ],
+          "description": "Facility Registry Service number. Missing when no unique facility link exists.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{12}$"
+          }
+        },
+        {
+          "name": "facility_type_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Facility type as classified by the permit system."
+        },
+        {
+          "name": "state_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "State or territory abbreviation on the physical facility record."
+        },
+        {
+          "name": "county_code_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "County code as supplied by the source, including state-prefixed codes."
+        },
+        {
+          "name": "county_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Five-digit county code supplied directly or resolved from the facility state and county."
+        }
+      ],
+      "dataGranularityDescription": "One observation per npdes_id, interest_id.",
+      "tags": [
+        "subject:oversight",
+        "coverage:derived"
+      ],
+      "relationships": [
+        {
+          "id": "fk-epa_echo_facilities-registry_id_pgm_sys_acronym_npdes_id-to-epa_frs_crosswalk-registry_id_pgm_sys_acronym_pgm_sys_id",
+          "type": "foreignKey",
+          "from": [
+            "epa_echo_facilities.registry_id",
+            "epa_echo_facilities.pgm_sys_acronym",
+            "epa_echo_facilities.npdes_id"
+          ],
+          "to": [
+            "epa_frs_crosswalk.registry_id",
+            "epa_frs_crosswalk.pgm_sys_acronym",
+            "epa_frs_crosswalk.pgm_sys_id"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "epa-echo-water"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Check registry and permit together within the NPDES program."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "21faf7da10653a2715d6737cdbddeacc22ea7ac5cf084ef11cda1367a84b5037"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "A permit can have multiple interests. A location alone cannot establish who owns a facility."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "row_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "epa_frs",
+      "name": "epa_frs",
+      "physicalName": "epa_frs.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Facility Registry Service lookup",
+      "description": "Look up a registry number using a program acronym and its identifier.",
+      "properties": [
+        {
+          "name": "row_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+        },
+        {
+          "name": "pgm_sys_acronym",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "EPA program namespace required when matching the program identifier."
+        },
+        {
+          "name": "pgm_sys_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal program identifier, meaningful only with the program acronym."
+        },
+        {
+          "name": "registry_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:environment:concept:epa-frs-registry-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "The Environmental Protection Agency (EPA) Facility Registry Service (FRS) REGISTRY_ID identifies a facility with twelve digits."
+            }
+          ],
+          "description": "Facility Registry Service number. Missing when no unique facility link exists.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{12}$"
+          }
+        },
+        {
+          "name": "registry_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Distinct candidate registry numbers for this program and identifier."
+        }
+      ],
+      "dataGranularityDescription": "One observation per pgm_sys_acronym, pgm_sys_id.",
+      "tags": [
+        "subject:oversight",
+        "coverage:derived"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "969de1233fd8dec162295b2e36b2601c271dce8dfa98c5a3f79756db9f2ef0c1"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Ambiguous links retain the number of candidate facilities and leave the registry number empty."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "row_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "epa_frs_crosswalk",
+      "name": "epa_frs_crosswalk",
+      "physicalName": "epa_frs_crosswalk.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Facility Registry Service program links",
+      "description": "Each row links an EPA registry number with a program and its identifier.",
+      "properties": [
+        {
+          "name": "row_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained source file used for this observation."
+        },
+        {
+          "name": "registry_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:environment:concept:epa-frs-registry-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "The Environmental Protection Agency (EPA) Facility Registry Service (FRS) REGISTRY_ID identifies a facility with twelve digits."
+            }
+          ],
+          "description": "Facility Registry Service number. Missing when no unique facility link exists.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{12}$"
+          }
+        },
+        {
+          "name": "pgm_sys_acronym",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "EPA program namespace required when matching the program identifier."
+        },
+        {
+          "name": "pgm_sys_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal program identifier, meaningful only with the program acronym."
+        },
+        {
+          "name": "frs_merge_split_caution",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True because facility links can change after merges or splits."
+        },
+        {
+          "name": "verification_note",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Program and period checks needed before attributing a link."
+        }
+      ],
+      "dataGranularityDescription": "One observation per registry_id, pgm_sys_acronym, pgm_sys_id.",
+      "tags": [
+        "subject:oversight",
+        "coverage:derived"
+      ],
+      "relationships": [
+        {
+          "id": "fk-epa_frs_crosswalk-pgm_sys_acronym_pgm_sys_id-to-epa_frs-pgm_sys_acronym_pgm_sys_id",
+          "type": "foreignKey",
+          "from": [
+            "epa_frs_crosswalk.pgm_sys_acronym",
+            "epa_frs_crosswalk.pgm_sys_id"
+          ],
+          "to": [
+            "epa_frs.pgm_sys_acronym",
+            "epa_frs.pgm_sys_id"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "epa-echo-water"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Inspect registry_count before using the resolved facility."
+            }
+          ]
+        },
+        {
+          "id": "fk-epa_frs_crosswalk-registry_id_pgm_sys_id-to-epa_tri_facilities-frs_id_tri_facility_id",
+          "type": "foreignKey",
+          "from": [
+            "epa_frs_crosswalk.registry_id",
+            "epa_frs_crosswalk.pgm_sys_id"
+          ],
+          "to": [
+            "epa_tri_facilities.frs_id",
+            "epa_tri_facilities.tri_facility_id"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "epa-tri"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "childFilter",
+              "value": {
+                "pgm_sys_acronym": "TRIS"
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Verify the TRIS identifier and registry together. Select one TRI reporting year before aggregation."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "2290417e078220fcc7d2f87af95bd55405461834dc762c57dcc8f482c04dac40"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Check both program fields and the observation period. EPA can merge or split facilities."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "row_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "epa_sems_sites",
+      "name": "epa_sems_sites",
+      "physicalName": "epa_sems_sites.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Superfund sites and cleanup units",
+      "description": "Find Superfund site identifiers, National Priorities List status, hazard scores and reported contaminants.",
+      "properties": [
+        {
+          "name": "row_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained source file used for this observation."
+        },
+        {
+          "name": "epa_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:environment:concept:epa-sems-site-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "EPA Superfund Enterprise Management System (SEMS) twelve-character site identifier, published as EPA_ID or an equivalent SITE_ID."
+            }
+          ],
+          "description": "Superfund site EPA identifier, distinct from the internal numeric site number.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}[A-Z0-9]{10}$"
+          }
+        },
+        {
+          "name": "npl_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported National Priorities List status."
+        },
+        {
+          "name": "hrs_score",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Hazard Ranking System score where the source reports one."
+        },
+        {
+          "name": "operable_unit",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Cleanup unit identifier within the site. Numeric units use at least two digits across reports."
+        },
+        {
+          "name": "contaminant",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Contaminant reported for the site or unit."
+        },
+        {
+          "name": "active",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Active inventory indicator where supplied."
+        },
+        {
+          "name": "cas_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Chemical Abstracts Service registry number where supplied."
+        }
+      ],
+      "dataGranularityDescription": "One observation per source_sha256, epa_id, operable_unit, contaminant, cas_number.",
+      "tags": [
+        "subject:oversight",
+        "coverage:derived"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "853df21b49cd8029834e0939a0e1251a6ecc011fc4248cfe9bf598c53b56b8fd"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Report coverage differs. Count distinct site identifiers across cleanup units and contaminants."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "row_key"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "RefSpec"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "epa-echo-water"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "c02851a0d2064a6ec51815b2d01d7137a2eb8db204ff935a84ca3cdee6f7bbec"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "587a7a9b04f3b9a64401833ec2261d288d50eb8e8a5df4ac9fc907bf0893994b"
+    }
+  ]
+}

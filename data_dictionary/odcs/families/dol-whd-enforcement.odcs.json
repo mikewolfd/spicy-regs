@@ -1,0 +1,1167 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:dol-whd-enforcement",
+  "version": "1.0.0",
+  "name": "spicy-regs dol-whd-enforcement",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'dol-whd-enforcement' (3 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:RefSpec",
+    "family:dol-whd-enforcement",
+    "subject:oversight"
+  ],
+  "schema": [
+    {
+      "id": "dol_legal_status_overlay",
+      "name": "dol_legal_status_overlay",
+      "physicalName": "dol_legal_status_overlay.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Labor rule and bulletin status history",
+      "description": "Filter by when a status took effect and when it was recorded. Check which parties and provisions the cited authority covers.",
+      "properties": [
+        {
+          "name": "row_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Unique lowercase lookup key within the selected generation."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained input, canonical reference rows or member Parquet used for consolidated leads."
+        },
+        {
+          "name": "source_row",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "One-based record ordinal in the selected reader output. OFLC uses the worksheet or CSV row including its header."
+        },
+        {
+          "name": "instrument_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Stable reference for the dated rule or guidance series."
+        },
+        {
+          "name": "agency",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Issuing Labor Department agency."
+        },
+        {
+          "name": "instrument_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Final rule or Field Assistance Bulletin."
+        },
+        {
+          "name": "legal_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Status recorded for this specific authority event and scope."
+        },
+        {
+          "name": "court_or_authority_citation",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Court, docket or issuing authority supporting the event."
+        },
+        {
+          "name": "scope",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Parties, jurisdictions, provisions or agency actions affected."
+        },
+        {
+          "name": "effective_as_of",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Date the reported legal effect begins."
+        },
+        {
+          "name": "recorded_at",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Date the event entered this evidence ledger."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Public agency reference for this rule or coverage statement."
+        }
+      ],
+      "dataGranularityDescription": "One record for an authority event within its stated scope and observation date.",
+      "tags": [
+        "subject:oversight",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "5cbb9c0ecffd43b778f67701ba97b74db9f940d7bc498174bf93e9fd48b84f59"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Selected events can overlap. An injunction may apply only to named parties or provisions. Check later orders and bulletins before relying on a rule."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "row_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dol_whd_debarments",
+      "name": "dol_whd_debarments",
+      "physicalName": "dol_whd_debarments.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Labor debarments and farm contractor registrations",
+      "description": "Check dated H-2A and H-2B debarments and separate registered and revoked farm labor contractor records.",
+      "properties": [
+        {
+          "name": "row_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Unique lowercase lookup key within the selected generation."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained input, canonical reference rows or member Parquet used for consolidated leads."
+        },
+        {
+          "name": "source_row",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "One-based list ordinal withheld when the institutional name fails screening."
+        },
+        {
+          "name": "program",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source labor program, kept distinct across registers and application series."
+        },
+        {
+          "name": "registry_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Affirmative list observation of debarment, registration or revocation."
+        },
+        {
+          "name": "employer_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Institutional employer name after screening. Verify independently before linking firms."
+        },
+        {
+          "name": "state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-abbr"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-letter uppercase USPS/ANSI postal abbreviation for a U.S. state, District of Columbia, territory, or freely associated area, e.g. AL, CT, DC, PR."
+            }
+          ],
+          "description": "Postal abbreviation for the reported state or territory.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://pe.usps.com/text/pub28/28apb.htm"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "start_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Start of the status interval when stated."
+        },
+        {
+          "name": "end_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "End or expiration date when stated. Missing dates alone cannot show permanence."
+        },
+        {
+          "name": "permanent",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Explicit permanent debarment indication."
+        },
+        {
+          "name": "uei",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:ref:sam-entity:uei:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:entity:concept:uei"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Unique Entity Identifier used by SAM.gov to identify an organization or other entity."
+            }
+          ],
+          "description": "Source-supplied Unique Entity Identifier for an institutional subject. Never inferred from a name.",
+          "businessName": "Unique Entity ID",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z0-9]{12}$"
+          }
+        }
+      ],
+      "dataGranularityDescription": "One record for a supplied list entry for one program.",
+      "tags": [
+        "subject:oversight",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-dol_whd_debarments-uei-to-sam_exclusion_observations-uei",
+          "type": "foreignKey",
+          "from": "dol_whd_debarments.uei",
+          "to": "sam_exclusion_observations.uei",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "sam-exclusions"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Match supplied institutional identifiers only. Filter the SAM snapshot and check overlapping effective dates before counting."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "45cb4586b95ad27ceae0ab3ece44ad5b31a5f47ce623249aa54c37b1d642fc01"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "A missing entry cannot establish eligibility or revocation. Verify identity and dates against SAM exclusions. Redacted entries remain separate."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "row_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dol_whd_enforcement",
+      "name": "dol_whd_enforcement",
+      "physicalName": "dol_whd_enforcement.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Wage and Hour Division enforcement cases",
+      "description": "Count affected workers once per case and report the back wages employers agreed to pay.",
+      "properties": [
+        {
+          "name": "row_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Unique lowercase lookup key within the selected generation."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained input, canonical reference rows or member Parquet used for consolidated leads."
+        },
+        {
+          "name": "source_row",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "One-based record ordinal in the selected reader output. OFLC uses the worksheet or CSV row including its header."
+        },
+        {
+          "name": "case_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:labor:concept:whd-case-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Wage and Hour Division investigation number."
+            }
+          ],
+          "description": "WHISARD investigation identifier within the Wage and Hour Division.",
+          "logicalTypeOptions": {
+            "pattern": "^[1-9][0-9]*$"
+          }
+        },
+        {
+          "name": "legal_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Employer legal name after institutional screening."
+        },
+        {
+          "name": "trade_nm",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Employer trade name after institutional screening."
+        },
+        {
+          "name": "state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-abbr"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-letter uppercase USPS/ANSI postal abbreviation for a U.S. state, District of Columbia, territory, or freely associated area, e.g. AL, CT, DC, PR."
+            }
+          ],
+          "description": "Postal abbreviation for the reported state or territory.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://pe.usps.com/text/pub28/28apb.htm"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "naics_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "North American Industry Classification System code. Injury case records retain at most the first four digits."
+        },
+        {
+          "name": "findings_start_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Start of the period covered by findings."
+        },
+        {
+          "name": "findings_end_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "End of the findings window. Case closure may occur later."
+        },
+        {
+          "name": "as_of",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Pinned observation date for the lag screen."
+        },
+        {
+          "name": "recent_18m_lag_caution",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True within the latest 18 months of findings end dates. Concluded investigations can lag."
+        },
+        {
+          "name": "ee_violtd_cnt",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Only deduplicated worker count within this case. Never add statutory employee subsets."
+        },
+        {
+          "name": "back_wages_agreed_to_pay",
+          "logicalType": "number",
+          "physicalType": "decimal128(20,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(20,2)"
+            }
+          ],
+          "description": "Nominal dollars the employer agreed to pay from bw_atp_amt. Collection and distribution remain unknown."
+        },
+        {
+          "name": "cmp_assd",
+          "logicalType": "number",
+          "physicalType": "decimal128(20,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(20,2)"
+            }
+          ],
+          "description": "Civil money penalties assessed in nominal dollars."
+        },
+        {
+          "name": "case_violtn_cnt",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Violations reported for the case across applicable statutes."
+        },
+        {
+          "name": "flsa_cl_cmp_assd_amt",
+          "logicalType": "number",
+          "physicalType": "decimal128(20,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(20,2)"
+            }
+          ],
+          "description": "Child labor civil money penalties assessed in nominal dollars."
+        },
+        {
+          "name": "flsa_cl_minor_cnt",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Reported minors in the child labor subset. This can overlap the case worker count."
+        },
+        {
+          "name": "flsa_violtn_cnt",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Reported Fair Labor Standards Act violations. Counts describe violations and can overlap across statutes."
+        },
+        {
+          "name": "flsa_cl_violtn_cnt",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Reported child labor violations. Counts describe violations and can overlap across statutes."
+        },
+        {
+          "name": "h2a_violtn_cnt",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Reported H-2A violations. Counts describe violations and can overlap across statutes."
+        },
+        {
+          "name": "h2b_violtn_cnt",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Reported H-2B violations. Counts describe violations and can overlap across statutes."
+        },
+        {
+          "name": "mspa_violtn_cnt",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Reported Migrant and Seasonal Agricultural Worker Protection Act violations. Counts describe violations and can overlap across statutes."
+        },
+        {
+          "name": "dbra_violtn_cnt",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Reported Davis-Bacon and Related Acts violations. Counts describe violations and can overlap across statutes."
+        },
+        {
+          "name": "sca_violtn_cnt",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Reported Service Contract Act violations. Counts describe violations and can overlap across statutes."
+        },
+        {
+          "name": "fmla_violtn_cnt",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Reported Family and Medical Leave Act violations. Counts describe violations and can overlap across statutes."
+        }
+      ],
+      "dataGranularityDescription": "One record for a concluded WHISARD case.",
+      "tags": [
+        "subject:oversight",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-dol_whd_enforcement-naics_code_state-to-epa_tri_facilities-naics_primary_state",
+          "type": "foreignKey",
+          "from": [
+            "dol_whd_enforcement.naics_code",
+            "dol_whd_enforcement.state"
+          ],
+          "to": [
+            "epa_tri_facilities.naics_primary",
+            "epa_tri_facilities.state"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "epa-tri"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Compare separate totals by state and full industry code within NAICS 3116. Live-animal agriculture (NAICS 112) is exempt from EPA TRI under the private-sector industry test. Confirm plant identity and reporting year before attributing releases."
+            }
+          ]
+        },
+        {
+          "id": "fk-dol_whd_enforcement-naics_code-to-usaspending_awards-naics_code",
+          "type": "foreignKey",
+          "from": "dol_whd_enforcement.naics_code",
+          "to": "usaspending_awards.naics_code",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "usaspending-awards"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Compare separately aggregated awards and cases by full industry code within NAICS 3116. Shared industry does not identify a contractor or plant."
+            }
+          ]
+        },
+        {
+          "id": "fk-dol_whd_enforcement-legal_name_state-to-usaspending_transactions-recipient_name_recipient_state_code",
+          "type": "foreignKey",
+          "from": [
+            "dol_whd_enforcement.legal_name",
+            "dol_whd_enforcement.state"
+          ],
+          "to": [
+            "usaspending_transactions.recipient_name",
+            "usaspending_transactions.recipient_state_code"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "usaspending-awards"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Exact institutional name and state give candidates only. Check recipient identifiers, worksite, year and subcontractors before attributing cases. Use a semi-join."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "31c564de72523720e1b2c71d1455b59bbcdfc628d238a06f5486fbd29f5a1412"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Statutory subsets overlap. The same person can appear in other cases. Agreed wages may remain uncollected. Findings dates describe the lookback period and recent observations may lag."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "row_key"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "RefSpec"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "dol-whd-enforcement"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "c02851a0d2064a6ec51815b2d01d7137a2eb8db204ff935a84ca3cdee6f7bbec"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "587a7a9b04f3b9a64401833ec2261d288d50eb8e8a5df4ac9fc907bf0893994b"
+    }
+  ]
+}

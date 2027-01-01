@@ -6,9 +6,9 @@
 
 Reinsurance-year county and crop federal crop insurance participation, liabilities, total premiums, federal premium subsidies, producer-paid premiums, and indemnities from USDA RMA. Subtract producer premiums from indemnities to measure the difference in cash flows. This difference excludes other expenses and cannot measure farm profit. Years after 2024 are preliminary.
 
-**One row.** One reinsurance year, county (or state '999' residual), commodity, insurance plan, coverage category, delivery type, and coverage level from RMA Summary of Business.
+**One row.** One reinsurance year, county (or state residual), commodity, insurance plan, coverage category, delivery type, and coverage level from RMA Summary of Business.
 
-**Technical notes.** Enforces an Acres-only firewall: insured_acres is populated strictly when quantity_type is Acres and left NULL for clams, trees, vines, colonies, and other non-acre units. Residual COUNTY_CODE 999 rows keep county_fips_2020 and county_fips_2022 NULL. Connecticut shifts from legacy counties to Planning Regions starting in commodity_year 2024.
+**Technical notes.** Enforces an Acres-only firewall: insured_acres is populated strictly when quantity_type is Acres and left NULL for clams, trees, vines, colonies, and other non-acre units. Residual county codes 000, 998 and 999 keep county_fips_2020 and county_fips_2022 NULL. Connecticut shifts from legacy counties to Planning Regions starting in commodity_year 2024.
 
 **Coverage.** Window. Reinsurance-year RMA Summary of Business archives included in the pinned generation. *(measured 2027-01-01)*
 
@@ -19,18 +19,18 @@ Reinsurance-year county and crop federal crop insurance participation, liabiliti
 
 | Column | Type | Description |
 | --- | --- | --- |
-| `county_fips` | `VARCHAR` | Five-digit state-plus-county code (including state '999' All Other Counties residual) used for block-sorted lookup. |
+| `county_fips` | `VARCHAR` | Five-digit state-plus-county code (including state residuals) used for block-sorted lookup. |
 | `commodity_year` | `SMALLINT` | Four-digit federal crop insurance reinsurance year. |
 | `is_settled_crop_year` | `BOOLEAN` | True through 2024. Claims for 2025 and later remain preliminary in this release. |
 | `settlement_status` | `VARCHAR` | Crop-year maturity, either settled or preliminary. |
 | `state_fips` | `VARCHAR` | Two-digit zero-padded Census/ANSI state FIPS code. |
 | `state_abbr` | `VARCHAR` | Two-letter uppercase USPS state postal abbreviation. |
-| `county_code` | `VARCHAR` | Three-digit RMA county code ('999' denotes state residual All Other Counties). |
+| `county_code` | `VARCHAR` | Three-digit RMA county code (000, 998 and 999 denote residuals). |
 | `county_name` | `VARCHAR` | County or residual name reported by RMA. |
 | `county_geo_vintage` | `VARCHAR` | Geographic vintage (2020_legacy for commodity_year <= 2023; 2022_modern for >= 2024). |
-| `county_fips_2020` | `VARCHAR` | Five-digit 2020-vintage county FIPS code (NULL on 2024+ rows and '999' residuals). |
-| `county_fips_2022` | `VARCHAR` | Five-digit 2022-modern county or Planning Region FIPS code (NULL on <= 2023 rows and '999' residuals). |
-| `is_residual_all_other_county` | `BOOLEAN` | True when county_code is '999' (aggregated small-county residual). |
+| `county_fips_2020` | `VARCHAR` | Five-digit 2020-vintage county FIPS code (NULL on 2024+ rows and residuals). |
+| `county_fips_2022` | `VARCHAR` | Five-digit 2022-modern county or Planning Region FIPS code (NULL on <= 2023 rows and residuals). |
+| `is_residual_all_other_county` | `BOOLEAN` | True for county residual codes 000, 998 and 999. |
 | `commodity_code` | `VARCHAR` | Four-digit RMA commodity code. |
 | `commodity_name` | `VARCHAR` | RMA commodity description. |
 | `insurance_plan_code` | `VARCHAR` | Two-digit RMA insurance plan code. |
@@ -38,6 +38,7 @@ Reinsurance-year county and crop federal crop insurance participation, liabiliti
 | `coverage_category` | `VARCHAR` | RMA coverage category code (for example A for Buy-Up, C for CAT). |
 | `delivery_type` | `VARCHAR` | RMA policy delivery type code. |
 | `coverage_level_pct` | `DOUBLE` | Coverage level fraction reported by RMA (for example 0.75 for 75 percent). |
+| `a_and_o_subsidy_usd` | `DECIMAL(18,2)` | Administrative and operating subsidy in USD when explicitly reported at this grain. Standard SOBCOV rows leave this null. |
 | `policies_sold_count` | `BIGINT` | Number of federal crop insurance policies sold for this county-crop-plan-coverage line, including policies that did not earn premium and excluding cancelled applications. |
 | `policies_earning_prem_count` | `BIGINT` | Number of policies earning premium. |
 | `policies_indemnified_count` | `BIGINT` | Number of policies receiving an indemnity payout. |

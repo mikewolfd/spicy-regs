@@ -722,6 +722,32 @@
           "description": "NASS estimation-model era distinguishing pre_2020_asb from 2020_plus_bayesian_sae."
         },
         {
+          "name": "migrant_worker_contract_labor_break",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True for the 2017 census when the migrant-worker question changed its coverage of contract labor. Compare counts across the break with caution."
+        },
+        {
+          "name": "wetlands_program_era",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Wetlands Reserve Program (WRP) through 2012 and Agricultural Conservation Easement Program Wetland Reserve Easements (ACEP-WRE) after 2014. Combined conservation acreage does not identify program shares."
+        },
+        {
           "name": "metric_group",
           "logicalType": "string",
           "physicalType": "Utf8",
@@ -1055,7 +1081,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "0003cd22344b8ba00f504526231758fcca0b2788908f580ee0bdc78b7c4d045e"
+          "value": "92c222a9232dfac3d3e4d47326a1364978641ab736d841abc2ee8c867bc85862"
         },
         {
           "vendor": "spicy-regs",
@@ -2285,6 +2311,32 @@
           "description": "NASS estimation-model era distinguishing pre_2020_asb from 2020_plus_bayesian_sae."
         },
         {
+          "name": "migrant_worker_contract_labor_break",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True for the 2017 census when the migrant-worker question changed its coverage of contract labor. Compare counts across the break with caution."
+        },
+        {
+          "name": "wetlands_program_era",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Wetlands Reserve Program (WRP) through 2012 and Agricultural Conservation Easement Program Wetland Reserve Easements (ACEP-WRE) after 2014. Combined conservation acreage does not identify program shares."
+        },
+        {
           "name": "race_schema_vintage",
           "logicalType": "string",
           "physicalType": "Utf8",
@@ -2489,7 +2541,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "b02e47c756e28c38204fa6d9cd38ac5ff70c27b689265030606696794f0915c5"
+          "value": "f516ea06b726a5a6ebc7e128191bdaec0de96fac7a81262196f6cca7852fc4c0"
         },
         {
           "vendor": "spicy-regs",
@@ -3014,12 +3066,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "bfe3f951d0cbb7f71cabdb8bb1e8f6f21987acaf22b35c3aae5062ed27a9857d"
+      "value": "c02851a0d2064a6ec51815b2d01d7137a2eb8db204ff935a84ca3cdee6f7bbec"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "81b7769c316fef367b6d278ac3c529b1b2b7b80522f17627c7922f0ff7beedd2"
+      "value": "587a7a9b04f3b9a64401833ec2261d288d50eb8e8a5df4ac9fc907bf0893994b"
     }
   ]
 }

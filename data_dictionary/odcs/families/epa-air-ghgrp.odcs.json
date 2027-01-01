@@ -1,0 +1,931 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:epa-air-ghgrp",
+  "version": "1.0.0",
+  "name": "spicy-regs epa-air-ghgrp",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'epa-air-ghgrp' (3 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:RefSpec",
+    "family:epa-air-ghgrp",
+    "subject:oversight"
+  ],
+  "schema": [
+    {
+      "id": "epa_aqs_design_values",
+      "name": "epa_aqs_design_values",
+      "physicalName": "epa_aqs_design_values.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Regulatory air quality design values",
+      "description": "Compare three-year monitor design values for fine particles, ozone, nitrogen dioxide and sulfur dioxide.",
+      "properties": [
+        {
+          "name": "row_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained source file used for this observation."
+        },
+        {
+          "name": "aqs_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Air Quality System monitoring site code."
+        },
+        {
+          "name": "pollutant",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Regulated air pollutant."
+        },
+        {
+          "name": "standard",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Air quality standard and averaging basis."
+        },
+        {
+          "name": "start_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "First year of the design value window."
+        },
+        {
+          "name": "end_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "Last year of the design value window."
+        },
+        {
+          "name": "design_value",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Regulatory design value for the stated standard and time window."
+        },
+        {
+          "name": "units",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Units of the measurement or published limit."
+        },
+        {
+          "name": "valid",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Reported validity indicator for the design value."
+        },
+        {
+          "name": "exceptional_event_flag",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Published event treatment code or unknown where absent."
+        },
+        {
+          "name": "exceptional_event_note",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Event selection rule and limits on attributing readings to wildfire smoke."
+        }
+      ],
+      "dataGranularityDescription": "One observation per aqs_id, pollutant, standard, end_year, exceptional_event_flag.",
+      "tags": [
+        "subject:oversight",
+        "coverage:derived"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "a17cdd9b99fd13108c764ffbb97dfdd150bd1d76e8a067189fe047a5e9b963b9"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Use the stated standard, validity and exceptional event treatment. Treatment alone cannot attribute pollution to wildfire."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "row_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "epa_campd_emissions",
+      "name": "epa_campd_emissions",
+      "physicalName": "epa_campd_emissions.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Power plant emissions",
+      "description": "Inspect power plant or unit emissions by reporting period and air program.",
+      "properties": [
+        {
+          "name": "row_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained source file used for this observation."
+        },
+        {
+          "name": "orispl",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:environment:concept:epa-orispl"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Power plant code (ORISPL) used in EPA Clean Air Markets Program Data (CAMPD) and U.S. Energy Information Administration (EIA) plant data."
+            }
+          ],
+          "description": "Power plant code used within the air program and reporting period.",
+          "logicalTypeOptions": {
+            "pattern": "^[1-9][0-9]{0,5}$"
+          }
+        },
+        {
+          "name": "reporting_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "Year of the observation as assigned by the reporting program."
+        },
+        {
+          "name": "unit_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Generating unit or facility marker for a plant total."
+        },
+        {
+          "name": "period",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reporting interval as a year or a local timestamp."
+        },
+        {
+          "name": "program",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Air reporting program distinguishing hourly mercury from other emissions."
+        },
+        {
+          "name": "co2_short_tons",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Carbon dioxide mass in short tons."
+        },
+        {
+          "name": "so2_lbs",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Sulfur dioxide mass in pounds."
+        },
+        {
+          "name": "nox_lbs",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Nitrogen oxides mass in pounds."
+        },
+        {
+          "name": "hg_lbs",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Mercury mass in pounds under the Mercury and Air Toxics Standards."
+        },
+        {
+          "name": "hg_measure_flag",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Method indicator for the reported mercury mass."
+        },
+        {
+          "name": "pgm_sys_acronym",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "EPA program namespace required when matching the program identifier."
+        }
+      ],
+      "dataGranularityDescription": "One observation per orispl, period, unit_id, program.",
+      "tags": [
+        "subject:oversight",
+        "coverage:derived"
+      ],
+      "relationships": [
+        {
+          "id": "fk-epa_campd_emissions-pgm_sys_acronym_orispl-to-epa_frs-pgm_sys_acronym_pgm_sys_id",
+          "type": "foreignKey",
+          "from": [
+            "epa_campd_emissions.pgm_sys_acronym",
+            "epa_campd_emissions.orispl"
+          ],
+          "to": [
+            "epa_frs.pgm_sys_acronym",
+            "epa_frs.pgm_sys_id"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "epa-echo-water"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Resolve CAMDBS plant codes only where registry_count is one. Verify reporting year."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "ca49c06b0de824cc410c2c5f8dfbde8cf9ac00bc37fc74072c5d07b707ea5aa2"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Separate hourly mercury records and annual totals. Check mass units before comparing programs."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "row_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "epa_ghgrp_facilities",
+      "name": "epa_ghgrp_facilities",
+      "physicalName": "epa_ghgrp_facilities.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Greenhouse gas facility reports",
+      "description": "Compare native metric tons for each gas, reporting subpart and year separately from carbon dioxide equivalents.",
+      "properties": [
+        {
+          "name": "row_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained source file used for this observation."
+        },
+        {
+          "name": "ghgrp_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:environment:concept:epa-ghgrp-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Seven-digit EPA Greenhouse Gas Reporting Program (GHGRP) facility identifier."
+            }
+          ],
+          "description": "Greenhouse Gas Reporting Program facility identifier.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{7}$"
+          }
+        },
+        {
+          "name": "reporting_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "Year of the observation as assigned by the reporting program."
+        },
+        {
+          "name": "subpart",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reporting subpart of 40 CFR Part 98."
+        },
+        {
+          "name": "subpart_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Emitter or supplier designation that separates releases from supply."
+        },
+        {
+          "name": "gas_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Gas, gas group or combined wide record represented by the row."
+        },
+        {
+          "name": "ch4_mt",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Native methane mass in metric tons."
+        },
+        {
+          "name": "co2_mt",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Native carbon dioxide mass in metric tons."
+        },
+        {
+          "name": "n2o_mt",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Native nitrous oxide mass in metric tons."
+        },
+        {
+          "name": "hfc_mt",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Native hydrofluorocarbon mass in metric tons where reported."
+        },
+        {
+          "name": "co2e_mt",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Published carbon dioxide equivalent in metric tons using the stated warming potential vintage."
+        },
+        {
+          "name": "gwp_vintage",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Global warming potential assessment vintage, explicit or assigned by reporting year."
+        },
+        {
+          "name": "reporting_threshold_25k_mt_floor",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reporting threshold and exceptions that limit comparisons with unreported emissions."
+        },
+        {
+          "name": "pgm_sys_acronym",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "EPA program namespace required when matching the program identifier."
+        }
+      ],
+      "dataGranularityDescription": "One observation per ghgrp_id, reporting_year, subpart, gas_code.",
+      "tags": [
+        "subject:oversight",
+        "coverage:derived"
+      ],
+      "relationships": [
+        {
+          "id": "fk-epa_ghgrp_facilities-pgm_sys_acronym_ghgrp_id-to-epa_frs-pgm_sys_acronym_pgm_sys_id",
+          "type": "foreignKey",
+          "from": [
+            "epa_ghgrp_facilities.pgm_sys_acronym",
+            "epa_ghgrp_facilities.ghgrp_id"
+          ],
+          "to": [
+            "epa_frs.pgm_sys_acronym",
+            "epa_frs.pgm_sys_id"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "epa-echo-water"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Resolve E-GGRT identifiers only where registry_count is one. Check historical splits."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "2356ed05dac8e9640cc9bdc74fe094def95f2383a63d071c7e18993efa2840c0"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Separate suppliers from emitters. Warming potential revisions and reporting thresholds affect comparisons."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "row_key"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "RefSpec"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "epa-air-ghgrp"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "c02851a0d2064a6ec51815b2d01d7137a2eb8db204ff935a84ca3cdee6f7bbec"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "587a7a9b04f3b9a64401833ec2261d288d50eb8e8a5df4ac9fc907bf0893994b"
+    }
+  ]
+}

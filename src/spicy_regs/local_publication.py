@@ -34,6 +34,7 @@ from spicy_regs.disbursement_summary_tables import (
     SINGLE_FILE_SUMMARY_FAMILIES,
 )
 from spicy_regs.generations import implementation_id
+from spicy_regs.odcs_contracts import ODCS_ONLY_LOCAL_FAMILIES
 from spicy_regs.source_evidence import (
     ARCHIVE_REFERENCE,
     BULK_ARCHIVE_HASH_ONLY_BYTES,
@@ -45,10 +46,6 @@ from spicy_regs.sources import publication, r2
 from spicy_regs.sources.publication import PublicationError
 
 _HISTORICAL_DISBURSEMENT_FAMILIES = frozenset({"senate-disbursements", *DISBURSEMENT_SUMMARY_FAMILIES})
-
-# ODCS export needs this classification even in a query-only installation
-# without the optional source processors. Tests check it against _family_schemas.
-ODCS_ONLY_LOCAL_FAMILIES = frozenset({"court-opinions"})
 
 #: Families refreshed by hand. A family with a hosted workflow is published by that workflow, never from here.
 #: court-opinions has none: its 51.5 GiB export takes longer to download than a hosted job may run

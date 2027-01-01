@@ -109,8 +109,10 @@ PILOT_FAMILIES: tuple[str, ...] = (
     "rulemaking",
 )
 
-#: Canonical family -> sorted table names registry for deterministic offline export across the full catalog.
-#: Includes all 92 publication.v2.json families, the materialized rulemaking snapshot, and supported local families.
+# These local families rely on ODCS for their schema. Export must work without the publication tools.
+ODCS_ONLY_LOCAL_FAMILIES = frozenset({"court-opinions"})
+
+#: Sorted table names by family for the publication index, rulemaking snapshot and local builds.
 FAMILY_TABLES: dict[str, tuple[str, ...]] = {
     "accountability-wave-b1": (
         "census_gov_units",
@@ -2784,8 +2786,6 @@ def tracked_catalog_gaps(
     rulemaking_manifest: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build an explicit, never-silently-suppressed inventory of non-live or legacy catalog gaps."""
-    from spicy_regs.local_publication import ODCS_ONLY_LOCAL_FAMILIES
-
     child_views = sorted(t for t, meta in table_metadata.items() if meta.get("view_role") == "child_query")
     shared_processing = sorted(t for t in table_metadata if t == "etl_receipts")
     unmapped_tables = sorted(

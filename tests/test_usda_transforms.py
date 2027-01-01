@@ -1470,9 +1470,10 @@ def test_usda_families_pass_odcs_parity_local_pub_and_ddk_bridge_dry_run(tmp_pat
         assert rc == 0
         summary = json.loads(bridge_out.read_text(encoding="utf-8"))
         assert summary["status"] == "ok"
-        assert summary["tables"] == 20
-        assert summary["schema_parity_passed"] == 20
-        assert summary["schema_parity_total"] == 20
+        # ERS has ten tables including RUCC and UIC. FSIS and AFIDA add two more.
+        assert summary["tables"] == 22
+        assert summary["schema_parity_passed"] == 22
+        assert summary["schema_parity_total"] == 22
         assert summary["parquet_upload_count"] == 0
         assert set(summary["families"]) == {
             "usda-ers-context",

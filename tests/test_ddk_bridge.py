@@ -4519,8 +4519,9 @@ def test_a_family_with_unpublished_tables_does_not_hold_back_the_catalog(monkeyp
     families = (
         "dockets", "documents", "federal-register", "fr-docket-links", "irs-form990", "rulemaking", "unified-agenda",
     )
-    # This declared family has no generation yet. Only automatic selection can skip it.
-    declared = (*families, "usda-fsis-afida")
+    # Only automatic selection can skip families awaiting their first generation.
+    pending = ("usda-fsis-afida", "epa-echo-water", "dol-olms-nlrb", "usda-fsa-programs")
+    declared = (*families, *pending)
     monkeypatch.setattr(odcs_contracts, "FAMILY_TABLES", {f: odcs_contracts.FAMILY_TABLES[f] for f in declared})
     waiting = ["irs990_pf_grants", "irs990_schedule_c"]
     index_key = ddk_bridge.pub.INDEX_V2_KEY
@@ -4536,8 +4537,9 @@ def test_a_family_with_unpublished_tables_does_not_hold_back_the_catalog(monkeyp
         adapter = ddk_bridge.Boto3BridgeStorageAdapter(srv, bucket="spicy-regs")
 
         # Naming the family is a request for all of it, so that stays strict.
-        with pytest.raises(ddk_bridge.BridgeError, match="usda-fsis-afida.*missing from"):
-            ddk_bridge.collect_pilot_external_tables(families=["usda-fsis-afida"], **options)
+        for family in pending:
+            with pytest.raises(ddk_bridge.BridgeError, match=f"{family}.*missing from"):
+                ddk_bridge.collect_pilot_external_tables(families=[family], **options)
         with pytest.raises(ddk_bridge.BridgeError, match="ODCS tables disagree.*irs990_schedule_c"):
             ddk_bridge.collect_pilot_external_tables(families=["irs-form990"], **options)
 
@@ -4547,7 +4549,8 @@ def test_a_family_with_unpublished_tables_does_not_hold_back_the_catalog(monkeyp
         assert first["unpublished_tables"] == {"irs-form990": waiting}
         read = ddk_bridge.verify_live_bridge_readback(families=("all",), **options)
         assert "irs990_filings" in read["verified_schemas"]
-        assert not set(odcs_contracts.FAMILY_TABLES["usda-fsis-afida"]) & read["verified_schemas"].keys()
+        for family in pending:
+            assert read["verified_schemas"].keys().isdisjoint(odcs_contracts.FAMILY_TABLES[family])
         assert not set(waiting) & read["verified_schemas"].keys()
 
         # The tables join the catalog once their generation is published.

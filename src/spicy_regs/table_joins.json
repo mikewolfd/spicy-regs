@@ -17103,7 +17103,7 @@
         "county_geoid"
       ],
       "kind": "unmeasured",
-      "reason": "From 2024, RMA county summaries match 2020–2024 ACS counties. Exclude residual code 999. Earlier years use county_fips_2020.",
+      "reason": "Match RMA county summaries from 2024 onward to the 2020–2024 American Community Survey. Earlier years use county_fips_2020. Residual counties have no join key.",
       "measured_via": null,
       "baseline_keys": 0,
       "baseline_missing": 0,
@@ -17338,6 +17338,951 @@
       ],
       "kind": "unmeasured",
       "reason": "Group AFIDA by county for one report year and select one Census vintage and metric first. Exclude modern Connecticut regions and non-county NASS areas. Land interests can overlap.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "epa_frs_crosswalk",
+      "child_columns": [
+        "registry_id",
+        "pgm_sys_id"
+      ],
+      "parent": "epa_tri_facilities",
+      "parent_columns": [
+        "frs_id",
+        "tri_facility_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "Verify the TRIS identifier and registry together. Select one TRI reporting year before aggregation.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "child_filter": {
+        "pgm_sys_acronym": "TRIS"
+      }
+    },
+    {
+      "child": "epa_frs_crosswalk",
+      "child_columns": [
+        "pgm_sys_acronym",
+        "pgm_sys_id"
+      ],
+      "parent": "epa_frs",
+      "parent_columns": [
+        "pgm_sys_acronym",
+        "pgm_sys_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "Inspect registry_count before using the resolved facility.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "epa_echo_facilities",
+      "child_columns": [
+        "registry_id",
+        "pgm_sys_acronym",
+        "npdes_id"
+      ],
+      "parent": "epa_frs_crosswalk",
+      "parent_columns": [
+        "registry_id",
+        "pgm_sys_acronym",
+        "pgm_sys_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "Check registry and permit together within the NPDES program.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "epa_echo_cafo_permits",
+      "child_columns": [
+        "npdes_id"
+      ],
+      "parent": "epa_echo_facilities",
+      "parent_columns": [
+        "npdes_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "Count distinct permits across facility interests. A permit component cannot prove discharge.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "epa_echo_cafo_permits",
+      "child_columns": [
+        "county_fips_2020"
+      ],
+      "parent": "usda_coa_county_core",
+      "parent_columns": [
+        "county_fips_2020"
+      ],
+      "kind": "unmeasured",
+      "reason": "Compare distinct permit counts with one county metric and vintage. USDA livestock tiers do not establish CAFO status.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "epa_rfs_sre",
+      "child_columns": [
+        "compliance_year",
+        "state_fips",
+        "metric_code"
+      ],
+      "parent": "usda_coa_state_series",
+      "parent_columns": [
+        "census_year",
+        "state_fips",
+        "metric_code"
+      ],
+      "kind": "unmeasured",
+      "reason": "Compare national petitions with national cropland in Census years only. Avoid allocating petitions to farms.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "epa_fifra_blt",
+      "child_columns": [
+        "county_fips_2020",
+        "metric_code"
+      ],
+      "parent": "usda_coa_county_core",
+      "parent_columns": [
+        "county_fips_2020",
+        "metric_code"
+      ],
+      "kind": "unmeasured",
+      "reason": "Only explicit county intersections support cropland context. Select one vintage and deduplicate counties.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "epa_fifra_ppls",
+      "child_columns": [
+        "base_epa_reg_no"
+      ],
+      "parent": "epa_fifra_products",
+      "parent_columns": [
+        "base_epa_reg_no"
+      ],
+      "kind": "unmeasured",
+      "reason": "Count distinct primary products independently of distributor labels.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "epa_fifra_blt",
+      "child_columns": [
+        "base_epa_reg_no"
+      ],
+      "parent": "epa_fifra_products",
+      "parent_columns": [
+        "base_epa_reg_no"
+      ],
+      "kind": "unmeasured",
+      "reason": "An area can constrain a product family. Verify the specific label in the dated bulletin.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "epa_sdwis_violations",
+      "child_columns": [
+        "pwsid",
+        "submission_quarter"
+      ],
+      "parent": "epa_sdwis_systems",
+      "parent_columns": [
+        "pwsid",
+        "submission_quarter"
+      ],
+      "kind": "unmeasured",
+      "reason": "Match the reporting quarter. Deduplicate violation IDs across enforcement actions.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "epa_ucmr5_results",
+      "child_columns": [
+        "pwsid"
+      ],
+      "parent": "epa_sdwis_systems",
+      "parent_columns": [
+        "pwsid"
+      ],
+      "kind": "unmeasured",
+      "reason": "Select a system inventory quarter independently. Monitoring cannot establish a violation.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "epa_campd_emissions",
+      "child_columns": [
+        "pgm_sys_acronym",
+        "orispl"
+      ],
+      "parent": "epa_frs",
+      "parent_columns": [
+        "pgm_sys_acronym",
+        "pgm_sys_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "Resolve CAMDBS plant codes only where registry_count is one. Verify reporting year.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "epa_ghgrp_facilities",
+      "child_columns": [
+        "pgm_sys_acronym",
+        "ghgrp_id"
+      ],
+      "parent": "epa_frs",
+      "parent_columns": [
+        "pgm_sys_acronym",
+        "pgm_sys_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "Resolve E-GGRT identifiers only where registry_count is one. Check historical splits.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "dol_osha_violations",
+      "child_columns": [
+        "activity_nr"
+      ],
+      "parent": "dol_osha_inspections",
+      "parent_columns": [
+        "activity_nr"
+      ],
+      "kind": "unmeasured",
+      "reason": "Match citations to an inspection before comparing initial and current penalties. Count inspections separately.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "dol_osha_inspections",
+      "child_columns": [
+        "state"
+      ],
+      "parent": "dol_osha_state_plans",
+      "parent_columns": [
+        "state"
+      ],
+      "kind": "unmeasured",
+      "reason": "Check federal severe injury coverage first. A comprehensive state plan can explain missing federal reports.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "dol_osha_sir",
+      "child_columns": [
+        "state"
+      ],
+      "parent": "dol_osha_state_plans",
+      "parent_columns": [
+        "state"
+      ],
+      "kind": "unmeasured",
+      "reason": "Check federal severe injury coverage first. A comprehensive state plan can explain missing federal reports.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "dol_osha_inspections",
+      "child_columns": [
+        "naics_code"
+      ],
+      "parent": "usaspending_awards",
+      "parent_columns": [
+        "naics_code"
+      ],
+      "kind": "unmeasured",
+      "reason": "Compare separately aggregated awards and cases by full industry code within NAICS 3116. Shared industry does not identify a contractor or plant.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "dol_osha_inspections",
+      "child_columns": [
+        "naics_code",
+        "state"
+      ],
+      "parent": "epa_tri_facilities",
+      "parent_columns": [
+        "naics_primary",
+        "state"
+      ],
+      "kind": "unmeasured",
+      "reason": "Compare separate totals by state and full industry code within NAICS 3116. Live-animal agriculture (NAICS 112) is exempt from EPA TRI under the private-sector industry test. Confirm plant identity and reporting year before attributing releases.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "dol_osha_inspections",
+      "child_columns": [
+        "estab_name",
+        "state"
+      ],
+      "parent": "usaspending_transactions",
+      "parent_columns": [
+        "recipient_name",
+        "recipient_state_code"
+      ],
+      "kind": "unmeasured",
+      "reason": "Exact institutional name and state give candidates only. Check recipient identifiers, worksite, year and subcontractors before attributing cases. Use a semi-join.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "dol_whd_enforcement",
+      "child_columns": [
+        "naics_code"
+      ],
+      "parent": "usaspending_awards",
+      "parent_columns": [
+        "naics_code"
+      ],
+      "kind": "unmeasured",
+      "reason": "Compare separately aggregated awards and cases by full industry code within NAICS 3116. Shared industry does not identify a contractor or plant.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "dol_whd_enforcement",
+      "child_columns": [
+        "naics_code",
+        "state"
+      ],
+      "parent": "epa_tri_facilities",
+      "parent_columns": [
+        "naics_primary",
+        "state"
+      ],
+      "kind": "unmeasured",
+      "reason": "Compare separate totals by state and full industry code within NAICS 3116. Live-animal agriculture (NAICS 112) is exempt from EPA TRI under the private-sector industry test. Confirm plant identity and reporting year before attributing releases.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "dol_whd_enforcement",
+      "child_columns": [
+        "legal_name",
+        "state"
+      ],
+      "parent": "usaspending_transactions",
+      "parent_columns": [
+        "recipient_name",
+        "recipient_state_code"
+      ],
+      "kind": "unmeasured",
+      "reason": "Exact institutional name and state give candidates only. Check recipient identifiers, worksite, year and subcontractors before attributing cases. Use a semi-join.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "dol_whd_debarments",
+      "child_columns": [
+        "uei"
+      ],
+      "parent": "sam_exclusion_observations",
+      "parent_columns": [
+        "uei"
+      ],
+      "kind": "unmeasured",
+      "reason": "Match supplied institutional identifiers only. Filter the SAM snapshot and check overlapping effective dates before counting.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "dol_oflc_h2a",
+      "child_columns": [
+        "program",
+        "employer_name"
+      ],
+      "parent": "dol_whd_debarments",
+      "parent_columns": [
+        "program",
+        "employer_name"
+      ],
+      "kind": "unmeasured",
+      "reason": "Candidate only. Verify institution and debarment dates. Use a semi-join to keep certified slots on one case.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "dol_oflc_worksites",
+      "child_columns": [
+        "program",
+        "fiscal_year",
+        "case_number"
+      ],
+      "parent": "dol_oflc_h2a",
+      "parent_columns": [
+        "program",
+        "fiscal_year",
+        "case_number"
+      ],
+      "kind": "unmeasured",
+      "reason": "Additional sites establish presence only. Never multiply certified job slots by location count.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null,
+      "child_filter": {
+        "program": "h2a"
+      }
+    },
+    {
+      "child": "dol_oflc_h2b",
+      "child_columns": [
+        "program",
+        "employer_name"
+      ],
+      "parent": "dol_whd_debarments",
+      "parent_columns": [
+        "program",
+        "employer_name"
+      ],
+      "kind": "unmeasured",
+      "reason": "Candidate only. Verify institution and debarment dates. Use a semi-join to keep certified slots on one case.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "dol_oflc_worksites",
+      "child_columns": [
+        "program",
+        "fiscal_year",
+        "case_number"
+      ],
+      "parent": "dol_oflc_h2b",
+      "parent_columns": [
+        "program",
+        "fiscal_year",
+        "case_number"
+      ],
+      "kind": "unmeasured",
+      "reason": "Additional sites establish presence only. Never multiply certified job slots by location count.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null,
+      "child_filter": {
+        "program": "h2b"
+      }
+    },
+    {
+      "child": "dol_oflc_h2a",
+      "child_columns": [
+        "county_fips"
+      ],
+      "parent": "usda_coa_county_core",
+      "parent_columns": [
+        "county_fips_2020"
+      ],
+      "kind": "unmeasured",
+      "reason": "Choose one Census year and labor metric before comparing geography. Exclude non-county areas. Payroll jobs can repeat people and cannot supply average wages.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "dol_oflc_h2b",
+      "child_columns": [
+        "county_fips"
+      ],
+      "parent": "usda_coa_county_core",
+      "parent_columns": [
+        "county_fips_2020"
+      ],
+      "kind": "unmeasured",
+      "reason": "Choose one Census year and labor metric before comparing geography. Exclude non-county areas. Payroll jobs can repeat people and cannot supply average wages.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "dol_oflc_worksites",
+      "child_columns": [
+        "county_fips"
+      ],
+      "parent": "usda_coa_county_core",
+      "parent_columns": [
+        "county_fips_2020"
+      ],
+      "kind": "unmeasured",
+      "reason": "Choose one Census year and labor metric before comparing geography. Exclude non-county areas. Payroll jobs can repeat people and cannot supply average wages.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "dol_olms_persuaders",
+      "child_columns": [
+        "employer_name"
+      ],
+      "parent": "nlrb_cases",
+      "parent_columns": [
+        "employer_name"
+      ],
+      "kind": "unmeasured",
+      "reason": "Institutional name gives a candidate only. Check filing dates, affiliates, election unit and docket stage before linking any payment.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "nlrb_case_members",
+      "child_columns": [
+        "lead_case_number"
+      ],
+      "parent": "nlrb_cases",
+      "parent_columns": [
+        "lead_case_number"
+      ],
+      "kind": "unmeasured",
+      "reason": "Count each consolidated lead once. A filed allegation cannot establish merit.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "nlrb_elections",
+      "child_columns": [
+        "case_number"
+      ],
+      "parent": "nlrb_case_members",
+      "parent_columns": [
+        "case_number"
+      ],
+      "kind": "unmeasured",
+      "reason": "Match each tally to its own docket. Select one version for a given voting unit.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "usda_ers_rucc_2023",
+      "child_columns": [
+        "county_fips_2020"
+      ],
+      "parent": "usda_coa_county_core",
+      "parent_columns": [
+        "county_fips_2020"
+      ],
+      "kind": "unmeasured",
+      "reason": "Select a census year and metric before joining counties on legacy boundaries.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_ers_rucc_2023",
+      "child_columns": [
+        "county_fips_2022"
+      ],
+      "parent": "census_acs_county_observations",
+      "parent_columns": [
+        "county_geoid"
+      ],
+      "kind": "unmeasured",
+      "reason": "Select one ACS release and measure for counties on modern boundaries.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_ers_uic_2024",
+      "child_columns": [
+        "county_fips_2020"
+      ],
+      "parent": "usda_coa_county_core",
+      "parent_columns": [
+        "county_fips_2020"
+      ],
+      "kind": "unmeasured",
+      "reason": "Select a census year and metric before joining counties on legacy boundaries.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_ers_uic_2024",
+      "child_columns": [
+        "county_fips_2022"
+      ],
+      "parent": "census_acs_county_observations",
+      "parent_columns": [
+        "county_geoid"
+      ],
+      "kind": "unmeasured",
+      "reason": "Select one ACS release and measure for counties on modern boundaries.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_fsa_payments",
+      "child_columns": [
+        "county_fips",
+        "program_year"
+      ],
+      "parent": "usda_rma_county_year_summary",
+      "parent_columns": [
+        "county_fips",
+        "commodity_year"
+      ],
+      "kind": "unmeasured",
+      "reason": "Compare with insurance only after grouping payment categories by county and year. Recipient counts overlap.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_fsa_578",
+      "child_columns": [
+        "county_fips",
+        "program_year",
+        "rma_commodity_code"
+      ],
+      "parent": "usda_rma_sob_county_crop",
+      "parent_columns": [
+        "county_fips",
+        "commodity_year",
+        "commodity_code"
+      ],
+      "kind": "unmeasured",
+      "reason": "Use a reviewed crop crosswalk and aggregate each side before dividing insured acres by planted acres. Exclude supplemental plans.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_fsa_payments",
+      "child_columns": [
+        "county_fips",
+        "program_year"
+      ],
+      "parent": "usda_coa_county_core",
+      "parent_columns": [
+        "county_fips_2020",
+        "census_year"
+      ],
+      "kind": "unmeasured",
+      "reason": "Use one core metric per census vintage. NASS agricultural regions have no county key.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_fsa_payments",
+      "child_columns": [
+        "state_fips",
+        "program_year"
+      ],
+      "parent": "usda_ers_farm_income",
+      "parent_columns": [
+        "state_fips",
+        "year"
+      ],
+      "kind": "unmeasured",
+      "reason": "Aggregate the released payment cells to state level and choose one income series. Suppression limits comparability.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_fsa_578",
+      "child_columns": [
+        "county_fips"
+      ],
+      "parent": "usda_ers_rucc_2023",
+      "parent_columns": [
+        "county_fips"
+      ],
+      "kind": "unmeasured",
+      "reason": "Match county geography before comparing planted area across rural classes.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_fsa_crp",
+      "child_columns": [
+        "county_fips"
+      ],
+      "parent": "usda_ers_uic_2024",
+      "parent_columns": [
+        "county_fips"
+      ],
+      "kind": "unmeasured",
+      "reason": "Compare expiration schedules within compatible county boundaries.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_fsa_crp",
+      "child_columns": [
+        "county_fips",
+        "program_year"
+      ],
+      "parent": "usda_fsa_crp_cap",
+      "parent_columns": [
+        "county_fips",
+        "program_year"
+      ],
+      "kind": "unmeasured",
+      "reason": "A county stock may repeat across expiration years. Read its screen once.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_nrcs_practices",
+      "child_columns": [
+        "county_fips",
+        "fiscal_year"
+      ],
+      "parent": "usda_coa_livestock_concentration",
+      "parent_columns": [
+        "county_fips_2020",
+        "census_year"
+      ],
+      "kind": "unmeasured",
+      "reason": "Choose a livestock tier and practice first. Use matching years for county context only. Animal counts cannot identify permit holders.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_rd_community_facilities",
+      "child_columns": [
+        "ccn"
+      ],
+      "parent": "hospital_cost_reports",
+      "parent_columns": [
+        "ccn"
+      ],
+      "kind": "unmeasured",
+      "reason": "Use an explicitly supplied hospital certification number and select a reporting period. A loan face amount cannot establish outstanding debt.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_rd_community_facilities",
+      "child_columns": [
+        "county_fips"
+      ],
+      "parent": "usda_rd_mfh_program_exits",
+      "parent_columns": [
+        "county_fips"
+      ],
+      "kind": "unmeasured",
+      "reason": "Compare facility and housing conditions by county after separate aggregation. The county does not identify a common borrower.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_rus_electric_awards",
+      "child_columns": [
+        "borrower_id"
+      ],
+      "parent": "usda_rus_service_areas",
+      "parent_columns": [
+        "borrower_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "Only explicit lender borrower IDs link to service counties. Do not sum financing across overlapping territories.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usda_rd_reconnect_pfsa",
+      "child_columns": [
+        "county_fips"
+      ],
+      "parent": "usda_ers_rucc_2023",
+      "parent_columns": [
+        "county_fips"
+      ],
+      "kind": "unmeasured",
+      "reason": "Use overlapping territory and match boundary versions. An approved polygon cannot establish a household connection.",
       "measured_via": null,
       "baseline_keys": 0,
       "baseline_missing": 0,
@@ -26247,6 +27192,561 @@
         "parent_table": "usda_coa_county_core",
         "parent_columns": [
           "county_fips_2020"
+        ]
+      }
+    ],
+    "epa_frs_crosswalk": [
+      {
+        "child_columns": [
+          "registry_id",
+          "pgm_sys_id"
+        ],
+        "parent_table": "epa_tri_facilities",
+        "parent_columns": [
+          "frs_id",
+          "tri_facility_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "pgm_sys_acronym",
+          "pgm_sys_id"
+        ],
+        "parent_table": "epa_frs",
+        "parent_columns": [
+          "pgm_sys_acronym",
+          "pgm_sys_id"
+        ]
+      }
+    ],
+    "epa_echo_facilities": [
+      {
+        "child_columns": [
+          "registry_id",
+          "pgm_sys_acronym",
+          "npdes_id"
+        ],
+        "parent_table": "epa_frs_crosswalk",
+        "parent_columns": [
+          "registry_id",
+          "pgm_sys_acronym",
+          "pgm_sys_id"
+        ]
+      }
+    ],
+    "epa_echo_cafo_permits": [
+      {
+        "child_columns": [
+          "npdes_id"
+        ],
+        "parent_table": "epa_echo_facilities",
+        "parent_columns": [
+          "npdes_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "county_fips_2020"
+        ],
+        "parent_table": "usda_coa_county_core",
+        "parent_columns": [
+          "county_fips_2020"
+        ]
+      }
+    ],
+    "epa_rfs_sre": [
+      {
+        "child_columns": [
+          "compliance_year",
+          "state_fips",
+          "metric_code"
+        ],
+        "parent_table": "usda_coa_state_series",
+        "parent_columns": [
+          "census_year",
+          "state_fips",
+          "metric_code"
+        ]
+      }
+    ],
+    "epa_fifra_blt": [
+      {
+        "child_columns": [
+          "county_fips_2020",
+          "metric_code"
+        ],
+        "parent_table": "usda_coa_county_core",
+        "parent_columns": [
+          "county_fips_2020",
+          "metric_code"
+        ]
+      },
+      {
+        "child_columns": [
+          "base_epa_reg_no"
+        ],
+        "parent_table": "epa_fifra_products",
+        "parent_columns": [
+          "base_epa_reg_no"
+        ]
+      }
+    ],
+    "epa_fifra_ppls": [
+      {
+        "child_columns": [
+          "base_epa_reg_no"
+        ],
+        "parent_table": "epa_fifra_products",
+        "parent_columns": [
+          "base_epa_reg_no"
+        ]
+      }
+    ],
+    "epa_sdwis_violations": [
+      {
+        "child_columns": [
+          "pwsid",
+          "submission_quarter"
+        ],
+        "parent_table": "epa_sdwis_systems",
+        "parent_columns": [
+          "pwsid",
+          "submission_quarter"
+        ]
+      }
+    ],
+    "epa_ucmr5_results": [
+      {
+        "child_columns": [
+          "pwsid"
+        ],
+        "parent_table": "epa_sdwis_systems",
+        "parent_columns": [
+          "pwsid"
+        ]
+      }
+    ],
+    "epa_campd_emissions": [
+      {
+        "child_columns": [
+          "pgm_sys_acronym",
+          "orispl"
+        ],
+        "parent_table": "epa_frs",
+        "parent_columns": [
+          "pgm_sys_acronym",
+          "pgm_sys_id"
+        ]
+      }
+    ],
+    "epa_ghgrp_facilities": [
+      {
+        "child_columns": [
+          "pgm_sys_acronym",
+          "ghgrp_id"
+        ],
+        "parent_table": "epa_frs",
+        "parent_columns": [
+          "pgm_sys_acronym",
+          "pgm_sys_id"
+        ]
+      }
+    ],
+    "dol_osha_violations": [
+      {
+        "child_columns": [
+          "activity_nr"
+        ],
+        "parent_table": "dol_osha_inspections",
+        "parent_columns": [
+          "activity_nr"
+        ]
+      }
+    ],
+    "dol_osha_inspections": [
+      {
+        "child_columns": [
+          "state"
+        ],
+        "parent_table": "dol_osha_state_plans",
+        "parent_columns": [
+          "state"
+        ]
+      },
+      {
+        "child_columns": [
+          "naics_code"
+        ],
+        "parent_table": "usaspending_awards",
+        "parent_columns": [
+          "naics_code"
+        ]
+      },
+      {
+        "child_columns": [
+          "naics_code",
+          "state"
+        ],
+        "parent_table": "epa_tri_facilities",
+        "parent_columns": [
+          "naics_primary",
+          "state"
+        ]
+      },
+      {
+        "child_columns": [
+          "estab_name",
+          "state"
+        ],
+        "parent_table": "usaspending_transactions",
+        "parent_columns": [
+          "recipient_name",
+          "recipient_state_code"
+        ]
+      }
+    ],
+    "dol_osha_sir": [
+      {
+        "child_columns": [
+          "state"
+        ],
+        "parent_table": "dol_osha_state_plans",
+        "parent_columns": [
+          "state"
+        ]
+      }
+    ],
+    "dol_whd_enforcement": [
+      {
+        "child_columns": [
+          "naics_code"
+        ],
+        "parent_table": "usaspending_awards",
+        "parent_columns": [
+          "naics_code"
+        ]
+      },
+      {
+        "child_columns": [
+          "naics_code",
+          "state"
+        ],
+        "parent_table": "epa_tri_facilities",
+        "parent_columns": [
+          "naics_primary",
+          "state"
+        ]
+      },
+      {
+        "child_columns": [
+          "legal_name",
+          "state"
+        ],
+        "parent_table": "usaspending_transactions",
+        "parent_columns": [
+          "recipient_name",
+          "recipient_state_code"
+        ]
+      }
+    ],
+    "dol_whd_debarments": [
+      {
+        "child_columns": [
+          "uei"
+        ],
+        "parent_table": "sam_exclusion_observations",
+        "parent_columns": [
+          "uei"
+        ]
+      }
+    ],
+    "dol_oflc_h2a": [
+      {
+        "child_columns": [
+          "program",
+          "employer_name"
+        ],
+        "parent_table": "dol_whd_debarments",
+        "parent_columns": [
+          "program",
+          "employer_name"
+        ]
+      },
+      {
+        "child_columns": [
+          "county_fips"
+        ],
+        "parent_table": "usda_coa_county_core",
+        "parent_columns": [
+          "county_fips_2020"
+        ]
+      }
+    ],
+    "dol_oflc_worksites": [
+      {
+        "child_columns": [
+          "program",
+          "fiscal_year",
+          "case_number"
+        ],
+        "parent_table": "dol_oflc_h2a",
+        "parent_columns": [
+          "program",
+          "fiscal_year",
+          "case_number"
+        ]
+      },
+      {
+        "child_columns": [
+          "program",
+          "fiscal_year",
+          "case_number"
+        ],
+        "parent_table": "dol_oflc_h2b",
+        "parent_columns": [
+          "program",
+          "fiscal_year",
+          "case_number"
+        ]
+      },
+      {
+        "child_columns": [
+          "county_fips"
+        ],
+        "parent_table": "usda_coa_county_core",
+        "parent_columns": [
+          "county_fips_2020"
+        ]
+      }
+    ],
+    "dol_oflc_h2b": [
+      {
+        "child_columns": [
+          "program",
+          "employer_name"
+        ],
+        "parent_table": "dol_whd_debarments",
+        "parent_columns": [
+          "program",
+          "employer_name"
+        ]
+      },
+      {
+        "child_columns": [
+          "county_fips"
+        ],
+        "parent_table": "usda_coa_county_core",
+        "parent_columns": [
+          "county_fips_2020"
+        ]
+      }
+    ],
+    "dol_olms_persuaders": [
+      {
+        "child_columns": [
+          "employer_name"
+        ],
+        "parent_table": "nlrb_cases",
+        "parent_columns": [
+          "employer_name"
+        ]
+      }
+    ],
+    "nlrb_case_members": [
+      {
+        "child_columns": [
+          "lead_case_number"
+        ],
+        "parent_table": "nlrb_cases",
+        "parent_columns": [
+          "lead_case_number"
+        ]
+      }
+    ],
+    "nlrb_elections": [
+      {
+        "child_columns": [
+          "case_number"
+        ],
+        "parent_table": "nlrb_case_members",
+        "parent_columns": [
+          "case_number"
+        ]
+      }
+    ],
+    "usda_ers_rucc_2023": [
+      {
+        "child_columns": [
+          "county_fips_2020"
+        ],
+        "parent_table": "usda_coa_county_core",
+        "parent_columns": [
+          "county_fips_2020"
+        ]
+      },
+      {
+        "child_columns": [
+          "county_fips_2022"
+        ],
+        "parent_table": "census_acs_county_observations",
+        "parent_columns": [
+          "county_geoid"
+        ]
+      }
+    ],
+    "usda_ers_uic_2024": [
+      {
+        "child_columns": [
+          "county_fips_2020"
+        ],
+        "parent_table": "usda_coa_county_core",
+        "parent_columns": [
+          "county_fips_2020"
+        ]
+      },
+      {
+        "child_columns": [
+          "county_fips_2022"
+        ],
+        "parent_table": "census_acs_county_observations",
+        "parent_columns": [
+          "county_geoid"
+        ]
+      }
+    ],
+    "usda_fsa_payments": [
+      {
+        "child_columns": [
+          "county_fips",
+          "program_year"
+        ],
+        "parent_table": "usda_rma_county_year_summary",
+        "parent_columns": [
+          "county_fips",
+          "commodity_year"
+        ]
+      },
+      {
+        "child_columns": [
+          "county_fips",
+          "program_year"
+        ],
+        "parent_table": "usda_coa_county_core",
+        "parent_columns": [
+          "county_fips_2020",
+          "census_year"
+        ]
+      },
+      {
+        "child_columns": [
+          "state_fips",
+          "program_year"
+        ],
+        "parent_table": "usda_ers_farm_income",
+        "parent_columns": [
+          "state_fips",
+          "year"
+        ]
+      }
+    ],
+    "usda_fsa_578": [
+      {
+        "child_columns": [
+          "county_fips",
+          "program_year",
+          "rma_commodity_code"
+        ],
+        "parent_table": "usda_rma_sob_county_crop",
+        "parent_columns": [
+          "county_fips",
+          "commodity_year",
+          "commodity_code"
+        ]
+      },
+      {
+        "child_columns": [
+          "county_fips"
+        ],
+        "parent_table": "usda_ers_rucc_2023",
+        "parent_columns": [
+          "county_fips"
+        ]
+      }
+    ],
+    "usda_fsa_crp": [
+      {
+        "child_columns": [
+          "county_fips"
+        ],
+        "parent_table": "usda_ers_uic_2024",
+        "parent_columns": [
+          "county_fips"
+        ]
+      },
+      {
+        "child_columns": [
+          "county_fips",
+          "program_year"
+        ],
+        "parent_table": "usda_fsa_crp_cap",
+        "parent_columns": [
+          "county_fips",
+          "program_year"
+        ]
+      }
+    ],
+    "usda_nrcs_practices": [
+      {
+        "child_columns": [
+          "county_fips",
+          "fiscal_year"
+        ],
+        "parent_table": "usda_coa_livestock_concentration",
+        "parent_columns": [
+          "county_fips_2020",
+          "census_year"
+        ]
+      }
+    ],
+    "usda_rd_community_facilities": [
+      {
+        "child_columns": [
+          "ccn"
+        ],
+        "parent_table": "hospital_cost_reports",
+        "parent_columns": [
+          "ccn"
+        ]
+      },
+      {
+        "child_columns": [
+          "county_fips"
+        ],
+        "parent_table": "usda_rd_mfh_program_exits",
+        "parent_columns": [
+          "county_fips"
+        ]
+      }
+    ],
+    "usda_rus_electric_awards": [
+      {
+        "child_columns": [
+          "borrower_id"
+        ],
+        "parent_table": "usda_rus_service_areas",
+        "parent_columns": [
+          "borrower_id"
+        ]
+      }
+    ],
+    "usda_rd_reconnect_pfsa": [
+      {
+        "child_columns": [
+          "county_fips"
+        ],
+        "parent_table": "usda_ers_rucc_2023",
+        "parent_columns": [
+          "county_fips"
         ]
       }
     ],

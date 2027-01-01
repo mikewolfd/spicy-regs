@@ -6,9 +6,9 @@
 
 Monthly county, crop, and weather/peril cause-of-loss indemnity filings from USDA RMA Cause of Loss Summary of Business archives. These rows are non-additive across months and perils within a crop year. Use Summary of Business totals for annual exposure. Crop losses do not measure worker heat exposure.
 
-**One row.** One reinsurance year, loss month, county (or '999' residual), commodity, plan, cause of loss, and crop stage from RMA Cause of Loss monthly files.
+**One row.** One reinsurance year, loss month, county (or state residual), commodity, plan, cause of loss, and crop stage from RMA Cause of Loss monthly files.
 
-**Technical notes.** Preserves publisher producer_paid_premium_usd separately from subsidy_amount_usd and indemnity_amount_usd, flags residual COUNTY_CODE 999 rows, and splits county_fips_2020 vs county_fips_2022 at the 2024 Connecticut Planning Region transition.
+**Technical notes.** A policy can appear in multiple month and peril rows. Use Summary of Business for total insured exposure. Preserves publisher producer_paid_premium_usd separately from subsidy_amount_usd and indemnity_amount_usd, flags residual county rows, and splits county_fips_2020 vs county_fips_2022 at the 2024 Connecticut Planning Region transition.
 
 **Coverage.** Window. Reinsurance-year RMA Cause of Loss archives included in the pinned generation. *(measured 2027-01-01)*
 
@@ -19,20 +19,21 @@ Monthly county, crop, and weather/peril cause-of-loss indemnity filings from USD
 
 | Column | Type | Description |
 | --- | --- | --- |
-| `county_fips` | `VARCHAR` | Five-digit state-plus-county code (including state '999' residual) used for block-sorted lookup. |
+| `county_fips` | `VARCHAR` | Five-digit state-plus-county code (including state residual) used for block-sorted lookup. |
 | `commodity_year` | `SMALLINT` | Four-digit federal crop insurance reinsurance year. |
 | `is_settled_crop_year` | `BOOLEAN` | True through 2024. Claims for 2025 and later remain preliminary in this release. |
 | `settlement_status` | `VARCHAR` | Crop-year maturity, either settled or preliminary. |
+| `year_of_loss` | `SMALLINT` | Calendar year of loss. Early files can report a null byte here, leaving this field null even when the commodity year is known. |
 | `month_of_loss` | `SMALLINT` | Calendar month of loss 1 through 12 (NULL when blank in RMA source). |
 | `month_of_loss_name` | `VARCHAR` | Uppercase month abbreviation reported by RMA. |
 | `state_fips` | `VARCHAR` | Two-digit zero-padded Census/ANSI state FIPS code. |
 | `state_abbr` | `VARCHAR` | Two-letter uppercase USPS state postal abbreviation. |
-| `county_code` | `VARCHAR` | Three-digit RMA county code ('999' denotes state residual). |
+| `county_code` | `VARCHAR` | Three-digit RMA county code (000, 998 and 999 denote residuals). |
 | `county_name` | `VARCHAR` | County or residual name reported by RMA. |
 | `county_geo_vintage` | `VARCHAR` | Geographic vintage (2020_legacy for <= 2023; 2022_modern for >= 2024). |
-| `county_fips_2020` | `VARCHAR` | Five-digit 2020-vintage county FIPS code (NULL on 2024+ rows and '999' residuals). |
-| `county_fips_2022` | `VARCHAR` | Five-digit 2022-modern county or Planning Region FIPS code (NULL on <= 2023 rows and '999' residuals). |
-| `is_residual_all_other_county` | `BOOLEAN` | True when county_code is '999'. |
+| `county_fips_2020` | `VARCHAR` | Five-digit 2020-vintage county FIPS code (NULL on 2024+ rows and residuals). |
+| `county_fips_2022` | `VARCHAR` | Five-digit 2022-modern county or Planning Region FIPS code (NULL on <= 2023 rows and residuals). |
+| `is_residual_all_other_county` | `BOOLEAN` | True for county residual codes 000, 998 and 999. |
 | `commodity_code` | `VARCHAR` | Four-digit RMA commodity code. |
 | `commodity_name` | `VARCHAR` | RMA commodity description. |
 | `insurance_plan_code` | `VARCHAR` | Two-digit RMA insurance plan code. |

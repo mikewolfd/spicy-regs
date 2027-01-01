@@ -10,6 +10,8 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
+import sys
 from types import SimpleNamespace
 
 import httpx
@@ -130,6 +132,23 @@ def _build_local_gen(
 # ---------------------------------------------------------------------------
 # 1. Deterministic ODCS v3.2.0 Export, Schema Validation & CLI
 # ---------------------------------------------------------------------------
+
+
+def test_standalone_export_needs_no_source_readers_or_publication_tools():
+    # Start fresh because the publication tests already imported the optional packages here.
+    script = """
+import sys
+for name in ("spicy_docs", "rulespec_artifacts", "ddk", "refspec"):
+    sys.modules[name] = None
+from spicy_regs import odcs_contracts
+raise SystemExit(odcs_contracts.main(["--scope", "all", "--check"]))
+"""
+    subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=odcs.REPO_ROOT,
+        env={**os.environ, "PYTHONPATH": str(odcs.REPO_ROOT / "src")},
+        check=True,
+    )
 
 
 def test_odcs_export_is_deterministic_and_byte_reproducible(tmp_path: Path):
