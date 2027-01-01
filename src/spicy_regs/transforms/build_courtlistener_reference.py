@@ -29,7 +29,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence, Set as AbstractSet
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime
 import hashlib
 from pathlib import Path
 import re
@@ -58,10 +58,17 @@ DUCKDB_MEMORY_LIMIT = "2GB"
 
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
-_ANY_EMAIL_RE = re.compile(r"(?<![\w.+%-])[\w.+%-]{1,64}(?:@|%40)[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+# Linear-time (zero-backtracking) email matcher that still catches addresses inside long OCR tokens.
+_ANY_EMAIL_RE = re.compile(
+    r"[\w.+%-]+(?:@|%40)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b",
+    re.IGNORECASE,
+)
+_RESIDUAL_SSN_RE = re.compile(r"(?<![\w-])\d{3}[- .]\d{2}[- .]\d{4}(?![\w-])")
 
 #: Earliest plausible verified death date (rejects ``0001-01-01`` sentinels and clerical 2-digit years).
 MIN_VERIFIED_DOD = date(1700, 1, 1)
+#: Common epoch/placeholder dates rejected when ``date_granularity_dod`` is not partial (``%Y`` / ``%Y-%m``).
+PLACEHOLDER_EXACT_DODS: frozenset[date] = frozenset({date(1900, 1, 1), date(1970, 1, 1)})
 
 PEOPLE_DATASET = "people-db-people"
 AO10_PARENT_DATASET = "financial-disclosures"
@@ -559,93 +566,156 @@ def _file_sha256(path: Path) -> str:
         return "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def _vital_status_cutoff(dump_date: str) -> date:
-    """Return the fail-closed upper bound for verified death dates (``min(dump_date, today)``)."""
-    return min(date.fromisoformat(dump_date), date.today())
+def _vital_status_cutoff(dump_date: str, *, as_of: date | None = None) -> date:
+    """Return the fail-closed upper bound for verified death dates (``min(dump_date, as_of_utc)``)."""
+    resolved_as_of = datetime.now(UTC).date() if as_of is None else as_of
+    return min(date.fromisoformat(dump_date), resolved_as_of)
 
 
-def _is_verified_deceased_date(raw_dod: str | None, *, cutoff: date) -> bool:
-    """Return True only when ``raw_dod`` is a valid ISO ``YYYY-MM-DD`` date in ``[MIN_VERIFIED_DOD, cutoff]``."""
-    if not isinstance(raw_dod, str) or not _ISO_DATE_RE.fullmatch(raw_dod):
-        return False
+def _parse_iso_date(raw: str | None) -> date | None:
+    if not isinstance(raw, str) or not _ISO_DATE_RE.fullmatch(raw):
+        return None
     try:
-        parsed = date.fromisoformat(raw_dod)
+        return date.fromisoformat(raw)
     except ValueError:
-        return False
-    return MIN_VERIFIED_DOD <= parsed <= cutoff
+        return None
+
+
+def _verified_deceased_dod(
+    raw_dob: str | None,
+    raw_dod: str | None,
+    gran_dod: str | None,
+    *,
+    cutoff: date,
+) -> date | None:
+    """Return parsed death date only when ``raw_dod`` is a verified, plausible, non-future death date.
+
+    Fails closed (returns ``None``) when:
+    - ``raw_dod`` is NULL, non-ISO, invalid calendar date, ``< MIN_VERIFIED_DOD``, or ``> cutoff``;
+    - ``raw_dod`` is a common placeholder sentinel (``1900-01-01`` or ``1970-01-01``) unless
+      ``gran_dod`` explicitly declares partial precision (``%Y`` or ``%Y-%m``);
+    - valid ISO ``raw_dob`` is present and ``parsed_dod <= parsed_dob`` or
+      ``parsed_dod.year <= parsed_dob.year``.
+    """
+    parsed_dod = _parse_iso_date(raw_dod)
+    if parsed_dod is None or not (MIN_VERIFIED_DOD <= parsed_dod <= cutoff):
+        return None
+    if parsed_dod in PLACEHOLDER_EXACT_DODS and gran_dod not in ("%Y", "%Y-%m"):
+        return None
+    parsed_dob = _parse_iso_date(raw_dob)
+    if parsed_dob is not None and (parsed_dod <= parsed_dob or parsed_dod.year <= parsed_dob.year):
+        return None
+    return parsed_dod
 
 
 def _classify_deceased_people(
-    rows: Iterable[tuple[str, str | None, str | None]],
+    rows: Iterable[tuple[str, str | None, str | None, str | None, str | None]],
     *,
     cutoff: date,
-) -> frozenset[str]:
-    """Fail-closed classification of verified deceased ``person_id`` values from ``court_people``.
+) -> dict[str, int]:
+    """Fail-closed classification mapping verified deceased ``person_id -> dod_year``.
 
+    Input rows are ``(person_id, date_dob, date_dod, date_granularity_dod, is_alias_of_id)``.
     A person is treated as deceased ONLY when:
-    1. Their own ``date_dod`` is a valid non-future ISO date in ``[MIN_VERIFIED_DOD, cutoff]``, AND
+    1. Their own ``date_dod`` passes :func:`_verified_deceased_dod`, AND
     2. If ``is_alias_of_id`` is populated, every ancestor in the alias chain exists in
-       ``court_people``, has no cycle, and also satisfies (1).
+       ``court_people``, has no cycle (including self-alias), and also satisfies (1).
 
-    Any NULL, unparseable, future, implausible, missing-canonical, or cyclic record fails closed
-    as LIVING / PROTECTED.
+    For verified alias chains, the returned ``dod_year`` is the minimum death year along the chain
+    (strictest upper bound for post-mortem AO-10 filing-year verification).
     """
-    people: dict[str, tuple[bool, str | None]] = {}
-    for person_id, raw_dod, alias_of in rows:
+    people: dict[str, tuple[date | None, str | None]] = {}
+    for person_id, raw_dob, raw_dod, gran_dod, alias_of in rows:
         if person_id in people:
             raise ValueError(
                 f"court_people: duplicate person_id {person_id!r} detected during vital-status classification"
             )
         canonical = alias_of if isinstance(alias_of, str) and alias_of != "" else None
-        people[person_id] = (_is_verified_deceased_date(raw_dod, cutoff=cutoff), canonical)
+        people[person_id] = (_verified_deceased_dod(raw_dob, raw_dod, gran_dod, cutoff=cutoff), canonical)
 
-    memo: dict[str, bool] = {}
+    memo: dict[str, int | None] = {}
 
-    def _is_deceased(pid: str) -> bool:
+    def _resolve_dod_year(pid: str) -> int | None:
         if pid in memo:
             return memo[pid]
         trail: list[str] = []
         seen: set[str] = set()
         curr: str | None = pid
-        result = False
+        min_year: int | None = None
+        valid = False
         while curr is not None:
             if curr in memo:
-                result = memo[curr]
+                cached = memo[curr]
+                if cached is None:
+                    valid = False
+                else:
+                    min_year = cached if min_year is None else min(min_year, cached)
+                    valid = True
                 break
             if curr in seen:
-                result = False
+                valid = False
                 break
             entry = people.get(curr)
             if entry is None:
-                result = False
+                valid = False
                 break
-            own_deceased, parent = entry
-            if not own_deceased:
-                result = False
+            own_dod, parent = entry
+            if own_dod is None:
+                valid = False
                 break
             seen.add(curr)
             trail.append(curr)
+            min_year = own_dod.year if min_year is None else min(min_year, own_dod.year)
             if parent is None:
-                result = True
+                valid = True
                 break
             curr = parent
-        for visited_id in trail:
-            memo[visited_id] = result
-        return result
+        if not valid:
+            for visited_id in trail:
+                memo[visited_id] = None
+            return None
+        # Compute exact minimum death year from each node to the canonical root.
+        running_min: int | None = min_year
+        for visited_id in reversed(trail):
+            own_dod = people[visited_id][0]
+            assert own_dod is not None
+            running_min = own_dod.year if running_min is None else min(running_min, own_dod.year)
+            memo[visited_id] = running_min
+        return memo[pid]
 
-    return frozenset(pid for pid in people if _is_deceased(pid))
+    result: dict[str, int] = {}
+    for pid in people:
+        dod_year = _resolve_dod_year(pid)
+        if dod_year is not None:
+            result[pid] = dod_year
+    return result
 
 
-def load_deceased_person_ids(court_people_parquet: Path, *, dump_date: str) -> frozenset[str]:
-    """Load verified deceased ``person_id`` values from a built ``court_people.parquet``."""
-    cutoff = _vital_status_cutoff(dump_date)
+def load_deceased_person_dod_years(
+    court_people_parquet: Path,
+    *,
+    dump_date: str,
+    as_of: date | None = None,
+) -> dict[str, int]:
+    """Load verified deceased ``person_id -> dod_year`` mapping from a ``court_people.parquet`` file."""
+    cutoff = _vital_status_cutoff(dump_date, as_of=as_of)
     with duckdb.connect() as con:
         con.execute(f"SET memory_limit = '{DUCKDB_MEMORY_LIMIT}'")
         rows = con.execute(
-            "SELECT person_id, date_dod, is_alias_of_id FROM read_parquet(?)",
+            "SELECT person_id, date_dob, date_dod, date_granularity_dod, is_alias_of_id FROM read_parquet(?)",
             [str(Path(court_people_parquet))],
         ).fetchall()
     return _classify_deceased_people(rows, cutoff=cutoff)
+
+
+def load_deceased_person_ids(
+    court_people_parquet: Path,
+    *,
+    dump_date: str,
+    as_of: date | None = None,
+) -> frozenset[str]:
+    """Load verified deceased ``person_id`` values from a built ``court_people.parquet``."""
+    return frozenset(load_deceased_person_dod_years(court_people_parquet, dump_date=dump_date, as_of=as_of))
 
 
 def load_retained_disclosure_ids(disclosures_parquet: Path) -> frozenset[str]:
@@ -670,7 +740,11 @@ def _scrub_public_addendum_text(value: str | None) -> str | None:
 
 
 def _scrub_disclosure_addendum_table(table: pa.Table) -> tuple[pa.Table, int]:
-    """Apply contact/address/email scrubbing to non-redacted ``addendum_content_raw`` values."""
+    """Apply contact/address/email scrubbing to non-redacted ``addendum_content_raw`` values.
+
+    Fails closed when ``addendum_redacted`` is ``True`` or ``None`` (``is not False``), blanking
+    any non-null ``addendum_content_raw`` and counting the blanked row in ``changed``.
+    """
     if table.num_rows == 0:
         return table, 0
     col_idx = table.schema.get_field_index("addendum_content_raw")
@@ -680,7 +754,12 @@ def _scrub_disclosure_addendum_table(table: pa.Table) -> tuple[pa.Table, int]:
     changed = 0
     cleaned_values: list[str | None] = []
     for raw_val, is_redacted in zip(raw_values, redacted_flags, strict=True):
-        if is_redacted or raw_val is None:
+        if is_redacted is not False:
+            if raw_val is not None:
+                changed += 1
+            cleaned_values.append(None)
+            continue
+        if raw_val is None:
             cleaned_values.append(None)
             continue
         cleaned = _scrub_public_addendum_text(raw_val)
@@ -708,6 +787,25 @@ def _duckdb_type_name(dtype: pa.DataType) -> str:
     return "VARCHAR"
 
 
+def _deceased_people_arrow_table(
+    deceased_person_ids: AbstractSet[str],
+    *,
+    deceased_dod_years: Mapping[str, int] | None = None,
+) -> pa.Table:
+    """Build a deduplicated Arrow lookup table of verified deceased ``person_id`` and optional ``max_filing_year``."""
+    ordered_ids = sorted(set(deceased_person_ids))
+    max_years = [
+        (int(deceased_dod_years[pid]) + 1) if deceased_dod_years is not None and pid in deceased_dod_years else None
+        for pid in ordered_ids
+    ]
+    return pa.table(
+        {
+            "person_id": pa.array(ordered_ids, type=pa.string()),
+            "max_filing_year": pa.array(max_years, type=pa.int64()),
+        }
+    )
+
+
 def _ao10_parent_transform_sql(spec: ReferenceTableSpec) -> str:
     """Build DuckDB projection for ``court_financial_disclosures`` filtering to ``_deceased_people``."""
     selects: list[str] = []
@@ -717,7 +815,9 @@ def _ao10_parent_transform_sql(spec: ReferenceTableSpec) -> str:
         if col.name in AO10_PARENT_NULLED_PATH_COLUMNS:
             selects.append(f"CAST(NULL AS VARCHAR) AS {dst}")
         elif col.name == "addendum_content_raw":
-            selects.append(f"CASE WHEN b.addendum_redacted = 't' THEN CAST(NULL AS VARCHAR) ELSE {src}::VARCHAR END AS {dst}")
+            selects.append(
+                f"CASE WHEN b.addendum_redacted IS DISTINCT FROM 'f' THEN CAST(NULL AS VARCHAR) ELSE {src}::VARCHAR END AS {dst}"
+            )
         elif pa.types.is_boolean(col.dtype):
             selects.append(f"(CASE WHEN {src} = 't' THEN TRUE WHEN {src} = 'f' THEN FALSE ELSE NULL END)::BOOLEAN AS {dst}")
         elif pa.types.is_integer(col.dtype):
@@ -731,7 +831,8 @@ def _ao10_parent_transform_sql(spec: ReferenceTableSpec) -> str:
     return (
         "SELECT "
         + ", ".join(selects)
-        + " FROM _batch b INNER JOIN _deceased_people d ON d.person_id = b.person_id::VARCHAR"
+        + " FROM _batch b INNER JOIN _deceased_people d ON d.person_id = b.person_id::VARCHAR "
+        + "AND (d.max_filing_year IS NULL OR TRY_CAST(b.year AS BIGINT) <= d.max_filing_year)"
     )
 
 
@@ -752,7 +853,9 @@ def _ao10_child_transform_sql(spec: ReferenceTableSpec) -> str:
             expr = f"{src}::VARCHAR"
         if col.name not in preserved:
             duck_type = _duckdb_type_name(col.dtype)
-            selects.append(f"CASE WHEN b.redacted = 't' THEN CAST(NULL AS {duck_type}) ELSE {expr} END AS {dst}")
+            selects.append(
+                f"CASE WHEN b.redacted IS DISTINCT FROM 'f' THEN CAST(NULL AS {duck_type}) ELSE {expr} END AS {dst}"
+            )
         else:
             selects.append(f"{expr} AS {dst}")
     selects.append("?::VARCHAR AS dump_date")
@@ -771,6 +874,7 @@ def _verify_privacy_invariants(
     *,
     temp_dir: Path,
     deceased_person_ids: AbstractSet[str] | None = None,
+    deceased_dod_years: Mapping[str, int] | None = None,
     retained_disclosure_ids: AbstractSet[str] | None = None,
 ) -> None:
     """Fail-closed post-write verification of Daniel Anderl privacy invariants before atomic rename."""
@@ -788,7 +892,7 @@ def _verify_privacy_invariants(
             assert deceased_person_ids is not None
             con.register(
                 "_deceased_check",
-                pa.table({"person_id": pa.array(sorted(deceased_person_ids), type=pa.string())}),
+                _deceased_people_arrow_table(deceased_person_ids, deceased_dod_years=deceased_dod_years),
             )
             non_null_dob = " OR ".join(f"p.{_q(col)} IS NOT NULL" for col in LIVING_PERSON_SCRUBBED_COLUMNS)
             leaked = int(
@@ -810,13 +914,13 @@ def _verify_privacy_invariants(
             assert deceased_person_ids is not None
             con.register(
                 "_deceased_check",
-                pa.table({"person_id": pa.array(sorted(deceased_person_ids), type=pa.string())}),
+                _deceased_people_arrow_table(deceased_person_ids, deceased_dod_years=deceased_dod_years),
             )
             row = con.execute(
                 "SELECT "
-                "COUNT(*) FILTER (WHERE d.person_id IS NULL)::BIGINT, "
+                "COUNT(*) FILTER (WHERE d.person_id IS NULL OR (d.max_filing_year IS NOT NULL AND f.year > d.max_filing_year))::BIGINT, "
                 "COUNT(*) FILTER (WHERE f.download_filepath IS NOT NULL OR f.filepath IS NOT NULL OR f.thumbnail IS NOT NULL)::BIGINT, "
-                "COUNT(*) FILTER (WHERE f.addendum_redacted AND f.addendum_content_raw IS NOT NULL)::BIGINT "
+                "COUNT(*) FILTER (WHERE f.addendum_redacted IS NOT FALSE AND f.addendum_content_raw IS NOT NULL)::BIGINT "
                 "FROM read_parquet(?) f "
                 "LEFT JOIN _deceased_check d ON d.person_id = f.person_id",
                 [str(parquet_path)],
@@ -824,7 +928,8 @@ def _verify_privacy_invariants(
             leaked_living, leaked_paths, leaked_redacted = int(row[0]), int(row[1]), int(row[2])
             if leaked_living:
                 raise ValueError(
-                    f"{spec.table}: Daniel Anderl verification failed — {leaked_living} living/protected judge row(s) leaked"
+                    f"{spec.table}: Daniel Anderl verification failed — {leaked_living} living/protected or "
+                    "post-mortem-year judge row(s) leaked"
                 )
             if leaked_paths:
                 raise ValueError(
@@ -832,21 +937,35 @@ def _verify_privacy_invariants(
                 )
             if leaked_redacted:
                 raise ValueError(
-                    f"{spec.table}: Daniel Anderl verification failed — {leaked_redacted} redacted addendum row(s) not blanked"
+                    f"{spec.table}: Daniel Anderl verification failed — {leaked_redacted} redacted/NULL-flag addendum row(s) not blanked"
+                )
+            residual_pii = 0
+            for (addendum_text,) in con.execute(
+                "SELECT addendum_content_raw FROM read_parquet(?) WHERE addendum_content_raw IS NOT NULL",
+                [str(parquet_path)],
+            ).fetchall():
+                if (
+                    ("@" in addendum_text or "%40" in addendum_text) and _ANY_EMAIL_RE.search(addendum_text)
+                ) or _RESIDUAL_SSN_RE.search(addendum_text):
+                    residual_pii += 1
+            if residual_pii:
+                raise ValueError(
+                    f"{spec.table}: Daniel Anderl verification failed — {residual_pii} retained addendum row(s) "
+                    "still contain residual email or SSN patterns"
                 )
             return
 
         assert retained_disclosure_ids is not None
         con.register(
             "_retained_check",
-            pa.table({"financial_disclosure_id": pa.array(sorted(retained_disclosure_ids), type=pa.string())}),
+            pa.table({"financial_disclosure_id": pa.array(sorted(set(retained_disclosure_ids)), type=pa.string())}),
         )
         blanked_cols = _ao10_child_blanked_columns(spec)
         non_null_blanked = " OR ".join(f"c.{_q(col.name)} IS NOT NULL" for col in blanked_cols)
         row = con.execute(
             f"SELECT "
             f"COUNT(*) FILTER (WHERE r.financial_disclosure_id IS NULL)::BIGINT, "
-            f"COUNT(*) FILTER (WHERE c.redacted AND ({non_null_blanked}))::BIGINT "
+            f"COUNT(*) FILTER (WHERE c.redacted IS NOT FALSE AND ({non_null_blanked}))::BIGINT "
             f"FROM read_parquet(?) c "
             f"LEFT JOIN _retained_check r ON r.financial_disclosure_id = c.financial_disclosure_id",
             [str(parquet_path)],
@@ -858,7 +977,7 @@ def _verify_privacy_invariants(
             )
         if leaked_redacted:
             raise ValueError(
-                f"{spec.table}: Daniel Anderl verification failed — {leaked_redacted} redacted=TRUE row(s) still contain non-key fields"
+                f"{spec.table}: Daniel Anderl verification failed — {leaked_redacted} redacted/NULL-flag row(s) still contain non-key fields"
             )
 
 
@@ -952,12 +1071,13 @@ def _verify_unique_pk(parquet_path: Path, pk_col: str, expected_rows: int, *, te
         raise ValueError(f"{table}: duplicate {pk_col} values detected ({total_rows} rows vs {distinct_ids} distinct)")
 
 
-def build_reference_table(
+def _build_reference_table_impl(
     dataset: str,
     local_file: Path,
     output_dir: Path,
     *,
     dump_date: str = DEFAULT_DUMP_DATE,
+    as_of: date | None = None,
     source_sha256: str | None = None,
     piece_bytes: int = DEFAULT_PIECE_BYTES,
     parse_workers: int = DEFAULT_PARSE_WORKERS,
@@ -965,19 +1085,32 @@ def build_reference_table(
     max_compressed_bytes: int = DEFAULT_MAX_COMPRESSED_BYTES,
     max_decompressed_bytes: int = DEFAULT_MAX_DECOMPRESSED_BYTES,
     deceased_person_ids: AbstractSet[str] | None = None,
+    deceased_dod_years: Mapping[str, int] | None = None,
     retained_disclosure_ids: AbstractSet[str] | None = None,
-) -> tuple[Path, dict[str, Any]]:
-    """Build one typed, receipts-free CourtListener reference Parquet table from its retained ``.csv.bz2``."""
+) -> tuple[Path, dict[str, Any], dict[str, int] | None, frozenset[str] | None]:
+    """Build one typed, receipts-free CourtListener reference Parquet table and return derived vital-status context."""
     if dataset in SKIPPED_STUB_DATASETS:
         raise ValueError(f"CourtListener stub dataset {dataset!r} is explicitly excluded and cannot be built")
     spec = SPECS_BY_DATASET.get(dataset)
     if spec is None:
         raise ValueError(f"Unknown CourtListener small-reference dataset {dataset!r}")
-    if dataset == AO10_PARENT_DATASET and deceased_person_ids is None:
-        raise ValueError(
-            f"{spec.table}: requires deceased_person_ids from court_people "
-            "(Daniel Anderl Judicial Security and Privacy Act fail-closed policy)"
-        )
+    if dataset == AO10_PARENT_DATASET:
+        if deceased_dod_years is not None:
+            dod_year_ids = frozenset(deceased_dod_years)
+            if deceased_person_ids is not None and frozenset(deceased_person_ids) != dod_year_ids:
+                raise ValueError(
+                    f"{spec.table}: deceased_person_ids and deceased_dod_years keys must match"
+                )
+            resolved_deceased_ids: frozenset[str] | None = dod_year_ids
+        elif deceased_person_ids is not None:
+            resolved_deceased_ids = frozenset(deceased_person_ids)
+        else:
+            raise ValueError(
+                f"{spec.table}: requires deceased_person_ids from court_people "
+                "(Daniel Anderl Judicial Security and Privacy Act fail-closed policy)"
+            )
+    else:
+        resolved_deceased_ids = None if deceased_person_ids is None else frozenset(deceased_person_ids)
     if dataset in AO10_CHILD_DATASETS and retained_disclosure_ids is None:
         raise ValueError(
             f"{spec.table}: requires retained_disclosure_ids from court_financial_disclosures "
@@ -1038,7 +1171,11 @@ def build_reference_table(
     scrubbed_addendum_pii_rows = 0
     living_people_rows = 0
     deceased_people_rows = 0
-    verified_deceased_ids: AbstractSet[str] | None = deceased_person_ids
+    verified_deceased_ids: frozenset[str] | None = resolved_deceased_ids
+    computed_deceased_dod_years: dict[str, int] | None = (
+        dict(deceased_dod_years) if deceased_dod_years is not None else None
+    )
+    computed_retained_disclosures: set[str] | None = set() if dataset == AO10_PARENT_DATASET else None
     effective_piece_bytes = piece_bytes if spec.requires_single_piece else min(piece_bytes, max_decompressed_bytes)
 
     try:
@@ -1065,17 +1202,25 @@ def build_reference_table(
                 con.execute(f"SET temp_directory = '{escaped_spill}'")
 
                 if dataset == AO10_PARENT_DATASET:
-                    assert deceased_person_ids is not None
+                    assert verified_deceased_ids is not None
                     con.register(
                         "_deceased_people",
-                        pa.table({"person_id": pa.array(sorted(deceased_person_ids), type=pa.string())}),
+                        _deceased_people_arrow_table(
+                            verified_deceased_ids,
+                            deceased_dod_years=computed_deceased_dod_years,
+                        ),
                     )
                 elif dataset in AO10_CHILD_DATASETS:
                     assert retained_disclosure_ids is not None
                     con.register(
                         "_retained_disclosures",
                         pa.table(
-                            {"financial_disclosure_id": pa.array(sorted(retained_disclosure_ids), type=pa.string())}
+                            {
+                                "financial_disclosure_id": pa.array(
+                                    sorted(set(retained_disclosure_ids)),
+                                    type=pa.string(),
+                                )
+                            }
                         ),
                     )
 
@@ -1142,16 +1287,20 @@ def build_reference_table(
                         raise ValueError(f"{spec.table}: export contains zero data rows")
 
                     vital_rows = con.execute(
-                        "SELECT person_id, date_dod, is_alias_of_id FROM _people_raw"
+                        "SELECT person_id, date_dob, date_dod, date_granularity_dod, is_alias_of_id FROM _people_raw"
                     ).fetchall()
-                    verified_deceased_ids = _classify_deceased_people(
-                        vital_rows, cutoff=_vital_status_cutoff(dump_date)
+                    computed_deceased_dod_years = _classify_deceased_people(
+                        vital_rows, cutoff=_vital_status_cutoff(dump_date, as_of=as_of)
                     )
+                    verified_deceased_ids = frozenset(computed_deceased_dod_years)
                     deceased_people_rows = len(verified_deceased_ids)
                     living_people_rows = raw_rows - deceased_people_rows
                     con.register(
                         "_deceased_people",
-                        pa.table({"person_id": pa.array(sorted(verified_deceased_ids), type=pa.string())}),
+                        _deceased_people_arrow_table(
+                            verified_deceased_ids,
+                            deceased_dod_years=computed_deceased_dod_years,
+                        ),
                     )
                     non_null_dob = " OR ".join(f"p.{_q(col)} IS NOT NULL" for col in LIVING_PERSON_SCRUBBED_COLUMNS)
                     scrubbed_living_people_dob_rows = int(
@@ -1237,9 +1386,10 @@ def build_reference_table(
                                 if dataset == AO10_PARENT_DATASET:
                                     audit_row = con.execute(
                                         "SELECT "
-                                        "COUNT(*) FILTER (WHERE b.addendum_redacted = 't' AND b.addendum_content_raw IS NOT NULL)::BIGINT, "
+                                        "COUNT(*) FILTER (WHERE b.addendum_redacted IS DISTINCT FROM 'f' AND b.addendum_content_raw IS NOT NULL)::BIGINT, "
                                         "COUNT(*) FILTER (WHERE b.download_filepath IS NOT NULL OR b.filepath IS NOT NULL OR b.thumbnail IS NOT NULL)::BIGINT "
-                                        "FROM _batch b INNER JOIN _deceased_people d ON d.person_id = b.person_id::VARCHAR"
+                                        "FROM _batch b INNER JOIN _deceased_people d ON d.person_id = b.person_id::VARCHAR "
+                                        "AND (d.max_filing_year IS NULL OR TRY_CAST(b.year AS BIGINT) <= d.max_filing_year)"
                                     ).fetchone()
                                     blanked_redacted_rows += int(audit_row[0])
                                     scrubbed_pdf_path_rows += int(audit_row[1])
@@ -1249,7 +1399,7 @@ def build_reference_table(
                                             f"SELECT COUNT(*)::BIGINT FROM _batch b "
                                             f"INNER JOIN _retained_disclosures r "
                                             f"ON r.financial_disclosure_id = b.financial_disclosure_id::VARCHAR "
-                                            f"WHERE b.redacted = 't' AND ({ao10_child_blanked_predicate})"
+                                            f"WHERE b.redacted IS DISTINCT FROM 'f' AND ({ao10_child_blanked_predicate})"
                                         ).fetchone()[0]
                                     )
 
@@ -1264,6 +1414,9 @@ def build_reference_table(
                             if dataset == AO10_PARENT_DATASET and typed_table.num_rows > 0:
                                 typed_table, addendum_changed = _scrub_disclosure_addendum_table(typed_table)
                                 scrubbed_addendum_pii_rows += addendum_changed
+                                assert computed_retained_disclosures is not None
+                                id_col = typed_table.column(typed_table.schema.get_field_index("financial_disclosure_id"))
+                                computed_retained_disclosures.update(str(v) for v in id_col.to_pylist())
 
                             if not typed_table.schema.equals(schema):
                                 typed_table = typed_table.cast(schema)
@@ -1324,6 +1477,7 @@ def build_reference_table(
                 spec,
                 temp_dir=spill_dir,
                 deceased_person_ids=verified_deceased_ids,
+                deceased_dod_years=computed_deceased_dod_years,
                 retained_disclosure_ids=retained_disclosure_ids,
             )
 
@@ -1355,6 +1509,48 @@ def build_reference_table(
         stats["raw_rows"] = raw_rows
         stats["withheld_living_judge_rows"] = withheld_living_judge_rows
         stats["blanked_redacted_rows"] = blanked_redacted_rows
+    return (
+        out_path,
+        stats,
+        computed_deceased_dod_years if dataset == PEOPLE_DATASET else None,
+        frozenset(computed_retained_disclosures) if computed_retained_disclosures is not None else None,
+    )
+
+
+def build_reference_table(
+    dataset: str,
+    local_file: Path,
+    output_dir: Path,
+    *,
+    dump_date: str = DEFAULT_DUMP_DATE,
+    as_of: date | None = None,
+    source_sha256: str | None = None,
+    piece_bytes: int = DEFAULT_PIECE_BYTES,
+    parse_workers: int = DEFAULT_PARSE_WORKERS,
+    decompression_threads: int = DEFAULT_DECOMPRESSION_THREADS,
+    max_compressed_bytes: int = DEFAULT_MAX_COMPRESSED_BYTES,
+    max_decompressed_bytes: int = DEFAULT_MAX_DECOMPRESSED_BYTES,
+    deceased_person_ids: AbstractSet[str] | None = None,
+    deceased_dod_years: Mapping[str, int] | None = None,
+    retained_disclosure_ids: AbstractSet[str] | None = None,
+) -> tuple[Path, dict[str, Any]]:
+    """Build one typed, receipts-free CourtListener reference Parquet table from its retained ``.csv.bz2``."""
+    out_path, stats, _, _ = _build_reference_table_impl(
+        dataset,
+        local_file,
+        output_dir,
+        dump_date=dump_date,
+        as_of=as_of,
+        source_sha256=source_sha256,
+        piece_bytes=piece_bytes,
+        parse_workers=parse_workers,
+        decompression_threads=decompression_threads,
+        max_compressed_bytes=max_compressed_bytes,
+        max_decompressed_bytes=max_decompressed_bytes,
+        deceased_person_ids=deceased_person_ids,
+        deceased_dod_years=deceased_dod_years,
+        retained_disclosure_ids=retained_disclosure_ids,
+    )
     return out_path, stats
 
 
@@ -1372,6 +1568,7 @@ def build_courtlistener_reference_tables(
     output_dir: Path,
     *,
     dump_date: str = DEFAULT_DUMP_DATE,
+    as_of: date | None = None,
     expected_sha256s: Mapping[str, str] | None = None,
     datasets: Sequence[str] | None = None,
     piece_bytes: int = DEFAULT_PIECE_BYTES,
@@ -1409,34 +1606,37 @@ def build_courtlistener_reference_tables(
     if missing := [ds for ds in selected if ds not in inputs_by_dataset]:
         raise ValueError(f"CourtListener reference build missing input file(s): {', '.join(missing)}")
 
+    resolved_as_of = datetime.now(UTC).date() if as_of is None else as_of
     build_order = _ordered_build_datasets(selected)
     built_by_dataset: dict[str, Path] = {}
     stats_by_table: dict[str, dict[str, Any]] = {}
-    deceased_person_ids: frozenset[str] | None = None
+    deceased_dod_years: dict[str, int] | None = None
     retained_disclosure_ids: frozenset[str] | None = None
 
     for ds in build_order:
         expected_sha = None if expected_sha256s is None else expected_sha256s.get(ds)
-        out_path, table_stats = build_reference_table(
+        out_path, table_stats, derived_dod_years, derived_disclosures = _build_reference_table_impl(
             ds,
             inputs_by_dataset[ds],
             output_dir,
             dump_date=dump_date,
+            as_of=resolved_as_of,
             source_sha256=expected_sha,
             piece_bytes=piece_bytes,
             parse_workers=parse_workers,
             decompression_threads=decompression_threads,
             max_compressed_bytes=max_compressed_bytes,
             max_decompressed_bytes=max_decompressed_bytes,
-            deceased_person_ids=deceased_person_ids if ds == AO10_PARENT_DATASET else None,
+            deceased_person_ids=frozenset(deceased_dod_years) if ds == AO10_PARENT_DATASET and deceased_dod_years is not None else None,
+            deceased_dod_years=deceased_dod_years if ds == AO10_PARENT_DATASET else None,
             retained_disclosure_ids=retained_disclosure_ids if ds in AO10_CHILD_DATASETS else None,
         )
         built_by_dataset[ds] = out_path
         stats_by_table[table_stats["table"]] = table_stats
         if ds == PEOPLE_DATASET:
-            deceased_person_ids = load_deceased_person_ids(out_path, dump_date=dump_date)
+            deceased_dod_years = derived_dod_years
         elif ds == AO10_PARENT_DATASET:
-            retained_disclosure_ids = load_retained_disclosure_ids(out_path)
+            retained_disclosure_ids = derived_disclosures
 
     paths = [built_by_dataset[ds] for ds in selected]
     return paths, stats_by_table

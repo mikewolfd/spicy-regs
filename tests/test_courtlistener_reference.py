@@ -644,6 +644,7 @@ def test_anderl_court_people_living_dob_scrubbing_and_vital_status_fail_closed(t
         dob_state: str | None = "VA",
         dob_country: str | None = "US",
         date_dod: str | None = None,
+        gran_dod: str | None = "%Y-%m-%d",
         is_alias_of_id: str | None = None,
     ) -> dict[str, str | None]:
         row = _default_row(spec, int(pid))
@@ -654,6 +655,7 @@ def test_anderl_court_people_living_dob_scrubbing_and_vital_status_fail_closed(t
         row["dob_state"] = dob_state
         row["dob_country"] = dob_country
         row["date_dod"] = date_dod
+        row["date_granularity_dod"] = gran_dod
         row["is_alias_of_id"] = is_alias_of_id
         return row
 
@@ -671,9 +673,27 @@ def test_anderl_court_people_living_dob_scrubbing_and_vital_status_fail_closed(t
         _person("11", date_dod="2015-05-01", is_alias_of_id="9999"),  # Alias of missing person -> fail closed (living)
         _person("12", date_dod="2015-05-01", is_alias_of_id="13"),  # Cyclic alias -> fail closed (living)
         _person("13", date_dod="2015-05-01", is_alias_of_id="12"),  # Cyclic alias -> fail closed (living)
-        _person("14", date_dob=None, gran_dob=None, dob_city=None, dob_state=None, dob_country=None, date_dod=None),  # Living with already-null DOB
-        _person("20", date_dob="1930-03-14", dob_city="Chicago", dob_state="IL", date_dod="2019-08-22"),  # Verified deceased
-        _person("21", date_dob="1930-03-14", dob_city="Chicago", dob_state="IL", date_dod="2019-08-22", is_alias_of_id="20"),  # Deceased alias of deceased
+        _person("14", date_dob=None, gran_dob=None, dob_city=None, dob_state=None, dob_country=None, date_dod=None),  # Living already-null DOB
+        _person("15", date_dob="1965-05-01", date_dod="1960-01-01"),  # dod < dob -> fail closed (living)
+        _person("16", date_dob="1965-01-01", date_dod="1965-12-31"),  # dod.year == dob.year -> fail closed (living)
+        _person("17", date_dob="1850-01-01", date_dod="1900-01-01", gran_dod="%Y-%m-%d"),  # Exact 1900 placeholder -> living
+        _person("18", date_dob="1920-01-01", date_dod="1970-01-01", gran_dod="%Y-%m-%d"),  # Exact 1970 placeholder -> living
+        _person("19", date_dob="1920-01-01", date_dod="1970-01-01", gran_dod=None),  # NULL-granularity 1970 placeholder -> living
+        _person("22", date_dob="1930-01-01", date_dod="2015-05-01", is_alias_of_id="22"),  # Self-alias cycle -> living
+        _person("23", date_dob="1930-01-01", date_dod="2015-05-01", is_alias_of_id="24"),  # 3-hop chain to living root 26
+        _person("24", date_dob="1930-01-01", date_dod="2015-05-01", is_alias_of_id="25"),
+        _person("25", date_dob="1930-01-01", date_dod="2015-05-01", is_alias_of_id="26"),
+        _person("26", date_dob="1960-01-01", date_dod=None),  # Living root of 3-hop chain
+        _person("27", date_dob="1930-01-01", date_dod="2026-07-01"),  # After as_of=2026-06-01 -> living
+        # Verified deceased people:
+        _person("20", date_dob="1930-03-14", dob_city="Chicago", dob_state="IL", date_dod="2019-08-22"),
+        _person("21", date_dob="1930-03-14", dob_city="Chicago", dob_state="IL", date_dod="2019-08-22", is_alias_of_id="20"),
+        _person("30", date_dob="1835-01-01", dob_city="Albany", dob_state="NY", date_dod="1900-01-01", gran_dod="%Y"),  # Partial %Y historical 1900 death preserved
+        # 3-hop verified deceased alias chain (31 -> 32 -> 33 -> 34):
+        _person("31", date_dob="1930-03-14", dob_city="Chicago", dob_state="IL", date_dod="2018-01-01", is_alias_of_id="32"),
+        _person("32", date_dob="1930-03-14", dob_city="Chicago", dob_state="IL", date_dod="2017-01-01", is_alias_of_id="33"),
+        _person("33", date_dob="1930-03-14", dob_city="Chicago", dob_state="IL", date_dod="2019-01-01", is_alias_of_id="34"),
+        _person("34", date_dob="1930-03-14", dob_city="Chicago", dob_state="IL", date_dod="2016-01-01"),
     ]
 
     people_path = tmp_path / "people-db-people-2026-09-30.csv.bz2"
@@ -684,29 +704,46 @@ def test_anderl_court_people_living_dob_scrubbing_and_vital_status_fail_closed(t
         people_path,
         tmp_path / "out",
         dump_date="2026-09-30",
+        as_of=date(2026, 6, 1),
         piece_bytes=1 << 20,
         parse_workers=2,
         decompression_threads=2,
     )
 
+    living_ids = [
+        "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14",
+        "15", "16", "17", "18", "19", "22", "23", "24", "25", "26", "27",
+    ]
+    deceased_ids = ["20", "21", "30", "31", "32", "33", "34"]
     assert stats["rows"] == len(rows)
-    assert stats["deceased_people_rows"] == 2
-    assert stats["living_people_rows"] == 14
-    assert stats["scrubbed_living_people_dob_rows"] == 13  # person 14 already had all-NULL birth columns
-
-    deceased = module.load_deceased_person_ids(out_path, dump_date="2026-09-30")
-    assert deceased == frozenset({"20", "21"})
+    assert stats["deceased_people_rows"] == len(deceased_ids)
+    assert stats["living_people_rows"] == len(living_ids)
+    assert stats["scrubbed_living_people_dob_rows"] == len(living_ids) - 1  # person 14 already had all-NULL birth columns
 
     written = {r["person_id"]: r for r in pq.read_table(out_path).to_pylist()}
-    for living_id in [str(i) for i in range(1, 15)]:
+    for living_id in living_ids:
         for col in module.LIVING_PERSON_SCRUBBED_COLUMNS:
             assert written[living_id][col] is None, f"living person {living_id} leaked {col}"
-    for deceased_id in ("20", "21"):
+    for deceased_id in ("20", "21", "31", "32", "33", "34"):
         assert written[deceased_id]["date_dob"] == "1930-03-14"
         assert written[deceased_id]["date_granularity_dob"] == "%Y-%m-%d"
         assert written[deceased_id]["dob_city"] == "Chicago"
         assert written[deceased_id]["dob_state"] == "IL"
         assert written[deceased_id]["dob_country"] == "US"
+    assert written["30"]["date_dob"] == "1835-01-01"
+    assert written["30"]["dob_city"] == "Albany"
+
+    # Verify min dod_year along 3-hop chain on raw vital rows:
+    raw_dod_years = module._classify_deceased_people(
+        [(r["id"], r["date_dob"], r["date_dod"], r["date_granularity_dod"], r["is_alias_of_id"]) for r in rows],
+        cutoff=date(2026, 6, 1),
+    )
+    assert set(raw_dod_years) == set(deceased_ids)
+    assert raw_dod_years["31"] == 2016
+    assert raw_dod_years["32"] == 2016
+    assert raw_dod_years["33"] == 2016
+    assert raw_dod_years["34"] == 2016
+    assert raw_dod_years["30"] == 1900
 
 
 def test_anderl_ao10_parent_and_all_8_children_withholding_and_redacted_blanking(tmp_path):
@@ -932,3 +969,305 @@ def test_anderl_fail_closed_missing_dependencies_ordering_and_zero_row_all_livin
         tbl = pq.read_table(zero_dir / spec.output)
         assert tbl.num_rows == 0
         assert tbl.schema.equals(spec.schema)
+
+
+def test_anderl_single_pass_no_reclassification_and_post_mortem_filing_year_guard(tmp_path):
+    """Single-pass vital-status propagation prevents dod<=dob reclassification and enforces filing year <= dod.year + 1."""
+    bulk_dir = tmp_path / "bulk"
+    bulk_dir.mkdir()
+    inputs: dict[str, Path] = {}
+
+    p_spec = module.SPECS_BY_DATASET["people-db-people"]
+    p_rows = [_default_row(p_spec, 1), _default_row(p_spec, 2)]
+    # Person 50 has impossible dod < dob: scrubbed in court_people AND must stay LIVING for AO-10 (no 2-pass leak!).
+    p_rows[0]["id"] = "50"
+    p_rows[0]["date_dob"] = "1970-05-01"
+    p_rows[0]["date_dod"] = "1960-01-01"
+    p_rows[0]["date_granularity_dod"] = "%Y-%m-%d"
+    # Person 60 is verified deceased in 2010: filings for 2010 and 2011 allowed, 2012+ withheld.
+    p_rows[1]["id"] = "60"
+    p_rows[1]["date_dob"] = "1930-01-01"
+    p_rows[1]["date_dod"] = "2010-06-01"
+    p_rows[1]["date_granularity_dod"] = "%Y-%m-%d"
+    p_path = bulk_dir / "people-db-people-2026-09-30.csv.bz2"
+    _write_pg_bz2(p_path, p_spec.source_columns, p_rows)
+    inputs["people-db-people"] = p_path
+
+    fd_spec = module.SPECS_BY_DATASET["financial-disclosures"]
+    fd_rows = [_default_row(fd_spec, i) for i in range(1, 5)]
+    for row, did, pid, year in (
+        (fd_rows[0], "950", "50", "1959"),  # dod < dob person -> WITHHELD
+        (fd_rows[1], "960", "60", "2010"),  # dod year -> RETAINED
+        (fd_rows[2], "961", "60", "2011"),  # dod year + 1 (final estate filing) -> RETAINED
+        (fd_rows[3], "962", "60", "2012"),  # dod year + 2 (impossible post-mortem filing) -> WITHHELD
+    ):
+        row["id"] = did
+        row["person_id"] = pid
+        row["year"] = year
+        row["addendum_redacted"] = "f"
+        row["addendum_content_raw"] = None
+    fd_path = bulk_dir / "financial-disclosures-2026-09-30.csv.bz2"
+    _write_pg_bz2(fd_path, fd_spec.source_columns, fd_rows)
+    inputs["financial-disclosures"] = fd_path
+
+    debt_spec = module.SPECS_BY_DATASET["financial-disclosures-debts"]
+    debt_rows = [_default_row(debt_spec, i) for i in range(1, 5)]
+    for debt_id, did in (("1", "950"), ("2", "960"), ("3", "961"), ("4", "962")):
+        idx = int(debt_id) - 1
+        debt_rows[idx]["id"] = debt_id
+        debt_rows[idx]["financial_disclosure_id"] = did
+        debt_rows[idx]["redacted"] = "f"
+        debt_rows[idx]["creditor_name"] = f"Bank {did}"
+    debt_path = bulk_dir / "financial-disclosures-debts-2026-09-30.csv.bz2"
+    _write_pg_bz2(debt_path, debt_spec.source_columns, debt_rows)
+    inputs["financial-disclosures-debts"] = debt_path
+
+    out_dir = tmp_path / "out"
+    _, stats = module.build_courtlistener_reference_tables(
+        inputs,
+        out_dir,
+        dump_date="2026-09-30",
+        as_of=date(2026, 9, 30),
+        datasets=["people-db-people", "financial-disclosures", "financial-disclosures-debts"],
+        piece_bytes=1 << 20,
+        parse_workers=2,
+        decompression_threads=2,
+    )
+
+    assert stats["court_people"]["deceased_people_rows"] == 1
+    assert stats["court_people"]["living_people_rows"] == 1
+    fd_written = {
+        r["financial_disclosure_id"]: r
+        for r in pq.read_table(out_dir / "court_financial_disclosures.parquet").to_pylist()
+    }
+    assert set(fd_written) == {"960", "961"}
+    assert stats["court_financial_disclosures"]["withheld_living_judge_rows"] == 2
+
+    debt_written = {
+        r["debt_id"]: r for r in pq.read_table(out_dir / "court_financial_disclosure_debts.parquet").to_pylist()
+    }
+    assert set(debt_written) == {"2", "3"}
+    assert stats["court_financial_disclosure_debts"]["withheld_living_judge_rows"] == 2
+
+
+def test_anderl_long_ocr_email_and_scrub_disclosure_addendum_direct_flags():
+    """Long >64-char concatenated OCR email tokens are redacted, and NULL/True flags fail closed with changed count."""
+    long_ocr = "See note part-viii-" + ("a" * 80) + "-judge@gmail.com and dept-x-" + ("b" * 70) + ".user@example.org."
+    cleaned = module._scrub_public_addendum_text(long_ocr)
+    assert cleaned is not None
+    assert "@gmail.com" not in cleaned
+    assert "@example.org" not in cleaned
+    assert "See note " in cleaned
+
+    sample = pa.table(
+        {
+            "financial_disclosure_id": pa.array(["1", "2", "3"], type=pa.string()),
+            "addendum_redacted": pa.array([True, None, False], type=pa.bool_()),
+            "addendum_content_raw": pa.array(
+                ["UNBLANKED TRUE", "UNBLANKED NULL", "Clean historical note"], type=pa.string()
+            ),
+        }
+    )
+    scrubbed, changed = module._scrub_disclosure_addendum_table(sample)
+    assert changed == 2
+    assert scrubbed.column("addendum_content_raw").to_pylist() == [None, None, "Clean historical note"]
+
+
+def test_anderl_verify_privacy_invariants_planted_negative_controls(tmp_path):
+    """Planted negative controls prove _verify_privacy_invariants rejects every tampered privacy violation."""
+    spill = tmp_path / "spill"
+    spill.mkdir()
+
+    def _write_tampered(spec: module.ReferenceTableSpec, row_overrides: dict[str, object], name: str) -> Path:
+        cols: dict[str, list[object]] = {}
+        for field in spec.schema:
+            if field.name in row_overrides:
+                cols[field.name] = [row_overrides[field.name]]
+            elif field.name == spec.primary_key:
+                cols[field.name] = ["1"]
+            elif field.name in ("date_created", "date_modified", "dump_date", "source_sha256"):
+                cols[field.name] = ["2026-09-30"]
+            elif pa.types.is_boolean(field.type):
+                cols[field.name] = [False]
+            elif pa.types.is_integer(field.type):
+                cols[field.name] = [2015]
+            elif pa.types.is_floating(field.type):
+                cols[field.name] = [0.0]
+            else:
+                cols[field.name] = [None]
+        path = tmp_path / f"{name}.parquet"
+        pq.write_table(pa.table(cols, schema=spec.schema), path)
+        return path
+
+    # 1. Living person with non-null date_dob / dob_city.
+    p_spec = module.SPECS_BY_DATASET["people-db-people"]
+    bad_people = _write_tampered(p_spec, {"person_id": "100", "date_dob": "1968-01-01"}, "bad_people_dob")
+    with pytest.raises(ValueError, match="still contain non-null birth date or birth location"):
+        module._verify_privacy_invariants(bad_people, p_spec, temp_dir=spill, deceased_person_ids=frozenset({"200"}))
+
+    # 2a. Living/unknown-person AO-10 disclosure row.
+    fd_spec = module.SPECS_BY_DATASET["financial-disclosures"]
+    bad_fd_living = _write_tampered(
+        fd_spec, {"financial_disclosure_id": "700", "person_id": "100", "year": 2015, "addendum_redacted": False}, "bad_fd_living"
+    )
+    with pytest.raises(ValueError, match="living/protected or post-mortem-year judge row"):
+        module._verify_privacy_invariants(
+            bad_fd_living, fd_spec, temp_dir=spill, deceased_person_ids=frozenset({"200"}), deceased_dod_years={"200": 2018}
+        )
+
+    # 2b. Post-mortem filing year > dod_year + 1.
+    bad_fd_year = _write_tampered(
+        fd_spec, {"financial_disclosure_id": "701", "person_id": "200", "year": 2020, "addendum_redacted": False}, "bad_fd_year"
+    )
+    with pytest.raises(ValueError, match="living/protected or post-mortem-year judge row"):
+        module._verify_privacy_invariants(
+            bad_fd_year, fd_spec, temp_dir=spill, deceased_person_ids=frozenset({"200"}), deceased_dod_years={"200": 2018}
+        )
+
+    # 2c. Orphan child row referencing withheld disclosure.
+    inv_spec = module.SPECS_BY_DATASET["financial-disclosure-investments"]
+    bad_child_orphan = _write_tampered(
+        inv_spec, {"investment_id": "1", "financial_disclosure_id": "700", "redacted": False}, "bad_child_orphan"
+    )
+    with pytest.raises(ValueError, match="reference withheld/unknown disclosures"):
+        module._verify_privacy_invariants(
+            bad_child_orphan, inv_spec, temp_dir=spill, retained_disclosure_ids=frozenset({"701"})
+        )
+
+    # 3. Exposed raw PDF/thumbnail path fields.
+    for path_col in module.AO10_PARENT_NULLED_PATH_COLUMNS:
+        bad_fd_path = _write_tampered(
+            fd_spec,
+            {"financial_disclosure_id": "701", "person_id": "200", "year": 2018, "addendum_redacted": False, path_col: "raw/701.pdf"},
+            f"bad_fd_{path_col}",
+        )
+        with pytest.raises(ValueError, match="expose raw PDF/thumbnail paths"):
+            module._verify_privacy_invariants(
+                bad_fd_path, fd_spec, temp_dir=spill, deceased_person_ids=frozenset({"200"}), deceased_dod_years={"200": 2018}
+            )
+
+    # 4. Unblanked addendum_redacted=True AND addendum_redacted=None (3VL NULL-flag bypass guard).
+    for flag_label, flag_val in (("true", True), ("null", None)):
+        bad_fd_red = _write_tampered(
+            fd_spec,
+            {
+                "financial_disclosure_id": "701",
+                "person_id": "200",
+                "year": 2018,
+                "addendum_redacted": flag_val,
+                "addendum_content_raw": "LEAKED REDACTED ADDENDUM",
+            },
+            f"bad_fd_red_{flag_label}",
+        )
+        with pytest.raises(ValueError, match="redacted/NULL-flag addendum row"):
+            module._verify_privacy_invariants(
+                bad_fd_red, fd_spec, temp_dir=spill, deceased_person_ids=frozenset({"200"}), deceased_dod_years={"200": 2018}
+            )
+
+    # 5. Unblanked child redacted=True AND redacted=None (3VL NULL-flag bypass guard).
+    for flag_label, flag_val in (("true", True), ("null", None)):
+        bad_child_red = _write_tampered(
+            inv_spec,
+            {
+                "investment_id": "1",
+                "financial_disclosure_id": "701",
+                "redacted": flag_val,
+                "description": "LEAKED REDACTED INVESTMENT",
+                "page_number": None,
+                "has_inferred_values": None,
+            },
+            f"bad_child_red_{flag_label}",
+        )
+        with pytest.raises(ValueError, match="redacted/NULL-flag row"):
+            module._verify_privacy_invariants(
+                bad_child_red, inv_spec, temp_dir=spill, retained_disclosure_ids=frozenset({"701"})
+            )
+
+    # 6. Residual email or SSN in retained addendum_content_raw.
+    for label, leaked_text in (
+        ("email", "Note: contact judge@example.org"),
+        ("long_ocr_email", "part-viii-" + ("x" * 80) + "-judge@gmail.com"),
+        ("ssn", "Note: identifier 123-45-6789"),
+    ):
+        bad_fd_pii = _write_tampered(
+            fd_spec,
+            {
+                "financial_disclosure_id": "701",
+                "person_id": "200",
+                "year": 2018,
+                "addendum_redacted": False,
+                "addendum_content_raw": leaked_text,
+            },
+            f"bad_fd_pii_{label}",
+        )
+        with pytest.raises(ValueError, match="residual email or SSN patterns"):
+            module._verify_privacy_invariants(
+                bad_fd_pii, fd_spec, temp_dir=spill, deceased_person_ids=frozenset({"200"}), deceased_dod_years={"200": 2018}
+            )
+
+
+def test_courtlistener_reference_shrunken_ao10_replacement_requires_allow_shrink_table(tmp_path, monkeypatch):
+    """Replacing a larger pre-Anderl courtlistener-reference generation requires explicit --allow-shrink-table flags."""
+    bulk_dir = tmp_path / "bulk"
+    _, selection = _build_fixture_pack(bulk_dir)
+
+    raw_root = tmp_path / "raw"
+    monkeypatch.setenv("SPICYGOV_RAW_ROOT", str(raw_root))
+    build_dir = tmp_path / "build"
+    _, evidence_dir, _ = pipeline.build(
+        build_dir,
+        dump_date="2026-09-30",
+        bulk_dir=bulk_dir,
+        selection=selection,
+        archive_root=raw_root,
+        piece_bytes=1 << 20,
+        parse_workers=2,
+        decompression_threads=2,
+    )
+
+    # Seed a populated prior live index where all 9 AO-10 tables were 10x larger (pre-Anderl live state).
+    prior_index = publication.publish_generation(
+        build_dir / "generation",
+        client=Store(),
+        bucket="fixture",
+        prior_index=publication.empty_index(),
+        evidence_directories=(evidence_dir,),
+    )
+    prior_tables = prior_index["families"][module.FAMILY]["tables"]
+    ao10_keys = sorted(f"{module.SPECS_BY_DATASET[ds].table}.parquet" for ds in module.AO10_DATASETS)
+    for key in ao10_keys:
+        prior_tables[key]["byteSize"] = prior_tables[key]["byteSize"] * 10
+        prior_tables[key]["rows"] = prior_tables[key]["rows"] * 10
+    prior_index["families"][module.FAMILY]["artifactDigest"] = "sha256:" + ("a" * 64)
+    prior_index["families"][module.FAMILY]["prefix"] = f"generations/{module.FAMILY}/" + ("a" * 64)
+
+    live = tmp_path / "live-pre-anderl.v2.json"
+    live.write_text(json.dumps(prior_index))
+
+    base_args = [
+        "--generation",
+        str(build_dir / "generation"),
+        "--family",
+        module.FAMILY,
+        "--evidence",
+        str(evidence_dir),
+        "--dry-run",
+        "--scratch-raw",
+        "--live-index",
+        str(live),
+    ]
+
+    # Without --allow-shrink-table, replacing the populated prior index fails closed.
+    with pytest.raises(RuntimeError, match="Refusing to upload court_financial_disclosure"):
+        local_publication.main([*base_args, "--output", str(tmp_path / "dry-refused")])
+    assert not (tmp_path / "dry-refused").exists()
+
+    # With explicit repeatable --allow-shrink-table flags for all 9 AO-10 tables, dry-run accepts and records them.
+    shrink_flags: list[str] = []
+    for key in ao10_keys:
+        shrink_flags.extend(["--allow-shrink-table", key])
+    dry_ok = tmp_path / "dry-allowed"
+    local_publication.main([*base_args, *shrink_flags, "--output", str(dry_ok)])
+    receipt = json.loads((dry_ok / "dry-run.json").read_text())
+    assert receipt["status"] == "dry_run_accepted"
+    assert receipt["allowed_shrink_tables"] == ao10_keys

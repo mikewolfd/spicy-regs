@@ -567,6 +567,21 @@ def _verify_family_schemas(
     }
 
 
+def _validate_allow_shrink_tables(
+    root: Mapping,
+    family: str,
+    allow_shrink_tables: frozenset[str],
+) -> None:
+    """Refuse ``--allow-shrink-table`` names not declared by the candidate generation."""
+    if not allow_shrink_tables:
+        return
+    tables = root.get("spec", {}).get("tables") or {}
+    if unknown := sorted(set(allow_shrink_tables) - set(tables)):
+        raise PublicationError(
+            f"{family} allow-shrink table(s) not declared by generation: " + ", ".join(unknown)
+        )
+
+
 def _verify_coverage_against_descriptions(
     root: Mapping,
     family: str,
@@ -1275,6 +1290,7 @@ def _dry_run_metadata_only(
     publication._assert_family_unchanged(stored_v2, _prior_index(root, stored), args.family, exact=False)
     compact_tables = frozenset(getattr(args, "compact_table", ()))
     allow_over_partition_tables = frozenset(getattr(args, "allow_over_partition_table", ()))
+    allow_shrink_tables = frozenset(getattr(args, "allow_shrink_table", ()))
     cache = {} if prior_manifest_cache is None else prior_manifest_cache
     entry, family, old_family = publication._validate_generation_staging_gates(
         artifact,
@@ -1284,6 +1300,7 @@ def _dry_run_metadata_only(
         bucket=None,
         generation_dir=args.generation,
         added_tables=frozenset(args.added_table),
+        allow_shrink_tables=allow_shrink_tables,
         compact_tables=compact_tables,
         allow_over_partition_tables=allow_over_partition_tables,
         prior_base_url=prior_base_url,
@@ -1368,6 +1385,7 @@ def _dry_run_metadata_only(
         added_tables=sorted(args.added_table),
         **({"compacted_tables": sorted(compact_tables)} if compact_tables else {}),
         **({"over_partition_tables": sorted(allow_over_partition_tables)} if allow_over_partition_tables else {}),
+        **({"allowed_shrink_tables": sorted(allow_shrink_tables)} if allow_shrink_tables else {}),
         **({"allowed_empty_tables": sorted(allow_empty_tables)} if allow_empty_tables else {}),
         **({"allow_large_evidence_blobs": True} if allow_large else {}),
         other_family_changes=_unrelated_changes(stored, after, args.family),
@@ -1402,6 +1420,8 @@ def dry_run(args, root: dict, *, disk_usage: Callable[[Path], Any] | None = None
     )
     allow_empty_tables = frozenset(getattr(args, "allow_empty_table", ()))
     _verify_coverage_against_descriptions(root, args.family, allow_empty_tables=allow_empty_tables)
+    allow_shrink_tables = frozenset(getattr(args, "allow_shrink_table", ()))
+    _validate_allow_shrink_tables(root, args.family, allow_shrink_tables)
     _require_default_thresholds()
     raw = args.live_index.read_bytes() if args.live_index else publication.load_index_bytes(r2.VERIFIED_PUBLIC_URL)
     if raw is None:
@@ -1468,6 +1488,7 @@ def dry_run(args, root: dict, *, disk_usage: Callable[[Path], Any] | None = None
         after = publication.publish_generation(
             args.generation, client=store, bucket=store.bucket, prior_index=_prior_index(root, stored),
             evidence_directories=tuple(args.evidence), added_tables=frozenset(args.added_table),
+            allow_shrink_tables=allow_shrink_tables,
             compact_tables=compact_tables,
             allow_over_partition_tables=allow_over_partition_tables,
             allow_large_evidence_blobs=allow_large,
@@ -1482,6 +1503,7 @@ def dry_run(args, root: dict, *, disk_usage: Callable[[Path], Any] | None = None
         added_tables=sorted(args.added_table),
         **({"compacted_tables": sorted(compact_tables)} if compact_tables else {}),
         **({"over_partition_tables": sorted(allow_over_partition_tables)} if allow_over_partition_tables else {}),
+        **({"allowed_shrink_tables": sorted(allow_shrink_tables)} if allow_shrink_tables else {}),
         **({"allowed_empty_tables": sorted(allow_empty_tables)} if allow_empty_tables else {}),
         **({"allow_large_evidence_blobs": True} if allow_large else {}),
         other_family_changes=_unrelated_changes(stored, after, args.family),
@@ -1538,6 +1560,8 @@ def publish(args, root: dict) -> dict:
     )
     allow_empty_tables = frozenset(getattr(args, "allow_empty_table", ()))
     _verify_coverage_against_descriptions(root, args.family, allow_empty_tables=allow_empty_tables)
+    allow_shrink_tables = frozenset(getattr(args, "allow_shrink_table", ()))
+    _validate_allow_shrink_tables(root, args.family, allow_shrink_tables)
     load_dotenv(args.env_file)
     _require_default_thresholds()
     r2.require_credentials("Local generation publication")
@@ -1559,6 +1583,7 @@ def publish(args, root: dict) -> dict:
         published = publication.publish_generation(
             args.generation, client=client, bucket=bucket, prior_index=_prior_index(root, before),
             evidence_directories=tuple(args.evidence), added_tables=frozenset(args.added_table),
+            allow_shrink_tables=allow_shrink_tables,
             compact_tables=compact_tables,
             allow_over_partition_tables=allow_over_partition_tables,
             allow_large_evidence_blobs=allow_large,
@@ -1577,6 +1602,7 @@ def publish(args, root: dict) -> dict:
         added_tables=sorted(args.added_table),
         **({"compacted_tables": sorted(compact_tables)} if compact_tables else {}),
         **({"over_partition_tables": sorted(allow_over_partition_tables)} if allow_over_partition_tables else {}),
+        **({"allowed_shrink_tables": sorted(allow_shrink_tables)} if allow_shrink_tables else {}),
         **({"allowed_empty_tables": sorted(allow_empty_tables)} if allow_empty_tables else {}),
         **({"allow_large_evidence_blobs": True} if allow_large else {}),
         other_family_changes=_unrelated_changes(before, after, args.family),
@@ -1605,6 +1631,15 @@ def main(argv=None):
         help=(
             f"Explicitly override the <= {publication.MAX_TABLE_MEMBERS} members/table coarse partition budget "
             "for a genuinely multi-tens-of-GiB table (NAME.parquet), repeatable"
+        ),
+    )
+    parser.add_argument(
+        "--allow-shrink-table",
+        action="append",
+        default=[],
+        help=(
+            "Explicitly allow a reviewed byte-size or row-count shrink below the default shrink guard "
+            "for one table (NAME.parquet), repeatable"
         ),
     )
     parser.add_argument(
