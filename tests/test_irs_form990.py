@@ -4795,3 +4795,214 @@ def test_officer_bare_digits_are_scoped_to_person_fields(streaming):
     assert "000000003" in native and "000000002" in native
     assert officer["compensation_raw"] == "100000000"
     assert transform._public_officer_text(f"ID 000000002 SSN: {digits}") == "ID 000000002 [redacted]"
+
+
+def test_sync_build_accepts_cdn_origin_etag_rotation_when_size_and_digest_match(tmp_path):
+    idx_url, idx_bytes, zips = _year_fixture(2024)
+    zip_url, zip_bytes = next(iter(zips.items()))
+    idx_hex = f"{len(idx_bytes):x}"
+    zip_hex = f"{len(zip_bytes):x}"
+    head_idx_etag = f'"6b242f7e-{idx_hex}"'
+    get_idx_etag = f'"{idx_hex}-5d2db183e38b8"'
+    head_zip_etag = f'"6b242f7e-{zip_hex}"'
+    get_zip_etag = f'"{zip_hex}-5d2db183e38b8"'
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == idx_url:
+            return httpx.Response(
+                200,
+                content=idx_bytes,
+                headers={"etag": get_idx_etag, "content-length": str(len(idx_bytes))},
+            )
+        return httpx.Response(
+            200,
+            content=zip_bytes,
+            headers={"etag": get_zip_etag, "content-length": str(len(zip_bytes))},
+        )
+
+    manifest = {
+        "format": "spicy-irs-form990-discovery",
+        "version": 1,
+        "years": {
+            "2024": {
+                "submission_year": 2024,
+                "index": {
+                    "url": idx_url,
+                    "content_length": len(idx_bytes),
+                    "etag": head_idx_etag,
+                    "sha256": _sha(idx_bytes),
+                },
+                "archives": [
+                    {
+                        "url": zip_url,
+                        "content_length": len(zip_bytes),
+                        "etag": head_zip_etag,
+                        "sha256": _sha(zip_bytes),
+                    }
+                ],
+            }
+        },
+    }
+    out = tmp_path / "cdn-rotated"
+    _, evidence, summary = pipeline.sync_build(
+        manifest,
+        out,
+        archive_root=tmp_path / "raw",
+        min_interval=0,
+        transport=httpx.MockTransport(handler),
+    )
+    year = summary["years"]["2024"]
+    assert year["mode"] == "built"
+    assert year["source_archives"][0]["etag"] == get_zip_etag
+    journal = [json.loads(line) for line in (evidence / "journal.jsonl").read_text(encoding="utf-8").splitlines()]
+    rotated_events = {
+        item["event"]: item
+        for item in journal
+        if item.get("event") in {"irs990-archive-etag-rotated", "irs990-index-etag-rotated"}
+    }
+    assert rotated_events["irs990-archive-etag-rotated"]["expected_etag"] == head_zip_etag
+    assert rotated_events["irs990-archive-etag-rotated"]["actual_etag"] == get_zip_etag
+    assert rotated_events["irs990-index-etag-rotated"]["expected_etag"] == head_idx_etag
+    assert rotated_events["irs990-index-etag-rotated"]["actual_etag"] == get_idx_etag
+
+
+def test_sync_build_still_refuses_etag_rotation_when_expected_size_is_missing(tmp_path):
+    idx_url, idx_bytes, zips = _year_fixture(2024)
+    zip_url, zip_bytes = next(iter(zips.items()))
+    zip_hex = f"{len(zip_bytes):x}"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == idx_url:
+            return httpx.Response(200, content=idx_bytes, headers={"etag": '"idx"', "content-length": str(len(idx_bytes))})
+        return httpx.Response(
+            200,
+            content=zip_bytes,
+            headers={"etag": f'"{zip_hex}-5d2db183e38b8"', "content-length": str(len(zip_bytes))},
+        )
+
+    manifest = {
+        "format": "spicy-irs-form990-discovery",
+        "version": 1,
+        "years": {
+            "2024": {
+                "submission_year": 2024,
+                "index": {"url": idx_url, "content_length": len(idx_bytes), "etag": '"idx"'},
+                "archives": [{"url": zip_url, "etag": f'"6b242f7e-{zip_hex}"'}],
+            }
+        },
+    }
+    with pytest.raises(source.IRS990Error, match="ETag changed"):
+        pipeline.sync_build(
+            manifest,
+            tmp_path / "fail-no-size",
+            archive_root=tmp_path / "raw",
+            min_interval=0,
+            transport=httpx.MockTransport(handler),
+        )
+
+
+@pytest.mark.parametrize(
+    ("direction", "head_fmt", "get_fmt"),
+    [
+        ("inode-to-mtime", '"6b242f7e-{hex}"', '"{hex}-5d2db183e38b8"'),
+        ("mtime-to-inode", '"{hex}-5d2db183e38b8"', '"6b242f7e-{hex}"'),
+    ],
+)
+def test_sync_build_accepts_unpinned_discover_manifest_cross_format_etag_slot_swap(
+    tmp_path, direction, head_fmt, get_fmt
+):
+    idx_url, idx_bytes, zips = _year_fixture(2024)
+    zip_url, zip_bytes = next(iter(zips.items()))
+    zip_hex = f"{len(zip_bytes):x}"
+    head_etag = head_fmt.format(hex=zip_hex)
+    get_etag = get_fmt.format(hex=zip_hex)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == idx_url:
+            return httpx.Response(200, content=idx_bytes, headers={"etag": '"idx"', "content-length": str(len(idx_bytes))})
+        return httpx.Response(
+            200,
+            content=zip_bytes,
+            headers={"etag": get_etag, "content-length": str(len(zip_bytes))},
+        )
+
+    # Unpinned discover()-shaped manifest (no sha256)
+    manifest = {
+        "format": "spicy-irs-form990-discovery",
+        "version": 1,
+        "years": {
+            "2024": {
+                "submission_year": 2024,
+                "index": {"url": idx_url, "content_length": len(idx_bytes), "etag": '"idx"'},
+                "archives": [{"url": zip_url, "content_length": len(zip_bytes), "etag": head_etag}],
+            }
+        },
+    }
+    out = tmp_path / f"unpinned-{direction}"
+    _, evidence, summary = pipeline.sync_build(
+        manifest,
+        out,
+        archive_root=tmp_path / f"raw-{direction}",
+        min_interval=0,
+        transport=httpx.MockTransport(handler),
+    )
+    assert summary["years"]["2024"]["mode"] == "built"
+    assert summary["years"]["2024"]["source_archives"][0]["etag"] == get_etag
+    journal = [json.loads(line) for line in (evidence / "journal.jsonl").read_text(encoding="utf-8").splitlines()]
+    rotated = [item for item in journal if item.get("event") == "irs990-archive-etag-rotated"]
+    assert len(rotated) == 1
+    assert rotated[0]["expected_etag"] == head_etag and rotated[0]["actual_etag"] == get_etag
+
+
+@pytest.mark.parametrize(
+    ("case", "head_fmt", "get_fmt"),
+    [
+        ("same-slot-mtime-slot2", '"{hex}-5d2db183e38b8"', '"{hex}-5d2db183e38b9"'),
+        ("same-slot-inode-slot1", '"6b242f7e-{hex}"', '"6b242f7f-{hex}"'),
+        ("weak-upper-W", 'W/"6b242f7e-{hex}"', '"{hex}-5d2db183e38b8"'),
+        ("weak-upper-W-actual", '"6b242f7e-{hex}"', 'W/"{hex}-5d2db183e38b8"'),
+        ("weak-lower-w", 'w/"6b242f7e-{hex}"', '"{hex}-5d2db183e38b8"'),
+        ("wrong-hex-size", '"6b242f7e-deadbeef"', '"deadbeef-5d2db183e38b8"'),
+        ("ambiguous-both-slots-hex", '"{hex}-{hex}"', '"{hex}-5d2db183e38b8"'),
+    ],
+)
+def test_sync_build_refuses_non_rotation_etag_changes(tmp_path, case, head_fmt, get_fmt):
+    idx_url, idx_bytes, zips = _year_fixture(2024)
+    zip_url, zip_bytes = next(iter(zips.items()))
+    zip_hex = f"{len(zip_bytes):x}"
+    head_etag = head_fmt.format(hex=zip_hex)
+    get_etag = get_fmt.format(hex=zip_hex)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == idx_url:
+            return httpx.Response(200, content=idx_bytes, headers={"etag": '"idx"', "content-length": str(len(idx_bytes))})
+        return httpx.Response(
+            200,
+            content=zip_bytes,
+            headers={"etag": get_etag, "content-length": str(len(zip_bytes))},
+        )
+
+    manifest = {
+        "format": "spicy-irs-form990-discovery",
+        "version": 1,
+        "years": {
+            "2024": {
+                "submission_year": 2024,
+                "index": {"url": idx_url, "content_length": len(idx_bytes), "etag": '"idx"'},
+                "archives": [{"url": zip_url, "content_length": len(zip_bytes), "etag": head_etag}],
+            }
+        },
+    }
+    with pytest.raises(source.IRS990Error, match="ETag changed"):
+        pipeline.sync_build(
+            manifest,
+            tmp_path / f"refuse-{case}",
+            archive_root=tmp_path / f"raw-{case}",
+            min_interval=0,
+            transport=httpx.MockTransport(handler),
+        )
+    assert not pipeline._is_cdn_origin_etag_rotation(head_etag, head_etag, expected_size=len(zip_bytes))

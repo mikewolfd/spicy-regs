@@ -8,9 +8,9 @@ Notices of contracts the federal government wants to award, from SAM.gov. Update
 
 **One row.** One version of one notice.
 
-**Limitations.** Search text masks consumer mailboxes and formatted phone numbers. The underlying notice text can still contain contact details.
+**Limitations.** Public fields, including `raw_fields_json`, projected notice cells, and `record_content_sha256`, mask consumer personal email addresses to `[redacted]` while retaining agency/business contacts and non-email bytes. Search text also masks formatted phone numbers; underlying notice text can still contain official or business contact details.
 
-**Technical notes.** SAM contract opportunity observations with exact original evidence and complete native cells. Grain: One selected capture and native CSV record ordinal.
+**Technical notes.** SAM contract opportunity observations with exact original evidence and complete native cells (with consumer personal email addresses masked to `[redacted]`). Grain: One selected capture and native CSV record ordinal.
 
 **Coverage.** Not a range. Either all rows of an explicitly selected public active-opportunities CSV (all-rows-in-public-extract) or one declared agency and inclusive posted-date window. All matching rows and revisions remain; API-only attachments and all-version history are explicitly omitted pending SAM API access (ss-vf7b). Source deadlines retain their original precision and time zone spelling; non-ASCII text fields are staged reversibly under latin-1 with explicit text_interpretation_status and unqualified_text_fields_json markers. *(measured 2026-11-27)*
 
@@ -33,8 +33,8 @@ Notices of contracts the federal government wants to award, from SAM.gov. Update
 | `member_name` | `VARCHAR` | Exact exclusions CSV ZIP member; NULL for a standalone notices CSV. |
 | `member_sha256` | `VARCHAR` | SHA-256 of decoded original member bytes; NULL for standalone CSV. |
 | `source_locator_json` | `VARCHAR` | Record ordinal and inclusive physical line range in the exact original CSV member or standalone file. |
-| `raw_fields_json` | `VARCHAR` | Every native CSV column and cell, including unknown columns, quotes and multiline content. Empty CSV cells are empty strings; omitted columns differ. Reversible under text_encoding. |
-| `record_content_sha256` | `VARCHAR` | SHA-256 of sorted literal field/cell JSON, excluding capture position; useful for source-observed refresh comparisons. |
+| `raw_fields_json` | `VARCHAR` | Every native CSV column and cell, including unknown columns, quotes and multiline content, with consumer personal email addresses masked to `[redacted]` while retaining agency/business contacts and non-email bytes. Empty CSV cells are empty strings; omitted columns differ. Non-email bytes remain reversible under text_encoding. |
+| `record_content_sha256` | `VARCHAR` | SHA-256 of sorted emitted `raw_fields_json` (after masking consumer personal email addresses), excluding capture position; useful for source-observed refresh comparisons. |
 | `title_raw` | `VARCHAR` | Original Title CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference. |
 | `solicitation_number` | `VARCHAR` | Original Sol# CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference. |
 | `department_raw` | `VARCHAR` | Original Department/Ind.Agency CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference. |

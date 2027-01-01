@@ -57,7 +57,33 @@ _REVIEWED_2020_INDEX_SHA256 = "sha256:b7b0586ed868d301ed150edb0a18ba5952189ec2b9
 
 _SHA256_RE = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
 _PARTITION_YEAR_RE = re.compile(r"submission_year=(20\d{2})", re.ASCII)
+_APACHE_ETAG_RE = re.compile(r'^"([0-9a-f]+)-([0-9a-f]+)"$', re.IGNORECASE | re.ASCII)
 _CHUNK_BYTES = 1024 * 1024
+
+
+def _is_cdn_origin_etag_rotation(
+    expected_etag: str, actual_etag: str, *, expected_size: int | None
+) -> bool:
+    """Return True only for a strong cross-format Apache/Akamai ETag slot swap.
+
+    ``apps.irs.gov`` serves the same static archive behind multiple origins that
+    format strong ETags as either ``"<inode>-<hex_size>"`` or ``"<hex_size>-<mtime>"``.
+    Require ``hex_size`` to move between slot 1 and slot 2 so same-slot mtime
+    changes still fail closed.
+    """
+    if expected_size is None or expected_size <= 0 or expected_etag == actual_etag:
+        return False
+    expected_match = _APACHE_ETAG_RE.fullmatch(expected_etag)
+    actual_match = _APACHE_ETAG_RE.fullmatch(actual_etag)
+    if expected_match is None or actual_match is None:
+        return False
+    hex_size = f"{expected_size:x}"
+    e1, e2 = (part.lower() for part in expected_match.groups())
+    a1, a2 = (part.lower() for part in actual_match.groups())
+    return (
+        (e1 == hex_size and a2 == hex_size and e2 != hex_size and a1 != hex_size)
+        or (e2 == hex_size and a1 == hex_size and e1 != hex_size and a2 != hex_size)
+    )
 
 
 def _peak_rss_bytes() -> int:
@@ -842,10 +868,16 @@ def _stream_download_private_index(
                 raise source.IRS990Error(
                     f"IRS index GET omitted ETag when manifest has no Content-Length for {url}"
                 )
+            index_etag_rotated = False
             if expected_etag and actual_etag and actual_etag != expected_etag:
-                raise source.IRS990Error(
-                    f"IRS index ETag changed for {url}: expected {expected_etag!r}, got {actual_etag!r}"
-                )
+                if _is_cdn_origin_etag_rotation(
+                    expected_etag, actual_etag, expected_size=expected_size
+                ):
+                    index_etag_rotated = True
+                else:
+                    raise source.IRS990Error(
+                        f"IRS index ETag changed for {url}: expected {expected_etag!r}, got {actual_etag!r}"
+                    )
             for chunk in response.iter_bytes(_CHUNK_BYTES):
                 byte_size += len(chunk)
                 if byte_size > source.MAX_INDEX_BYTES:
@@ -865,6 +897,15 @@ def _stream_download_private_index(
     receipt = _latest_capture_event(evidence, stage="irs-form990-index", url=url)
     if receipt["sha256"] != sha256 or receipt["byte_size"] != byte_size:
         raise source.IRS990Error(f"IRS index receipt digest differs from streamed bytes for {url}")
+    if index_etag_rotated:
+        evidence.event(
+            "irs990-index-etag-rotated",
+            url=url,
+            expected_etag=expected_etag,
+            actual_etag=actual_etag,
+            byte_size=byte_size,
+            sha256=sha256,
+        )
 
     described = evidence.store.describe_blob(sha256, byte_size)
     if described["encoding"] != "raw":
@@ -926,10 +967,16 @@ def _stream_download_hash_only_zip(
                     raise source.IRS990Error(
                         f"IRS archive GET omitted ETag when manifest has no Content-Length for {url}"
                     )
+                etag_rotated = False
                 if expected_etag and actual_etag and actual_etag != expected_etag:
-                    raise source.IRS990Error(
-                        f"IRS archive ETag changed for {url}: expected {expected_etag!r}, got {actual_etag!r}"
-                    )
+                    if _is_cdn_origin_etag_rotation(
+                        expected_etag, actual_etag, expected_size=expected_size
+                    ):
+                        etag_rotated = True
+                    else:
+                        raise source.IRS990Error(
+                            f"IRS archive ETag changed for {url}: expected {expected_etag!r}, got {actual_etag!r}"
+                        )
                 with dest_path.open("wb") as sink:
                     for chunk in response.iter_bytes(_CHUNK_BYTES):
                         byte_size += len(chunk)
@@ -954,6 +1001,15 @@ def _stream_download_hash_only_zip(
         if receipt["sha256"] != sha256 or receipt["byte_size"] != byte_size:
             raise source.IRS990Error(f"IRS archive receipt digest differs from streamed bytes for {url}")
         evidence.require_custody(sha256, byte_size)
+        if etag_rotated:
+            evidence.event(
+                "irs990-archive-etag-rotated",
+                url=url,
+                expected_etag=expected_etag,
+                actual_etag=actual_etag,
+                byte_size=byte_size,
+                sha256=sha256,
+            )
     except BaseException:
         # TemporaryDirectory will remove the spool on unwind. Preserve a completed
         # download privately if its receipt could not be verified.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Mapping
 from contextlib import nullcontext
@@ -16,6 +17,7 @@ from typing import BinaryIO
 import duckdb
 import pyarrow as pa
 
+from spicy_regs.duckdb_settings import max_temp_directory_size, memory_limit as validated_memory_limit
 from spicy_regs.enclave_sidecar import EnclaveParquetWriter, validate_enclave_dir
 from spicy_regs.parquet_layout import TableLayoutPolicy
 from spicy_regs.parquet_rows import stage_partition, write_rows
@@ -25,6 +27,8 @@ from spicy_regs.transforms.government_source_shapes import write_duckdb_native
 MONEY = pa.decimal128(38, 2)
 TEXT = pa.string()
 DEFAULT_MAX_PART_BYTES = TARGET_PARTITION_SHARD_MAX_BYTES
+SUMMARY_MEMORY_LIMIT_ENV = "SPICY_REGS_USASPENDING_SUMMARY_MEMORY_LIMIT"
+DEFAULT_SUMMARY_MEMORY_LIMIT = "2GB"
 MIN_FISCAL_YEAR = 2008
 _AGENCY_CODE_RE = re.compile(r"[0-9]{3,4}")
 _ASCII_DIGITS_RE = re.compile(r"[0-9]+")
@@ -778,12 +782,23 @@ def _records(archive, base, members, *, enclave_writer: EnclaveParquetWriter | N
         }
 
 
-def _summarize(transactions: Path, awards: Path):
+def _summarize(transactions: Path, awards: Path, *, memory_limit: str | None = None):
     """Group only the narrow prime columns. Spill under the system temp directory when needed."""
+    if memory_limit is not None:
+        effective_memory_limit = validated_memory_limit(memory_limit, "memory_limit")
+    else:
+        effective_memory_limit = validated_memory_limit(
+            os.environ.get(SUMMARY_MEMORY_LIMIT_ENV) or DEFAULT_SUMMARY_MEMORY_LIMIT,
+            SUMMARY_MEMORY_LIMIT_ENV,
+        )
     with (
         TemporaryDirectory() as spill,
         duckdb.connect(config={
-            "memory_limit": "384MB", "threads": 2, "temp_directory": spill, "preserve_insertion_order": False,
+            "memory_limit": effective_memory_limit,
+            "max_temp_directory_size": max_temp_directory_size(),
+            "threads": 2,
+            "temp_directory": spill,
+            "preserve_insertion_order": False,
         }) as db,
     ):
         db.read_parquet(str(transactions), hive_partitioning=False).create_view("actions")
@@ -826,23 +841,60 @@ def _summarize(transactions: Path, awards: Path):
         for c, _ in JOINS:
             if c == "recipient_zip":
                 stable_exprs.append(
-                    f"CASE WHEN coalesce(bool_or(recipient_name = '{REDACTED_RECIPIENT_NAME}'), FALSE) THEN NULL "
+                    "CASE WHEN coalesce(bool_or(is_redacted_recipient), FALSE) THEN NULL "
                     f"WHEN count({c}) > 0 AND min({c}) = max({c}) THEN min({c}) END AS {c}"
                 )
             else:
                 stable_exprs.append(f"CASE WHEN count({c}) > 0 AND min({c}) = max({c}) THEN min({c}) END AS {c}")
         stable = ", ".join(stable_exprs)
-        common_constants = [item for item in COMMON if item[0] != "awarding_agency_code"]
-        constants = ", ".join(f"min({c}) AS {c}" for c, _ in common_constants + strict_columns)
+        archive_constants = [c for c, _ in COMMON if c not in {"archive_sha256", "awarding_agency_code"}]
+        archive_meta_exprs = ", ".join(f"min({c}) AS {c}" for c in archive_constants)
+        strict_names = [c for c, _ in strict_columns]
+        strict_agg_exprs = ", ".join(f"min({c}) AS {c}" for c in strict_names)
+        join_names = [c for c, _ in JOINS]
+        narrow_cols = ", ".join(
+            dict.fromkeys([
+                "archive_sha256",
+                "award_key",
+                *strict_names,
+                "federal_action_obligation",
+                "action_date",
+                "award_type_code",
+                "publisher_overall_award_obligated_amount",
+                "transaction_key",
+                *join_names,
+            ])
+        )
+        # Project only the narrow summary columns (omitting wide raw_cells_json, recipient_name,
+        # and archive-level strings) through the window sort and hash aggregate, then reattach
+        # archive-level metadata per archive_sha256.
         # Count every action. SUM includes reported zeros and stays NULL when no action reports an amount.
         query = f"""
-            SELECT {constants}, award_key, count(*) AS selected_transaction_count,
-                   sum(federal_action_obligation) AS selected_fy_obligations, {stable},
-                   min(action_date) AS first_selected_action_date, max(action_date) AS last_selected_action_date
-            FROM (SELECT *, row_number() OVER (
-                      PARTITION BY archive_sha256, award_key ORDER BY {rank}
-                  ) AS action_seq FROM actions)
-            GROUP BY archive_sha256, award_key ORDER BY archive_sha256, award_key
+            WITH archive_meta AS (
+                SELECT archive_sha256, {archive_meta_exprs}
+                FROM actions
+                GROUP BY archive_sha256
+            ),
+            ranked AS (
+                SELECT {narrow_cols},
+                       (recipient_name = '{REDACTED_RECIPIENT_NAME}') AS is_redacted_recipient,
+                       row_number() OVER (
+                           PARTITION BY archive_sha256, award_key ORDER BY {rank}
+                       ) AS action_seq
+                FROM actions
+            ),
+            grouped AS (
+                SELECT archive_sha256, award_key, {strict_agg_exprs},
+                       count(*) AS selected_transaction_count,
+                       sum(federal_action_obligation) AS selected_fy_obligations, {stable},
+                       min(action_date) AS first_selected_action_date, max(action_date) AS last_selected_action_date
+                FROM ranked
+                GROUP BY archive_sha256, award_key
+            )
+            SELECT grouped.*, {", ".join(f"archive_meta.{c}" for c in archive_constants)}
+            FROM grouped
+            JOIN archive_meta USING (archive_sha256)
+            ORDER BY grouped.archive_sha256, grouped.award_key
         """
         columns = ", ".join(SCHEMAS[AWARDS].names)
         full_query = f"SELECT {columns} FROM ({query})"

@@ -492,3 +492,117 @@ def test_exclusions_scrub_impossible_active_dates_and_luhn_invalid_npis_keeping_
     assert by_id["S-VALID-NPI-1245319599"]["npi"] == "1245319599"
     assert by_id["S-VALID-ROW"]["npi"] == "1234567893"
     assert by_id["S-VALID-ROW"]["active_date_raw"] == "2024-03-15"
+
+
+def test_opportunities_scrub_consumer_emails_preserving_official_contacts_and_json(tmp_path):
+    body = csv_body(
+        "opportunities",
+        [
+            {
+                "NoticeId": "n-email-mix",
+                "CGAC": "047",
+                "PostedDate": "2026-11-01 12:00:00",
+                "Title": "Support Services (contact fixture.person@gmail.com or officer@gsa.gov)",
+                "PrimaryContactEmail": "fixture.primary@yahoo.com",
+                "SecondaryContactEmail": "fixture.secondary@outlook.com",
+                "Description": (
+                    "Submit questions to fixture.personal+tag@gmail.com, "
+                    "backup@proton.me, officer@gsa.gov, unit@army.mil, and sales@acme-contractor.com."
+                ),
+            },
+            {
+                "NoticeId": "n-official-only",
+                "CGAC": "047",
+                "PostedDate": "2026-11-02 12:00:00",
+                "Title": "Agency Only Notice",
+                "PrimaryContactEmail": "contracting@va.gov",
+                "SecondaryContactEmail": "support@navy.mil",
+                "Description": "Contact bids@example-vendor.org or contracting@va.gov.",
+            },
+        ],
+    )
+    paths, summary = module.build_sam_source(
+        csv_records(io.BytesIO(body), kind="opportunities"),
+        tmp_path,
+        kind="opportunities",
+        capture=capture(body, "opportunities", "ContractOpportunitiesFullCSV.csv"),
+        selection={"population": "all-rows-in-public-extract"},
+    )
+    assert summary["selected_rows"] == 2
+    by_id = {row["native_id"]: row for row in pq.read_table(paths[0]).to_pylist()}
+
+    mixed = by_id["n-email-mix"]
+    assert mixed["title_raw"] == "Support Services (contact [redacted] or officer@gsa.gov)"
+    assert "gmail.com" not in mixed["description_raw"]
+    assert "proton.me" not in mixed["description_raw"]
+    assert "officer@gsa.gov" in mixed["description_raw"]
+    assert "unit@army.mil" in mixed["description_raw"]
+    assert "sales@acme-contractor.com" in mixed["description_raw"]
+    raw_mixed = json.loads(mixed["raw_fields_json"])
+    assert raw_mixed["PrimaryContactEmail"] == "[redacted]"
+    assert raw_mixed["SecondaryContactEmail"] == "[redacted]"
+    assert raw_mixed["Description"] == mixed["description_raw"]
+    assert raw_mixed["Title"] == mixed["title_raw"]
+    assert "yahoo.com" not in mixed["raw_fields_json"]
+    assert "outlook.com" not in mixed["raw_fields_json"]
+    assert "gmail.com" not in mixed["raw_fields_json"]
+    assert "proton.me" not in mixed["raw_fields_json"]
+    assert mixed["record_content_sha256"] == "sha256:" + hashlib.sha256(mixed["raw_fields_json"].encode()).hexdigest()
+
+    official = by_id["n-official-only"]
+    raw_official = json.loads(official["raw_fields_json"])
+    assert raw_official["PrimaryContactEmail"] == "contracting@va.gov"
+    assert raw_official["SecondaryContactEmail"] == "support@navy.mil"
+    assert official["description_raw"] == "Contact bids@example-vendor.org or contracting@va.gov."
+    assert raw_official["Description"] == official["description_raw"]
+
+
+def test_opportunities_scrub_html_entity_and_c0_evasion_preserving_non_email_html(tmp_path):
+    body = csv_body(
+        "opportunities",
+        [
+            {
+                "NoticeId": "n-evasion",
+                "CGAC": "047",
+                "PostedDate": "2026-11-03 12:00:00",
+                "Title": "Evaded contact fixture.c0@gma\x00il.com",
+                "PrimaryContactEmail": "fixture.dec&#64;gmail.com",
+                "SecondaryContactEmail": "fixture.hex&#x40;yahoo.com",
+                "Description": (
+                    "Reach fixture.named&commat;outlook.com or officer&#64;gsa.gov "
+                    "with scope &amp; terms."
+                ),
+            },
+            {
+                "NoticeId": "n-literal-html",
+                "CGAC": "047",
+                "PostedDate": "2026-11-04 12:00:00",
+                "Title": "Scope &amp; Deliverables",
+                "PrimaryContactEmail": "officer&#64;gsa.gov",
+                "Description": "Keep &amp; literal entities &amp; officer&#64;gsa.gov untouched.",
+            },
+        ],
+    )
+    paths, _ = module.build_sam_source(
+        csv_records(io.BytesIO(body), kind="opportunities"),
+        tmp_path,
+        kind="opportunities",
+        capture=capture(body, "opportunities", "ContractOpportunitiesFullCSV.csv"),
+        selection={"population": "all-rows-in-public-extract"},
+    )
+    by_id = {row["native_id"]: row for row in pq.read_table(paths[0]).to_pylist()}
+
+    evaded = by_id["n-evasion"]
+    assert evaded["title_raw"] == "Evaded contact [redacted]"
+    raw_evaded = json.loads(evaded["raw_fields_json"])
+    assert raw_evaded["PrimaryContactEmail"] == "[redacted]"
+    assert raw_evaded["SecondaryContactEmail"] == "[redacted]"
+    assert "outlook.com" not in evaded["description_raw"]
+    assert "gmail.com" not in evaded["raw_fields_json"]
+    assert "yahoo.com" not in evaded["raw_fields_json"]
+    assert "officer@gsa.gov" in evaded["description_raw"]
+
+    literal = by_id["n-literal-html"]
+    assert literal["title_raw"] == "Scope &amp; Deliverables"
+    assert literal["description_raw"] == "Keep &amp; literal entities &amp; officer&#64;gsa.gov untouched."
+    assert json.loads(literal["raw_fields_json"])["PrimaryContactEmail"] == "officer&#64;gsa.gov"

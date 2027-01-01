@@ -195,7 +195,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Every native CSV column and cell, including unknown columns, quotes and multiline content. Empty CSV cells are empty strings; omitted columns differ. Reversible under text_encoding."
+          "description": "Every native CSV column and cell, including unknown columns, quotes and multiline content, with consumer personal email addresses masked to `[redacted]` while retaining agency/business contacts and non-email bytes. Empty CSV cells are empty strings; omitted columns differ. Non-email bytes remain reversible under text_encoding."
         },
         {
           "name": "record_content_sha256",
@@ -208,7 +208,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "SHA-256 of sorted literal field/cell JSON, excluding capture position; useful for source-observed refresh comparisons."
+          "description": "SHA-256 of sorted emitted `raw_fields_json` (after masking consumer personal email addresses), excluding capture position; useful for source-observed refresh comparisons."
         },
         {
           "name": "title_raw",
@@ -604,12 +604,12 @@
         {
           "vendor": "spicy-regs",
           "property": "limitations",
-          "value": "Search text masks consumer mailboxes and formatted phone numbers. The underlying notice text can still contain contact details."
+          "value": "Public fields, including `raw_fields_json`, projected notice cells, and `record_content_sha256`, mask consumer personal email addresses to `[redacted]` while retaining agency/business contacts and non-email bytes. Search text also masks formatted phone numbers; underlying notice text can still contain official or business contact details."
         },
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "SAM contract opportunity observations with exact original evidence and complete native cells. Grain: One selected capture and native CSV record ordinal."
+          "value": "SAM contract opportunity observations with exact original evidence and complete native cells (with consumer personal email addresses masked to `[redacted]`). Grain: One selected capture and native CSV record ordinal."
         },
         {
           "vendor": "ddk",
@@ -879,7 +879,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3b031529209b311e9c4fb78fce0c5821362632f5602e95ca6f3ffdde04aa45b2"
+      "value": "280e3ef837d204931dc84d2fd99d26034a3cdb9e1836c112b0f1333600fc8b15"
     },
     {
       "vendor": "spicy-regs",
