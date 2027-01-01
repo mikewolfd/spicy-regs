@@ -194,3 +194,101 @@ def test_protect_readings_preserves_529_fund_descriptions_and_fragments():
     assert [row["asset_raw"] for row in tables[house.TRANSACTIONS]] == funds
     assert all(row["fragments_json"] != "[]" for row in tables[house.TRANSACTIONS])
     assert tables[house.PAGES][0]["native_text"] == "\n".join(funds)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Blocker 1: bare UTMA non-name labels stay intact.
+        "UTMA Account",
+        "UTMA Trust",
+        "UTMA Index Fund",
+        # Blocker 3: House 529 asset code [5P] and full-state/lowercase-state fund descriptions stay intact.
+        "529 Plan (NY) - Aggressive Growth Portfolio [5P]",
+        "529 Plan (Virginia) - Vanguard Target 2035 Portfolio",
+        "529 Plan (va) - Vanguard Target 2035 Portfolio",
+    ],
+)
+def test_house_mask_text_preserves_non_name_utma_and_5p_funds(text):
+    assert house._mask_text(text) == text
+
+
+@pytest.mark.parametrize(
+    ("raw", "forbidden"),
+    [
+        # Blocker 1: trailing beneficiary cues after plan dash/fund must never be skipped by dead-code ^ anchors.
+        ("529 Plan (VA) - FBO Jane Example College Fund", ("Jane",)),
+        ("529 Plan (VA) - ITF Jane's College Fund", ("Jane",)),
+        ("529 Plan (VA) - Beneficiary: Jane Portfolio", ("Jane",)),
+        ("529 Plan (VA) - Vanguard Target 2035 Portfolio - FBO Jane Example College Fund", ("Jane",)),
+        # Blocker 2: coloned FBO, colonless Beneficiary, state variants/non-dash separators, explicit child, UTMA broker dash, trailing minors.
+        ("529 Plan FBO: Jane Example", ("Jane",)),
+        ("529 Plan F.B.O.: Jane Example", ("Jane",)),
+        ("529 Plan (VA) - [minor redacted] - FBO: Bobby Example", ("Bobby",)),
+        ("529 Plan Beneficiary Jane Example", ("Jane",)),
+        ("529 Plan (VA) - [minor redacted] - Beneficiary Bobby Example", ("Bobby",)),
+        ("529 Plan (VA): Jane Example", ("Jane",)),
+        ("529 Plan (VA) for Jane Example", ("Jane",)),
+        ("529 Plan (VA) (Jane Example)", ("Jane",)),
+        ("529 Plan (Virginia) - Jane Example", ("Jane",)),
+        ("529 Plan (va) - Jane Example", ("Jane",)),
+        ("Dependent Child: [minor redacted], Dependent Child: Bobby Example", ("Bobby",)),
+        ("Dependent Child: [minor redacted] - Bobby Example", ("Bobby",)),
+        ("UTMA Schwab - Jane Example", ("Jane",)),
+        ("UTMA Account #1234-5678 - Jane Example", ("Jane", "1234")),
+        ("529 Plan (VA) - [minor redacted] - for Bobby Example", ("Bobby",)),
+        ("529 Plan (VA) - [minor redacted], Bobby Example", ("Bobby",)),
+        ("529 Plan (VA) - [minor redacted] - Bobby Example", ("Bobby",)),
+        # Blocker 3: fail-closed 529 fund allowlist rejects personal names, possessives, College Fund, and UTMA.
+        ("529 Plan (VA) - Jane Example College Fund", ("Jane",)),
+        ("529 Plan (VA) - Jane's College Fund", ("Jane",)),
+        ("529 Plan (VA) - Bobby's Portfolio", ("Bobby",)),
+        ("529 Plan (VA) - John Fund", ("John",)),
+        ("529 Plan (VA) - Jane Portfolio", ("Jane",)),
+        ("529 Plan (VA) - Jane Example ETF", ("Jane",)),
+        ("UTMA - Jane Example College Fund", ("Jane",)),
+        # Blocker 4: overlapping account + minor spans merge without leaking trailing name.
+        ("Account #529-1234: Jane Example", ("Jane", "529-1234")),
+        ("Account #529-1234 Jane Example", ("Jane", "529-1234")),
+        # Blocker 5: wrapped PDF lines across a single newline.
+        ("529 Plan (VA)\nFBO Jane Example", ("Jane",)),
+        ("UTMA Account\nFBO Jane Example", ("Jane",)),
+        ("529 College Savings Plan\nITF Jane Example", ("Jane",)),
+        ("529 Plan (VA)\n- Jane Example", ("Jane",)),
+    ],
+)
+def test_house_mask_text_handles_r2_redaction_blockers(raw, forbidden):
+    masked = house._mask_text(raw)
+    assert "[redacted]" in masked
+    for leak in forbidden:
+        assert leak not in masked
+
+
+def test_fragments_need_mask_catches_flat_and_cross_fragment_leaks_and_keeps_5p_funds():
+    import json
+
+    must_mask = [
+        json.dumps(["529", "Plan", "FBO", "Jane", "Example"]),
+        json.dumps(["FBO", "Jane", "Example"]),
+        json.dumps([
+            {"words": [{"text": "529"}, {"text": "Plan"}]},
+            {"words": [{"text": "FBO"}, {"text": "Jane"}, {"text": "Example"}]},
+        ]),
+        json.dumps([
+            {"words": [{"text": "529"}, {"text": "Plan"}, {"text": "(VA)"}]},
+            {"words": [{"text": "-"}, {"text": "Jane"}, {"text": "Example"}]},
+        ]),
+        json.dumps([
+            {"words": [{"text": "529"}, {"text": "Plan"}, {"text": "FBO:"}, {"text": "Jane"}, {"text": "Example"}]},
+        ]),
+    ]
+    for payload in must_mask:
+        assert house._fragments_need_mask(payload), payload
+
+    must_keep = [
+        json.dumps([{"words": [{"text": tok} for tok in "529 Plan (VA) - Vanguard Target 2035 Portfolio".split()]}]),
+        json.dumps([{"words": [{"text": tok} for tok in "529 Plan (VA) - [minor redacted] - Fund for Growth".split()]}]),
+        json.dumps([{"words": [{"text": tok} for tok in "529 Plan (NY) - Aggressive Growth Portfolio [5P]".split()]}]),
+    ]
+    for payload in must_keep:
+        assert not house._fragments_need_mask(payload), payload
