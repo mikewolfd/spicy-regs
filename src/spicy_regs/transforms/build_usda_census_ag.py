@@ -62,6 +62,10 @@ _NASS_PR_AG_REGION_RE = re.compile(r"^7200[1-8]$")
 _CD_GEOID_118_RE = re.compile(r"^[0-9]{4}$")
 _STATE_FIPS_RE = re.compile(r"^[0-9]{2}$")
 _DUCKDB_SORT_ROW_THRESHOLD = 250_000
+_PANEL_FIELDS = (
+    pa.field("migrant_worker_contract_labor_break", pa.bool_(), nullable=False),
+    pa.field("wetlands_program_era", pa.string(), nullable=False),
+)
 
 USDA_COA_COUNTY_CORE_SCHEMA = pa.schema([
     pa.field("county_geo_key", pa.string(), nullable=False),
@@ -74,6 +78,7 @@ USDA_COA_COUNTY_CORE_SCHEMA = pa.schema([
     pa.field("county_name", pa.string(), nullable=False),
     pa.field("coa_methodology_era", pa.string(), nullable=False),
     pa.field("nass_model_era", pa.string(), nullable=False),
+    *_PANEL_FIELDS,
     pa.field("metric_group", pa.string(), nullable=False),
     pa.field("metric_code", pa.string(), nullable=False),
     pa.field("short_desc", pa.string(), nullable=False),
@@ -173,6 +178,7 @@ USDA_COA_STATE_SERIES_SCHEMA = pa.schema([
     pa.field("state_name", pa.string(), nullable=False),
     pa.field("coa_methodology_era", pa.string(), nullable=False),
     pa.field("nass_model_era", pa.string(), nullable=False),
+    *_PANEL_FIELDS,
     pa.field("race_schema_vintage", pa.string(), nullable=True),
     pa.field("metric_group", pa.string(), nullable=False),
     pa.field("metric_code", pa.string(), nullable=False),
@@ -382,7 +388,7 @@ def _validate_county_rows_into(
                 or not fips20.isascii()
                 or not fips20.isdigit()
                 or not fips20.startswith(st)
-                or fips20.endswith(("998", "999"))
+                or fips20.endswith(("000", "998", "999"))
                 or fips20 != ckey
                 or ak_area is not None
                 or pr_reg is not None
@@ -588,6 +594,7 @@ def transform_quickstats_projections(
             source_url=spec.source_url,
             source_archive_sha256=spec.source_archive_sha256,
             expected_year=spec.expected_year,
+            include_panel_flags=True,
         )
         _validate_county_rows_into(
             bundle.county_core,

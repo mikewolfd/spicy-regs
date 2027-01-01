@@ -12,6 +12,7 @@ from spicy_regs import epa_catalog
 from spicy_regs.dol_tables import TABLES as DOL_TABLES
 from spicy_regs.subject_catalog import subject_tables
 from spicy_regs.spicyentities_remote_client import RelationshipFamily
+from spicy_regs.usda_wave4_tables import TABLES as USDA_WAVE4_TABLES
 from spicy_regs.disbursement_summary_tables import TABLES as DISBURSEMENT_SUMMARY_TABLES
 from spicy_regs.fec_query_catalog import FEC_INSIGHTS_PUBLIC_TABLES
 from spicy_regs.fec_research_tables import TABLES as FEC_RESEARCH_TABLES
@@ -466,6 +467,9 @@ TABLES = (
     "document_citation_reads",
     "native_legal_references",
     "native_legal_reference_reads",
+    *USDA_WAVE4_TABLES,
+    "usda_ers_rucc_2023",
+    "usda_ers_uic_2024",
     "usda_ers_county_typology_2025",
     "usda_ers_ruca_2020_tracts",
     "usda_ers_ruca_2020_zips",
@@ -1756,6 +1760,9 @@ def _build_connection_inputs(con, publication):
         "crs_report_files",
         "failed_keys",
         "pending_comment_text",
+        *USDA_WAVE4_TABLES,
+        "usda_ers_rucc_2023",
+        "usda_ers_uic_2024",
         "usda_ers_county_typology_2025",
         "usda_ers_ruca_2020_tracts",
         "usda_ers_ruca_2020_zips",

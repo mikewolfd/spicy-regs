@@ -310,6 +310,32 @@ def test_pilot_ddk_domain_tags_and_secondary_domains():
         assert ddk_custom["secondaryDomains"] == list(secondary)
 
 
+@pytest.mark.parametrize(
+    ("table", "column", "concept"),
+    [
+        ("usda_ams_lmr", "slug_id", "urn:ddk:usda:concept:ams-lmr-slug"),
+        ("usda_rd_community_facilities", "ccn", "urn:ddk:healthcare:concept:ccn"),
+        ("usda_rd_reconnect_pfsa", "tract_geoid", "urn:ddk:geography:concept:census-tract-geoid"),
+        ("usda_ers_rucc_2023", "state_fips", "urn:ddk:geography:concept:state-fips"),
+        ("usda_ers_rucc_2023", "state_abbr", "urn:ddk:geography:concept:state-abbr"),
+        ("usda_ers_uic_2024", "state_fips", "urn:ddk:geography:concept:state-fips"),
+        ("usda_ers_uic_2024", "state_abbr", "urn:ddk:geography:concept:state-abbr"),
+    ],
+)
+def test_usda_wave4_identifiers_are_present_in_exported_contracts(table, column, concept):
+    # Independent of the mapping inventory so dropping an entry cannot drop its test.
+    contract = _enrolled_contract(odcs.family_for_table(table))
+    prop = _prop_by_name(contract, table, column)
+    assert _custom_map(prop, "ddk")["concept"] == concept
+    assert _custom_map(prop, "ddk")["conceptKind"] == "identifier"
+    if column == "slug_id":
+        assert prop["logicalTypeOptions"] == _prop_by_name(contract, table, "slug")["logicalTypeOptions"]
+    if column == "tract_geoid":
+        assert prop["logicalTypeOptions"]["pattern"] == r"^[0-9]{11}$"
+    if column.startswith("state_"):
+        assert odcs._GEOGRAPHY_FIELDS[table, column] == column.replace("_", "-")
+
+
 def test_geography_identifiers_match_refspec_and_retain_observation_grain():
     definitions = json.loads(odcs._REFSPEC_BUNDLE.read_bytes())["definitions"]
     for (table, column), key in odcs._GEOGRAPHY_FIELDS.items():

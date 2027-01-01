@@ -2,6 +2,23 @@ name: Refresh — usda_census_ag
 # USDA NASS Census of Agriculture (6 curated tables) built strictly from retained private R2 archives.
 # HARD CUSTODY GUARD: Never scrapes nass.usda.gov or quickstats.nass.usda.gov; workflow_dispatch only.
 on:
+  workflow_call:
+    inputs:
+      r2_raw_bucket:
+        required: true
+        type: string
+      r2_prefix:
+        required: true
+        type: string
+      quickstats_specs:
+        required: true
+        type: string
+      cdp_key:
+        required: true
+        type: string
+      skip_upload:
+        default: true
+        type: boolean
   workflow_dispatch:
     inputs:
       r2_raw_bucket:
@@ -40,7 +57,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 330
     env:
       SKIP_UPLOAD: ${{ github.ref != 'refs/heads/main' || inputs.skip_upload }}
       R2_RAW_BUCKET: ${{ inputs.r2_raw_bucket }}

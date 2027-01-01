@@ -1,0 +1,24 @@
+name: Refresh USDA rd-infrastructure
+on:
+  schedule:
+    - cron: '53 9 19 1,4,7,10 *'
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Private snapshot name
+        default: latest
+        type: string
+      skip_upload:
+        description: Build and validate without publishing
+        default: true
+        type: boolean
+permissions:
+  contents: read
+jobs:
+  refresh:
+    uses: ./.github/workflows/refresh-usda-wave4.yml
+    with:
+      family: usda-rd-infrastructure
+      release: ${{ inputs.release || 'latest' }}
+      skip_upload: ${{ github.event_name != 'workflow_dispatch' || inputs.skip_upload }}
+    secrets: inherit

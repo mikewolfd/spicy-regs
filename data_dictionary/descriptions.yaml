@@ -22849,6 +22849,62 @@ tables:
       value_usd: Sum of values reported at filing in USD, rounded to cents. NULL if any component is missing.
       source_sha256: SHA-256 digest of the annual holdings file.
 
+  usda_ers_rucc_2023:
+    label: USDA ERS 2023 Rural-Urban Continuum Codes
+    summary: >-
+      The USDA Economic Research Service classifies counties by metro area population and the urban population and metro adjacency of nonmetro counties.
+      Each row pairs the published 2023 category with its definition and 2020 population.
+    technical_notes: >-
+      Connecticut planning regions have different boundaries from the former counties.
+      Match the geographic vintage before comparing counties. Use separate eligibility
+      rules for Medicare and federal rural health programs.
+    coverage: Not a range. Pinned 2023 USDA Economic Research Service Rural-Urban Continuum Codes file.
+    measured_on: '2027-01-01'
+    subject: reference
+    grain: One county or county equivalent in the 2023 USDA Economic Research Service classification.
+    identity_columns:
+    - county_fips
+    columns:
+      county_fips: Five-digit county or county-equivalent FIPS code retained as text.
+      geo_vintage: County boundary vintage, 2020_legacy for former Connecticut counties and 2022_modern elsewhere.
+      county_fips_2020: County code for joining to 2020 geography. Null for Connecticut planning regions.
+      county_fips_2022: County code for joining to 2022 geography. Null for former Connecticut counties.
+      state_fips: Two-digit state or territory FIPS code.
+      state_abbr: Postal abbreviation from the USDA county file.
+      county_name: Published county or county-equivalent name.
+      population_2020: Resident population in the 2020 Census as reported by USDA.
+      rucc_2023: USDA 2023 Rural-Urban Continuum Codes classification number for this county.
+      description: USDA definition of the published classification.
+      source_sha256: SHA-256 hex digest of the retained 2023 USDA Rural-Urban Continuum Codes CSV.
+
+  usda_ers_uic_2024:
+    label: USDA ERS 2024 Urban Influence Codes
+    summary: >-
+      The USDA Economic Research Service classifies counties by metro size, micropolitan status, metro adjacency and the presence of towns in noncore counties.
+      Each row pairs the published 2024 category with its definition and 2020 population.
+    technical_notes: >-
+      Connecticut planning regions have different boundaries from the former counties.
+      Match the geographic vintage before comparing counties. Use separate eligibility
+      rules for Medicare and federal rural health programs.
+    coverage: Not a range. Pinned 2024 USDA Economic Research Service Urban Influence Codes file.
+    measured_on: '2027-01-01'
+    subject: reference
+    grain: One county or county equivalent in the 2024 USDA Economic Research Service classification.
+    identity_columns:
+    - county_fips
+    columns:
+      county_fips: Five-digit county or county-equivalent FIPS code retained as text.
+      geo_vintage: County boundary vintage, 2020_legacy for former Connecticut counties and 2022_modern elsewhere.
+      county_fips_2020: County code for joining to 2020 geography. Null for Connecticut planning regions.
+      county_fips_2022: County code for joining to 2022 geography. Null for former Connecticut counties.
+      state_fips: Two-digit state or territory FIPS code.
+      state_abbr: Postal abbreviation from the USDA county file.
+      county_name: Published county or county-equivalent name.
+      population_2020: Resident population in the 2020 Census as reported by USDA.
+      uic_2024: USDA 2024 Urban Influence Codes classification number for this county.
+      description: USDA definition of the published classification.
+      source_sha256: SHA-256 hex digest of the retained 2024 USDA Urban Influence Codes CSV.
+
   usda_ers_county_typology_2025:
     label: USDA ERS 2025 County Typology Codes
     summary: >-
@@ -23105,13 +23161,13 @@ tables:
       difference excludes other expenses and cannot measure farm profit. Years after 2024 are preliminary.
     technical_notes: >-
       Enforces an Acres-only firewall: insured_acres is populated strictly when quantity_type is Acres and
-      left NULL for clams, trees, vines, colonies, and other non-acre units. Residual COUNTY_CODE 999 rows
+      left NULL for clams, trees, vines, colonies, and other non-acre units. Residual county codes 000, 998 and 999
       keep county_fips_2020 and county_fips_2022 NULL. Connecticut shifts from legacy counties to Planning
       Regions starting in commodity_year 2024.
     coverage: Window. Reinsurance-year RMA Summary of Business archives included in the pinned generation.
     measured_on: '2027-01-01'
     subject: spending
-    grain: One reinsurance year, county (or state '999' residual), commodity, insurance plan, coverage category, delivery type, and coverage level from RMA Summary of Business.
+    grain: One reinsurance year, county (or state residual), commodity, insurance plan, coverage category, delivery type, and coverage level from RMA Summary of Business.
     identity_columns:
     - commodity_year
     - county_fips
@@ -23121,18 +23177,18 @@ tables:
     - delivery_type
     - coverage_level_pct
     columns:
-      county_fips: Five-digit state-plus-county code (including state '999' All Other Counties residual) used for block-sorted lookup.
+      county_fips: Five-digit state-plus-county code (including state residuals) used for block-sorted lookup.
       commodity_year: Four-digit federal crop insurance reinsurance year.
       is_settled_crop_year: True through 2024. Claims for 2025 and later remain preliminary in this release.
       settlement_status: Crop-year maturity, either settled or preliminary.
       state_fips: Two-digit zero-padded Census/ANSI state FIPS code.
       state_abbr: Two-letter uppercase USPS state postal abbreviation.
-      county_code: Three-digit RMA county code ('999' denotes state residual All Other Counties).
+      county_code: Three-digit RMA county code (000, 998 and 999 denote residuals).
       county_name: County or residual name reported by RMA.
       county_geo_vintage: Geographic vintage (2020_legacy for commodity_year <= 2023; 2022_modern for >= 2024).
-      county_fips_2020: Five-digit 2020-vintage county FIPS code (NULL on 2024+ rows and '999' residuals).
-      county_fips_2022: Five-digit 2022-modern county or Planning Region FIPS code (NULL on <= 2023 rows and '999' residuals).
-      is_residual_all_other_county: True when county_code is '999' (aggregated small-county residual).
+      county_fips_2020: Five-digit 2020-vintage county FIPS code (NULL on 2024+ rows and residuals).
+      county_fips_2022: Five-digit 2022-modern county or Planning Region FIPS code (NULL on <= 2023 rows and residuals).
+      is_residual_all_other_county: True for county residual codes 000, 998 and 999.
       commodity_code: Four-digit RMA commodity code.
       commodity_name: RMA commodity description.
       insurance_plan_code: Two-digit RMA insurance plan code.
@@ -23140,6 +23196,7 @@ tables:
       coverage_category: RMA coverage category code (for example A for Buy-Up, C for CAT).
       delivery_type: RMA policy delivery type code.
       coverage_level_pct: Coverage level fraction reported by RMA (for example 0.75 for 75 percent).
+      a_and_o_subsidy_usd: Administrative and operating subsidy in USD when explicitly reported at this grain. Standard SOBCOV rows leave this null.
       policies_sold_count: Number of federal crop insurance policies sold for this county-crop-plan-coverage line, including policies that did not earn premium and excluding cancelled applications.
       policies_earning_prem_count: Number of policies earning premium.
       policies_indemnified_count: Number of policies receiving an indemnity payout.
@@ -23169,36 +23226,40 @@ tables:
       These rows are non-additive across months and perils within a crop year. Use Summary of Business
       totals for annual exposure. Crop losses do not measure worker heat exposure.
     technical_notes: >-
+      A policy can appear in multiple month and peril rows. Use Summary of Business for total insured exposure.
       Preserves publisher producer_paid_premium_usd separately from subsidy_amount_usd and
-      indemnity_amount_usd, flags residual COUNTY_CODE 999 rows, and splits county_fips_2020 vs
+      indemnity_amount_usd, flags residual county rows, and splits county_fips_2020 vs
       county_fips_2022 at the 2024 Connecticut Planning Region transition.
     coverage: Window. Reinsurance-year RMA Cause of Loss archives included in the pinned generation.
     measured_on: '2027-01-01'
     subject: spending
-    grain: One reinsurance year, loss month, county (or '999' residual), commodity, plan, cause of loss, and crop stage from RMA Cause of Loss monthly files.
+    grain: One reinsurance year, loss month, county (or state residual), commodity, plan, cause of loss, and crop stage from RMA Cause of Loss monthly files.
     identity_columns:
     - commodity_year
+    - year_of_loss
     - month_of_loss
     - county_fips
     - commodity_code
     - insurance_plan_code
+    - coverage_category
     - cause_of_loss_code
     - stage_code
     columns:
-      county_fips: Five-digit state-plus-county code (including state '999' residual) used for block-sorted lookup.
+      county_fips: Five-digit state-plus-county code (including state residual) used for block-sorted lookup.
       commodity_year: Four-digit federal crop insurance reinsurance year.
       is_settled_crop_year: True through 2024. Claims for 2025 and later remain preliminary in this release.
       settlement_status: Crop-year maturity, either settled or preliminary.
+      year_of_loss: Calendar year of loss. Early files can report a null byte here, leaving this field null even when the commodity year is known.
       month_of_loss: Calendar month of loss 1 through 12 (NULL when blank in RMA source).
       month_of_loss_name: Uppercase month abbreviation reported by RMA.
       state_fips: Two-digit zero-padded Census/ANSI state FIPS code.
       state_abbr: Two-letter uppercase USPS state postal abbreviation.
-      county_code: Three-digit RMA county code ('999' denotes state residual).
+      county_code: Three-digit RMA county code (000, 998 and 999 denote residuals).
       county_name: County or residual name reported by RMA.
       county_geo_vintage: Geographic vintage (2020_legacy for <= 2023; 2022_modern for >= 2024).
-      county_fips_2020: Five-digit 2020-vintage county FIPS code (NULL on 2024+ rows and '999' residuals).
-      county_fips_2022: Five-digit 2022-modern county or Planning Region FIPS code (NULL on <= 2023 rows and '999' residuals).
-      is_residual_all_other_county: True when county_code is '999'.
+      county_fips_2020: Five-digit 2020-vintage county FIPS code (NULL on 2024+ rows and residuals).
+      county_fips_2022: Five-digit 2022-modern county or Planning Region FIPS code (NULL on <= 2023 rows and residuals).
+      is_residual_all_other_county: True for county residual codes 000, 998 and 999.
       commodity_code: Four-digit RMA commodity code.
       commodity_name: RMA commodity description.
       insurance_plan_code: Two-digit RMA insurance plan code.
@@ -23233,7 +23294,9 @@ tables:
     technical_notes: >-
       Derived deterministically from usda_rma_sob_county_crop and usda_rma_cause_of_loss_monthly. Sums
       insured_acres strictly over Acres rows and computes trailing 5- and 10-year cumulative loss ratios per
-      county_fips.
+      county_fips. A rolling ratio requires every crop year in the window to be present and settled
+      and the total premium to be positive. The five- and ten-year counts include preliminary years.
+      n_years_in_window counts only settled years in the ten-year window.
     coverage: Derived. Aggregates every reinsurance year present in usda_rma_sob_county_crop and usda_rma_cause_of_loss_monthly.
     measured_on: '2027-01-01'
     subject: spending
@@ -23242,7 +23305,7 @@ tables:
     - commodity_year
     - county_fips
     columns:
-      county_fips: Five-digit state-plus-county code (including state '999' residual) sorted for direct lookup.
+      county_fips: Five-digit state-plus-county code (including state residual) sorted for direct lookup.
       commodity_year: Four-digit federal crop insurance reinsurance year.
       is_settled_crop_year: True through 2024. Claims for 2025 and later remain preliminary in this release.
       settlement_status: Crop-year maturity, either settled or preliminary.
@@ -23250,11 +23313,11 @@ tables:
       state_abbr: Two-letter uppercase USPS state postal abbreviation.
       county_name: County or residual display name.
       county_geo_vintage: Geographic vintage (2020_legacy for <= 2023; 2022_modern for >= 2024).
-      county_fips_2020: Five-digit 2020-vintage county FIPS code (NULL on 2024+ rows and '999' residuals).
-      county_fips_2022: Five-digit 2022-modern county or Planning Region FIPS code (NULL on <= 2023 rows and '999' residuals).
-      is_residual_all_other_county: True when county_code is '999'.
-      policies_earning_prem_count: Sum of policies earning premium in the county-year.
-      policies_indemnified_count: Sum of policies receiving indemnities in the county-year.
+      county_fips_2020: Five-digit 2020-vintage county FIPS code (NULL on 2024+ rows and residuals).
+      county_fips_2022: Five-digit 2022-modern county or Planning Region FIPS code (NULL on <= 2023 rows and residuals).
+      is_residual_all_other_county: True for county residual codes 000, 998 and 999.
+      policies_earning_prem_count: Sum of reported policies earning premium in the county-year. Null when all counts are missing.
+      policies_indemnified_count: Sum of reported policies receiving indemnities in the county-year. Null when all counts are missing.
       insured_acres: Sum of Acres-only insured_acres (NULL when a county-year insures only non-acre units).
       liability_amount_usd: Total insured liability across all commodities in exact USD.
       total_premium_usd: Total gross crop insurance premiums in exact USD.
@@ -23263,6 +23326,8 @@ tables:
       indemnity_amount_usd: Total crop insurance indemnities paid in exact USD.
       indemnity_minus_producer_premium_usd: Indemnities less producer-paid premiums in USD. This difference does not measure farm profit or total subsidies.
       loss_ratio_1yr: Single-year ratio of indemnity_amount_usd to total_premium_usd.
+      years_in_5yr_window: Distinct crop years represented in the trailing five calendar years.
+      years_in_10yr_window: Distinct crop years represented in the trailing ten calendar years.
       loss_ratio_5yr_rolling: Sum of indemnities divided by total premium. NULL unless all five years are settled and total premium is positive.
       n_years_in_window: Count of distinct settled crop years in the trailing ten calendar years, including this year.
       loss_ratio_10yr_rolling: Sum of indemnities divided by total premium. NULL unless all ten years are settled and total premium is positive.
@@ -23312,6 +23377,8 @@ tables:
       labor_housing_type: Section 514 farmworker labor housing classification when present.
       profit_type_code: Owner profit classification (Limited Profit, Full Profit, Non-Profit, or Public).
       total_units: Total housing units at the property.
+      rup_expiration_date: Date the restrictive-use provision expires when this workbook gives a full date. A year alone leaves the date null.
+      section_521_ra_units: Units explicitly identified as Section 521 Rental Assistance in this workbook. Generic assistance counts remain separate.
       rental_assistance_units: Units backed by USDA Rental Assistance contracts.
       has_stacked_lihtc: Whether Low-Income Housing Tax Credit stacking is reported on the property.
       is_unstacked_profit_motivated: True for profit-motivated properties without stacked LIHTC affordability protections.
@@ -23350,6 +23417,8 @@ tables:
       program_type: Housing program section (515, 514, 516, or other).
       profit_type_code: Owner profit classification inherited from active projects or borrower type.
       total_units: Total housing units at the property.
+      rup_expiration_date: Date the restrictive-use provision expires when this workbook gives a full date. A year alone leaves the date null.
+      section_521_ra_units: Units explicitly identified as Section 521 Rental Assistance in this workbook. Generic assistance counts remain separate.
       rental_assistance_units: Units backed by USDA Rental Assistance.
       estimated_exit_date: Estimated program exit date (NULL when quarantined as pre-1970).
       estimated_exit_year: Estimated four-digit program exit year (NULL when quarantined as pre-1970).
@@ -24099,6 +24168,444 @@ tables:
       memo_status: Active or rescinded status at the supplied observation.
       rescinded_on: Date of rescission when specified.
       rescinded_by: Identifier of the rescinding memorandum when specified.
+
+  usda_ams_cr4:
+    label: Packers and Stockyards four-firm concentration
+    summary: Packers and Stockyards four-firm concentration by year, species, market and measurement basis.
+    technical_notes: Select a single market and basis. Shares measured in head, weight and purchase value have different denominators.
+    coverage: Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.
+    measured_on: '2027-01-01'
+    subject: reference
+    grain: One year, species, market and measurement basis.
+    identity_columns:
+    - record_key
+    columns:
+      record_key: Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key.
+      year: Calendar year of the reported series.
+      species: Animal or meat group covered by the series.
+      market: Market and measurement basis for the concentration ratio.
+      cr4_pct: Percentage accounted for by the four largest firms on the named basis.
+      value_sentinel: Reported suppression or missing-value marker, with its field when multiple measures are present.
+      source_set_sha256: Digest of the sorted input pins, publisher URLs and parser settings for this table.
+  usda_ams_lmr:
+    label: AMS Livestock Mandatory Reporting
+    summary: AMS Livestock Mandatory Reporting by report series, report date, section and market observation.
+    technical_notes: Match purchase categories by region, time and basis before comparing shares. Keep boxed beef cutouts separate from live animal prices.
+    coverage: Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.
+    measured_on: '2027-01-01'
+    subject: reference
+    grain: One report series, report date, section and market observation.
+    identity_columns:
+    - record_key
+    columns:
+      record_key: Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key.
+      slug: Legacy Livestock Mandatory Reporting series code.
+      report_date: Date the market report covers.
+      section: Source report section such as summary or detail.
+      row_id: Digest distinguishing source observations within a report section.
+      slug_id: Numeric Market Analysis and Reporting Services report identifier as a string.
+      published_date: Publication date or timestamp reported by AMS.
+      purchase_type: Procurement or purchase category in the source.
+      region: Market region covered by the selected report.
+      head_count: Animals reported in the market observation.
+      weighted_avg_price: Reported weighted average price in the source quotation basis.
+      choice_cutout: Choice boxed beef cutout value in dollars per hundredweight.
+      select_cutout: Select boxed beef cutout value in dollars per hundredweight.
+      negotiated_share_pct: Negotiated cash share of matched reported cattle head, in percent.
+      ama_share_pct: Noncash alternative marketing arrangement share within a complete matched cattle summary.
+      value_sentinel: Reported suppression or missing-value marker, with its field when multiple measures are present.
+      class_description: Livestock class as published.
+      selling_basis_description: Price or delivery basis used in this observation.
+      grade_description: Published grade of the livestock or product.
+      observation_date: Beginning of the period reported for this observation.
+      formula_share_pct: Formula-priced cattle head as a percentage of the matched summary.
+      source_set_sha256: Digest of the sorted input pins, publisher URLs and parser settings for this table.
+  usda_ams_market_news:
+    label: AMS My Market News
+    summary: AMS My Market News by numeric report identifier, report date, section and market observation.
+    technical_notes: Compare prices only within matching commodities, units and grades. The API requires authorized access.
+    coverage: Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.
+    measured_on: '2027-01-01'
+    subject: reference
+    grain: One numeric report identifier, report date, section and market observation.
+    identity_columns:
+    - record_key
+    columns:
+      record_key: Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key.
+      slug_id: Numeric Market Analysis and Reporting Services report identifier as a string.
+      report_date: Date the market report covers.
+      section: Source report section such as summary or detail.
+      row_id: Digest distinguishing source observations within a report section.
+      slug_name: Publisher’s short series name.
+      report_title: Publisher’s full market report title.
+      market_type: Market or sale format.
+      published_date: Publication date or timestamp reported by AMS.
+      commodity: Commodity offered in the report.
+      price_low: Lower reported price on the stated basis.
+      price_high: Upper reported price on the stated basis.
+      weighted_avg_price: Reported weighted average price in the source quotation basis.
+      unit: Unit and scale that apply to the reported measure.
+      value_sentinel: Reported suppression or missing-value marker, with its field when multiple measures are present.
+      source_set_sha256: Digest of the sorted input pins, publisher URLs and parser settings for this table.
+  usda_ers_meat_spreads:
+    label: ERS meat prices and spreads
+    summary: ERS meat prices and spreads by year, period, series and unit.
+    technical_notes: Compare farm, wholesale and retail values on the same weight basis. Keep reported annual and monthly values separate.
+    coverage: Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.
+    measured_on: '2027-01-01'
+    subject: reference
+    grain: One year, period, series and unit.
+    identity_columns:
+    - record_key
+    columns:
+      record_key: Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key.
+      year: Calendar year of the reported series.
+      period_number: Publisher period index identifying month, quarter or annual value.
+      data_item: Named meat price or spread series.
+      unit: Unit and scale that apply to the reported measure.
+      species: Animal or meat group covered by the series.
+      period: Original period label, preserving reporting frequency.
+      value: Reported numeric observation in the stated unit and scale.
+      value_sentinel: Reported suppression or missing-value marker, with its field when multiple measures are present.
+      source_set_sha256: Digest of the sorted input pins, publisher URLs and parser settings for this table.
+  usda_fas_esr:
+    label: FAS weekly export sales
+    summary: FAS weekly export sales by commodity, destination, marketing year, reporting week and unit.
+    technical_notes: Sales include cancellations. Shipments are flows. Outstanding sales are a balance that cannot be summed across weeks.
+    coverage: Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.
+    measured_on: '2027-01-01'
+    subject: reference
+    grain: One commodity, destination, marketing year, reporting week and unit.
+    identity_columns:
+    - record_key
+    columns:
+      record_key: Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key.
+      commodity_code: Commodity identifier in this table’s own classification. Preserve leading zeros.
+      country_code: Reporting system country or destination code. The code system differs across products.
+      market_year: Marketing year identified by FAS.
+      week_ending: Closing date of the export sales reporting week.
+      unit: Unit and scale that apply to the reported measure.
+      net_sales: Sales net of reported reductions in the reporting week.
+      weekly_exports: Shipments during the reporting week.
+      outstanding_sales: Unshipped balance at week end. Do not sum across weeks.
+      value_sentinel: Reported suppression or missing-value marker, with its field when multiple measures are present.
+      source_set_sha256: Digest of the sorted input pins, publisher URLs and parser settings for this table.
+  usda_fas_gats:
+    label: FAS monthly agricultural trade
+    summary: FAS monthly agricultural trade by year, month, trading partner, direction, classification, commodity and unit.
+    technical_notes: Separate Harmonized System codes from bulk, intermediate and consumer-oriented categories. The groupings can describe the same trade.
+    coverage: Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.
+    measured_on: '2027-01-01'
+    subject: reference
+    grain: One year, month, trading partner, direction, classification, commodity and unit.
+    identity_columns:
+    - record_key
+    columns:
+      record_key: Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key.
+      year: Calendar year of the reported series.
+      month: Calendar month number.
+      partner_code: Partner economy identifier in GATS.
+      trade_flow: Direction of trade from the United States perspective.
+      classification: Commodity grouping system, such as BICO or Harmonized System.
+      commodity_code: Commodity identifier in this table’s own classification. Preserve leading zeros.
+      unit: Unit and scale that apply to the reported measure.
+      trade_value_usd: Value of the monthly trade flow in nominal dollars.
+      quantity: Reported volume in the associated unit.
+      secondary_quantity: Additional reported trade volume in the secondary unit.
+      secondary_unit: Unit for the additional trade quantity.
+      value_sentinel: Reported suppression or missing-value marker, with its field when multiple measures are present.
+      source_set_sha256: Digest of the sorted input pins, publisher URLs and parser settings for this table.
+  usda_fas_psd:
+    label: FAS production, supply and distribution
+    summary: FAS production, supply and distribution by commodity, country, marketing year, release year and month, attribute and unit.
+    technical_notes: Select one release before comparing production, consumption or ending stocks. Country marketing calendars and measurement units differ.
+    coverage: Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.
+    measured_on: '2027-01-01'
+    subject: reference
+    grain: One commodity, country, marketing year, release year and month, attribute and unit.
+    identity_columns:
+    - record_key
+    columns:
+      record_key: Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key.
+      commodity_code: Commodity identifier in this table’s own classification. Preserve leading zeros.
+      country_code: Reporting system country or destination code. The code system differs across products.
+      market_year: Marketing year identified by FAS.
+      calendar_year: Calendar year of the PSD release.
+      month: Calendar month number.
+      attribute_id: FAS supply or demand measure identifier.
+      unit_id: FAS unit identifier, including scale.
+      commodity_description: Commodity label from the PSD release.
+      country_name: Reporting economy or regional aggregate.
+      attribute_description: Measure such as production, consumption or ending stocks.
+      unit: Unit and scale that apply to the reported measure.
+      value: Reported numeric observation in the stated unit and scale.
+      value_sentinel: Reported suppression or missing-value marker, with its field when multiple measures are present.
+      source_set_sha256: Digest of the sorted input pins, publisher URLs and parser settings for this table.
+  usda_cbo_farm_baseline:
+    label: CBO mandatory agriculture and nutrition baseline
+    summary: CBO mandatory agriculture and nutrition baseline by Congressional Budget Office release, program and projected fiscal year.
+    technical_notes: Select one baseline vintage. Ten-year projections of commodity programs, crop insurance, conservation and SNAP differ from observed agency transactions.
+    coverage: Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.
+    measured_on: '2027-01-01'
+    subject: reference
+    grain: One Congressional Budget Office release, program and projected fiscal year.
+    identity_columns:
+    - record_key
+    columns:
+      record_key: Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key.
+      baseline_date: Date identifying the baseline release.
+      program: Program as identified by the reporting agency.
+      fiscal_year: Federal fiscal year of the observation or projection.
+      outlays_usd: Projected nominal outlays in dollars using the selected workbook scale.
+      source_set_sha256: Digest of the sorted input pins, publisher URLs and parser settings for this table.
+  usda_fsa_578:
+    label: FSA reported crop acreage
+    summary: FSA reported crop acreage by county, crop year, crop, type, use and irrigation practice.
+    technical_notes: Use planted acres alone as the denominator for matched insured acreage. Failed acres can overlap planted acres. Require a reviewed crop crosswalk.
+    coverage: Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.
+    measured_on: '2027-01-01'
+    subject: reference
+    grain: One county, crop year, crop, type, use and irrigation practice.
+    identity_columns:
+    - record_key
+    columns:
+      record_key: Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key.
+      county_fips: Five-digit county code. Use only with compatible boundaries. A null code cannot identify a county.
+      program_year: Program or crop year, independent of transaction date.
+      crop: Crop as labeled by FSA.
+      crop_type: Crop variety or type within the reported crop.
+      intended_use: Intended harvest or other use of the reported acreage.
+      irrigation: Irrigation practice where the source separates it.
+      state_fips: Two-digit state or territory code.
+      rma_commodity_code: Explicit reviewed insurance commodity crosswalk, absent when no match is supplied.
+      planted_acres: Acres reported planted. Use this measure as the planting denominator.
+      prevented_acres: Acres where planting was prevented. Exclude from the planted denominator.
+      failed_acres: Acres reported failed. They can be included in planted acres.
+      value_sentinel: Reported suppression or missing-value marker, with its field when multiple measures are present.
+      source_set_sha256: Digest of the sorted input pins, publisher URLs and parser settings for this table.
+  usda_fsa_arc_plc:
+    label: FSA Agriculture Risk Coverage and Price Loss Coverage
+    summary: FSA Agriculture Risk Coverage and Price Loss Coverage by county, program year, election, crop, subcounty, yield designation and unit.
+    technical_notes: Keep county and individual elections separate. Base acres measure enrollment. Benchmark yields, revenues and payment rates use the reported crop basis.
+    coverage: Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.
+    measured_on: '2027-01-01'
+    subject: reference
+    grain: One county, program year, election, crop, subcounty, yield designation and unit.
+    identity_columns:
+    - record_key
+    columns:
+      record_key: Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key.
+      county_fips: Five-digit county code. Use only with compatible boundaries. A null code cannot identify a county.
+      program_year: Program or crop year, independent of transaction date.
+      fsa_program_code: Canonical Farm Service Agency program abbreviation.
+      crop: Crop as labeled by FSA.
+      sub_county: Administrative subdivision where the county contains several ARC areas.
+      yield_designation: Reported yield basis, including irrigation splits when supplied.
+      unit: Unit and scale that apply to the reported measure.
+      state_fips: Two-digit state or territory code.
+      enrolled_base_acres: Enrolled program base acres, independent of area planted.
+      benchmark_yield: Benchmark yield in the stated commodity unit per acre.
+      benchmark_revenue: ARC benchmark revenue per acre in nominal dollars.
+      payment_rate: Published payment rate on the program’s specified basis.
+      value_sentinel: Reported suppression or missing-value marker, with its field when multiple measures are present.
+      source_set_sha256: Digest of the sorted input pins, publisher URLs and parser settings for this table.
+  usda_fsa_crp:
+    label: FSA Conservation Reserve Program acreage
+    summary: FSA Conservation Reserve Program acreage by county, program year and optional contract expiration year.
+    technical_notes: Sum expirations by expiration year. Count county stocks once. The 25 percent screen uses reported cropland and does not establish a statutory violation.
+    coverage: Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.
+    measured_on: '2027-01-01'
+    subject: reference
+    grain: One county, program year and optional contract expiration year.
+    identity_columns:
+    - record_key
+    columns:
+      record_key: Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key.
+      county_fips: Five-digit county code. Use only with compatible boundaries. A null code cannot identify a county.
+      program_year: Program or crop year, independent of transaction date.
+      expiration_year: Year in which the reported enrollment expires. Null denotes an undated stock.
+      state_fips: Two-digit state or territory code.
+      enrolled_acres: Reported county CRP stock in acres. Count once per county and year.
+      cropland_acres: Reported county cropland denominator in acres.
+      expiring_acres: Acres scheduled to expire in the given year.
+      cropland_share_pct: Enrolled acres divided by positive reported cropland, expressed as a percentage.
+      at_or_above_25_pct: Screen for a reported share of at least 25 percent. Unknown without a valid denominator.
+      value_sentinel: Reported suppression or missing-value marker, with its field when multiple measures are present.
+      source_set_sha256: Digest of the sorted input pins, publisher URLs and parser settings for this table.
+  usda_fsa_crp_cap:
+    label: CRP county cropland screen
+    summary: CRP county cropland screen by county and program year with county stocks.
+    technical_notes: Check the share once per county even when the expiration schedule repeats the stock. This screening threshold ignores exemptions and waivers.
+    coverage: Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.
+    measured_on: '2027-01-01'
+    subject: reference
+    grain: One county and program year with county stocks.
+    identity_columns:
+    - record_key
+    columns:
+      record_key: Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key.
+      county_fips: Five-digit county code. Use only with compatible boundaries. A null code cannot identify a county.
+      program_year: Program or crop year, independent of transaction date.
+      state_fips: Two-digit state or territory code.
+      enrolled_acres: Reported county CRP stock in acres. Count once per county and year.
+      cropland_acres: Reported county cropland denominator in acres.
+      cropland_share_pct: Enrolled acres divided by positive reported cropland, expressed as a percentage.
+      at_or_above_25_pct: Screen for a reported share of at least 25 percent. Unknown without a valid denominator.
+      source_set_sha256: Digest of the sorted input pins, publisher URLs and parser settings for this table.
+  usda_fsa_payments:
+    label: FSA farm program payments
+    summary: FSA farm program payments by county, program year, program and payment category.
+    technical_notes: >-
+      Each released cell has at least 11 distinct customers. Additional cells are withheld across categories,
+      programs and counties to keep small groups private. Omitted cells are unknown. Customer counts overlap
+      and cannot be added across cells.
+    coverage: Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.
+    measured_on: '2027-01-01'
+    subject: reference
+    grain: One county, program year, program and payment category.
+    identity_columns:
+    - record_key
+    columns:
+      record_key: Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key.
+      county_fips: Five-digit county code. Use only with compatible boundaries. A null code cannot identify a county.
+      program_year: Program or crop year, independent of transaction date.
+      fsa_program_code: Canonical Farm Service Agency program abbreviation.
+      payment_category: Published transaction category, kept separate from the farm program.
+      state_fips: Two-digit state or territory code.
+      recipient_count: Distinct customers in the released cell after combining the source parts. A customer may occur in several cells.
+      payment_usd: Signed net payment amount in nominal dollars, including reversals.
+      source_set_sha256: Digest of the sorted input pins, publisher URLs and parser settings for this table.
+  usda_nrcs_backlog:
+    label: NRCS conservation application backlog
+    summary: NRCS conservation application backlog by state or county, fiscal year, program and funding source.
+    technical_notes: Select a single geographic level. Unfunded applications do not measure unique producers.
+    coverage: Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.
+    measured_on: '2027-01-01'
+    subject: reference
+    grain: One state or county, fiscal year, program and funding source.
+    identity_columns:
+    - record_key
+    columns:
+      record_key: Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key.
+      state_fips: Two-digit state or territory code.
+      county_fips: Five-digit county code. Use only with compatible boundaries. A null code cannot identify a county.
+      fiscal_year: Federal fiscal year of the observation or projection.
+      program: Program as identified by the reporting agency.
+      funding_source: Reporting fund or initiative, including Inflation Reduction Act distinctions when supplied.
+      applications: Reported applications at the selected geographic level.
+      funded_applications: Applications receiving funding.
+      unfunded_applications: Reported unfunded applications. No remainder is imputed.
+      value_sentinel: Reported suppression or missing-value marker, with its field when multiple measures are present.
+      source_set_sha256: Digest of the sorted input pins, publisher URLs and parser settings for this table.
+  usda_nrcs_practices:
+    label: NRCS conservation practice summaries
+    summary: NRCS conservation practice summaries by county, fiscal year, program, practice, funding source and unit.
+    technical_notes: Compare livestock waste and digester practices separately from soil, water and buffer practices. Activity acres can overlap. Use public aggregates only.
+    coverage: Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.
+    measured_on: '2027-01-01'
+    subject: reference
+    grain: One county, fiscal year, program, practice, funding source and unit.
+    identity_columns:
+    - record_key
+    columns:
+      record_key: Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key.
+      county_fips: Five-digit county code. Use only with compatible boundaries. A null code cannot identify a county.
+      fiscal_year: Federal fiscal year of the observation or projection.
+      program: Program as identified by the reporting agency.
+      practice_code: Conservation Practice Standard identifier with any suffix preserved.
+      funding_source: Reporting fund or initiative, including Inflation Reduction Act distinctions when supplied.
+      unit: Unit and scale that apply to the reported measure.
+      state_fips: Two-digit state or territory code.
+      practice_category: Analytical grouping of livestock waste and methane, soil and water practices, or other codes.
+      quantity: Reported volume in the associated unit.
+      contracts: Count of reported contracts, which may include multiple practices.
+      obligations_usd: Public aggregate obligation amount in nominal dollars.
+      value_sentinel: Reported suppression or missing-value marker, with its field when multiple measures are present.
+      source_set_sha256: Digest of the sorted input pins, publisher URLs and parser settings for this table.
+  usda_rd_community_facilities:
+    label: RD Community Facilities financing
+    summary: RD Community Facilities financing by Assistance Listing 10.766 award and transaction.
+    technical_notes: Compare hospitals, other health services, municipal facilities and emergency services separately. Loan face value describes principal even after repayment. It does not measure current debt.
+    coverage: Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.
+    measured_on: '2027-01-01'
+    subject: reference
+    grain: One Assistance Listing 10.766 award and transaction.
+    identity_columns:
+    - record_key
+    columns:
+      record_key: Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key.
+      award_id: Source award or application identifier.
+      transaction_id: Obligation, transaction or letter identifier within the award.
+      fiscal_year: Federal fiscal year of the observation or projection.
+      aln: Assistance Listing number as a string.
+      county_fips: Five-digit county code. Use only with compatible boundaries. A null code cannot identify a county.
+      ccn: Explicit CMS Certification Number for a hospital, absent without a direct link.
+      facility_category: Facility service group identified from the program description.
+      instrument: Financing form distinguishing grants, direct loans, guarantees and unsplit awards.
+      status: Reported financing status, or unknown where unavailable.
+      loan_face_value_usd: Principal face amount in dollars. Keep separate from subsidy cost, outstanding debt and cash grants.
+      grant_usd: Grant obligation in dollars, excluding loan principal.
+      source_set_sha256: Digest of the sorted input pins, publisher URLs and parser settings for this table.
+  usda_rd_reconnect_pfsa:
+    label: Approved ReConnect service areas
+    summary: Approved ReConnect service areas by approved service polygon, intersected tract and boundary year.
+    technical_notes: The protected borrower layer describes historical approved areas. Positive overlap does not establish construction, current service or adoption.
+    coverage: Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.
+    measured_on: '2027-01-01'
+    subject: reference
+    grain: One approved service polygon, intersected tract and boundary year.
+    identity_columns:
+    - record_key
+    columns:
+      record_key: Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key.
+      county_fips: Five-digit county code. Use only with compatible boundaries. A null code cannot identify a county.
+      pfsa_id: Feature identifier of the approved proposed funded service area in the source snapshot.
+      tract_geoid: Eleven-digit Census tract identifier for the overlapping area.
+      geo_vintage: Year of the census boundaries used for the spatial intersection.
+      project_id: Published project identifier when present.
+      overlap_area_m2: Positive area of the polygon and tract intersection in square metres.
+      source_set_sha256: Digest of the sorted input pins, publisher URLs and parser settings for this table.
+  usda_rus_electric_awards:
+    label: Rural Utilities Service electric financing
+    summary: Rural Utilities Service electric financing by electric program award and transaction.
+    technical_notes: Separate traditional electric financing, New ERA and PACE. An unsplit obligation cannot be classified as a grant. Avoid stacking overlapping award lists.
+    coverage: Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.
+    measured_on: '2027-01-01'
+    subject: reference
+    grain: One electric program award and transaction.
+    identity_columns:
+    - record_key
+    columns:
+      record_key: Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key.
+      award_id: Source award or application identifier.
+      transaction_id: Obligation, transaction or letter identifier within the award.
+      fiscal_year: Federal fiscal year of the observation or projection.
+      aln: Assistance Listing number as a string.
+      program: Program as identified by the reporting agency.
+      borrower_id: Rural Utilities Service borrower identifier where supplied.
+      instrument: Financing form distinguishing grants, direct loans, guarantees and unsplit awards.
+      status: Reported financing status, or unknown where unavailable.
+      loan_face_value_usd: Principal face amount in dollars. Keep separate from subsidy cost, outstanding debt and cash grants.
+      grant_usd: Grant obligation in dollars, excluding loan principal.
+      unallocated_obligation_usd: Reported obligation without a separate loan or grant allocation.
+      source_set_sha256: Digest of the sorted input pins, publisher URLs and parser settings for this table.
+  usda_rus_service_areas:
+    label: Rural electric service territories
+    summary: Rural electric service territories by borrower, utility, intersected county and boundary year.
+    technical_notes: Use the territory to locate service. Do not allocate a borrower’s full financing to every county served.
+    coverage: Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.
+    measured_on: '2027-01-01'
+    subject: reference
+    grain: One borrower, utility, intersected county and boundary year.
+    identity_columns:
+    - record_key
+    columns:
+      record_key: Lowercase lookup key built from the leading dimension and a SHA-256 digest of the complete natural key.
+      borrower_id: Rural Utilities Service borrower identifier where supplied.
+      eia_utility_id: Energy Information Administration utility identifier.
+      county_fips: Five-digit county code. Use only with compatible boundaries. A null code cannot identify a county.
+      geo_vintage: Year of the census boundaries used for the spatial intersection.
+      source_set_sha256: Digest of the sorted input pins, publisher URLs and parser settings for this table.
   usda_coa_county_core:
     label: USDA Census of Agriculture County Farm Structure Core
     summary: >-
@@ -24139,6 +24646,8 @@ tables:
       county_name: County or NASS agricultural area display name reported in QuickStats.
       coa_methodology_era: Census coverage-adjustment era distinguishing 2002_2007_pre_cr from 2012_2022_capture_recapture.
       nass_model_era: NASS estimation-model era distinguishing pre_2020_asb from 2020_plus_bayesian_sae.
+      migrant_worker_contract_labor_break: True for the 2017 census when the migrant-worker question changed its coverage of contract labor. Compare counts across the break with caution.
+      wetlands_program_era: Wetlands Reserve Program (WRP) through 2012 and Agricultural Conservation Easement Program Wetland Reserve Easements (ACEP-WRE) after 2014. Combined conservation acreage does not identify program shares.
       metric_group: Curated analytical metric family such as farms, land_in_farms, macdonald_midpoint, sales, net_cash_income, govt_payments, ownership_legal_status, labor, irrigation, internet_broadband, size_class_distribution, or sales_class_distribution.
       metric_code: Stable snake_case identifier for the curated farm-structure or derived metric.
       short_desc: Verbatim NASS QuickStats SHORT_DESC label or explicit DERIVED label for MacDonald midpoint and bucket rollups.
@@ -24326,6 +24835,8 @@ tables:
       coa_methodology_era: Census coverage-adjustment era distinguishing 2002_2007_pre_cr from 2012_2022_capture_recapture.
       nass_model_era: NASS estimation-model era distinguishing pre_2020_asb from 2020_plus_bayesian_sae.
       race_schema_vintage: OMB race/ethnicity classification vintage (spd15_1997 on demographic metrics; NULL otherwise).
+      migrant_worker_contract_labor_break: True for the 2017 census when the migrant-worker question changed its coverage of contract labor. Compare counts across the break with caution.
+      wetlands_program_era: Wetlands Reserve Program (WRP) through 2012 and Agricultural Conservation Easement Program Wetland Reserve Easements (ACEP-WRE) after 2014. Combined conservation acreage does not identify program shares.
       metric_group: Curated analytical metric family matching county core, livestock, or producer demographics.
       metric_code: Stable snake_case metric identifier.
       short_desc: Verbatim NASS QuickStats SHORT_DESC label.

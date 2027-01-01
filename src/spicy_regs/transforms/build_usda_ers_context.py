@@ -18,8 +18,10 @@ from spicy_docs.sources.usda_ers import (
     iter_poverty_area_measures_2025,
     iter_ruca_tracts_2020,
     iter_ruca_zips_2020,
+    iter_rucc_2023,
     iter_snap_policy_db,
     iter_sram_2025,
+    iter_uic_2024,
 )
 
 from spicy_regs.transforms.usda_parquet import (
@@ -32,6 +34,8 @@ from spicy_regs.transforms.usda_parquet import (
 
 FAMILY = "usda-ers-context"
 
+RUCC_TABLE = "usda_ers_rucc_2023"
+UIC_TABLE = "usda_ers_uic_2024"
 COUNTY_TYPOLOGY_TABLE = "usda_ers_county_typology_2025"
 RUCA_TRACTS_TABLE = "usda_ers_ruca_2020_tracts"
 RUCA_ZIPS_TABLE = "usda_ers_ruca_2020_zips"
@@ -43,7 +47,7 @@ FARM_INCOME_TABLE = "usda_ers_farm_income"
 # Review this cutoff when promoting a newer ERS Farm Income vintage.
 FIRST_FORECAST_YEAR = 2025
 
-USDA_ERS_COUNTY_TYPOLOGY_2025_SCHEMA = pa.schema([
+_COUNTY_FIELDS = [
     pa.field("county_fips", pa.string(), nullable=False),
     pa.field("geo_vintage", pa.string(), nullable=False),
     pa.field("county_fips_2020", pa.string(), nullable=True),
@@ -51,6 +55,23 @@ USDA_ERS_COUNTY_TYPOLOGY_2025_SCHEMA = pa.schema([
     pa.field("state_fips", pa.string(), nullable=False),
     pa.field("state_abbr", pa.string(), nullable=False),
     pa.field("county_name", pa.string(), nullable=False),
+]
+
+
+def _county_code_schema(code: str) -> pa.Schema:
+    return pa.schema([
+        *_COUNTY_FIELDS,
+        pa.field("population_2020", pa.int64(), nullable=False),
+        pa.field(code, pa.int16(), nullable=False),
+        pa.field("description", pa.string(), nullable=False),
+        pa.field("source_sha256", pa.string(), nullable=False),
+    ])
+
+
+USDA_ERS_RUCC_2023_SCHEMA = _county_code_schema("rucc_2023")
+USDA_ERS_UIC_2024_SCHEMA = _county_code_schema("uic_2024")
+USDA_ERS_COUNTY_TYPOLOGY_2025_SCHEMA = pa.schema([
+    *_COUNTY_FIELDS,
     pa.field("attribute_code", pa.string(), nullable=False),
     pa.field("attribute_group", pa.string(), nullable=False),
     pa.field("value_num", pa.float64(), nullable=True),
@@ -170,6 +191,8 @@ USDA_ERS_FARM_INCOME_SCHEMA = pa.schema([
 ])
 
 SCHEMAS: dict[str, pa.Schema] = {
+    RUCC_TABLE: USDA_ERS_RUCC_2023_SCHEMA,
+    UIC_TABLE: USDA_ERS_UIC_2024_SCHEMA,
     COUNTY_TYPOLOGY_TABLE: USDA_ERS_COUNTY_TYPOLOGY_2025_SCHEMA,
     RUCA_TRACTS_TABLE: USDA_ERS_RUCA_2020_TRACTS_SCHEMA,
     RUCA_ZIPS_TABLE: USDA_ERS_RUCA_2020_ZIPS_SCHEMA,
@@ -307,6 +330,39 @@ def _parse_release_date(raw: str | None, *, fallback: date) -> date:
         return fallback
 
 
+def _county_fields(rec: Mapping[str, Any]) -> dict[str, Any]:
+    fips = str(rec["county_fips"]).strip().zfill(5)
+    if len(fips) != 5 or not fips.isascii() or not fips.isdigit() or fips[2:] in {"000", "998", "999"}:
+        raise ValueError("ERS expected a five-digit county code")
+    legacy = fips in CT_LEGACY_COUNTY_FIPS
+    modern = fips in CT_MODERN_PLANNING_REGION_FIPS
+    if fips.startswith("09") and not (legacy or modern):
+        raise ValueError("Unrecognized Connecticut county or planning region")
+    return {
+        "county_fips": fips,
+        "geo_vintage": "2020_legacy" if legacy else "2022_modern",
+        "county_fips_2020": None if modern else fips,
+        "county_fips_2022": None if legacy else fips,
+        "state_fips": fips[:2],
+        "state_abbr": (rec.get("state_abbr") or STATE_FIPS_TO_INFO.get(fips[:2], ("", ""))[0]).upper(),
+        "county_name": str(rec.get("county_name") or "").strip(),
+    }
+
+
+def transform_county_codes(
+    records: Iterable[Mapping[str, Any]], *, code: str, source_sha256: str
+) -> Iterable[dict[str, Any]]:
+    """Preserve published code definitions and isolate Connecticut vintages."""
+    for rec in records:
+        yield {
+            **_county_fields(rec),
+            "population_2020": rec["population_2020"],
+            code: rec[code],
+            "description": rec["description"],
+            "source_sha256": source_sha256,
+        }
+
+
 def transform_county_typology_2025(
     records: Iterable[Mapping[str, Any]],
     *,
@@ -314,33 +370,11 @@ def transform_county_typology_2025(
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for rec in records:
-        county_fips = str(rec["county_fips"]).strip().zfill(5)
-        if county_fips in CT_LEGACY_COUNTY_FIPS:
-            geo_vintage = "2020_legacy"
-            county_fips_2020: str | None = county_fips
-            county_fips_2022: str | None = None
-        elif county_fips in CT_MODERN_PLANNING_REGION_FIPS:
-            geo_vintage = "2022_modern"
-            county_fips_2020 = None
-            county_fips_2022 = county_fips
-        else:
-            geo_vintage = "2022_modern"
-            county_fips_2020 = county_fips
-            county_fips_2022 = county_fips
-
-        state_fips = county_fips[:2]
-        state_abbr = (rec.get("state_abbr") or STATE_FIPS_TO_INFO.get(state_fips, ("", ""))[0] or "").upper()
         attribute_code = str(rec["attribute"]).strip()
         value = rec.get("value")
         sentinel = _map_typology_sentinel(rec.get("value_sentinel"), value)
         rows.append({
-            "county_fips": county_fips,
-            "geo_vintage": geo_vintage,
-            "county_fips_2020": county_fips_2020,
-            "county_fips_2022": county_fips_2022,
-            "state_fips": state_fips,
-            "state_abbr": state_abbr,
-            "county_name": str(rec.get("county_name") or "").strip(),
+            **_county_fields(rec),
             "attribute_code": attribute_code,
             "attribute_group": _typology_attribute_group(attribute_code),
             "value_num": float(value) if value is not None else None,
@@ -627,6 +661,8 @@ def transform_farm_income(
 def build_usda_ers_context(
     *,
     county_typology_source: tuple[Path | bytes, str],
+    rucc_source: tuple[Path | bytes, str],
+    uic_source: tuple[Path | bytes, str],
     ruca_tracts_source: tuple[Path | bytes, str],
     ruca_zips_source: tuple[Path | bytes, str],
     far_zips_source: tuple[Path | bytes, str],
@@ -638,10 +674,22 @@ def build_usda_ers_context(
     acs_vintage: str = "2019_2023_acs5",
     default_farm_income_release_date: date = date(2026, 12, 2),
 ) -> tuple[Path, ...]:
-    """Transform all 8 ERS datasets into sorted, sourceBlocks-compliant ZSTD Parquet tables."""
+    """Transform ERS datasets into sorted, sourceBlocks-compliant ZSTD Parquet tables."""
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
+    code_paths = [
+        write_sorted_usda_table(
+            transform_county_codes(reader(source), code=code, source_sha256=digest),
+            output_dir / f"{name}.parquet",
+            SCHEMAS[name],
+            key_column="county_fips",
+        )
+        for name, code, reader, (source, digest) in (
+            (RUCC_TABLE, "rucc_2023", iter_rucc_2023, rucc_source),
+            (UIC_TABLE, "uic_2024", iter_uic_2024, uic_source),
+        )
+    ]
     p_typology = write_sorted_usda_table(
         transform_county_typology_2025(
             iter_county_typology_2025(county_typology_source[0]),
@@ -744,4 +792,5 @@ def build_usda_ers_context(
         p_ruca_zips,
         p_snap_policy,
         p_sram,
+        *code_paths,
     )

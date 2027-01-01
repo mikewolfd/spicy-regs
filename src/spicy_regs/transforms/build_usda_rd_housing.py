@@ -65,6 +65,8 @@ USDA_RD_MFH_ACTIVE_PROJECTS_SCHEMA = pa.schema([
     pa.field("profit_type_code", pa.string(), nullable=True),
     pa.field("total_units", pa.int32(), nullable=True),
     pa.field("rental_assistance_units", pa.int32(), nullable=True),
+    pa.field("section_521_ra_units", pa.int32(), nullable=True),
+    pa.field("rup_expiration_date", pa.date32(), nullable=True),
     pa.field("has_stacked_lihtc", pa.bool_(), nullable=True),
     pa.field("is_unstacked_profit_motivated", pa.bool_(), nullable=False),
     pa.field("origination_date", pa.date32(), nullable=True),
@@ -89,6 +91,8 @@ USDA_RD_MFH_PROGRAM_EXITS_SCHEMA = pa.schema([
     pa.field("profit_type_code", pa.string(), nullable=True),
     pa.field("total_units", pa.int32(), nullable=True),
     pa.field("rental_assistance_units", pa.int32(), nullable=True),
+    pa.field("section_521_ra_units", pa.int32(), nullable=True),
+    pa.field("rup_expiration_date", pa.date32(), nullable=True),
     pa.field("estimated_exit_date", pa.date32(), nullable=True),
     pa.field("estimated_exit_year", pa.int16(), nullable=True),
     pa.field("restrictive_clause_expiry_year", pa.int16(), nullable=True),
@@ -422,7 +426,10 @@ def transform_active_projects(
             rec.get("date_of_operation"),
             quarantined_raw=quarantined.get("date_of_operation"),
         )
-        any_date_quarantined = orig_quarantined or bool(rec.get("invalid_upstream_date"))
+        rup_date, rup_q, _ = _parse_date_with_quarantine(
+            rec.get("rup_expiration_date"), quarantined_raw=quarantined.get("date_restrictive_clause_expires")
+        )
+        any_date_quarantined = orig_quarantined or rup_q or bool(rec.get("invalid_upstream_date"))
 
         has_lihtc = _parse_yn_bool(rec.get("tax_status_indicator"))
         if has_lihtc is None and rec.get("date_tax_credit_expires"):
@@ -458,6 +465,8 @@ def transform_active_projects(
             "profit_type_code": profit_code,
             "total_units": rec.get("project_size"),
             "rental_assistance_units": rec.get("rental_assistance_units"),
+            "section_521_ra_units": rec.get("section_521_ra_units"),
+            "rup_expiration_date": rup_date,
             "has_stacked_lihtc": has_lihtc,
             "is_unstacked_profit_motivated": unstacked_profit,
             "origination_date": orig_date,
@@ -519,7 +528,12 @@ def transform_program_exits(
             restrictive_year = None
             exit_q = True
 
-        any_q = exit_q or bool(rec.get("invalid_upstream_date"))
+        rup_date, rup_q, _ = _parse_date_with_quarantine(
+            rec.get("rup_expiration_date"), quarantined_raw=quarantined.get("date_restrictive_clause_expires")
+        )
+        if restrictive_year is None and rup_date is not None:
+            restrictive_year = rup_date.year
+        any_q = exit_q or rup_q or bool(rec.get("invalid_upstream_date"))
         profit_code = active["profit_type_code"] if active else rec.get("borrower_type")
         has_lihtc = _parse_yn_bool(rec.get("tax_credit_indicator"))
         if has_lihtc is None and active is not None:
@@ -561,6 +575,8 @@ def transform_program_exits(
                 if rec.get("rental_assistance_units") is not None
                 else (active["rental_assistance_units"] if active else None)
             ),
+            "section_521_ra_units": rec.get("section_521_ra_units"),
+            "rup_expiration_date": rup_date,
             "estimated_exit_date": exit_date,
             "estimated_exit_year": exit_year,
             "restrictive_clause_expiry_year": restrictive_year,

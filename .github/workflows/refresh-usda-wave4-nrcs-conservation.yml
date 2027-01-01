@@ -1,0 +1,24 @@
+name: Refresh USDA nrcs-conservation
+on:
+  schedule:
+    - cron: '37 9 17 1 *'
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Private snapshot name
+        default: latest
+        type: string
+      skip_upload:
+        description: Build and validate without publishing
+        default: true
+        type: boolean
+permissions:
+  contents: read
+jobs:
+  refresh:
+    uses: ./.github/workflows/refresh-usda-wave4.yml
+    with:
+      family: usda-nrcs-conservation
+      release: ${{ inputs.release || 'latest' }}
+      skip_upload: ${{ github.event_name != 'workflow_dispatch' || inputs.skip_upload }}
+    secrets: inherit

@@ -323,6 +323,7 @@ def write_duckdb_sorted_usda_table(
     max_bytes: int = 384 * 1024,
     max_block_bytes: int = SPICYDASH_MAX_BLOCK_BYTES,
     memory_limit: str = DEFAULT_DUCKDB_MEMORY_LIMIT,
+    unique_keys: bool = False,
     require_lowercase: bool = True,
 ) -> Path:
     """Stream rows through external-spill DuckDB sort, verify staged ZSTD RGs, then atomically commit."""
@@ -375,8 +376,11 @@ def write_duckdb_sorted_usda_table(
             conn.execute(f"SET memory_limit = '{memory_limit.replace(chr(39), '')}'")
             conn.execute(f"SET temp_directory = '{str(spill_dir).replace(chr(39), chr(39) * 2)}'")
             conn.execute("SET preserve_insertion_order = false")
+            # Identical records collapse before sorting. Equal keys that survive
+            # DISTINCT disagree on at least one measure and abort the replacement.
+            distinct = "DISTINCT " if unique_keys else ""
             rel = conn.execute(
-                f"SELECT {select_expr} FROM read_parquet(?) ORDER BY {order_expr}",
+                f"SELECT {distinct}{select_expr} FROM read_parquet(?) ORDER BY {order_expr}",
                 [str(unsorted_path)],
             )
             reader = rel.to_arrow_reader(batch_size=batch_size)
@@ -387,7 +391,14 @@ def write_duckdb_sorted_usda_table(
                 max_bytes=max_bytes,
                 write_statistics=stats_cols,
             ) as writer:
+                last_key = None
                 for batch in reader:
+                    if unique_keys and batch.num_rows:
+                        keys = batch.column(key_column)
+                        if (keys.null_count or keys[0].as_py() == last_key
+                                or pc.any(pc.equal(keys[:-1], keys[1:])).as_py()):
+                            raise ValueError(f"{destination.name}: missing or conflicting record key")
+                        last_key = keys[-1].as_py()
                     table = pa.Table.from_batches([batch]).cast(schema)
                     writer.write_table(table)
         finally:
