@@ -18,6 +18,7 @@ import pyarrow as pa
 
 from spicy_regs.parquet_layout import table_layout
 from spicy_regs.parquet_rows import write_rows
+from spicy_regs.transforms.public_contacts import redact_consumer_emails
 
 COMMON = ["snapshot_id", "native_id", "source_url", "source_sha256", "observed_at", "snapshot_date", "text_encoding",
           "text_interpretation_status", "unqualified_text_fields_json", "member_name", "member_sha256",
@@ -60,6 +61,14 @@ SCHEMAS.update({name: SNAPSHOT_SCHEMA for name in SNAPSHOTS.values()})
 
 def _json(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def _scrub_opportunity_fields(fields: Mapping[str, str]) -> dict[str, str]:
+    """Mask consumer personal email addresses while preserving official and business contacts."""
+    return {
+        name: redact_consumer_emails(value) if isinstance(value, str) else value
+        for name, value in fields.items()
+    }
 
 
 ALL_PUBLIC_EXTRACT: Mapping[str, str] = MappingProxyType({"population": "all-rows-in-public-extract"})
@@ -185,14 +194,15 @@ def build_sam_source(records, output_dir: Path, *, kind, capture, selection, sna
             selected_count += 1
             native_id = _clean_exclusion_value("native_id", item["native_id"]) if kind == "exclusions" else item["native_id"]
             identities.add(native_id)
-            raw = _json(fields)
+            public_fields = _scrub_opportunity_fields(fields) if kind == "opportunities" else fields
+            raw = _json(public_fields)
             uncertain = [name for name, value in fields.items()
                          if text_encoding == "latin-1" and not value.isascii()]
             unqualified_count += bool(uncertain)
             projected = (
                 {column: _clean_exclusion_value(column, fields.get(native)) for column, native in FIELDS[kind].items()}
                 if kind == "exclusions"
-                else {column: fields.get(native) for column, native in FIELDS[kind].items()}
+                else {column: public_fields.get(native) for column, native in FIELDS[kind].items()}
             )
             yield {
                 "snapshot_id": snapshot_id, "native_id": native_id,

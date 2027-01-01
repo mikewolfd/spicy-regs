@@ -1459,3 +1459,57 @@ def test_business_suffixes_and_trailing_articles_preserve_zip_plus_four(organiza
     base = {"award_family": "contracts", "fiscal_year": 2026, "awarding_agency_code": "097"}
     row = _transaction(_contract(recipient_name=organization), base)
     assert row["recipient_zip"] == "012340123"
+
+
+def test_summarize_narrow_window_projection_and_configurable_memory_limit(tmp_path, monkeypatch):
+    from spicy_regs.transforms.build_usaspending_awards import (
+        ArchiveStream,
+        SUMMARY_MEMORY_LIMIT_ENV,
+        _summarize,
+    )
+
+    rows = [
+        _contract(
+            contract_transaction_unique_key="M0",
+            contract_award_unique_key="CONT_AWD_01",
+            action_date="2025-10-01",
+            modification_number="0",
+            transaction_number="1",
+            total_dollars_obligated="100.00",
+        ),
+        _contract(
+            contract_transaction_unique_key="M1",
+            contract_award_unique_key="CONT_AWD_01",
+            action_date="2025-10-05",
+            modification_number="P10",
+            transaction_number="2",
+            total_dollars_obligated="75.50",
+        ),
+        _contract(
+            contract_transaction_unique_key="M2",
+            contract_award_unique_key="CONT_AWD_01",
+            action_date="2025-10-05",
+            modification_number="P2",
+            transaction_number="2",
+            total_dollars_obligated="90.00",
+        ),
+    ]
+    body = archive(rows)
+    sel = selection(body) | {"award_family": "contracts", "fiscal_year": 2026, "agency_code": "097"}
+    tx_path, default_awards, *_ = build_tables(
+        ArchiveStream(io.BytesIO(body), digest(body), "contracts"), tmp_path / "default", selection=sel
+    )
+    expected = pq.read_table(default_awards).to_pylist()
+    assert len(expected) == 1
+    assert expected[0]["publisher_overall_award_obligated_amount"] == Decimal("75.50")
+    assert expected[0]["obligation_transaction_key"] == "M1"
+    assert expected[0]["archive_url"] == sel["archive"]["url"]
+
+    tight_awards = tmp_path / "tight_awards.parquet"
+    monkeypatch.setenv(SUMMARY_MEMORY_LIMIT_ENV, "256MB")
+    _summarize(tx_path, tight_awards)
+    assert pq.read_table(tight_awards).to_pylist() == expected
+
+    monkeypatch.setenv(SUMMARY_MEMORY_LIMIT_ENV, "not-a-size")
+    with pytest.raises(RuntimeError, match=SUMMARY_MEMORY_LIMIT_ENV):
+        _summarize(tx_path, tmp_path / "bad_awards.parquet")
