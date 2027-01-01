@@ -806,6 +806,104 @@
       "url": "https://www.nass.usda.gov/AgCensus/",
       "kind": "government",
       "note": "Curated six-table projection built strictly from retained archival Census of Agriculture QuickStats bulk files and 118th Congressional District Profile CSVs (direct automated scraping of nass.usda.gov and quickstats.nass.usda.gov is forbidden). Preserves (D) disclosure suppression without zero coercion, computes Yi deterministic bounds and MacDonald midpoint farm sizes, and isolates Alaska Agricultural Areas and Puerto Rico Agricultural Regions from Census county FIPS codes."
+    },
+    "osha-enforcement": {
+      "id": "osha-enforcement",
+      "name": "OSHA inspection and citation data",
+      "url": "https://data.dol.gov/",
+      "kind": "government",
+      "note": "Reporting offices and violation records include federal and state plan activity."
+    },
+    "osha-sir": {
+      "id": "osha-sir",
+      "name": "OSHA severe injuries",
+      "url": "https://www.osha.gov/severeinjury",
+      "kind": "government",
+      "note": "Federal jurisdiction only."
+    },
+    "osha-ita": {
+      "id": "osha-ita",
+      "name": "OSHA Injury Tracking Application",
+      "url": "https://www.osha.gov/itadata",
+      "kind": "government",
+      "note": "Selected reporting establishments only."
+    },
+    "osha-plans": {
+      "id": "osha-plans",
+      "name": "OSHA state plans",
+      "url": "https://www.osha.gov/stateplans/faqs",
+      "kind": "government",
+      "note": "General private sector coverage varies by jurisdiction."
+    },
+    "osha-rider": {
+      "id": "osha-rider",
+      "name": "OSHA small farm enforcement guidance",
+      "url": "https://www.osha.gov/memos/2014-07-29/policy-clarification-oshas-enforcement-authority-small-farms",
+      "kind": "government",
+      "note": "Check the relevant fiscal year appropriation."
+    },
+    "whd-whisard": {
+      "id": "whd-whisard",
+      "name": "Wage and Hour Division enforcement",
+      "url": "https://data.dol.gov/data-catalog/WHD/enforcement/WHD_enforcement.zip",
+      "kind": "government",
+      "note": "Back wages agreed to pay."
+    },
+    "whd-mspa": {
+      "id": "whd-mspa",
+      "name": "Farm labor contractor registrations",
+      "url": "https://www.dol.gov/agencies/whd/agriculture/mspa/farm-labor-contractors",
+      "kind": "government",
+      "note": "Absence never proves revocation."
+    },
+    "oflc-debarments": {
+      "id": "oflc-debarments",
+      "name": "Foreign labor debarments",
+      "url": "https://www.dol.gov/sites/dolgov/files/ETA/oflc/pdfs/Debarment_List.pdf",
+      "kind": "government",
+      "note": "Observe effective dates and employer identity."
+    },
+    "dol-legal": {
+      "id": "dol-legal",
+      "name": "Labor Department rule and bulletin status",
+      "url": "https://www.dol.gov/agencies/whd/field-assistance-bulletins",
+      "kind": "government",
+      "note": "See the authority and source link on each event."
+    },
+    "oflc-disclosures": {
+      "id": "oflc-disclosures",
+      "name": "Foreign labor certification performance data",
+      "url": "https://www.dol.gov/agencies/eta/foreign-labor/performance",
+      "kind": "government",
+      "note": "Use disclosure year and program."
+    },
+    "olms-disclosure": {
+      "id": "olms-disclosure",
+      "name": "Online Public Disclosure Room",
+      "url": "https://olmsapps.dol.gov/olpdr/",
+      "kind": "government",
+      "note": "OLMS report identifiers distinguish filings."
+    },
+    "nlrb-cases": {
+      "id": "nlrb-cases",
+      "name": "NLRB advanced data search",
+      "url": "https://www.nlrb.gov/advanced-search",
+      "kind": "government",
+      "note": "Selected case exports. A filing is an allegation."
+    },
+    "nlrb-elections": {
+      "id": "nlrb-elections",
+      "name": "NLRB recent election results",
+      "url": "https://www.nlrb.gov/reports/graphs-data/recent-election-results",
+      "kind": "government",
+      "note": "Tally versions can change."
+    },
+    "nlrb-gc": {
+      "id": "nlrb-gc",
+      "name": "NLRB General Counsel memoranda",
+      "url": "https://www.nlrb.gov/guidance/memos-research/general-counsel-memos",
+      "kind": "government",
+      "note": "Selected index pages."
     }
   },
   "families": {
@@ -1604,6 +1702,40 @@
     "usda-census-ag": {
       "sources": ["usda-nass-coa"],
       "evidence": "src/spicy_regs/pipelines/usda_census_ag.py"
+    },
+    "dol-osha-safety": {
+      "sources": [
+        "osha-enforcement",
+        "osha-ita",
+        "osha-plans",
+        "osha-rider",
+        "osha-sir"
+      ],
+      "evidence": "src/spicy_regs/pipelines/dol.py"
+    },
+    "dol-whd-enforcement": {
+      "sources": [
+        "dol-legal",
+        "oflc-debarments",
+        "whd-mspa",
+        "whd-whisard"
+      ],
+      "evidence": "src/spicy_regs/pipelines/dol.py"
+    },
+    "dol-oflc-labor": {
+      "sources": [
+        "oflc-disclosures"
+      ],
+      "evidence": "src/spicy_regs/pipelines/dol.py"
+    },
+    "dol-olms-nlrb": {
+      "sources": [
+        "nlrb-cases",
+        "nlrb-elections",
+        "nlrb-gc",
+        "olms-disclosure"
+      ],
+      "evidence": "src/spicy_regs/pipelines/dol.py"
     }
   },
   "tables": {
@@ -2814,6 +2946,112 @@
     },
     "usda_coa_suppression_ledger": {
       "sources": ["usda-nass-coa"]
+    },
+    "dol_osha_farm_rider": {
+      "sources": [
+        "osha-rider"
+      ]
+    },
+    "dol_osha_inspections": {
+      "sources": [
+        "osha-enforcement"
+      ]
+    },
+    "dol_osha_ita_300a": {
+      "sources": [
+        "osha-ita"
+      ]
+    },
+    "dol_osha_ita_cases": {
+      "sources": [
+        "osha-ita"
+      ]
+    },
+    "dol_osha_sir": {
+      "sources": [
+        "osha-sir"
+      ]
+    },
+    "dol_osha_state_plans": {
+      "sources": [
+        "osha-plans"
+      ]
+    },
+    "dol_osha_violations": {
+      "sources": [
+        "osha-enforcement"
+      ]
+    },
+    "dol_legal_status_overlay": {
+      "sources": [
+        "dol-legal"
+      ]
+    },
+    "dol_whd_debarments": {
+      "sources": [
+        "whd-mspa",
+        "oflc-debarments"
+      ]
+    },
+    "dol_whd_enforcement": {
+      "sources": [
+        "whd-whisard"
+      ]
+    },
+    "dol_oflc_h2a": {
+      "sources": [
+        "oflc-disclosures"
+      ]
+    },
+    "dol_oflc_h2b": {
+      "sources": [
+        "oflc-disclosures"
+      ]
+    },
+    "dol_oflc_lca": {
+      "sources": [
+        "oflc-disclosures"
+      ]
+    },
+    "dol_oflc_perm": {
+      "sources": [
+        "oflc-disclosures"
+      ]
+    },
+    "dol_oflc_worksites": {
+      "sources": [
+        "oflc-disclosures"
+      ]
+    },
+    "dol_olms_persuaders": {
+      "sources": [
+        "olms-disclosure"
+      ]
+    },
+    "dol_olms_union_financials": {
+      "sources": [
+        "olms-disclosure"
+      ]
+    },
+    "nlrb_case_members": {
+      "sources": [
+        "nlrb-cases"
+      ]
+    },
+    "nlrb_cases": {
+      "sources": [
+        "nlrb-cases"
+      ]
+    },
+    "nlrb_elections": {
+      "sources": [
+        "nlrb-elections"
+      ]
+    },
+    "nlrb_gc_memos": {
+      "sources": [
+        "nlrb-gc"
+      ]
     }
   }
 }

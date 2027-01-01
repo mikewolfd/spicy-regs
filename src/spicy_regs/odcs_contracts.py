@@ -30,6 +30,8 @@ import pyarrow.parquet as pq
 import yaml
 
 from spicy_regs import epa_catalog
+from spicy_regs.dol_tables import FAMILY_TABLES as DOL_FAMILIES
+from spicy_regs.dol_tables import IDENTIFIERS as DOL_IDENTIFIERS, SCHEMES as DOL_SCHEMES
 from spicy_regs.disbursement_summary_tables import FAMILY_TABLES as DISBURSEMENT_SUMMARY_FAMILIES
 from spicy_regs.transforms.build_cbo_data import SCHEMAS as CBO_DATA_SCHEMAS
 from spicy_regs.transforms.build_cbo_eval_projections import SCHEMAS as CBO_EVAL_SCHEMAS
@@ -461,6 +463,7 @@ FAMILY_TABLES: dict[str, tuple[str, ...]] = {
     ),
     "usaspending-recipients": ("usaspending_recipients",),
     "uscode-editions": ("uscode_edition_sections", "uscode_edition_structure", "uscode_editions"),
+    **DOL_FAMILIES,
     "usda-census-ag": (
         "usda_coa_cd118_profiles",
         "usda_coa_county_core",
@@ -634,6 +637,7 @@ FAMILY_DOMAIN_ASSIGNMENTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "treasury-fiscal": ("spicygov", ()),
     "unified-agenda": ("spicygov", ("RefSpec",)),
     "usaspending-awards": ("spicygov", ("SpicyEntities",)),
+    **{family: ("spicygov", ("RefSpec",)) for family in DOL_FAMILIES},
     "usda-census-ag": ("spicygov", ("RefSpec",)),
     "usda-ers-context": ("RefSpec", ("spicygov",)),
     "usda-fns-nutrition": ("spicygov", ("SpicyEntities",)),
@@ -1154,6 +1158,19 @@ _GEOGRAPHY_FIELDS = {
     ("fsis_mpi_establishments", "state_abbr"): "state-abbr",
     ("epa_echo_cafo_permits", "county_fips_2020"): "county-fips-2020",
     ("epa_fifra_blt", "county_fips_2020"): "county-fips-2020",
+    ("dol_osha_inspections", "state"): "state-abbr",
+    ("dol_osha_ita_300a", "state"): "state-abbr",
+    ("dol_osha_ita_cases", "state"): "state-abbr",
+    ("dol_osha_sir", "state"): "state-abbr",
+    ("dol_osha_state_plans", "state"): "state-abbr",
+    ("dol_whd_debarments", "state"): "state-abbr",
+    ("dol_whd_enforcement", "state"): "state-abbr",
+    ("dol_olms_persuaders", "state"): "state-abbr",
+    ("dol_olms_union_financials", "state"): "state-abbr",
+    ("nlrb_case_members", "state"): "state-abbr",
+    ("nlrb_cases", "state"): "state-abbr",
+    **{(table, "worksite_state"): "state-abbr" for table in DOL_FAMILIES["dol-oflc-labor"]},
+    **{(table, "county_fips"): "county-fips-2020" for table in DOL_FAMILIES["dol-oflc-labor"]},
     ("usda_coa_cd118_profiles", "cd_geoid_118"): "cd-118",
     ("usda_coa_cd118_profiles", "state_abbr"): "state-abbr",
     ("usda_coa_cd118_profiles", "state_fips"): "state-fips",
@@ -1315,6 +1332,14 @@ def resolve_refspec_mapping(
             refspec_facet="urn:ref:facet:entity",
             ddk_concept=f"urn:ddk:environment:concept:{scheme}",
             pattern=epa_catalog.PATTERNS[scheme],
+        ), documented
+
+    if scheme := DOL_IDENTIFIERS.get((table_name, column_name)):
+        pattern, description = DOL_SCHEMES[scheme]
+        return RefSpecMapping(
+            refspec_urn=None, refspec_facet="urn:ref:facet:entity",
+            ddk_concept=f"urn:ddk:labor:concept:{scheme}", pattern=pattern,
+            concept_description=description,
         ), documented
 
     if geography := _GEOGRAPHY_FIELDS.get((table_name, column_name)):

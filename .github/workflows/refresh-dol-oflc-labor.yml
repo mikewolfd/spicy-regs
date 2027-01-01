@@ -1,0 +1,31 @@
+name: Refresh dol-oflc-labor
+on:
+  schedule:
+    - cron: '17 7 25 1,4,7,10 *'
+  workflow_dispatch:
+    inputs:
+      manifest_key:
+        description: Private R2 key of the pinned input manifest
+        required: true
+        type: string
+      skip_upload:
+        description: Run all checks without publishing
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refresh-dol-oflc-labor
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.event_name == 'workflow_dispatch' || vars.DOL_OFLC_MANIFEST != ''
+    uses: ./.github/workflows/build-dol-generation.yml
+    secrets: inherit
+    with:
+      family: dol-oflc-labor
+      manifest_key: ${{ inputs.manifest_key || vars.DOL_OFLC_MANIFEST }}
+      skip_upload: ${{ inputs.skip_upload || (github.event_name == 'schedule' && vars.DOL_PUBLISH_SCHEDULED != 'true') }}

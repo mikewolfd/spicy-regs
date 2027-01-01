@@ -256,6 +256,22 @@ FAMILY_CADENCE: dict[str, Cadence] = {
         release_lag=1,
         grace=27,
     ),
+    "dol-osha-safety": Cadence(
+        "OSHA enforcement and injury extracts checked monthly (refresh-dol-osha-safety.yml)",
+        months=1, release_lag=10, grace=30,
+    ),
+    "dol-whd-enforcement": Cadence(
+        "WHD enforcement and registry extracts checked monthly (refresh-dol-whd-enforcement.yml)",
+        months=1, release_lag=10, grace=30,
+    ),
+    "dol-oflc-labor": Cadence(
+        "OFLC disclosure editions checked quarterly (refresh-dol-oflc-labor.yml)",
+        months=3, release_lag=45, grace=30,
+    ),
+    "dol-olms-nlrb": Cadence(
+        "OLMS reports and NLRB dockets and tallies checked monthly (refresh-dol-olms-nlrb.yml)",
+        months=1, release_lag=10, grace=30,
+    ),
     "usda-ers-context": Cadence(
         "USDA ERS Farm Income updates three times per year (Feb/Sep/Dec); geographic/poverty/RUCA/FAR/SRAM releases update annually or decennially (refresh-usda-ers-context.yml)",
         months=6,
