@@ -343,7 +343,9 @@ def test_pilot_ddk_domain_tags_and_secondary_domains():
 )
 def test_usda_wave4_identifiers_are_present_in_exported_contracts(table, column, concept):
     # Independent of the mapping inventory so dropping an entry cannot drop its test.
-    contract = _enrolled_contract(odcs.family_for_table(table))
+    family = odcs.family_for_table(table)
+    assert family is not None
+    contract = _enrolled_contract(family)
     prop = _prop_by_name(contract, table, column)
     assert _custom_map(prop, "ddk")["concept"] == concept
     assert _custom_map(prop, "ddk")["conceptKind"] == "identifier"

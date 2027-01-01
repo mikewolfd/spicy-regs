@@ -224,7 +224,8 @@ def _county(rec: Mapping[str, Any]) -> str | None:
     code = str(rec.get("county_fips") or "")
     if not code:
         return None
-    state = STATE_ABBR_TO_FIPS.get(rec.get("state_abbr"))
+    state_abbr = rec.get("state_abbr")
+    state = STATE_ABBR_TO_FIPS.get(state_abbr) if isinstance(state_abbr, str) else None
     state_code = rec.get("state_fips")
     if state and state_code and state_code not in ("00", state):
         raise ValueError("Conflicting USDA state codes")

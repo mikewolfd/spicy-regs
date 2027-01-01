@@ -13,10 +13,10 @@ The family links open the Open Data Contract Standard (ODCS) schemas.
 
 | Family | Table definitions |
 | --- | --- |
-| [dol-osha-safety](../data_dictionary/odcs/families/dol-osha-safety.odcs.json) | [`dol_osha_farm_rider`](tables/dol_osha_farm_rider.md), [`dol_osha_inspections`](tables/dol_osha_inspections.md), [`dol_osha_ita_300a`](tables/dol_osha_ita_300a.md), [`dol_osha_ita_cases`](tables/dol_osha_ita_cases.md), [`dol_osha_sir`](tables/dol_osha_sir.md), [`dol_osha_state_plans`](tables/dol_osha_state_plans.md), [`dol_osha_violations`](tables/dol_osha_violations.md) |
-| [dol-whd-enforcement](../data_dictionary/odcs/families/dol-whd-enforcement.odcs.json) | [`dol_legal_status_overlay`](tables/dol_legal_status_overlay.md), [`dol_whd_debarments`](tables/dol_whd_debarments.md), [`dol_whd_enforcement`](tables/dol_whd_enforcement.md) |
-| [dol-oflc-labor](../data_dictionary/odcs/families/dol-oflc-labor.odcs.json) | [`dol_oflc_h2a`](tables/dol_oflc_h2a.md), [`dol_oflc_h2b`](tables/dol_oflc_h2b.md), [`dol_oflc_lca`](tables/dol_oflc_lca.md), [`dol_oflc_perm`](tables/dol_oflc_perm.md), [`dol_oflc_worksites`](tables/dol_oflc_worksites.md) |
-| [dol-olms-nlrb](../data_dictionary/odcs/families/dol-olms-nlrb.odcs.json) | [`dol_olms_persuaders`](tables/dol_olms_persuaders.md), [`dol_olms_union_financials`](tables/dol_olms_union_financials.md), [`nlrb_case_members`](tables/nlrb_case_members.md), [`nlrb_cases`](tables/nlrb_cases.md), [`nlrb_elections`](tables/nlrb_elections.md), [`nlrb_gc_memos`](tables/nlrb_gc_memos.md) |
+| dol-osha-safety (`data_dictionary/odcs/families/dol-osha-safety.odcs.json`) | [`dol_osha_farm_rider`](tables/dol_osha_farm_rider.md), [`dol_osha_inspections`](tables/dol_osha_inspections.md), [`dol_osha_ita_300a`](tables/dol_osha_ita_300a.md), [`dol_osha_ita_cases`](tables/dol_osha_ita_cases.md), [`dol_osha_sir`](tables/dol_osha_sir.md), [`dol_osha_state_plans`](tables/dol_osha_state_plans.md), [`dol_osha_violations`](tables/dol_osha_violations.md) |
+| dol-whd-enforcement (`data_dictionary/odcs/families/dol-whd-enforcement.odcs.json`) | [`dol_legal_status_overlay`](tables/dol_legal_status_overlay.md), [`dol_whd_debarments`](tables/dol_whd_debarments.md), [`dol_whd_enforcement`](tables/dol_whd_enforcement.md) |
+| dol-oflc-labor (`data_dictionary/odcs/families/dol-oflc-labor.odcs.json`) | [`dol_oflc_h2a`](tables/dol_oflc_h2a.md), [`dol_oflc_h2b`](tables/dol_oflc_h2b.md), [`dol_oflc_lca`](tables/dol_oflc_lca.md), [`dol_oflc_perm`](tables/dol_oflc_perm.md), [`dol_oflc_worksites`](tables/dol_oflc_worksites.md) |
+| dol-olms-nlrb (`data_dictionary/odcs/families/dol-olms-nlrb.odcs.json`) | [`dol_olms_persuaders`](tables/dol_olms_persuaders.md), [`dol_olms_union_financials`](tables/dol_olms_union_financials.md), [`nlrb_case_members`](tables/nlrb_case_members.md), [`nlrb_cases`](tables/nlrb_cases.md), [`nlrb_elections`](tables/nlrb_elections.md), [`nlrb_gc_memos`](tables/nlrb_gc_memos.md) |
 
 ## Prepare the private inputs
 
@@ -63,7 +63,7 @@ Path("manifest.json").write_text(json.dumps(recipe, indent=2) + "\n")
 PY
 ```
 
-Use the table names in [the family registry](../src/spicy_regs/dol_tables.py).
+Use the table names in the family registry (`src/spicy_regs/dol_tables.py`).
 Every recurring table requires a selected input, except the derived `nlrb_cases`.
 The reader names and formats below describe the contents of each input.
 
@@ -111,7 +111,7 @@ statistics, ordering and ZSTD compression against `verify_source_blocks_layout`
 before replacing any table. Only a sealed `generation` can proceed to the
 publication dry run. Keep the private build directory out of release bundles.
 
-The [pipeline test](../tests/test_dol.py) exercises both the local publisher
+The pipeline test (`tests/test_dol.py`) exercises both the local publisher
 and the DDK bridge on a loopback publication index. To check an already
 published index with the DDK command, use the complete family set. A partial
 selection can trigger the removal guard. An unpublished family cannot pass a
@@ -121,7 +121,7 @@ live parity check.
 
 Select a Linux runner with `DOL_RUNNER` if a larger disk is needed.
 Budget for original files, private scratch, Parquet and the publisher's
-[free-space requirement](../src/spicy_regs/local_publication.py).
+free-space requirement (`src/spicy_regs/local_publication.py`).
 
 The `refresh-dol-*.yml` workflows use private R2 keys under `DOL_RAW_BUCKET`
 (default `spicy-regs-raw`). Each file is relative to the manifest object.

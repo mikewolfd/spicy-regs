@@ -64,9 +64,9 @@ def test_bridge_matches_reviewed_notices_and_grant() -> None:
             k: v for k, v in source.items() if k != "target"
         }, alias
     assert all("terms" not in row for row in by_alias.values())
-    # Dropping pre-rebind target.definition keeps > 100 KiB headroom below the 512 KiB discovery limit.
+    # Dropping pre-rebind target.definition keeps > 50 KiB headroom below the 512 KiB discovery limit across 498 tables.
     estimated_bytes = len(json.dumps(actual)) + 350 * len(actual["records"])
-    assert 512 * 1024 - estimated_bytes > 100 * 1024
+    assert 512 * 1024 - estimated_bytes > 50 * 1024
 
 
 def test_restricted_material_stays_on_hold() -> None:

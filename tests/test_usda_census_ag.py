@@ -1027,6 +1027,7 @@ def test_usda_census_ag_odcs_parity_local_pub_and_ddk_bridge_dry_run(tmp_path: P
         }
         srv.seed("publication.v2.json", json.dumps(pub_index).encode(), content_type="application/json")
 
+        pytest.importorskip("ddk")
         bridge_out = tmp_path / "bridge-dry-run.json"
         rc = ddk_bridge.main([
             "--dry-run",

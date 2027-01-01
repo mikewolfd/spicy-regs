@@ -41,8 +41,18 @@ def test_pfsa_uses_polygon_interior_and_preserves_previous_output_on_wrong_count
         feature({"GEOID": "01005000100"}, ring(-83, 34, -82, 35)),  # shared edge
     )
     output = tmp_path / "out.csv"
-    args = dict(kind="reconnect", service=service, boundaries=tracts, vintage=2020, boundary_count=3, output=output)
-    assert build_overlaps(**args, service_count=2) == 1
+    assert (
+        build_overlaps(
+            kind="reconnect",
+            service=service,
+            boundaries=tracts,
+            vintage=2020,
+            service_count=2,
+            boundary_count=3,
+            output=output,
+        )
+        == 1
+    )
     (row,) = iter_rd_reconnect_pfsa(output)
     assert row["county_fips"] == "01003"
     assert row["pfsa_id"] == "42"
@@ -50,7 +60,15 @@ def test_pfsa_uses_polygon_interior_and_preserves_previous_output_on_wrong_count
     assert row["overlap_area_m2"] == pytest.approx(10_187_811_966.6, rel=1e-5)
     previous = output.read_bytes()
     with pytest.raises(ValueError, match="incomplete"):
-        build_overlaps(**args, service_count=3)
+        build_overlaps(
+            kind="reconnect",
+            service=service,
+            boundaries=tracts,
+            vintage=2020,
+            service_count=3,
+            boundary_count=3,
+            output=output,
+        )
     assert output.read_bytes() == previous
 
 

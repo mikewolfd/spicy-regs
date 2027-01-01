@@ -109,7 +109,9 @@ def test_all_public_surfaces_agree():
     assert set(SCHEMAS) == set(TABLES)
     assert set(TABLES) <= set(mcp_server.TABLES) & set(data_dictionary.MCP_QUERYABLE)
     for family, names in FAMILY_TABLES.items():
-        assert set(names) == set(local_publication._family_schemas(family))
+        family_schemas = local_publication._family_schemas(family)
+        assert family_schemas is not None
+        assert set(names) == set(family_schemas)
         assert set(names) == set(odcs_contracts.FAMILY_TABLES[family])
         path = ROOT / ".github" / "workflows" / f"refresh-usda-wave4-{family[5:]}.yml"
         workflow = yaml.safe_load(path.read_text())
@@ -123,7 +125,9 @@ def test_build_publish_and_bridge_without_network(tmp_path, family):
     sources = _sources(family, tmp_path)
     out = tmp_path / "build"
     art, journal = pipeline.build(family=family, sources=sources, output_dir=out)
-    contract, _ = odcs_contracts.load_enrolled_family_contract(family)
+    loaded = odcs_contracts.load_enrolled_family_contract(family)
+    assert loaded is not None
+    contract, _ = loaded
     declared = odcs_contracts.contract_declared_schemas(contract)
     assert set(declared) == set(FAMILY_TABLES[family])
     generation = out / "generation"
@@ -193,6 +197,7 @@ def test_build_publish_and_bridge_without_network(tmp_path, family):
             json.dumps({"format": "spicy-regs-publication", "version": 2, "families": {family: family_doc}}).encode(),
             content_type="application/json",
         )
+        pytest.importorskip("ddk")
         result = tmp_path / "bridge.json"
         assert (
             ddk_bridge.main(

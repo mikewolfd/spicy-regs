@@ -304,6 +304,7 @@ def test_refspec_reader_contract_and_duckdb_re2_agree():
     with ZipFile(wheel) as z:
         spec = json.loads(z.read("refspec/resources/spicyentities/definitions/fsis-est-number.json"))
     mapping, _ = odcs_contracts.resolve_refspec_mapping(transform.FSIS_TABLE, "fsis_est_number", {})
+    assert mapping is not None
     pattern = spec["logicalTypeOptions"]["pattern"]
     assert mapping.refspec_urn is None
     assert mapping.pattern == pattern == FSIS_EST_NUMBER_PATTERN == reader.FSIS_EST_NUMBER_RE.pattern
@@ -311,7 +312,8 @@ def test_refspec_reader_contract_and_duckdb_re2_agree():
     with duckdb.connect() as db:
         for value in valid + ["99", "m7", "P00", "M1ERR", "P1234567", "M1+2", "M2+", "M123\n"]:
             assert bool(re.fullmatch(pattern, value)) == (value in valid)
-            assert db.execute("SELECT regexp_full_match(?, ?)", [value, pattern]).fetchone()[0] == (value in valid)
+            row = db.execute("SELECT regexp_full_match(?, ?)", [value, pattern]).fetchone()
+            assert row is not None and row[0] == (value in valid)
 
 
 @pytest.mark.parametrize(
@@ -376,7 +378,9 @@ def test_reject_off_host_redirect_before_fetch_and_oversized_body():
 def test_enrollment_and_context_only_joins():
     family = transform.FAMILY
     tables = set(transform.SCHEMAS)
-    assert set(local_publication._family_schemas(family)) == tables == set(odcs_contracts.FAMILY_TABLES[family])
+    family_schemas = local_publication._family_schemas(family)
+    assert family_schemas is not None
+    assert set(family_schemas) == tables == set(odcs_contracts.FAMILY_TABLES[family])
     assert family in local_publication.LOCAL_FAMILIES and family in check_rollup_freshness.FAMILY_CADENCE
     explorer = json.loads((ROOT / "src/spicy_regs/explorer_sources.json").read_text())
     assert family in explorer["families"] and tables <= explorer["tables"].keys()

@@ -8,7 +8,7 @@ publication unchanged.
 ## Choose the inputs
 
 Use the SpicyDocs guide `docs/sources/epa.md` and its endpoint table to
-identify the publisher files. The [family definitions](../src/spicy_regs/epa_catalog.py)
+identify the publisher files. The family definitions (`src/spicy_regs/epa_catalog.py`)
 list the input tables in `SOURCES`, the outputs in `FAMILIES` and the fields
 that identify each observation in `IDENTITY`. Choose a single dated revision
 of each cumulative file. Keep source bytes and manifest paths private.
@@ -85,8 +85,8 @@ uv run --frozen publish-local-generation --dry-run --deep-audit \
   --evidence "$(jq -er .sourceEvidence private/build.json)" --output private/rehearsal
 ```
 
-The [pipeline](../src/spicy_regs/pipelines/epa.py) checks local files before
-and after transformation. The [writer](../src/spicy_regs/transforms/build_epa.py)
+The pipeline (`src/spicy_regs/pipelines/epa.py`) checks local files before
+and after transformation. The writer (`src/spicy_regs/transforms/build_epa.py`)
 sorts by lowercase `row_key`, collapses identical observations and rejects
 conflicting ones. Keys preserve case in the underlying identifiers. For
 example, `mi-abc` and `MI-ABC` identify separate program links. Compare
@@ -98,13 +98,13 @@ in one county. Keep those records separate.
 The writer checks every Zstandard-compressed Parquet row group against
 the 150,000-byte sourceBlocks limit before replacing any output.
 Inspect `dry-run.json` for the generation digest, evidence, table sizes and
-previous generation. The [offline tests](../tests/test_epa_families.py)
+previous generation. The offline tests (`tests/test_epa_families.py`)
 also read the files through the Data Design Kit (DDK) bridge. Install the
 `ddk-bridge` group for this test.
 
 ## Refresh after the release owner stages the originals
 
-The [shared workflow](../.github/workflows/_refresh-epa.yml) reads the
+The shared workflow (`.github/workflows/_refresh-epa.yml`) reads the
 manifest from `epa/<family>/manifests/<manifest-sha256>.json` in private
 storage. Store the original bytes at `epa/<family>/objects/<sha256>`.
 Use lowercase hexadecimal digests without a prefix. Do not put secrets
@@ -113,10 +113,10 @@ by digest. It never follows a URL from the manifest.
 
 | Workflow | Release variable | Scheduled verification |
 | --- | --- | --- |
-| [ECHO and Superfund](../.github/workflows/refresh-epa-echo-water.yml) | `EPA_ECHO_WATER_MANIFEST_SHA256` | Weekly |
-| [Drinking water](../.github/workflows/refresh-epa-sdwis-pfas.yml) | `EPA_SDWIS_PFAS_MANIFEST_SHA256` | Quarterly |
-| [Fuels and pesticides](../.github/workflows/refresh-epa-rfs-fifra.yml) | `EPA_RFS_FIFRA_MANIFEST_SHA256` | Monthly |
-| [Air](../.github/workflows/refresh-epa-air-ghgrp.yml) | `EPA_AIR_GHGRP_MANIFEST_SHA256` | Quarterly |
+| ECHO and Superfund (`.github/workflows/refresh-epa-echo-water.yml`) | `EPA_ECHO_WATER_MANIFEST_SHA256` | Weekly |
+| Drinking water (`.github/workflows/refresh-epa-sdwis-pfas.yml`) | `EPA_SDWIS_PFAS_MANIFEST_SHA256` | Quarterly |
+| Fuels and pesticides (`.github/workflows/refresh-epa-rfs-fifra.yml`) | `EPA_RFS_FIFRA_MANIFEST_SHA256` | Monthly |
+| Air (`.github/workflows/refresh-epa-air-ghgrp.yml`) | `EPA_AIR_GHGRP_MANIFEST_SHA256` | Quarterly |
 
 A schedule checks the selected release only when its variable is set and
 skips the last successfully verified digest. The schedule does not discover
@@ -148,6 +148,6 @@ digest. Publication uses the shared raw archive on the runner.
   Compare gas mass at the same facility, year and subpart. Inspect the
   warming potential vintage before comparing equivalents.
 
-The [join definitions](../src/spicy_regs/table_joins.py) mark these links
+The join definitions (`src/spicy_regs/table_joins.py`) mark these links
 unmeasured until a release supplies coverage evidence. A registered table
 can appear in the dictionary before it has a published generation.

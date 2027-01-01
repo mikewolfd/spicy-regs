@@ -395,8 +395,10 @@ def write_duckdb_sorted_usda_table(
                 for batch in reader:
                     if unique_keys and batch.num_rows:
                         keys = batch.column(key_column)
+                        pc_any = getattr(pc, "any")
+                        pc_equal = getattr(pc, "equal")
                         if (keys.null_count or keys[0].as_py() == last_key
-                                or pc.any(pc.equal(keys[:-1], keys[1:])).as_py()):
+                                or pc_any(pc_equal(keys[:-1], keys[1:])).as_py()):
                             raise ValueError(f"{destination.name}: missing or conflicting record key")
                         last_key = keys[-1].as_py()
                     table = pa.Table.from_batches([batch]).cast(schema)

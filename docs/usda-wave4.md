@@ -1,8 +1,8 @@
 # Rebuild USDA program data
 
-Use the [family registry](../src/spicy_regs/usda_wave4_tables.py) to choose a
+Use the family registry (`src/spicy_regs/usda_wave4_tables.py`) to choose a
 release. Each family builds independently. The [published columns](tables/)
-and [Arrow schemas](../src/spicy_regs/schemas/usda_wave4.py) describe what
+and Arrow schemas (`src/spicy_regs/schemas/usda_wave4.py`) describe what
 leaves private storage. Reader code and the dated publisher checks live in
 `spicy-docs` under `src/spicy_docs/sources/` and `docs/sources/usda-wave4-*.md`.
 
@@ -25,12 +25,12 @@ distinct from a publisher returning no records.
 
 Select a family for its Open Data Contract Standard (ODCS) file or a table for its public fields and joining guidance.
 
-- [`usda-ams-markets`](../data_dictionary/odcs/families/usda-ams-markets.odcs.json) — [`usda_ams_cr4`](tables/usda_ams_cr4.md), [`usda_ams_lmr`](tables/usda_ams_lmr.md), [`usda_ams_market_news`](tables/usda_ams_market_news.md), [`usda_ers_meat_spreads`](tables/usda_ers_meat_spreads.md)
-- [`usda-fas-trade`](../data_dictionary/odcs/families/usda-fas-trade.odcs.json) — [`usda_fas_esr`](tables/usda_fas_esr.md), [`usda_fas_gats`](tables/usda_fas_gats.md), [`usda_fas_psd`](tables/usda_fas_psd.md)
-- [`usda-fsa-programs`](../data_dictionary/odcs/families/usda-fsa-programs.odcs.json) — [`usda_cbo_farm_baseline`](tables/usda_cbo_farm_baseline.md), [`usda_fsa_578`](tables/usda_fsa_578.md), [`usda_fsa_arc_plc`](tables/usda_fsa_arc_plc.md), [`usda_fsa_crp`](tables/usda_fsa_crp.md), [`usda_fsa_crp_cap`](tables/usda_fsa_crp_cap.md), [`usda_fsa_payments`](tables/usda_fsa_payments.md)
-- [`usda-nrcs-conservation`](../data_dictionary/odcs/families/usda-nrcs-conservation.odcs.json) — [`usda_nrcs_backlog`](tables/usda_nrcs_backlog.md), [`usda_nrcs_practices`](tables/usda_nrcs_practices.md)
-- [`usda-rd-infrastructure`](../data_dictionary/odcs/families/usda-rd-infrastructure.odcs.json) — [`usda_rd_community_facilities`](tables/usda_rd_community_facilities.md), [`usda_rd_reconnect_pfsa`](tables/usda_rd_reconnect_pfsa.md), [`usda_rus_electric_awards`](tables/usda_rus_electric_awards.md), [`usda_rus_service_areas`](tables/usda_rus_service_areas.md)
-- [`usda-ers-context`](../data_dictionary/odcs/families/usda-ers-context.odcs.json) — [`usda_ers_rucc_2023`](tables/usda_ers_rucc_2023.md), [`usda_ers_uic_2024`](tables/usda_ers_uic_2024.md)
+- `usda-ams-markets` (`data_dictionary/odcs/families/usda-ams-markets.odcs.json`) — [`usda_ams_cr4`](tables/usda_ams_cr4.md), [`usda_ams_lmr`](tables/usda_ams_lmr.md), [`usda_ams_market_news`](tables/usda_ams_market_news.md), [`usda_ers_meat_spreads`](tables/usda_ers_meat_spreads.md)
+- `usda-fas-trade` (`data_dictionary/odcs/families/usda-fas-trade.odcs.json`) — [`usda_fas_esr`](tables/usda_fas_esr.md), [`usda_fas_gats`](tables/usda_fas_gats.md), [`usda_fas_psd`](tables/usda_fas_psd.md)
+- `usda-fsa-programs` (`data_dictionary/odcs/families/usda-fsa-programs.odcs.json`) — [`usda_cbo_farm_baseline`](tables/usda_cbo_farm_baseline.md), [`usda_fsa_578`](tables/usda_fsa_578.md), [`usda_fsa_arc_plc`](tables/usda_fsa_arc_plc.md), [`usda_fsa_crp`](tables/usda_fsa_crp.md), [`usda_fsa_crp_cap`](tables/usda_fsa_crp_cap.md), [`usda_fsa_payments`](tables/usda_fsa_payments.md)
+- `usda-nrcs-conservation` (`data_dictionary/odcs/families/usda-nrcs-conservation.odcs.json`) — [`usda_nrcs_backlog`](tables/usda_nrcs_backlog.md), [`usda_nrcs_practices`](tables/usda_nrcs_practices.md)
+- `usda-rd-infrastructure` (`data_dictionary/odcs/families/usda-rd-infrastructure.odcs.json`) — [`usda_rd_community_facilities`](tables/usda_rd_community_facilities.md), [`usda_rd_reconnect_pfsa`](tables/usda_rd_reconnect_pfsa.md), [`usda_rus_electric_awards`](tables/usda_rus_electric_awards.md), [`usda_rus_service_areas`](tables/usda_rus_service_areas.md)
+- `usda-ers-context` (`data_dictionary/odcs/families/usda-ers-context.odcs.json`) — [`usda_ers_rucc_2023`](tables/usda_ers_rucc_2023.md), [`usda_ers_uic_2024`](tables/usda_ers_uic_2024.md)
 
 ## Pin a release
 
@@ -57,7 +57,7 @@ The pipeline rejects it until the other source tables are present.
 
 Supply each source table in the registry. Omit `usda_fsa_crp_cap`, which the
 build derives from repeated county stocks. Use distinct disjoint parts for
-large inputs. See `MAX_FILE` and `MAX_MANIFEST` in the [pipeline](../src/spicy_regs/pipelines/usda_wave4.py)
+large inputs. See `MAX_FILE` and `MAX_MANIFEST` in the pipeline (`src/spicy_regs/pipelines/usda_wave4.py`)
 and `MAX_BYTES` in the shared reader for size limits. Archive the mapping,
 input URLs, originals and manifest privately. The table's `source_set_sha256`
 covers the sorted list of URL, checksum and options for each part. It cannot
@@ -119,7 +119,7 @@ uv run --frozen publish-local-generation --family "$FAMILY" \
   --require-odcs-contract --dry-run --output "$BUILD/check"
 ```
 
-[The integration tests](../tests/test_usda_wave4.py) exercise all families
+The integration tests (`tests/test_usda_wave4.py`) exercise all families
 against local publication and the Data Design Kit (DDK) bridge. They verify
 the ODCS schema and sorted Zstandard row groups
 before accepting the generation. A production DDK dry run also needs published
@@ -146,7 +146,7 @@ immutable copy for replay. Schedules validate the latest available snapshot.
 They cannot acquire gated inputs. Only an explicit dispatch on main with
 `skip_upload` disabled can publish. Workflow artifacts contain receipts.
 
-[Historical backfill](../.github/workflows/refresh-usda-wave4-backfill.yml)
+Historical backfill (`.github/workflows/refresh-usda-wave4-backfill.yml`)
 runs on dispatch only. It reuses the annual RMA ZIP reader for 1989–2026 and
 the private QuickStats archives for 2002–2022. Keep the district profile
 specific to 2022. The 2017 migrant-worker questionnaire change and the

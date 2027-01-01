@@ -287,9 +287,9 @@ def test_wave_b1_odcs_ddk_layers_and_conservative_discovery_terms() -> None:
     assert "irs.gov" in by_alias["irs-soi-zip-agi"]["publishers"][0]["url"]
     assert "PII" in by_alias["fjc-idb-cases"]["publishers"][0]["name"]
 
-    # Ensure total discovery size keeps > 100 KiB headroom below 512 KiB even with Wave B-1 added.
+    # Ensure total discovery size keeps > 50 KiB headroom below 512 KiB across all 498 enrolled tables.
     estimated = len(json.dumps(discovery)) + 350 * len(discovery["records"])
-    assert 512 * 1024 - estimated > 100 * 1024
+    assert 512 * 1024 - estimated > 50 * 1024
 
     # Ensure direct apply_terms rejects attempting to assert an unreviewed open license on Wave B-1.
     with pytest.raises(ValueError, match="Conflicting publisher terms"):

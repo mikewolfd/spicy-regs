@@ -132,6 +132,7 @@ def _ordered_batches(path, schema):
                     # The first occurrence wins deterministically only when all public facts agree.
                     left = data.slice(index - 1, 1).to_pylist()[0] if index else previous
                     right = data.slice(index, 1).to_pylist()[0]
+                    assert left is not None
                     if any(left[c] != right[c] for c in schema.names if c not in {"source_sha256", "source_row"}):
                         raise ValueError(f"{path.stem}: conflicting duplicate labor record")
                     continue

@@ -137,7 +137,9 @@ def test_every_table_and_receipt(tmp_path, family):
     receipts = [e for e in events if e["event"] == "retained-file"]
     assert len(receipts) == 1 + len(json.loads(manifest.read_text())["inputs"])
     assert all(e["evidence_policy"] == "hash_only" and not e["body_retained"] for e in receipts)
-    contract, _ = odcs_contracts.load_enrolled_family_contract(family)
+    loaded = odcs_contracts.load_enrolled_family_contract(family)
+    assert loaded is not None
+    contract, _ = loaded
     declared = odcs_contracts.contract_declared_schemas(contract)
     assert set(declared) == set(FAMILY_TABLES[family])
     for name, schema in declared.items():
@@ -227,6 +229,7 @@ def test_generation_and_ddk_roundtrip(builds, tmp_path, monkeypatch):
                 "tables": tables,
             }
         srv.seed("publication.v2.json", json.dumps(index).encode(), content_type="application/json")
+        pytest.importorskip("ddk")
         report = tmp_path / "bridge.json"
         assert (
             ddk_bridge.main(
@@ -361,7 +364,7 @@ def test_refspec_identifier_parity():
     from spicy_regs.dol_tables import SCHEMES
 
     refspec = pytest.importorskip("refspec.spicyentities")
-    from refspec.spicyentities.definitions import load_definition
+    load_definition = refspec.load_definition
 
     for name, (pattern, _) in SCHEMES.items():
         assert name in refspec.NON_MERGE_KEY_SYSTEMS
@@ -507,7 +510,9 @@ def test_labor_state_columns_use_refspec_geography():
         pair for pair, key in odcs_contracts._GEOGRAPHY_FIELDS.items() if pair[0] in TABLES and key == "state-abbr"
     } == expected
     for family in FAMILY_TABLES:
-        contract, _ = odcs_contracts.load_enrolled_family_contract(family)
+        loaded = odcs_contracts.load_enrolled_family_contract(family)
+        assert loaded is not None
+        contract, _ = loaded
         for table in contract["schema"]:
             for prop in table["properties"]:
                 pair = (table["name"], prop["name"])

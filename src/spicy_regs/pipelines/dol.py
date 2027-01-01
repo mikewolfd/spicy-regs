@@ -69,7 +69,17 @@ def parse_manifest(payload, family):
     entries = []
     selections = {}
     for record in doc["inputs"]:
-        item = Input(**{"options": {}, **record})
+        if not isinstance(record, dict) or not {"table", "file", "source_url", "sha256"} <= record.keys():
+            raise ValueError("missing required labor input fields")
+        if record.keys() - {"table", "file", "source_url", "sha256", "options"}:
+            raise ValueError("unexpected labor input field")
+        item = Input(
+            table=record["table"],
+            file=record["file"],
+            source_url=record["source_url"],
+            sha256=record["sha256"],
+            options=record.get("options", {}),
+        )
         if item.table not in FAMILY_TABLES[family] or item.table == "nlrb_cases":
             raise ValueError("unrecognized labor input table")
         _relative(item.file)

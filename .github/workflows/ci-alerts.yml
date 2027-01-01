@@ -29,7 +29,11 @@ on:
       - Refresh — sec_edgar
       - Refresh — sec_enforcement_actions
       - Refresh — sec_insider_trades
-      # A pattern, so a new rollup is watched from its first run.
+      # Patterns, so new pillar refresh and rollup workflows are watched from their first run.
+      - "Refresh dol-*"
+      - "Refresh epa-*"
+      - "Refresh USDA *"
+      - "Refresh — usda_*"
       - "Rollup — *"
     types: [completed]
     branches: [main]

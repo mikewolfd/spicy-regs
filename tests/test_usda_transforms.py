@@ -371,6 +371,7 @@ def test_usda_ers_context_pipeline_and_negative_controls(tmp_path: Path):
     assert {r["zcta5"] for r in zips if r["zip_type"] == "Post Office or large volume customer"} == {"01002"}
     for table in ("usda_ers_ruca_2020_zips", "usda_ers_far_2020_zips"):
         mapping, _ = odcs_contracts.resolve_refspec_mapping(table, "zcta5", {})
+        assert mapping is not None
         assert mapping.ddk_concept == "urn:ddk:usda:concept:ers-zip"
     for field in ("rucc_2023", "uic_2024"):
         legacy, modern = pq.read_table(gen_dir / f"usda_ers_{field}.parquet").to_pylist()
@@ -1277,7 +1278,7 @@ def test_usda_scope_warnings_reach_contract_and_bridge_readers():
     for table in ("usda_coa_county_core", "usda_coa_state_series"):
         assert "hired_labor_workers" in ddk_bridge._TABLE_SCOPE_GUIDANCE[table]["limitations"]
     for name, phrases in warnings.items():
-        guidance = " ".join(ddk_bridge._TABLE_SCOPE_GUIDANCE[name].values()).casefold()
+        guidance = " ".join(str(v) for v in ddk_bridge._TABLE_SCOPE_GUIDANCE[name].values()).casefold()
         for phrase in phrases:
             assert phrase.casefold() in schemas[name]["description"].casefold(), (name, phrase)
             assert phrase.casefold() in guidance, (name, phrase)
@@ -1456,6 +1457,7 @@ def test_usda_families_pass_odcs_parity_local_pub_and_ddk_bridge_dry_run(tmp_pat
         srv.seed("publication.v2.json", json.dumps(pub_index).encode(), content_type="application/json")
 
         # 3. Run publish-ddk-bridge --dry-run across all five USDA families.
+        pytest.importorskip("ddk")
         bridge_out = tmp_path / "bridge-dry-run.json"
         rc = ddk_bridge.main([
             "--dry-run",
