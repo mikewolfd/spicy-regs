@@ -508,17 +508,25 @@ _STATE_NAMES = frozenset({
     "puerto rico", "american samoa", "guam", "virgin islands", "northern mariana islands",
 })
 _OPT_ASSET_TAG = re.compile(r"[ \t]+\[[A-Z0-9]{1,5}\]")
-_TRAILING_TAG = re.compile(r"[ \t]+(?:\[[A-Z0-9]{1,5}\]|\([A-Z.]{1,8}\))")
+_KNOWN_PAREN_CODES = "|".join(sorted({"DC", "SP", "JT", "S", "P"} | _STATE_CODES))
+_PAREN_TAG_PAT = rf"\((?:{_KNOWN_PAREN_CODES})\)|\([A-Z.]{{1,8}}\)(?=[ \t]+\[[A-Z0-9]{{1,5}}\])"
+_TRAILING_TAG = re.compile(rf"[ \t]+(?:\[[A-Z0-9]{{1,5}}\]|{_PAREN_TAG_PAT})")
 _LEADING_ASSET_TAG = re.compile(r"\[[A-Z0-9]{1,5}\]")
+_PTR_COLUMN_START = re.compile(
+    r"(?:\d{1,2}/\d{1,2}/\d{2,4}\b"
+    r"|(?:P|S(?:[ \t]*\((?:partial|full)\))?|E|Purchase|Sale|Exchange)[ \t]+\d{1,2}/\d{1,2}/\d{2,4}\b)",
+    re.I,
+)
 _AFTER_PLAN_CODE_DASH = re.compile(r"(?:[ \t]*\n)?[ \t]*[-–—](?:[ \t]*\n[ \t]*|[ \t]*)")
 _AFTER_PLAN_CODE_COLON = re.compile(r"(?:[ \t]*\n)?[ \t]*:(?:[ \t]*\n[ \t]*|[ \t]*)")
+_AFTER_PLAN_CODE_SLASH = re.compile(r"[ \t]*/[ \t]*")
 _AFTER_PLAN_CODE_CUE = re.compile(rf"(?:[ \t]*\n[ \t]*|[ \t]+)(?:{_BENEFICIARY_PAT}|for\b)[ \t]*:?[ \t]*", re.I)
 _AFTER_PLAN_CODE_PAREN = re.compile(r"(?:[ \t]*\n)?[ \t]*(?=\()")
-_AFTER_SEGMENT_DASH = re.compile(r"[ \t]+[-–—](?:[ \t]*\n[ \t]*|[ \t]+)")
-_AFTER_SEGMENT_COLON = re.compile(r"[ \t]*:(?:[ \t]*\n[ \t]*|[ \t]+)")
-_AFTER_SEGMENT_CUE = re.compile(rf"[ \t]+(?:{_BENEFICIARY_PAT}|for\b)[ \t]*:?[ \t]*", re.I)
-_AFTER_SEGMENT_PAREN = re.compile(r"[ \t]*(?=\()")
-_AFTER_MARKER_COMMA = re.compile(r"[ \t]*,[ \t]*")
+_AFTER_SEGMENT_DASH = re.compile(r"(?:[ \t]*\n[ \t]*|[ \t]+)[-–—](?:[ \t]*\n[ \t]*|[ \t]+)")
+_AFTER_SEGMENT_COLON = re.compile(r"(?:[ \t]*\n)?[ \t]*:(?:[ \t]*\n[ \t]*|[ \t]+)")
+_AFTER_SEGMENT_CUE = re.compile(rf"(?:[ \t]*\n[ \t]*|[ \t]+)(?:{_BENEFICIARY_PAT}|for\b)[ \t]*:?[ \t]*", re.I)
+_AFTER_SEGMENT_PAREN = re.compile(r"(?:[ \t]*\n)?[ \t]*(?=\()")
+_AFTER_MARKER_COMMA = re.compile(r"(?:[ \t]*\n)?[ \t]*,(?:[ \t]*\n[ \t]*|[ \t]*)")
 _SAME_LINE_SPACE = re.compile(r"[ \t]+")
 _ENTRY_FIELD_START = re.compile(
     r"(?:filing status:|subholding of:|description:|location:|comments:|digitally signed:)", re.I,
@@ -529,9 +537,13 @@ _NEW_PLAN_START = re.compile(
 _EXPLICIT_CHILD_END = re.compile(
     rf"[;|$\n]|(?:,[ \t]*|(?<!\s)[ \t]+[-–—][ \t]+)(?={_NEW_PLAN_START.pattern})", re.I,
 )
-_UTMA_NON_NAME = re.compile(
+_UTMA_NON_NAME_WORD = re.compile(
     r"(?:account|acct|plan|trust|custodial|custodian|fees?|fund|portfolio|index|etf|option|"
     r"for|f[./]?b[./]?o|itf|beneficiary|in[ \t]+trust)\b",
+    re.I,
+)
+_UTMA_NON_NAME_PREFIX = re.compile(
+    r"(?:(?:account|acct|plan|trust|custodial|custodian|fees?|fund|portfolio|index|etf|option)\b[ \t]*)+",
     re.I,
 )
 _KNOWN_BROKER = re.compile(
@@ -540,12 +552,18 @@ _KNOWN_BROKER = re.compile(
     r"rbc|lpl|jp[ \t]*morgan|blackrock|tiAA|t\.?[ \t]+rowe[ \t]+price)\b",
     re.I,
 )
-_UTMA_BROKER_DASH = re.compile(r"[ \t]+[-–—][ \t]+")
-_UTMA_FOR_CUE = re.compile(r"\bfor\b[ \t]+", re.I)
+_UTMA_INNER_SEP = re.compile(
+    r"(?:[ \t]*\n[ \t]*|[ \t]+)for\b[ \t]+"
+    r"|(?:[ \t]*\n[ \t]*|[ \t]+)[-–—](?:[ \t]*\n[ \t]*|[ \t]+)"
+    r"|[ \t]*[:/,](?:[ \t]*\n[ \t]*|[ \t]*)"
+    r"|[ \t]*(?=\()",
+    re.I,
+)
 _CLAUSE_STOP = re.compile(r"[;|$\n]")
+_WRAP_STOP = re.compile(r"[;|$]|\n[ \t]*\n")
 _END_NAME = re.compile(
     r"[;|$\n]|,(?=[ \t]*(?:529|utma|ugma|custodial|custodian|coverdell|minor|dependent|f[./]?b[./]?o|itf|beneficiary)\b)"
-    r"|(?<!\s)[ \t]+(?:\([A-Z.]{1,8}\)|\[[A-Z0-9]{1,5}\]|(?P<dash>[-–—][ \t]+)|\*[ \t]"
+    rf"|(?<!\s)[ \t]+(?:(?=\()|\[[A-Z0-9]{{1,5}}\]|(?P<dash>[-–—][ \t]+)|\*[ \t]|{_PTR_COLUMN_START.pattern}"
     r"|(?i:filing status:|subholding of:|description:|location:|comments:|account\b|acct\b|ira\b"
     r"|digitally signed:|investment vehicle details))"
 )
@@ -666,10 +684,31 @@ def _has_entry_boundary(gap: str, *, allow_single_newline: bool = False) -> bool
     return gap.count("\n") > 1 if allow_single_newline else "\n" in gap
 
 
-def _advance_continuation(text: str, pos: int, *, is_education_plan: bool) -> tuple[int, int, bool] | None:
-    """Consume optional trailing asset/qualifier tags, then advance across a same-line continuation separator."""
+def _same_line_minor_space(text: str, pos: int) -> int | None:
+    """Return start of same-line trailing text unless a clause, PTR field label, or PTR action/date column begins."""
+    ws = _SAME_LINE_SPACE.match(text, pos)
+    if ws is None:
+        return None
+    nxt = ws.end()
+    if (
+        nxt >= len(text)
+        or _CLAUSE_STOP.match(text, nxt)
+        or _ENTRY_FIELD_START.match(text, nxt)
+        or _PTR_COLUMN_START.match(text, nxt)
+    ):
+        return None
+    return nxt
+
+
+def _advance_continuation(
+    text: str, pos: int, *, is_education_plan: bool, saw_asset_tag: bool = False
+) -> tuple[int, int, bool] | None:
+    """Consume optional trailing known tags, then advance across a continuation separator (or post-[5P] space)."""
     after = pos
+    consumed_asset_tag = saw_asset_tag
     while tag := _TRAILING_TAG.match(text, after):
+        if "[" in tag.group(0):
+            consumed_asset_tag = True
         after = tag.end()
     if dash := _AFTER_SEGMENT_DASH.match(text, after):
         return after, dash.end(), is_education_plan
@@ -681,6 +720,8 @@ def _advance_continuation(text: str, pos: int, *, is_education_plan: bool) -> tu
         return after, cue.end(), False
     if paren := _AFTER_SEGMENT_PAREN.match(text, after):
         return after, paren.end(), False
+    if consumed_asset_tag and (nxt := _same_line_minor_space(text, after)) is not None:
+        return after, nxt, is_education_plan
     return None
 
 
@@ -695,7 +736,7 @@ def _scan_plan_tail(
     """Uniformly scan chained segments (markers, parentheticals, asset codes, funds, and minors) after a cue."""
     end = start
     while start < len(text):
-        if _CLAUSE_STOP.match(text, start) or _ENTRY_FIELD_START.match(text, start):
+        if _CLAUSE_STOP.match(text, start) or _ENTRY_FIELD_START.match(text, start) or _PTR_COLUMN_START.match(text, start):
             break
         if _NEW_PLAN_START.match(text, start) and not _TRAILING_GENERIC.match(text, start):
             break
@@ -703,8 +744,10 @@ def _scan_plan_tail(
             start = following.end()
             used_dash_from_plan = False
             continue
+        saw_asset_tag = False
         if tag := _LEADING_ASSET_TAG.match(text, start):
             pos = tag.end()
+            saw_asset_tag = True
         elif existing := _EXISTING_MARKER.match(text, start):
             pos = existing.end()
         elif parenthesis := _PARENTHETICAL.match(text, start):
@@ -719,7 +762,7 @@ def _scan_plan_tail(
             if not (used_dash_from_plan and _is_plan_investment(text, start, pos)) and pos > start:
                 spans.append((start, pos, "[redacted]"))
         end = pos
-        nxt = _advance_continuation(text, pos, is_education_plan=is_education_plan)
+        nxt = _advance_continuation(text, pos, is_education_plan=is_education_plan, saw_asset_tag=saw_asset_tag)
         if nxt is None:
             while tag := _TRAILING_TAG.match(text, end):
                 end = tag.end()
@@ -748,23 +791,29 @@ def _minor_spans(text: str, *, strict_beneficiary: bool = False) -> list[tuple[i
             rest_start = cue.end()
             clause_stop = _CLAUSE_STOP.search(text, rest_start)
             clause_end = clause_stop.start() if clause_stop else len(text)
+            wrap_stop = _WRAP_STOP.search(text, rest_start)
+            wrap_end = wrap_stop.start() if wrap_stop else len(text)
+            # Limit wrapped scan to at most one newline and never across a PTR field label.
+            if (nl := text.find("\n", rest_start, wrap_end)) != -1 and (nl2 := text.find("\n", nl + 1, wrap_end)) != -1:
+                wrap_end = nl2
             starts_non_name_or_broker = bool(
-                _UTMA_NON_NAME.match(text, rest_start) or _KNOWN_BROKER.match(text, rest_start)
+                _UTMA_NON_NAME_WORD.match(text, rest_start) or _KNOWN_BROKER.match(text, rest_start)
             )
             if starts_non_name_or_broker:
                 if _INLINE_BENEFICIARY_CUE.search(text, rest_start, clause_end):
                     continue
-                if dash := _UTMA_BROKER_DASH.search(text, rest_start, clause_end):
+                if sep := _UTMA_INNER_SEP.search(text, rest_start, wrap_end):
+                    if not _has_entry_boundary(text[rest_start : sep.start()], allow_single_newline=True):
+                        end = _scan_plan_tail(
+                            text, sep.end(), is_education_plan=False, used_dash_from_plan=False, spans=spans
+                        )
+                        continue
+                if prefix := _UTMA_NON_NAME_PREFIX.match(text, rest_start, clause_end):
+                    if prefix.end() >= clause_end or not text[prefix.end() : clause_end].strip():
+                        continue
                     end = _scan_plan_tail(
-                        text, dash.end(), is_education_plan=False, used_dash_from_plan=False, spans=spans
+                        text, prefix.end(), is_education_plan=False, used_dash_from_plan=False, spans=spans
                     )
-                    continue
-                if for_cue := _UTMA_FOR_CUE.search(text, rest_start, clause_end):
-                    end = _scan_plan_tail(
-                        text, for_cue.end(), is_education_plan=False, used_dash_from_plan=False, spans=spans
-                    )
-                    continue
-                if _UTMA_NON_NAME.match(text, rest_start):
                     continue
             end = _scan_plan_tail(text, rest_start, is_education_plan=False, used_dash_from_plan=False, spans=spans)
             continue
@@ -791,17 +840,15 @@ def _minor_spans(text: str, *, strict_beneficiary: bool = False) -> list[tuple[i
                     start, used_dash_from_plan = dash.end(), is_education_plan
                 elif colon := _AFTER_PLAN_CODE_COLON.match(text, after_code):
                     start, used_dash_from_plan = colon.end(), False
+                elif slash := _AFTER_PLAN_CODE_SLASH.match(text, after_code):
+                    start, used_dash_from_plan = slash.end(), False
                 elif after_cue := _AFTER_PLAN_CODE_CUE.match(text, after_code):
                     start, used_dash_from_plan = after_cue.end(), False
                 elif comma := _AFTER_MARKER_COMMA.match(text, after_code):
                     start, used_dash_from_plan = comma.end(), False
                 elif second_gap := _AFTER_PLAN_CODE_PAREN.match(text, after_code):
                     start, used_dash_from_plan = second_gap.end(), False
-                elif ws := _SAME_LINE_SPACE.match(text, after_code):
-                    nxt = ws.end()
-                    if nxt >= len(text) or _CLAUSE_STOP.match(text, nxt) or _ENTRY_FIELD_START.match(text, nxt):
-                        end = after_code
-                        continue
+                elif (nxt := _same_line_minor_space(text, after_code)) is not None:
                     start, used_dash_from_plan = nxt, is_education_plan
                 else:
                     end = after_code

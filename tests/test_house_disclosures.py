@@ -404,3 +404,71 @@ def test_house_mask_text_handles_r4_redaction_blockers(raw, forbidden):
         assert leak not in masked
     frag = json.dumps([{"words": [{"text": tok} for tok in raw.split()]}])
     assert house._fragments_need_mask(frag), raw
+
+
+@pytest.mark.parametrize(
+    ("raw", "forbidden"),
+    [
+        # R5 P1 Blocker 1: ALL-CAPS names & initials in parentheticals redact while (DC)/(VA)/(AAPL) [ST] stay intact.
+        ("529 Plan (VA) - Vanguard Target 2035 Portfolio [5P] (BOBBY)", ("BOBBY",)),
+        ("529 PLAN (VA) - VANGUARD TARGET 2035 PORTFOLIO [5P] (BOBBY)", ("BOBBY",)),
+        ("529 Plan (VA) - Vanguard Target 2035 Portfolio (BOBBY)", ("BOBBY",)),
+        ("529 Plan (VA) - [5P] (BOBBY)", ("BOBBY",)),
+        ("Dependent Child: [minor redacted] (BOBBY)", ("BOBBY",)),
+        ("529 Plan (VA) - [minor redacted] (J.E.)", ("J.E.",)),
+        ("529 Plan (VA) - Jane Example (J.E.)", ("Jane", "J.E.")),
+        ("529 Plan (VA) - Jane Example (BOBBY)", ("Jane", "BOBBY")),
+        # R5 P1 Blocker 2: bare_utma unified separators, wrapped lines, and trailing name after non-name words.
+        ("UTMA Fund: Jane Example", ("Jane",)),
+        ("UTMA Fund (Jane Example)", ("Jane",)),
+        ("UTMA Fund, Jane Example", ("Jane",)),
+        ("UTMA Index Fund: Jane Example", ("Jane",)),
+        ("UTMA Index Fund (Jane Example)", ("Jane",)),
+        ("UTMA Portfolio: Jane Example", ("Jane",)),
+        ("UTMA Portfolio (Jane Example)", ("Jane",)),
+        ("UTMA Custodial Jane Example", ("Jane",)),
+        ("UTMA Schwab\n- Jane Example", ("Jane",)),
+        ("UTMA Schwab\nfor Jane Example", ("Jane",)),
+        # R5 P1 Blocker 3: post-[5P] space continuation, single-newline continuations, and plan-code slash.
+        ("529 Plan (VA) - [5P] Jane Example", ("Jane",)),
+        ("529 Plan (VA) - Vanguard Target 2035 Portfolio [5P] Jane Example", ("Jane",)),
+        ("529 Plan (VA) - Vanguard Target 2035 Portfolio\n- Jane Example", ("Jane",)),
+        ("529 Plan (VA) - [minor redacted]\n- Bobby Example", ("Bobby",)),
+        ("529 Plan (VA) - [minor redacted]\nfor Bobby Example", ("Bobby",)),
+        ("529 Plan (VA) - [minor redacted]\n(Bobby Example)", ("Bobby",)),
+        ("529 Plan (VA) - Jane Example\n- Bobby Example", ("Jane", "Bobby")),
+        ("529 Plan (VA) (Jane Example)\n- Bobby Example", ("Jane", "Bobby")),
+        ("529 Plan (VA),\nJane Example", ("Jane",)),
+        ("529 Plan (VA)/Jane Example", ("Jane",)),
+    ],
+)
+def test_house_mask_text_handles_r5_p1_blockers(raw, forbidden):
+    import json
+
+    masked = house._mask_text(raw)
+    assert "[redacted]" in masked
+    for leak in forbidden:
+        assert leak not in masked
+    frag = json.dumps([{"words": [{"text": tok} for tok in raw.split()]}])
+    assert house._fragments_need_mask(frag), raw
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # R5 P2: PTR action codes and transaction/notification dates on native page lines stay verbatim.
+        "SP 529 Plan (VA) [5P] P 01/15/2025 01/20/2025 $1,001 - $15,000",
+        "SP 529 Plan (VA) [5P] S (partial) 03/10/2025 03/14/2025 $15,001 - $50,000",
+        "529 Plan (VA) [5P] 01/15/2025 01/20/2025 $1,001 - $15,000",
+        # Known qualifiers, state codes, and ticker+type stay preserved.
+        "529 Plan (VA) - Vanguard Target 2035 Portfolio (VFIFX) [5P]",
+        "529 Plan (VA) - Vanguard Target 2035 Portfolio\nApple Inc. (AAPL) [ST]",
+    ],
+)
+def test_house_mask_text_preserves_r5_ptr_dates_and_known_tags(text):
+    import json
+
+    assert house._mask_text(text) == text
+    if "\n" not in text:
+        frag = json.dumps([{"words": [{"text": tok} for tok in text.split()]}])
+        assert not house._fragments_need_mask(frag), text
