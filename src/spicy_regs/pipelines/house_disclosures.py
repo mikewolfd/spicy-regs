@@ -463,14 +463,51 @@ _BROKER_ID = re.compile(
     r"(?:[A-Z]\d{2}-?\d{6}|\d{3,4}-\d{4,8}|\d{3}-\d{2,4}-\d{3,5})(?![\w-])"
 )
 # DC is an owner code only in the ownership cell. In prose it commonly names a bond issuer.
-_CHILD = re.compile(
-    r"\b(?:(?:dependent|minor)[ \t]+child|"
-    r"(?:529|UTMA|UGMA|custodial|coverdell)"
-    r"(?:[ \t]+(?:college|savings|education(?:al)?|plan|account|acct|program|tuition|trust|esa))*"
-    r"(?:[ \t]+(?:beneficiary|for|FBO)|(?=[ \t]*[:(\-–—])))\b"
-    r"(?:[ \t]*[:(\-–—][ \t]*|[ \t]+(?=[a-z]))[^\n;]+", re.I,
+_ENTRY_FIELDS = ("filing status:", "subholding of:", "description:", "location:", "comments:", "digitally signed:")
+_EXISTING_MARKER = re.compile(r"\[(?:minor |account )?redacted\]", re.I)
+_EXPLICIT_CHILD = re.compile(
+    r"\b(?:dependent|minor)[ \t]+child\b(?:[ \t]*[:(\-–—][ \t]*|[ \t]+(?=[a-z]))[^\n;|]+", re.I,
 )
-_TRAILING_UNREDACTED_CUE = re.compile(r"\[minor redacted\].*\b(?:f[./]?b[./]?o|for|beneficiary)\b", re.I)
+_MINOR_ACCOUNT = re.compile(
+    r"\b(?:529|utma(?:/ugma)?+|ugma(?:/utma)?+|custodial|custodian|coverdell)\b", re.I,
+)
+_BENEFICIARY_PAT = (
+    r"(?:f[./]?b[./]?o\.?(?=\s|$)|for[ \t]+(?:the[ \t]+)?benefit[ \t]+of\b|"
+    r"in[ \t]+trust[ \t]+for\b|itf\b\.?|beneficiary[ \t]*:)"
+)
+_PLAN_WORDS = r"(?:[ \t]+(?:college|savings|education(?:al)?|plan|account|acct|program|tuition|trust|esa)\b\.?)*+"
+_ANNOTATION = re.compile(
+    rf"(?P<plan>{_MINOR_ACCOUNT.pattern}){_PLAN_WORDS}"
+    rf"(?:[ \t]+(?P<plan_cue>{_BENEFICIARY_PAT}|for\b)|[ \t]*(?P<plan_sep>[:\-–—,/]|(?=\()))[ \t]*:?[ \t]*"
+    rf"|(?P<bare_utma>\b(?:utma(?:/ugma)?+|ugma(?:/utma)?+)\b)[ \t]+(?=[a-z])"
+    rf"|\bminor[ \t]*:[ \t]*"
+    rf"|(?P<generic>\b{_BENEFICIARY_PAT})[ \t]*:?[ \t]*",
+    re.I,
+)
+_PARENTHETICAL = re.compile(r"\([^()\n;|$]*\)")
+_PLAN_CODE_DASH = re.compile(r"(?<=\))[ \t]*[-–—][ \t]*")
+_PLAN_INVESTMENT = re.compile(
+    r"\b(?:portfolio|fund|option|investment trust|index(?:[ \t]+[0-9]{1,4})?|etf)\Z", re.I,
+)
+_PLAN_FUND_LABEL = re.compile(
+    r"\b(?:(?:vanguard|fidelity|schwab|ishares|spdr)[ \t]+)?"
+    r"(?:(?:target(?:[ \t]+(?:date|retirement))?|age[- ]based)[ \t]+20[0-9]{2}"
+    r"|(?:(?:s&p[ \t]+[0-9]{1,3}|total[ \t]+(?:stock|bond)[ \t]+market)[ \t]+)?etf)\Z",
+    re.I,
+)
+_UTMA_NON_NAME = re.compile(
+    r"^(?:account|acct|plan|trust|custodial|custodian|fees?|fund|portfolio|index|etf|option|"
+    r"for|f[./]?b[./]?o|itf|beneficiary|in[ \t]+trust)\b",
+    re.I,
+)
+_END_NAME = re.compile(
+    r"[;|$\n]|,(?=[ \t]*(?:529|utma|ugma|custodial|custodian|coverdell|minor|dependent|f[./]?b[./]?o|itf|beneficiary)\b)"
+    r"|(?<!\s)[ \t]+(?:\([A-Z.]{1,8}\)|\[[A-Z]{1,5}\]|(?P<dash>[-–—][ \t]+)|\*[ \t]"
+    r"|(?i:filing status:|subholding of:|description:|location:|comments:|account\b|acct\b|ira\b"
+    r"|digitally signed:|investment vehicle details))"
+)
+_TRAILING_GENERIC = re.compile(rf"^{_BENEFICIARY_PAT}[ \t]*:?[ \t]*", re.I)
+_INLINE_BENEFICIARY_CUE = re.compile(rf"\b{_BENEFICIARY_PAT}|\bfor\b", re.I)
 _TRADE_FIELDS = ("owner_raw", "asset_raw", "action_raw", "transaction_date_raw", "notification_date_raw",
                  "amount_raw", "filing_status_raw", "details_raw", "native_transaction_id")
 
@@ -511,19 +548,122 @@ def asset_ticker(asset_raw: str | None) -> str | None:
     return symbol
 
 
-def _mask_child_match(match: re.Match[str]) -> str:
-    # Preserve house-ptr-native-v5's surgical `[minor redacted]` spans (e.g. `529 Plan (VA) - [minor redacted]`)
-    # unless an unredacted beneficiary cue remains after the marker.
-    matched = match.group(0)
-    if "[minor redacted]" in matched and not _TRAILING_UNREDACTED_CUE.search(matched):
-        return matched
-    return "[redacted]"
+def _is_plan_investment(text: str, start: int, end: int) -> bool:
+    segment = text[start:end].strip()
+    return bool(_PLAN_INVESTMENT.search(segment) or _PLAN_FUND_LABEL.fullmatch(segment))
+
+
+def _has_entry_boundary(gap: str) -> bool:
+    lowered = gap.lower()
+    return any(boundary in lowered for boundary in ("\n", ";", "|", *_ENTRY_FIELDS))
+
+
+def _minor_spans(text: str) -> list[tuple[int, int, str]]:
+    """Collect surgical minor/beneficiary redaction spans on original text without clobbering v5 markers or funds."""
+    spans: list[tuple[int, int, str]] = []
+    for match in _EXPLICIT_CHILD.finditer(text):
+        if not _EXISTING_MARKER.search(match.group(0)):
+            spans.append((match.start(), match.end(), "[redacted]"))
+    end = 0
+    for cue in _ANNOTATION.finditer(text):
+        if cue.start() < end or any(s <= cue.start() < e for s, e, _ in spans):
+            continue
+        if cue["bare_utma"]:
+            rest_start = cue.end()
+            if _UTMA_NON_NAME.match(text, rest_start):
+                continue
+            stop = _END_NAME.search(text, rest_start)
+            seg_end = stop.start() if stop else len(text)
+            if _INLINE_BENEFICIARY_CUE.search(text, rest_start, seg_end):
+                continue
+            if existing := _EXISTING_MARKER.match(text, rest_start):
+                end = existing.end()
+                continue
+            if seg_end > rest_start:
+                spans.append((rest_start, seg_end, "[redacted]"))
+                end = seg_end
+            continue
+        if cue["generic"]:
+            line_start = max((text.rfind(sep, 0, cue.start()) for sep in ("\n", ";", "|")), default=-1) + 1
+            prior = list(_MINOR_ACCOUNT.finditer(text, line_start, cue.start()))
+            if not prior or _has_entry_boundary(text[prior[-1].end() : cue.start()]):
+                continue
+        start = cue.end()
+        used_dash_from_plan = bool(cue["plan"] and cue["plan_sep"] and cue["plan_sep"] in "-–—")
+        if parenthesis := _PARENTHETICAL.match(text, start):
+            symbol = parenthesis[0][1:-1].strip()
+            if symbol.isdigit() or (len(symbol) == 2 and symbol.isalpha() and symbol.isupper()):
+                dash = _PLAN_CODE_DASH.match(text, parenthesis.end())
+                if not dash or not cue["plan"]:
+                    end = parenthesis.end()
+                    continue
+                start = dash.end()
+                used_dash_from_plan = True
+            else:
+                p_end = parenthesis.end()
+                if symbol.isupper() and " " not in symbol and text.startswith(" [", p_end):
+                    end = p_end
+                    continue
+                if not _EXISTING_MARKER.fullmatch(symbol):
+                    spans.append((start, p_end, "[redacted]"))
+                end = p_end
+                continue
+        while True:
+            if following := _TRAILING_GENERIC.match(text, start):
+                start = following.end()
+                used_dash_from_plan = False
+            if existing := _EXISTING_MARKER.match(text, start):
+                end = existing.end()
+                break
+            stop = _END_NAME.search(text, start)
+            seg_end = stop.start() if stop else len(text)
+            if used_dash_from_plan and _is_plan_investment(text, start, seg_end):
+                end = seg_end
+                if not stop or not stop["dash"]:
+                    break
+                start = stop.end()
+                continue
+            if seg_end > start:
+                spans.append((start, seg_end, "[redacted]"))
+                end = seg_end
+            break
+    return spans
 
 
 def _mask_text(text):
     if not text:
         return text
-    return _CHILD.sub(_mask_child_match, _BROKER_ID.sub("[redacted]", _ACCOUNT.sub("[redacted]", text)))
+    spans = [(m.start(), m.end(), "[redacted]") for regex in (_ACCOUNT, _BROKER_ID) for m in regex.finditer(text)]
+    spans.extend(_minor_spans(text))
+    if not spans:
+        return text
+    spans.sort(key=lambda item: (item[0], -(item[1] - item[0])))
+    out, cursor = [], 0
+    for start, end, marker in spans:
+        if start < cursor:
+            continue
+        out.append(text[cursor:start])
+        out.append(marker)
+        cursor = end
+    out.append(text[cursor:])
+    return "".join(out)
+
+
+def _fragments_need_mask(fragments_json: str) -> bool:
+    """Check fragment word text for unredacted sensitive spans without triggering on JSON punctuation."""
+    if not fragments_json or fragments_json == "[]":
+        return False
+    try:
+        fragments = json.loads(fragments_json)
+    except ValueError:
+        return _mask_text(fragments_json) != fragments_json
+    if isinstance(fragments, list) and all(isinstance(f, dict) and isinstance(f.get("words"), list) for f in fragments):
+        joined = "\n".join(
+            " ".join(str(word.get("text", "")) for word in fragment["words"] if isinstance(word, dict))
+            for fragment in fragments
+        )
+        return _mask_text(joined) != joined
+    return _mask_text(fragments_json) != fragments_json
 
 
 def _protect_readings(tables):
@@ -564,7 +704,7 @@ def _protect_readings(tables):
         # Recompute on carried rows too, and only from the public asset cell.
         row["ticker"] = asset_ticker(row["asset_raw"])
         # PDF words can split an account or name across adjacent tokens.
-        if child or masked or _mask_text(row["fragments_json"]) != row["fragments_json"]:
+        if child or masked or _fragments_need_mask(row["fragments_json"]):
             row["fragments_json"] = "[]"
         kept.append(row)
     tables[TRANSACTIONS] = kept

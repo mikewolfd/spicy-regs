@@ -79,3 +79,118 @@ def test_house_ptr_v5_masks_529_beneficiary_and_fbo_names_and_survives_house_mas
     # Passing raw carried text through house_disclosures._mask_text still redacts the minor name.
     carried_masked = house._mask_text(raw)
     assert leaked_name not in carried_masked and "redacted]" in carried_masked
+
+
+@pytest.mark.parametrize(
+    ("raw", "forbidden", "expected_substring"),
+    [
+        # Blocker 2A: carried pre-v5 rows must mask every minor/custodial/FBO/ITF/UTMA variant.
+        ("UTMA Account #1234-5678 FBO Jane Example", ("Jane", "1234", "5678"), "FBO [redacted]"),
+        ("529 Plan F.B.O. Jane Example", ("Jane",), "529 Plan F.B.O. [redacted]"),
+        ("529 Plan F/B/O Jane Example", ("Jane",), "529 Plan F/B/O [redacted]"),
+        ("529 Plan FBO. Jane Example", ("Jane",), "529 Plan FBO. [redacted]"),
+        ("529 Plan ITF Jane Example", ("Jane",), "529 Plan ITF [redacted]"),
+        ("529 Plan in trust for Jane Example", ("Jane",), "529 Plan in trust for [redacted]"),
+        ("529 Plan Fidelity FBO Jane Example", ("Jane",), "529 Plan Fidelity FBO [redacted]"),
+        ("UTMA Schwab FBO Jane Example", ("Jane",), "UTMA Schwab FBO [redacted]"),
+        ("Custodian: Jane Example", ("Jane",), "Custodian: [redacted]"),
+        ("Minor: Jane Example", ("Jane",), "Minor: [redacted]"),
+        ("UTMA/UGMA Jane Example", ("Jane", "UTMA/["), "UTMA/UGMA [redacted]"),
+        ("UTMA Jane Example", ("Jane",), "UTMA [redacted]"),
+        ("UTMA/UGMA - Jane Example", ("Jane", "UTMA/["), "UTMA/UGMA - [redacted]"),
+        # Blocker 2B: second unredacted minor on the same line after an existing [minor redacted].
+        (
+            "529 Plan (VA) - [minor redacted], 529 Plan (NY) - Bobby Example",
+            ("Bobby",),
+            "529 Plan (VA) - [minor redacted], 529 Plan (NY) - [redacted]",
+        ),
+        (
+            "529 Plan (VA) - [minor redacted] | 529 Plan (NY) - Bobby Example",
+            ("Bobby",),
+            "529 Plan (VA) - [minor redacted] | 529 Plan (NY) - [redacted]",
+        ),
+        (
+            "529 Plan (VA) - [minor redacted] - ITF Bobby Example",
+            ("Bobby",),
+            "529 Plan (VA) - [minor redacted] - ITF [redacted]",
+        ),
+    ],
+)
+def test_house_mask_text_redacts_carried_and_same_line_minor_variants(raw, forbidden, expected_substring):
+    masked = house._mask_text(raw)
+    assert expected_substring in masked
+    for leak in forbidden:
+        assert leak not in masked
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Blocker 2B/2C: legitimate 529 investment-fund descriptions and trailing fund names stay intact.
+        "529 Plan (VA) - Vanguard Target 2035 Portfolio",
+        "529 Plan (VA) - S&P 500 Index Fund",
+        "529 Plan (VA) - Total Stock Market ETF",
+        "Fidelity 529 College Savings Plan (NH) - Fidelity NH 2036 Portfolio",
+        "529 Plan (VA) - [minor redacted] - Fund for Growth",
+        "529 College Savings Plan - Vanguard Target 2035 Portfolio",
+        "Fidelity 529 Plan - Total Stock Market Index Fund",
+        "CollegeAmerica 529 - T. Rowe Price Balanced Fund",
+    ],
+)
+def test_house_mask_text_preserves_529_investment_fund_descriptions(text):
+    assert house._mask_text(text) == text
+
+
+def test_protect_readings_preserves_529_fund_descriptions_and_fragments():
+    import json
+    from datetime import date
+
+    funds = [
+        "529 Plan (VA) - Vanguard Target 2035 Portfolio",
+        "529 Plan (VA) - S&P 500 Index Fund",
+        "529 Plan (VA) - Total Stock Market ETF",
+        "Fidelity 529 College Savings Plan (NH) - Fidelity NH 2036 Portfolio",
+        "529 Plan (VA) - [minor redacted] - Fund for Growth",
+        "529 College Savings Plan - Vanguard Target 2035 Portfolio",
+        "Fidelity 529 Plan - Total Stock Market Index Fund",
+        "CollegeAmerica 529 - T. Rowe Price Balanced Fund",
+    ]
+    txs = []
+    for idx, fund in enumerate(funds, 1):
+        frag = json.dumps([
+            {
+                "page_number": 1,
+                "bbox": [0, 0, 100, 10],
+                "words": [{"index": i, "text": tok, "bbox": [i * 10, 0, i * 10 + 8, 10]} for i, tok in enumerate(fund.split())],
+            }
+        ])
+        txs.append(
+            {
+                "transaction_id": f"tx-{idx}",
+                "report_id": "r1",
+                "filing_id": "f1",
+                "row_number": idx,
+                "page_number": 1,
+                "page_end": 1,
+                "owner_raw": "",
+                "asset_raw": fund,
+                "action_raw": "P",
+                "transaction_date_raw": "05/01/2025",
+                "notification_date_raw": "05/05/2025",
+                "amount_raw": "$1,001 - $15,000",
+                "filing_status_raw": "New",
+                "details_raw": f"Filing Status: New\nDescription: {fund}",
+                "native_transaction_id": str(idx),
+                "fragments_json": frag,
+            }
+        )
+    tables = {
+        house.INDEX: [{"filing_id": "f1", "filing_date": date(2025, 6, 1)}],
+        house.REPORTS: [{"report_id": "r1", "transaction_count": len(txs)}],
+        house.PAGES: [{"report_id": "r1", "page_number": 1, "native_text": "\n".join(funds)}],
+        house.TRANSACTIONS: txs,
+    }
+    house._protect_readings(tables)
+    assert [row["asset_raw"] for row in tables[house.TRANSACTIONS]] == funds
+    assert all(row["fragments_json"] != "[]" for row in tables[house.TRANSACTIONS])
+    assert tables[house.PAGES][0]["native_text"] == "\n".join(funds)
