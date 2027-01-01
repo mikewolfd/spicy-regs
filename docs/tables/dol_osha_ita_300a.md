@@ -4,11 +4,11 @@
 
 **OSHA Form 300A establishment summaries**
 
-Use reported employee hours only with visible outcomes and consistent reporting requirements.
+Do not calculate unadjusted industry injury or fatality rates from unsuppressed rows alone.
 
 **One row.** One record for an annual establishment summary.
 
-**Technical notes.** Small establishments and outcomes with a small complementary count are suppressed at k >= 11. Missing reports do not establish safe workplaces.
+**Technical notes.** Whole-row suppression for small establishments or outcome groups below 11 creates selection bias. It removes both cases and hours from rate calculations.
 
 **Coverage.** Window. Files, pages and reporting periods supplied in this generation. A missing record does not establish absence. *(measured 2027-01-01)*
 

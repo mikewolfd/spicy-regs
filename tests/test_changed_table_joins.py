@@ -306,7 +306,17 @@ def test_no_declared_join_is_also_listed_as_removed():
 def test_a_reissued_join_is_still_declared():
     """Its old link id is dropped, so an entry left after the join is gone belongs in REMOVED_JOINS."""
     assert table_joins.REISSUED_JOINS.keys() <= {join.name for join in table_joins.JOINS}
-    assert {join.name for join in table_joins.JOINS if join.child_filter} <= table_joins.REISSUED_JOINS.keys()
+    # These joins were filtered on first publication. No unfiltered link ever existed to retire.
+    first_filtered = {
+        f"dol_oflc_worksites.program+fiscal_year+case_number -> dol_oflc_{program}.program+fiscal_year+case_number":
+            (("program", program),)
+        for program in ("h2a", "h2b")
+    }
+    assert {
+        join.name: join.child_filter
+        for join in table_joins.JOINS
+        if join.child_filter and join.name not in table_joins.REISSUED_JOINS
+    } == first_filtered
 
 
 def test_a_join_that_rewrites_its_key_is_left_out_of_the_catalog():

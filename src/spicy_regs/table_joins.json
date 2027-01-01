@@ -17347,7 +17347,7 @@
         "state"
       ],
       "kind": "unmeasured",
-      "reason": "Compare separate totals by state and full industry code within NAICS 3116. Confirm plant identity and reporting year before attributing releases.",
+      "reason": "Compare separate totals by state and full industry code within NAICS 3116. Live-animal agriculture (NAICS 112) is exempt from EPA TRI under the private-sector industry test. Confirm plant identity and reporting year before attributing releases.",
       "measured_via": null,
       "baseline_keys": 0,
       "baseline_missing": 0,
@@ -17405,7 +17405,7 @@
         "state"
       ],
       "kind": "unmeasured",
-      "reason": "Compare separate totals by state and full industry code within NAICS 3116. Confirm plant identity and reporting year before attributing releases.",
+      "reason": "Compare separate totals by state and full industry code within NAICS 3116. Live-animal agriculture (NAICS 112) is exempt from EPA TRI under the private-sector industry test. Confirm plant identity and reporting year before attributing releases.",
       "measured_via": null,
       "baseline_keys": 0,
       "baseline_missing": 0,

@@ -23073,8 +23073,8 @@ tables:
       small_farm_rider_possible: Industry screen for potential farm rider review. Workforce and camp facts must be verified.
   dol_osha_ita_300a:
     label: OSHA Form 300A establishment summaries
-    summary: Use reported employee hours only with visible outcomes and consistent reporting requirements.
-    technical_notes: Small establishments and outcomes with a small complementary count are suppressed at k >= 11. Missing reports do not establish safe workplaces.
+    summary: Do not calculate unadjusted industry injury or fatality rates from unsuppressed rows alone.
+    technical_notes: Whole-row suppression for small establishments or outcome groups below 11 creates selection bias. It removes both cases and hours from rate calculations.
     coverage: Window. Files, pages and reporting periods supplied in this generation. A missing record does not establish absence.
     measured_on: '2027-01-01'
     subject: oversight
@@ -23432,7 +23432,7 @@ tables:
   dol_olms_persuaders:
     label: Employer and consultant labor disclosures
     summary: Compare disclosed agreements, payments and receipts by form and reporting date.
-    technical_notes: A filing can cover multiple activities. A shared employer name is a lead for review. It cannot prove a payment affected a particular election.
+    technical_notes: A filing can contain several distinct entries. Count report totals once per filing. A shared employer name cannot prove a payment affected an election.
     coverage: Window. Files, pages and reporting periods supplied in this generation. A missing record does not establish absence.
     measured_on: '2027-01-01'
     subject: oversight
@@ -23440,7 +23440,7 @@ tables:
     identity_columns:
     - row_key
     columns:
-      row_key: Unique lowercase lookup key within the selected generation.
+      row_key: Filer, form, report ID and a digest of the public entry fields. Identical public entries within one filing collapse to one row.
       source_sha256: SHA-256 of the retained input, canonical reference rows or member Parquet used for consolidated leads.
       source_row: One-based record ordinal in the selected reader output. OFLC uses the worksheet or CSV row including its header.
       file_number: OLMS filer number. Multiple reports can share this number.

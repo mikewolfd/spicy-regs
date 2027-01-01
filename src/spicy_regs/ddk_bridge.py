@@ -1124,8 +1124,8 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
         "limitations": "Inspection counts depend on jurisdiction and funding limits. A farm industry code alone cannot establish an exemption.",
     },
     "dol_osha_ita_300a": {
-        "usage": "Use reported employee hours only with visible outcomes and consistent reporting requirements.",
-        "limitations": "Small establishments and outcomes with a small complementary count are suppressed at k >= 11. Missing reports do not establish safe workplaces.",
+        "usage": "Do not calculate unadjusted industry injury or fatality rates from unsuppressed rows alone.",
+        "limitations": "Whole-row suppression for small establishments or outcome groups below 11 creates selection bias. It removes both cases and hours from rate calculations.",
     },
     "dol_osha_ita_cases": {
         "usage": "Compare broad injury codes within the selected case detail releases. The 2024 filing cycle includes 2023 incidents.",
@@ -1177,7 +1177,7 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
     },
     "dol_olms_persuaders": {
         "usage": "Compare disclosed agreements, payments and receipts by form and reporting date.",
-        "limitations": "A filing can cover multiple activities. A shared employer name is a lead for review. It cannot prove a payment affected a particular election.",
+        "limitations": "A filing can contain several distinct entries. Count report totals once per filing. A shared employer name cannot prove a payment affected an election.",
     },
     "dol_olms_union_financials": {
         "usage": "Use report ID for a filing and file number for the organization. Select one applicable version for totals.",

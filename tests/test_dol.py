@@ -491,3 +491,153 @@ def test_refresh_and_explorer_enrollment():
     for table in TABLES:
         sources = explorer["tables"][table]["sources"]
         assert sources and set(sources) <= set(explorer["sources"])
+
+
+def test_labor_state_columns_use_refspec_geography():
+    from spicy_regs.transforms.dol_schemas import SCHEMAS
+
+    expected = {
+        (table, field)
+        for table, schema in SCHEMAS.items()
+        for field in schema.names
+        if field in {"state", "worksite_state"}
+    }
+    assert len(expected) == 16
+    assert {
+        pair for pair, key in odcs_contracts._GEOGRAPHY_FIELDS.items() if pair[0] in TABLES and key == "state-abbr"
+    } == expected
+    for family in FAMILY_TABLES:
+        contract, _ = odcs_contracts.load_enrolled_family_contract(family)
+        for table in contract["schema"]:
+            for prop in table["properties"]:
+                pair = (table["name"], prop["name"])
+                state_concept = "urn:ddk:geography:concept:state-abbr"
+                assert (state_concept in json.dumps(prop)) == (pair in expected), pair
+
+
+def test_300a_warns_about_selection_bias():
+    guidance = ddk_bridge._TABLE_SCOPE_GUIDANCE["dol_osha_ita_300a"]
+    assert "unadjusted industry injury or fatality rates" in guidance["usage"]
+    assert "unsuppressed" in guidance["usage"]
+    assert "selection bias" in guidance["limitations"]
+    assert "11" in guidance["limitations"]
+
+
+def test_tri_joins_distinguish_animal_production_from_meatpacking():
+    from spicy_regs import table_joins
+
+    children = {"dol_osha_inspections", "dol_whd_enforcement"}
+    joins = [j for j in table_joins.JOINS if j.child in children and j.parent == "epa_tri_facilities"]
+    assert {j.child for j in joins} == children
+    for join in joins:
+        assert "NAICS 3116" in join.reason
+        assert "Live-animal agriculture (NAICS 112) is exempt from EPA TRI" in join.reason
+        assert "private-sector" in join.reason
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "John Doe FBO Acme LLC",
+        "John Doe F.B.O. Acme LLC",
+        "John Doe for benefit of Acme LLC",
+        "Jane Smith MD LLC",
+        "Jane Smith Ph.D. LLC",
+        "Jane Smith III LLC",
+    ],
+)
+def test_public_rows_discard_mixed_captions_even_when_marked_clean(name):
+    base = {"source_sha256": digest(b"raw"), "source_row": 1, "pii_checked": True}
+    filing = dict(base, form="LM-20", report_id="1", file_number="C-01234", employer_name=name, consultant_name=name)
+    public = build_dol.public_row("dol_olms_persuaders", filing)
+    assert public["employer_name"] is public["consultant_name"] is None
+    blank = dict(filing, employer_name=None, consultant_name=None)
+    assert public == build_dol.public_row("dol_olms_persuaders", blank)
+    case = dict(base, case_number="01-CA-123456", employer_name=name, union_name="Jane Smith FBO AFGE Local 12")
+    docket = build_dol.public_row("nlrb_case_members", case)
+    assert docket["employer_name"] is docket["union_name"] is None
+
+
+def test_public_rows_honor_classification_over_legal_suffix():
+    mixed = {
+        "source_sha256": digest(b"raw"),
+        "source_row": 1,
+        "business_type": "LLC",
+        "type_of_person": "Individual",
+        "employer_name": "Valley Foods LLC",
+    }
+    filing = dict(mixed, form="LM-21", file_number="C-00123", report_id="9", consultant_name="Counsel LLC")
+    public = build_dol.public_row("dol_olms_persuaders", filing)
+    assert public["employer_name"] is public["consultant_name"] is None
+    registry = dict(mixed, program="h2a", registry_status="debarred", uei="ABCD1234EFGH")
+    public = build_dol.public_row("dol_whd_debarments", registry)
+    assert public["employer_name"] is public["uei"] is public["source_row"] is None
+    case = dict(
+        mixed,
+        program="h2a",
+        fiscal_year=2026,
+        case_number=_CASES["h2a"],
+        case_status="Certified",
+        worksite_count_per_case=0,
+    )
+    assert build_dol.public_row("dol_oflc_h2a", case)["employer_name"] is None
+    inspection = dict(mixed, activity_nr="10", estab_name="Valley Foods LLC", reporting_id="20", naics_code="311611")
+    assert build_dol.public_row("dol_osha_inspections", inspection)["estab_name"] is None
+    enforcement = dict(
+        mixed,
+        case_id="8",
+        ee_violtd_cnt=12,
+        findings_end_date="2024-03-07",
+        as_of="2026-01-01",
+        bw_atp_amt="12",
+        legal_name="Valley Foods LLC",
+        trade_nm="Store LLC",
+    )
+    public = build_dol.public_row("dol_whd_enforcement", enforcement)
+    assert public["legal_name"] is public["trade_nm"] is None
+
+
+def test_persuader_entries_share_a_report_without_collapsing_distinct_public_facts(tmp_path, monkeypatch):
+    name = "dol_olms_persuaders"
+    family = "dol-olms-nlrb"
+    # Distinguish two employers on the same report, and two amounts for a single employer.
+    header = "file_number,form,report_id,employer_name,amount,contact\n"
+    rows = [
+        f"{file},{form},77,{employer},{amount},{contact}\n"
+        for file, form in (("E-01234", "LM-10"), ("C-05678", "LM-21"))
+        for employer, amount, contact in (
+            ("Valley Foods LLC", "125", "Private Worker"),
+            ("Valley Foods LLC", "125.00", "Other Worker"),
+            ("Valley Foods LLC", "125.01", ""),
+            ("Eastern Farms LLC", "125.00", ""),
+            ("Eastern Farms LLC", "125.00", ""),
+        )
+    ]
+    monkeypatch.setitem(_INPUTS, name, (header + "".join(rows), {}))
+    out = tmp_path / "build"
+    dol.build(family=family, manifest=recipe(tmp_path / "raw", family), output_dir=out)
+    records = pq.read_table(out / "generation" / f"{name}.parquet").to_pylist()
+    assert len(records) == 6
+    assert "Worker" not in repr(records)
+    for form in ("LM-10", "LM-21"):
+        entries = [r for r in records if r["form"] == form]
+        assert {(r["employer_name"], str(r["amount"])) for r in entries} == {
+            ("Eastern Farms LLC", "125.00"),
+            ("Valley Foods LLC", "125.00"),
+            ("Valley Foods LLC", "125.01"),
+        }
+        assert len({r["row_key"] for r in entries}) == 3
+        for entry in entries:
+            other = dict(reversed(list(entry.items())))
+            other.update(source_sha256=digest(b"another file"), source_row=999, contact="Hidden Person")
+            key = build_dol.public_row(name, other)["row_key"]
+            assert key == entry["row_key"]
+            assert key.startswith(f"{entry['file_number']}:{form}:77:".lower())
+
+
+@pytest.mark.parametrize("count", [-1, 0, False, True, "1", 1.5, None])
+def test_consolidated_counts_must_be_positive_integers(count):
+    row = dict(case_number="01-CA-123456", lead_observed=True, source_sha256=digest(b"members"), source_row=1)
+    with pytest.raises(ValueError, match="member_count"):
+        build_dol.public_row("nlrb_cases", dict(row, member_count=count))
+    assert build_dol.public_row("nlrb_cases", dict(row, member_count=1))["member_count"] == 1

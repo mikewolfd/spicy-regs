@@ -26,8 +26,8 @@ from spicy_regs.subject_catalog import descriptors as _policy_descriptors
 
 RECORD = Path(__file__).with_name("table_joins.json")
 RECORD_FORMAT = "spicy-regs-table-joins"
-#: Reject machine-specific absolute paths and paths starting with a home-directory shorthand.
-#: Repository-relative paths, URLs and tokens such as ``/002`` remain valid.
+#: A path on a maintainer's machine (home-relative or absolute), which means nothing to a reader of a
+#: record the server ships. A repository-relative path, a URL and a token such as ``/002`` do not match.
 _MAINTAINER_PATH = re.compile(r"(?<![\w/.~])(?:~|/[A-Za-z][\w.-]*)/[^`\s]*")
 BASELINE_DATE = "2026-09-26"
 BASELINE_RECEIPTS = (
@@ -126,8 +126,6 @@ NOT_IN_CATALOG = {
 #: changed. A published link can't be edited, so the refresh must be allowed to drop the old id.
 REISSUED_JOINS = {
     name: "The catalog now states which rows the link is for." for name in (
-        "dol_oflc_worksites.program+fiscal_year+case_number -> dol_oflc_h2a.program+fiscal_year+case_number",
-        "dol_oflc_worksites.program+fiscal_year+case_number -> dol_oflc_h2b.program+fiscal_year+case_number",
         "fec_financial_profiles.entity_id -> fec_committees.committee_id",
         "fec_financial_profiles.entity_id+source_cycle -> fec_candidate_history.candidate_id+cycle",
         "fec_financial_profiles.entity_id+source_cycle -> fec_committee_history.committee_id+cycle",
@@ -2872,7 +2870,9 @@ JOINS += (
           expected_cardinality="many"),
     _join("dol_osha_inspections", ("naics_code", "state"),
           "epa_tri_facilities", ("naics_primary", "state"), 0, 0, "unmeasured",
-          "Compare separate totals by state and full industry code within NAICS 3116. Confirm plant identity and reporting year before attributing releases.",
+          "Compare separate totals by state and full industry code within NAICS 3116. "
+          "Live-animal agriculture (NAICS 112) is exempt from EPA TRI under the private-sector industry test. "
+          "Confirm plant identity and reporting year before attributing releases.",
           expected_cardinality="many"),
     _join("dol_osha_inspections", ("estab_name", "state"),
           "usaspending_transactions", ("recipient_name", "recipient_state_code"), 0, 0, "unmeasured",
@@ -2884,7 +2884,9 @@ JOINS += (
           expected_cardinality="many"),
     _join("dol_whd_enforcement", ("naics_code", "state"),
           "epa_tri_facilities", ("naics_primary", "state"), 0, 0, "unmeasured",
-          "Compare separate totals by state and full industry code within NAICS 3116. Confirm plant identity and reporting year before attributing releases.",
+          "Compare separate totals by state and full industry code within NAICS 3116. "
+          "Live-animal agriculture (NAICS 112) is exempt from EPA TRI under the private-sector industry test. "
+          "Confirm plant identity and reporting year before attributing releases.",
           expected_cardinality="many"),
     _join("dol_whd_enforcement", ("legal_name", "state"),
           "usaspending_transactions", ("recipient_name", "recipient_state_code"), 0, 0, "unmeasured",

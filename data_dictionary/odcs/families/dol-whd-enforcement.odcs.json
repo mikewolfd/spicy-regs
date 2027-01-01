@@ -325,9 +325,42 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-abbr"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-letter uppercase USPS/ANSI postal abbreviation for a U.S. state, District of Columbia, territory, or freely associated area, e.g. AL, CT, DC, PR."
             }
           ],
-          "description": "Postal abbreviation for the reported state or territory."
+          "description": "Postal abbreviation for the reported state or territory.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://pe.usps.com/text/pub28/28apb.htm"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
         },
         {
           "name": "start_date",
@@ -610,9 +643,42 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-abbr"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-letter uppercase USPS/ANSI postal abbreviation for a U.S. state, District of Columbia, territory, or freely associated area, e.g. AL, CT, DC, PR."
             }
           ],
-          "description": "Postal abbreviation for the reported state or territory."
+          "description": "Postal abbreviation for the reported state or territory.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://pe.usps.com/text/pub28/28apb.htm"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
         },
         {
           "name": "naics_code",
@@ -941,7 +1007,7 @@
             {
               "vendor": "spicy-regs",
               "property": "reason",
-              "value": "Compare separate totals by state and full industry code within NAICS 3116. Confirm plant identity and reporting year before attributing releases."
+              "value": "Compare separate totals by state and full industry code within NAICS 3116. Live-animal agriculture (NAICS 112) is exempt from EPA TRI under the private-sector industry test. Confirm plant identity and reporting year before attributing releases."
             }
           ]
         },
@@ -1090,12 +1156,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "70bee30db604a6403ce0319d8729da3beeac193897eb0f882a1e0531659371c9"
+      "value": "b7a6846f49a01acd9d7c9db3926ab1a0132d258067b037a785b361b8dc885594"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "8f20eb102af5e214b926638094ac380f5347334704354eab28cd27fb1b75392e"
+      "value": "3c5b787a82828ff08a2a530c14531dbeee0c4ff6cf27b2ec55969e6960b9a292"
     }
   ]
 }

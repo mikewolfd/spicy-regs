@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from contextlib import ExitStack, closing
+from decimal import Decimal
 import hashlib
 import json
 from pathlib import Path
@@ -48,7 +49,17 @@ def _key(table, item):
     parts = [item[k] for k in _IDENTITY[table]]
     if any(v is None or v == "" for v in parts):
         raise ValueError(f"{table}: missing key component")
-    if table == "dol_legal_status_overlay":
+    if table == "dol_olms_persuaders":
+        # One report can disclose many entries. Hash only the screened public facts,
+        # using integer cents so a Parquet round trip cannot change the key.
+        entry = {
+            field: int(value * 100) if isinstance(value, Decimal) else value
+            for field, value in item.items()
+            if field not in {"source_sha256", "source_row"}
+        }
+        payload = json.dumps(entry, sort_keys=True, separators=(",", ":")).encode()
+        parts.append(hashlib.sha256(payload).hexdigest())
+    elif table == "dol_legal_status_overlay":
         # Several geographically limited orders can take effect on the same day.
         scope = [item["court_or_authority_citation"], item["scope"]]
         parts.append(hashlib.sha256(json.dumps(scope).encode()).hexdigest())
@@ -80,7 +91,10 @@ def public_row(table: str, row: Mapping) -> dict:
             if table == "nlrb_cases":
                 if item["case_number"] != item["lead_case_number"] or type(row["lead_observed"]) is not bool:
                     raise ValueError("invalid lead docket")
-                item.update(member_count=row["member_count"], lead_observed=row["lead_observed"])
+                count = row.get("member_count")
+                if type(count) is not int or count < 1:
+                    raise ValueError("member_count must be a positive integer")
+                item.update(member_count=count, lead_observed=row["lead_observed"])
     else:
         item = getattr(dol_whd, "normalize_" + table.removeprefix("dol_").removeprefix("whd_"))(row)
     digest, ordinal = row["source_sha256"], row["source_row"]

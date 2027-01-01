@@ -8,7 +8,7 @@ Compare disclosed agreements, payments and receipts by form and reporting date.
 
 **One row.** One record for an LM-10, LM-20 or LM-21 report entry.
 
-**Technical notes.** A filing can cover multiple activities. A shared employer name is a lead for review. It cannot prove a payment affected a particular election.
+**Technical notes.** A filing can contain several distinct entries. Count report totals once per filing. A shared employer name cannot prove a payment affected an election.
 
 **Coverage.** Window. Files, pages and reporting periods supplied in this generation. A missing record does not establish absence. *(measured 2027-01-01)*
 
@@ -19,7 +19,7 @@ Compare disclosed agreements, payments and receipts by form and reporting date.
 
 | Column | Type | Description |
 | --- | --- | --- |
-| `row_key` | `VARCHAR` | Unique lowercase lookup key within the selected generation. |
+| `row_key` | `VARCHAR` | Filer, form, report ID and a digest of the public entry fields. Identical public entries within one filing collapse to one row. |
 | `source_sha256` | `VARCHAR` | SHA-256 of the retained input, canonical reference rows or member Parquet used for consolidated leads. |
 | `source_row` | `BIGINT` | One-based record ordinal in the selected reader output. OFLC uses the worksheet or CSV row including its header. |
 | `file_number` | `VARCHAR` | OLMS filer number. Multiple reports can share this number. |

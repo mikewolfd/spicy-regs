@@ -61720,9 +61720,9 @@
   "dol_osha_ita_300a": {
     "table": "dol_osha_ita_300a",
     "label": "OSHA Form 300A establishment summaries",
-    "summary": "Use reported employee hours only with visible outcomes and consistent reporting requirements.",
+    "summary": "Do not calculate unadjusted industry injury or fatality rates from unsuppressed rows alone.",
     "grain": "One record for an annual establishment summary.",
-    "technical_notes": "Small establishments and outcomes with a small complementary count are suppressed at k >= 11. Missing reports do not establish safe workplaces.",
+    "technical_notes": "Whole-row suppression for small establishments or outcome groups below 11 creates selection bias. It removes both cases and hours from rate calculations.",
     "coverage": "Window. Files, pages and reporting periods supplied in this generation. A missing record does not establish absence.",
     "kind": "window",
     "measured_on": "2027-01-01",
@@ -63018,7 +63018,7 @@
     "label": "Employer and consultant labor disclosures",
     "summary": "Compare disclosed agreements, payments and receipts by form and reporting date.",
     "grain": "One record for an LM-10, LM-20 or LM-21 report entry.",
-    "technical_notes": "A filing can cover multiple activities. A shared employer name is a lead for review. It cannot prove a payment affected a particular election.",
+    "technical_notes": "A filing can contain several distinct entries. Count report totals once per filing. A shared employer name cannot prove a payment affected an election.",
     "coverage": "Window. Files, pages and reporting periods supplied in this generation. A missing record does not establish absence.",
     "kind": "window",
     "measured_on": "2027-01-01",
@@ -63027,7 +63027,7 @@
       {
         "column_name": "row_key",
         "column_type": "VARCHAR",
-        "description": "Unique lowercase lookup key within the selected generation."
+        "description": "Filer, form, report ID and a digest of the public entry fields. Identical public entries within one filing collapse to one row."
       },
       {
         "column_name": "source_sha256",

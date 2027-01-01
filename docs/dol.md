@@ -143,6 +143,11 @@ through reviewed code or dated evidence and have no independent timer.
 
 ## Count cases before joining
 
+Check [EPA’s covered industries](https://www.epa.gov/toxics-release-inventory-tri-program/tri-covered-industry-sectors)
+before comparing Toxics Release Inventory (TRI) data. Live-animal agriculture
+(NAICS 112) falls outside the private-sector industry list. [Federal facilities](https://www.epa.gov/trinationalanalysis/federal-facilities-industry)
+can report regardless of industry. Missing matches cannot establish zero releases.
+
 Use the full industry code under the `3116` prefix for separately aggregated
 meatpacking comparisons. A name and state are candidates for review. Verify
 the institution, facility, year and employer role before attributing a federal
