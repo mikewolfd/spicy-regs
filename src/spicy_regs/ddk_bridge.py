@@ -41,6 +41,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from spicy_regs import key_index, odcs_contracts, publisher_terms, table_joins
+from spicy_regs import epa_catalog
 from spicy_regs.sources import cloudflare, publication as pub, r2
 from spicy_regs.transforms.search_hygiene import PRIVATE_SEARCH_FIELDS, PRIVATE_SOURCE_FIELDS
 
@@ -98,6 +99,7 @@ _LAYER_FAMILIES = {
         "executive-disclosures", "federal-register-typed", "house-allowance-formula",
         "house-allowance-summary", "house-disbursement-pages", "house-financial-summary",
         "house-mailing-summary", "senate-disbursements", "senate-financial-summary",
+        *epa_catalog.FAMILIES,
         "usda-census-ag",
     ),
     TableLayerClassification("linked", "derived", "rule"): (
@@ -139,6 +141,7 @@ _LAYER_TABLES = {
     ),
     TableLayerClassification("extracted", "derived", "model"): ("section_classifications",),
     TableLayerClassification("linked", "derived", "rule"): (
+        "epa_frs", "epa_echo_cafo_permits", "epa_fifra_products",
         "administration_policy_bill_links", "cbo_cost_estimates", "comment_periods", "fec_financial_profiles",
         "fec_filing_header_associations", "financial_changes", "hearing_bill_links",
         "house_disclosure_amendment_links", "house_district_members", "law_code_sections", "lifecycle_events",
@@ -179,6 +182,21 @@ _EMPTY_MODEL_PROMPT_HASHES = {
 }
 
 _DERIVATIONS = (
+    {
+        "upstream": "epa_frs_crosswalk", "downstream": "epa_frs",
+        "label": "Program identifier resolution",
+        "meaning": "Expose a registry ID only where the program and identifier select one facility.",
+    },
+    {
+        "upstream": "epa_echo_facilities", "downstream": "epa_echo_cafo_permits",
+        "label": "Discharge permit geography",
+        "meaning": "Use unambiguous facility counties for permits with an explicit CAFO component.",
+    },
+    {
+        "upstream": "epa_fifra_ppls", "downstream": "epa_fifra_products",
+        "label": "Primary pesticide registrations",
+        "meaning": "Collapse distributor registrations to each distinct company and product pair.",
+    },
     {
         "upstream": "federal_register",
         "downstream": "proceedings",
@@ -679,6 +697,10 @@ _SEARCH_KEY_ENCODINGS = frozenset({"colon", "at", "hex", "raw"})
 _COMPOUND_KEY_ENCODINGS = frozenset({"colon", "at"})
 
 _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
+    **{
+        name: _TableScopeGuidance(usage=entry["usage"], limitations=entry["limitations"])
+        for name, entry in epa_catalog.GUIDANCE.items()
+    },
     "sam_entities": {
         "limitations": "A shared ZIP code or district cannot establish that an entity holds a federal lease.",
         "usage": "Count distinct uei values for entities. Use uei and entity_eft_indicator together for registrations.",
@@ -1178,6 +1200,12 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
 }
 
 _LOOKUP_KEYS: tuple[_LookupKeySpec, ...] = (
+    *({
+        "dataset": table,
+        "fields": list(columns),
+        "cardinality": "partial",
+        "meaning": epa_catalog.GUIDANCE[table]["usage"],
+    } for table, columns in epa_catalog.IDENTITY.items()),
     {
         "dataset": "oira_reviews",
         "fields": ["rin"],
@@ -4403,7 +4431,7 @@ def collect_pilot_external_tables(
             # Pre-first-release declarations can precede their first publication. Only the automatic
             # selection can omit them, and only if there is no entry at all.
             if all_scope:
-                for pre_release in ("state-program-approvals", "accountability-wave-b1"):
+                for pre_release in ("state-program-approvals", "accountability-wave-b1", *epa_catalog.FAMILIES):
                     if pre_release not in pub_v2["families"]:
                         selected_families = tuple(f for f in selected_families if f != pre_release)
                 standard_families = [f for f in selected_families if f != "rulemaking"]
@@ -5879,10 +5907,11 @@ def verify_live_bridge_readback(
         if all_scope and "state_program_approvals" not in selection.tables:
             eff_schemas.pop("state_program_approvals", None)
         if all_scope:
-            wave_b1_tables = odcs_contracts.FAMILY_TABLES.get("accountability-wave-b1", ())
-            if wave_b1_tables and not any(name in selection.tables for name in wave_b1_tables):
-                for name in wave_b1_tables:
-                    eff_schemas.pop(name, None)
+            for family in ("accountability-wave-b1", *epa_catalog.FAMILIES):
+                tables = odcs_contracts.FAMILY_TABLES.get(family, ())
+                if tables and selection.tables.keys().isdisjoint(tables):
+                    for name in tables:
+                        eff_schemas.pop(name, None)
         if all_scope and (absent := eff_schemas.keys() - selection.tables.keys() - {daily}):
             # Accept a missing table only while its live family has not published it either.
             index = json.loads(active_fetcher(pub.INDEX_V2_KEY)[0])

@@ -27,6 +27,7 @@ Usage::
 
 from __future__ import annotations
 
+from spicy_regs import epa_catalog
 from spicy_regs.comment_attachment_release import ATTACHMENT_HOST, ATTACHMENT_RELEASE, ATTACHMENT_TABLES
 from spicy_regs.subject_catalog import subject_tables, policies as subject_policies
 from spicy_regs.disbursement_summary_tables import TABLES as DISBURSEMENT_SUMMARY_TABLES
@@ -819,7 +820,7 @@ TABLES: tuple[str, ...] = (
 )
 
 
-TABLES += ATTACHMENT_TABLES
+TABLES += epa_catalog.TABLES + ATTACHMENT_TABLES
 
 LEGACY_TABLES = TABLES
 TABLES = subject_tables(TABLES)
@@ -1102,7 +1103,7 @@ MCP_QUERYABLE: frozenset[str] = frozenset(
         *CONTRACT_TABLES,
     }
 )
-MCP_QUERYABLE = frozenset(subject_tables(MCP_QUERYABLE)) | frozenset(ATTACHMENT_TABLES)
+MCP_QUERYABLE = frozenset(subject_tables((*MCP_QUERYABLE, *epa_catalog.TABLES))) | frozenset(ATTACHMENT_TABLES)
 
 
 # Schemas for the derived rollups whose SQL is their only declaration: they mirror
@@ -1412,6 +1413,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
     from spicy_regs.transforms.build_cbo_data import SCHEMAS as CBO_DATA_SCHEMAS
     from spicy_regs.transforms.build_cbo_eval_projections import SCHEMAS as CBO_EVAL_SCHEMAS
     from spicy_regs.transforms.build_usaspending_awards import SCHEMAS as USASPENDING_AWARD_SCHEMAS
+    from spicy_regs.schemas.epa import SCHEMAS as EPA_SCHEMAS
     from spicy_regs.transforms.build_usda_census_ag import SCHEMAS as USDA_CENSUS_AG_SCHEMAS
     from spicy_regs.transforms.build_usda_ers_context import SCHEMAS as USDA_ERS_CONTEXT_SCHEMAS
     from spicy_regs.transforms.build_usda_fns_nutrition import SCHEMAS as USDA_FNS_NUTRITION_SCHEMAS
@@ -1589,6 +1591,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
         **CBO_DATA_SCHEMAS,
         **CBO_EVAL_SCHEMAS,
         **USASPENDING_AWARD_SCHEMAS,
+        **EPA_SCHEMAS,
         **USDA_CENSUS_AG_SCHEMAS,
         **USDA_ERS_CONTEXT_SCHEMAS,
         **USDA_FNS_NUTRITION_SCHEMAS,
@@ -1766,8 +1769,9 @@ def load_curated_descriptions(path: Path = DEFAULT_DESCRIPTIONS) -> dict:
     """Read the saved dictionary entries before resolving columns or filtering tables."""
     import yaml
 
+    loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
     with path.open(encoding="utf-8") as fh:
-        return (yaml.safe_load(fh) or {}).get("tables", {})
+        return (yaml.load(fh, Loader=loader) or {}).get("tables", {})
 
 
 def load_descriptions(path: Path = DEFAULT_DESCRIPTIONS, *, native: bool = True) -> dict:

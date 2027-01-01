@@ -62346,6 +62346,1401 @@
       "metric_code"
     ]
   },
+  "epa_frs_crosswalk": {
+    "table": "epa_frs_crosswalk",
+    "label": "Facility Registry Service program links",
+    "summary": "Each row links an EPA registry number with a program and its identifier.",
+    "grain": "One observation per registry_id, pgm_sys_acronym, pgm_sys_id.",
+    "technical_notes": "Check both program fields and the observation period. EPA can merge or split facilities.",
+    "coverage": "Derived. Retained observations from Enforcement and Compliance History Online within the selected release.",
+    "kind": "derived",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained source file used for this observation."
+      },
+      {
+        "column_name": "registry_id",
+        "column_type": "VARCHAR",
+        "description": "Facility Registry Service number. Missing when no unique facility link exists."
+      },
+      {
+        "column_name": "pgm_sys_acronym",
+        "column_type": "VARCHAR",
+        "description": "EPA program namespace required when matching the program identifier."
+      },
+      {
+        "column_name": "pgm_sys_id",
+        "column_type": "VARCHAR",
+        "description": "Literal program identifier, meaningful only with the program acronym."
+      },
+      {
+        "column_name": "frs_merge_split_caution",
+        "column_type": "BOOLEAN",
+        "description": "True because facility links can change after merges or splits."
+      },
+      {
+        "column_name": "verification_note",
+        "column_type": "VARCHAR",
+        "description": "Program and period checks needed before attributing a link."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "epa_frs": {
+    "table": "epa_frs",
+    "label": "Facility Registry Service lookup",
+    "summary": "Look up a registry number using a program acronym and its identifier.",
+    "grain": "One observation per pgm_sys_acronym, pgm_sys_id.",
+    "technical_notes": "Ambiguous links retain the number of candidate facilities and leave the registry number empty.",
+    "coverage": "Derived. Retained observations from Enforcement and Compliance History Online within the selected release.",
+    "kind": "derived",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+      },
+      {
+        "column_name": "pgm_sys_acronym",
+        "column_type": "VARCHAR",
+        "description": "EPA program namespace required when matching the program identifier."
+      },
+      {
+        "column_name": "pgm_sys_id",
+        "column_type": "VARCHAR",
+        "description": "Literal program identifier, meaningful only with the program acronym."
+      },
+      {
+        "column_name": "registry_id",
+        "column_type": "VARCHAR",
+        "description": "Facility Registry Service number. Missing when no unique facility link exists."
+      },
+      {
+        "column_name": "registry_count",
+        "column_type": "BIGINT",
+        "description": "Distinct candidate registry numbers for this program and identifier."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "epa_echo_facilities": {
+    "table": "epa_echo_facilities",
+    "label": "Clean Water Act facility interests",
+    "summary": "Find facility interests that EPA associates with discharge permits.",
+    "grain": "One observation per npdes_id, interest_id.",
+    "technical_notes": "A permit can have multiple interests. A location alone cannot establish who owns a facility.",
+    "coverage": "Derived. Retained observations from Enforcement and Compliance History Online within the selected release.",
+    "kind": "derived",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained source file used for this observation."
+      },
+      {
+        "column_name": "npdes_id",
+        "column_type": "VARCHAR",
+        "description": "National Pollutant Discharge Elimination System permit identifier."
+      },
+      {
+        "column_name": "pgm_sys_acronym",
+        "column_type": "VARCHAR",
+        "description": "EPA program namespace required when matching the program identifier."
+      },
+      {
+        "column_name": "interest_id",
+        "column_type": "VARCHAR",
+        "description": "EPA facility interest within the permit record."
+      },
+      {
+        "column_name": "registry_id",
+        "column_type": "VARCHAR",
+        "description": "Facility Registry Service number. Missing when no unique facility link exists."
+      },
+      {
+        "column_name": "facility_type_code",
+        "column_type": "VARCHAR",
+        "description": "Facility type as classified by the permit system."
+      },
+      {
+        "column_name": "state_code",
+        "column_type": "VARCHAR",
+        "description": "State or territory abbreviation on the physical facility record."
+      },
+      {
+        "column_name": "county_code_raw",
+        "column_type": "VARCHAR",
+        "description": "County code as supplied by the source, including state-prefixed codes."
+      },
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Five-digit county code supplied directly or resolved from the facility state and county."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "epa_echo_cafo_permits": {
+    "table": "epa_echo_cafo_permits",
+    "label": "Animal feeding operation permit records",
+    "summary": "Find permits with an explicit concentrated animal feeding operation component.",
+    "grain": "One observation per npdes_id.",
+    "technical_notes": "Coverage varies across jurisdictions. These records cannot establish the number of unpermitted operations or current compliance.",
+    "coverage": "Derived. Retained observations from Enforcement and Compliance History Online within the selected release.",
+    "kind": "derived",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained source file used for this observation."
+      },
+      {
+        "column_name": "npdes_id",
+        "column_type": "VARCHAR",
+        "description": "National Pollutant Discharge Elimination System permit identifier."
+      },
+      {
+        "column_name": "component_type_code",
+        "column_type": "VARCHAR",
+        "description": "Explicit EPA animal feeding operation permit component."
+      },
+      {
+        "column_name": "delegated_state_coverage_caution",
+        "column_type": "BOOLEAN",
+        "description": "True because permit coverage and state reporting vary by jurisdiction."
+      },
+      {
+        "column_name": "permit_floor_note",
+        "column_type": "VARCHAR",
+        "description": "Legal definition and coverage limits for interpreting observed permits."
+      },
+      {
+        "column_name": "county_code_raw",
+        "column_type": "VARCHAR",
+        "description": "County code as supplied by the source, including state-prefixed codes."
+      },
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Five-digit county code supplied directly or resolved from the facility state and county."
+      },
+      {
+        "column_name": "county_fips_2020",
+        "column_type": "VARCHAR",
+        "description": "County code eligible for comparison with the 2020 Census geography used by USDA. Ambiguous and incompatible areas remain empty."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "epa_echo_cases": {
+    "table": "epa_echo_cases",
+    "label": "Civil and administrative enforcement",
+    "summary": "Compare EPA enforcement activities, case numbers, outcomes and assessed penalties.",
+    "grain": "One observation per activity_id.",
+    "technical_notes": "An assessment does not establish payment. A case can include several activities.",
+    "coverage": "Derived. Retained observations from Enforcement and Compliance History Online within the selected release.",
+    "kind": "derived",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained source file used for this observation."
+      },
+      {
+        "column_name": "activity_id",
+        "column_type": "VARCHAR",
+        "description": "Identifier of the civil or administrative enforcement activity."
+      },
+      {
+        "column_name": "case_number",
+        "column_type": "VARCHAR",
+        "description": "EPA case number retained without party names."
+      },
+      {
+        "column_name": "fiscal_year",
+        "column_type": "SMALLINT",
+        "description": "Fiscal year assigned by EPA to the enforcement action."
+      },
+      {
+        "column_name": "activity_type_code",
+        "column_type": "VARCHAR",
+        "description": "Source classification of the enforcement activity."
+      },
+      {
+        "column_name": "activity_status_code",
+        "column_type": "VARCHAR",
+        "description": "Source status of the enforcement activity."
+      },
+      {
+        "column_name": "outcome_code",
+        "column_type": "VARCHAR",
+        "description": "Reported outcome of the enforcement action."
+      },
+      {
+        "column_name": "penalty_assessed_usd",
+        "column_type": "DOUBLE",
+        "description": "Penalty assessed in US dollars. A missing assessment stays unknown."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "epa_sems_sites": {
+    "table": "epa_sems_sites",
+    "label": "Superfund sites and cleanup units",
+    "summary": "Find Superfund site identifiers, National Priorities List status, hazard scores and reported contaminants.",
+    "grain": "One observation per epa_id, operable_unit, contaminant, cas_number.",
+    "technical_notes": "Report coverage differs. Count distinct site identifiers across cleanup units and contaminants.",
+    "coverage": "Derived. Retained observations from Superfund Enterprise Management System within the selected release.",
+    "kind": "derived",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained source file used for this observation."
+      },
+      {
+        "column_name": "epa_id",
+        "column_type": "VARCHAR",
+        "description": "Superfund site EPA identifier, distinct from the internal numeric site number."
+      },
+      {
+        "column_name": "npl_status",
+        "column_type": "VARCHAR",
+        "description": "Reported National Priorities List status."
+      },
+      {
+        "column_name": "hrs_score",
+        "column_type": "DOUBLE",
+        "description": "Hazard Ranking System score where the source reports one."
+      },
+      {
+        "column_name": "operable_unit",
+        "column_type": "VARCHAR",
+        "description": "Cleanup unit identifier within the site."
+      },
+      {
+        "column_name": "contaminant",
+        "column_type": "VARCHAR",
+        "description": "Contaminant reported for the site or unit."
+      },
+      {
+        "column_name": "active",
+        "column_type": "BOOLEAN",
+        "description": "Active inventory indicator where supplied."
+      },
+      {
+        "column_name": "cas_number",
+        "column_type": "VARCHAR",
+        "description": "Chemical Abstracts Service registry number where supplied."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "epa_sdwis_systems": {
+    "table": "epa_sdwis_systems",
+    "label": "Public drinking water systems",
+    "summary": "Inspect system type, reported population and water purchasing indicators by inventory quarter.",
+    "grain": "One observation per pwsid, submission_quarter.",
+    "technical_notes": "Supplier and consecutive populations overlap. System identifiers do not establish county boundaries.",
+    "coverage": "Derived. Retained observations from Safe Drinking Water Information System within the selected release.",
+    "kind": "derived",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained source file used for this observation."
+      },
+      {
+        "column_name": "pwsid",
+        "column_type": "VARCHAR",
+        "description": "Public water system identifier including regional and Tribal codes. Preserve leading zeros."
+      },
+      {
+        "column_name": "pwsid_scope",
+        "column_type": "VARCHAR",
+        "description": "Distinguishes numeric regional prefixes from two-letter prefixes."
+      },
+      {
+        "column_name": "state_pwsid",
+        "column_type": "VARCHAR",
+        "description": "Canonical state or territory system identifier. Numeric regional codes stay only in pwsid."
+      },
+      {
+        "column_name": "submission_quarter",
+        "column_type": "VARCHAR",
+        "description": "Water inventory reporting quarter for this snapshot."
+      },
+      {
+        "column_name": "system_type",
+        "column_type": "VARCHAR",
+        "description": "EPA classification of the public water system."
+      },
+      {
+        "column_name": "activity_code",
+        "column_type": "VARCHAR",
+        "description": "Reported water system operating status."
+      },
+      {
+        "column_name": "population_served_count",
+        "column_type": "BIGINT",
+        "description": "Reported people served by this system, subject to overlap across suppliers."
+      },
+      {
+        "column_name": "is_wholesaler",
+        "column_type": "BOOLEAN",
+        "description": "Explicit wholesale supplier indicator when reported."
+      },
+      {
+        "column_name": "is_consecutive",
+        "column_type": "BOOLEAN",
+        "description": "Explicit receiving system indicator when reported."
+      },
+      {
+        "column_name": "primary_source_code",
+        "column_type": "VARCHAR",
+        "description": "EPA water source designation including purchase status."
+      },
+      {
+        "column_name": "purchased_water",
+        "column_type": "BOOLEAN",
+        "description": "Primary supply code identifies purchased water."
+      },
+      {
+        "column_name": "population_note",
+        "column_type": "VARCHAR",
+        "description": "Warning about double counting people served by interconnected systems."
+      },
+      {
+        "column_name": "geo_note",
+        "column_type": "VARCHAR",
+        "description": "Limits of inferring service geography from system identifiers."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "epa_sdwis_violations": {
+    "table": "epa_sdwis_violations",
+    "label": "Drinking water violations",
+    "summary": "Separate health-based violations from monitoring and reporting failures in EPA drinking water records.",
+    "grain": "One observation per pwsid, submission_quarter, violation_id, enforcement_id.",
+    "technical_notes": "Enforcement actions repeat violations. Count distinct system and violation pairs within one quarter.",
+    "coverage": "Derived. Retained observations from Safe Drinking Water Information System within the selected release.",
+    "kind": "derived",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained source file used for this observation."
+      },
+      {
+        "column_name": "pwsid",
+        "column_type": "VARCHAR",
+        "description": "Public water system identifier including regional and Tribal codes. Preserve leading zeros."
+      },
+      {
+        "column_name": "pwsid_scope",
+        "column_type": "VARCHAR",
+        "description": "Distinguishes numeric regional prefixes from two-letter prefixes."
+      },
+      {
+        "column_name": "state_pwsid",
+        "column_type": "VARCHAR",
+        "description": "Canonical state or territory system identifier. Numeric regional codes stay only in pwsid."
+      },
+      {
+        "column_name": "submission_quarter",
+        "column_type": "VARCHAR",
+        "description": "Water inventory reporting quarter for this snapshot."
+      },
+      {
+        "column_name": "violation_id",
+        "column_type": "VARCHAR",
+        "description": "Violation number within the reporting water system."
+      },
+      {
+        "column_name": "enforcement_id",
+        "column_type": "VARCHAR",
+        "description": "Related enforcement action when supplied. Multiple actions can reference one violation."
+      },
+      {
+        "column_name": "violation_code",
+        "column_type": "VARCHAR",
+        "description": "Specific violation classification assigned by EPA."
+      },
+      {
+        "column_name": "violation_category_code",
+        "column_type": "VARCHAR",
+        "description": "EPA violation category, including monitoring and reporting categories."
+      },
+      {
+        "column_name": "health_based",
+        "column_type": "BOOLEAN",
+        "description": "Health-based violation indicator as supplied by EPA."
+      },
+      {
+        "column_name": "monitoring_reporting",
+        "column_type": "BOOLEAN",
+        "description": "True for EPA monitoring or reporting categories MR, MON or RPT."
+      },
+      {
+        "column_name": "contaminant_code",
+        "column_type": "VARCHAR",
+        "description": "Contaminant code on the violation record."
+      },
+      {
+        "column_name": "noncompliance_start",
+        "column_type": "VARCHAR",
+        "description": "Source date marking the beginning of the noncompliance period."
+      },
+      {
+        "column_name": "noncompliance_end",
+        "column_type": "VARCHAR",
+        "description": "Source date marking the end of the noncompliance period when known."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "epa_ucmr5_results": {
+    "table": "epa_ucmr5_results",
+    "label": "UCMR 5 drinking water samples",
+    "summary": "Compare PFAS and lithium measurements with the laboratory reporting limit at each sampling point.",
+    "grain": "One observation per pwsid, facility_id, sample_point_id, sample_id, collection_date, contaminant, method_id.",
+    "technical_notes": "Censored samples retain the limit. The 2024 rule reference alone cannot establish a violation. Check subsequent litigation and rulemaking.",
+    "coverage": "Derived. Retained observations from Unregulated Contaminant Monitoring Rule 5 within the selected release.",
+    "kind": "derived",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained source file used for this observation."
+      },
+      {
+        "column_name": "pwsid",
+        "column_type": "VARCHAR",
+        "description": "Public water system identifier including regional and Tribal codes. Preserve leading zeros."
+      },
+      {
+        "column_name": "pwsid_scope",
+        "column_type": "VARCHAR",
+        "description": "Distinguishes numeric regional prefixes from two-letter prefixes."
+      },
+      {
+        "column_name": "state_pwsid",
+        "column_type": "VARCHAR",
+        "description": "Canonical state or territory system identifier. Numeric regional codes stay only in pwsid."
+      },
+      {
+        "column_name": "facility_id",
+        "column_type": "VARCHAR",
+        "description": "Sampling facility identifier within a public water system."
+      },
+      {
+        "column_name": "sample_point_id",
+        "column_type": "VARCHAR",
+        "description": "Sampling point within a facility."
+      },
+      {
+        "column_name": "sample_id",
+        "column_type": "VARCHAR",
+        "description": "Laboratory sample identifier as reported."
+      },
+      {
+        "column_name": "collection_date",
+        "column_type": "VARCHAR",
+        "description": "Collection date from the occurrence file."
+      },
+      {
+        "column_name": "method_id",
+        "column_type": "VARCHAR",
+        "description": "EPA laboratory analytical method identifier."
+      },
+      {
+        "column_name": "contaminant",
+        "column_type": "VARCHAR",
+        "description": "Substance tested in this drinking water sample."
+      },
+      {
+        "column_name": "analyte_group",
+        "column_type": "VARCHAR",
+        "description": "PFAS, lithium or an unclassified analyte."
+      },
+      {
+        "column_name": "mrl_raw",
+        "column_type": "VARCHAR",
+        "description": "Minimum reporting level in the published units."
+      },
+      {
+        "column_name": "units",
+        "column_type": "VARCHAR",
+        "description": "Units of the measurement or published limit."
+      },
+      {
+        "column_name": "mrl_ppt",
+        "column_type": "DOUBLE",
+        "description": "Minimum reporting level in parts per trillion."
+      },
+      {
+        "column_name": "result_sign",
+        "column_type": "VARCHAR",
+        "description": "Reported analytical result comparison sign."
+      },
+      {
+        "column_name": "result_raw",
+        "column_type": "VARCHAR",
+        "description": "Original analytical result text. A censored value can have an empty cell."
+      },
+      {
+        "column_name": "result_ppt",
+        "column_type": "DOUBLE",
+        "description": "Measured concentration in parts per trillion. Missing below the reporting limit."
+      },
+      {
+        "column_name": "below_mrl_not_zero",
+        "column_type": "BOOLEAN",
+        "description": "True for a result below the minimum reporting level, which cannot establish zero concentration."
+      },
+      {
+        "column_name": "mcl_2024_ppt",
+        "column_type": "DOUBLE",
+        "description": "Individual maximum contaminant level under the 2024 rule in parts per trillion where applicable."
+      },
+      {
+        "column_name": "hazard_index_component",
+        "column_type": "BOOLEAN",
+        "description": "Indicates membership in the 2024 mixture hazard index. An individual sample alone cannot establish a mixture result."
+      },
+      {
+        "column_name": "legal_status_note",
+        "column_type": "VARCHAR",
+        "description": "Rule vintage and reconsideration caveats for interpreting monitoring data."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "epa_rfs_generation": {
+    "table": "epa_rfs_generation",
+    "label": "Monthly renewable fuel credit generation",
+    "summary": "Compare Renewable Identification Numbers generated by production month and fuel code.",
+    "grain": "One observation per rin_year, production_month, d_code, feedstock, origin.",
+    "technical_notes": "Select a single release and reporting level. Feedstock units can differ between materials.",
+    "coverage": "Derived. Retained observations from Renewable Fuel Standard public credit reports within the selected release.",
+    "kind": "derived",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained source file used for this observation."
+      },
+      {
+        "column_name": "rin_year",
+        "column_type": "SMALLINT",
+        "description": "Renewable Identification Number credit vintage."
+      },
+      {
+        "column_name": "production_month",
+        "column_type": "SMALLINT",
+        "description": "Month of fuel production within the reported year."
+      },
+      {
+        "column_name": "d_code",
+        "column_type": "VARCHAR",
+        "description": "Renewable fuel category code as a D-prefixed value."
+      },
+      {
+        "column_name": "rin_quantity",
+        "column_type": "BIGINT",
+        "description": "Number of renewable fuel credits in this record."
+      },
+      {
+        "column_name": "batch_volume",
+        "column_type": "DOUBLE",
+        "description": "Fuel batch volume as reported, separate from the number of credits."
+      },
+      {
+        "column_name": "feedstock",
+        "column_type": "VARCHAR",
+        "description": "Reported material or combination of materials."
+      },
+      {
+        "column_name": "origin",
+        "column_type": "VARCHAR",
+        "description": "Reported generator or producer type if available."
+      },
+      {
+        "column_name": "feedstock_quantity",
+        "column_type": "DOUBLE",
+        "description": "Amount of feedstock on the published unit basis."
+      },
+      {
+        "column_name": "feedstock_unit",
+        "column_type": "VARCHAR",
+        "description": "Unit corresponding to the feedstock amount."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "epa_rfs_origins": {
+    "table": "epa_rfs_origins",
+    "label": "Renewable fuel credits by origin",
+    "summary": "Compare domestic generation, importer credits and foreign generation by vintage and fuel code.",
+    "grain": "One observation per rin_year, d_code.",
+    "technical_notes": "Annual totals overlap the monthly series. Generation location does not identify crop origin.",
+    "coverage": "Derived. Retained observations from Renewable Fuel Standard public credit reports within the selected release.",
+    "kind": "derived",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained source file used for this observation."
+      },
+      {
+        "column_name": "rin_year",
+        "column_type": "SMALLINT",
+        "description": "Renewable Identification Number credit vintage."
+      },
+      {
+        "column_name": "d_code",
+        "column_type": "VARCHAR",
+        "description": "Renewable fuel category code as a D-prefixed value."
+      },
+      {
+        "column_name": "domestic_rins",
+        "column_type": "BIGINT",
+        "description": "Credits generated by domestic producers."
+      },
+      {
+        "column_name": "importer_rins",
+        "column_type": "BIGINT",
+        "description": "Credits generated by importers."
+      },
+      {
+        "column_name": "foreign_rins",
+        "column_type": "BIGINT",
+        "description": "Credits generated by foreign producers."
+      },
+      {
+        "column_name": "total_rins",
+        "column_type": "BIGINT",
+        "description": "Total credits across the reported producer groups."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "epa_rfs_retirement": {
+    "table": "epa_rfs_retirement",
+    "label": "Renewable fuel credit retirement",
+    "summary": "Compare retired credits by vintage, fuel code and reason.",
+    "grain": "One observation per rin_year, d_code, retire_reason_code, retirement_month.",
+    "technical_notes": "The monthly snapshot date does not identify the retirement month.",
+    "coverage": "Derived. Retained observations from Renewable Fuel Standard public credit reports within the selected release.",
+    "kind": "derived",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained source file used for this observation."
+      },
+      {
+        "column_name": "rin_year",
+        "column_type": "SMALLINT",
+        "description": "Renewable Identification Number credit vintage."
+      },
+      {
+        "column_name": "d_code",
+        "column_type": "VARCHAR",
+        "description": "Renewable fuel category code as a D-prefixed value."
+      },
+      {
+        "column_name": "retire_reason_code",
+        "column_type": "VARCHAR",
+        "description": "EPA reason code for retiring credits."
+      },
+      {
+        "column_name": "rin_quantity",
+        "column_type": "BIGINT",
+        "description": "Number of renewable fuel credits in this record."
+      },
+      {
+        "column_name": "retirement_month",
+        "column_type": "SMALLINT",
+        "description": "Reported month of retirement if available."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "epa_rfs_sre": {
+    "table": "epa_rfs_sre",
+    "label": "Small refinery exemption petitions",
+    "summary": "Track petitions and reported decisions by compliance year and compare with national cropland context.",
+    "grain": "One observation per compliance_year.",
+    "technical_notes": "Reconsidered petitions can change status. A national total cannot identify local effects.",
+    "coverage": "Derived. Retained observations from Small refinery exemption reports within the selected release.",
+    "kind": "derived",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained source file used for this observation."
+      },
+      {
+        "column_name": "compliance_year",
+        "column_type": "SMALLINT",
+        "description": "Compliance year subject to the exemption request."
+      },
+      {
+        "column_name": "petitions",
+        "column_type": "BIGINT",
+        "description": "Petitions received for this compliance year."
+      },
+      {
+        "column_name": "grants",
+        "column_type": "BIGINT",
+        "description": "Reported grants including partial grants where identified."
+      },
+      {
+        "column_name": "partial_grants",
+        "column_type": "BIGINT",
+        "description": "Reported partial grants included in the grant count."
+      },
+      {
+        "column_name": "denials",
+        "column_type": "BIGINT",
+        "description": "Denied petitions for the compliance year."
+      },
+      {
+        "column_name": "remands",
+        "column_type": "BIGINT",
+        "description": "Reported remands for further consideration."
+      },
+      {
+        "column_name": "pending",
+        "column_type": "BIGINT",
+        "description": "Petitions still awaiting a decision at capture."
+      },
+      {
+        "column_name": "ineligible",
+        "column_type": "BIGINT",
+        "description": "Petitions declared ineligible."
+      },
+      {
+        "column_name": "withdrawn",
+        "column_type": "BIGINT",
+        "description": "Petitions withdrawn from consideration."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "USDA national geography code 00 for national comparisons only."
+      },
+      {
+        "column_name": "metric_code",
+        "column_type": "VARCHAR",
+        "description": "USDA cropland_total_acres comparison series. Compare geographies and vintages separately."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "epa_fifra_ppls": {
+    "table": "epa_fifra_ppls",
+    "label": "Pesticide registrations",
+    "summary": "Trace a primary or distributor registration to the company and product number on the primary registration.",
+    "grain": "One observation per epa_reg_no.",
+    "technical_notes": "A distributor record can have a different status from its primary registration.",
+    "coverage": "Derived. Retained observations from Pesticide Product Label System within the selected release.",
+    "kind": "derived",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained source file used for this observation."
+      },
+      {
+        "column_name": "epa_reg_no",
+        "column_type": "VARCHAR",
+        "description": "EPA primary or distributor pesticide registration number."
+      },
+      {
+        "column_name": "base_epa_reg_no",
+        "column_type": "VARCHAR",
+        "description": "Company and product components shared across distributor labels."
+      },
+      {
+        "column_name": "is_distributor",
+        "column_type": "BOOLEAN",
+        "description": "True when the registration includes a distributor suffix."
+      },
+      {
+        "column_name": "registration_status",
+        "column_type": "VARCHAR",
+        "description": "Status of this specific registration as reported."
+      },
+      {
+        "column_name": "status_date",
+        "column_type": "VARCHAR",
+        "description": "Date the registration status took effect."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "epa_fifra_products": {
+    "table": "epa_fifra_products",
+    "label": "Distinct registered pesticide products",
+    "summary": "Count each observed company and product pair once across distributor labels.",
+    "grain": "One observation per base_epa_reg_no.",
+    "technical_notes": "A distributor label alone does not confirm the status of the primary registration.",
+    "coverage": "Derived. Retained observations from Pesticide Product Label System within the selected release.",
+    "kind": "derived",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+      },
+      {
+        "column_name": "base_epa_reg_no",
+        "column_type": "VARCHAR",
+        "description": "Company and product components shared across distributor labels."
+      },
+      {
+        "column_name": "primary_observed",
+        "column_type": "BOOLEAN",
+        "description": "Whether a primary label appears among the retained records."
+      },
+      {
+        "column_name": "distributor_count",
+        "column_type": "BIGINT",
+        "description": "Distinct distributor registrations observed for the product."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "epa_fifra_blt": {
+    "table": "epa_fifra_blt",
+    "label": "Pesticide use limitations",
+    "summary": "Find pesticide registrations associated with use limitation areas in Bulletins Live! Two.",
+    "grain": "One observation per limitation_id, county_fips.",
+    "technical_notes": "County context requires an explicit spatial intersection. Consult the bulletin for the application location and month.",
+    "coverage": "Derived. Retained observations from Bulletins Live! Two within the selected release.",
+    "kind": "derived",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained source file used for this observation."
+      },
+      {
+        "column_name": "limitation_id",
+        "column_type": "VARCHAR",
+        "description": "Bulletins Live! Two use limitation identifier."
+      },
+      {
+        "column_name": "pula_id",
+        "column_type": "VARCHAR",
+        "description": "Pesticide Use Limitation Area identifier."
+      },
+      {
+        "column_name": "code",
+        "column_type": "VARCHAR",
+        "description": "Restriction code to look up in the corresponding bulletin."
+      },
+      {
+        "column_name": "epa_reg_no",
+        "column_type": "VARCHAR",
+        "description": "EPA primary or distributor pesticide registration number."
+      },
+      {
+        "column_name": "base_epa_reg_no",
+        "column_type": "VARCHAR",
+        "description": "Company and product components shared across distributor labels."
+      },
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Five-digit county code supplied directly or resolved from the facility state and county."
+      },
+      {
+        "column_name": "county_fips_2020",
+        "column_type": "VARCHAR",
+        "description": "County code eligible for comparison with the 2020 Census geography used by USDA. Ambiguous and incompatible areas remain empty."
+      },
+      {
+        "column_name": "effective_date",
+        "column_type": "VARCHAR",
+        "description": "Effective date where supplied by the bulletin."
+      },
+      {
+        "column_name": "metric_code",
+        "column_type": "VARCHAR",
+        "description": "USDA cropland_total_acres comparison series. Compare geographies and vintages separately."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "epa_tsca_cdr": {
+    "table": "epa_tsca_cdr",
+    "label": "Chemical production disclosures",
+    "summary": "Inspect site production volume and confidential business information markers by chemical and year.",
+    "grain": "One observation per source_sha256, source_row, reporting_year.",
+    "technical_notes": "Masked identifiers can repeat. The ordinal only identifies a row within its source file.",
+    "coverage": "Derived. Retained observations from Chemical Data Reporting within the selected release.",
+    "kind": "derived",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained source file used for this observation."
+      },
+      {
+        "column_name": "source_row",
+        "column_type": "BIGINT",
+        "description": "One-based source record ordinal within the retained file."
+      },
+      {
+        "column_name": "chemical_id",
+        "column_type": "VARCHAR",
+        "description": "Reported chemical identifier or explicit confidentiality marker."
+      },
+      {
+        "column_name": "program_id",
+        "column_type": "VARCHAR",
+        "description": "EPA chemical reporting site number or withheld marker."
+      },
+      {
+        "column_name": "reporting_year",
+        "column_type": "SMALLINT",
+        "description": "Year of the observation as assigned by the reporting program."
+      },
+      {
+        "column_name": "production_volume_raw",
+        "column_type": "VARCHAR",
+        "description": "Original site volume cell, including CBI or NKRA when present."
+      },
+      {
+        "column_name": "production_volume_lb",
+        "column_type": "DOUBLE",
+        "description": "Site production volume in pounds, missing when withheld or unknown."
+      },
+      {
+        "column_name": "cbi_sentinel",
+        "column_type": "BOOLEAN",
+        "description": "True for confidential business information in the volume cell. The raw marker remains available."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "epa_ghgrp_facilities": {
+    "table": "epa_ghgrp_facilities",
+    "label": "Greenhouse gas facility reports",
+    "summary": "Compare native metric tons for each gas, reporting subpart and year separately from carbon dioxide equivalents.",
+    "grain": "One observation per ghgrp_id, reporting_year, subpart, gas_code.",
+    "technical_notes": "Separate suppliers from emitters. Warming potential revisions and reporting thresholds affect comparisons.",
+    "coverage": "Derived. Retained observations from Greenhouse Gas Reporting Program within the selected release.",
+    "kind": "derived",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained source file used for this observation."
+      },
+      {
+        "column_name": "ghgrp_id",
+        "column_type": "VARCHAR",
+        "description": "Greenhouse Gas Reporting Program facility identifier."
+      },
+      {
+        "column_name": "reporting_year",
+        "column_type": "SMALLINT",
+        "description": "Year of the observation as assigned by the reporting program."
+      },
+      {
+        "column_name": "subpart",
+        "column_type": "VARCHAR",
+        "description": "Reporting subpart of 40 CFR Part 98."
+      },
+      {
+        "column_name": "subpart_type",
+        "column_type": "VARCHAR",
+        "description": "Emitter or supplier designation that separates releases from supply."
+      },
+      {
+        "column_name": "gas_code",
+        "column_type": "VARCHAR",
+        "description": "Gas, gas group or combined wide record represented by the row."
+      },
+      {
+        "column_name": "ch4_mt",
+        "column_type": "DOUBLE",
+        "description": "Native methane mass in metric tons."
+      },
+      {
+        "column_name": "co2_mt",
+        "column_type": "DOUBLE",
+        "description": "Native carbon dioxide mass in metric tons."
+      },
+      {
+        "column_name": "n2o_mt",
+        "column_type": "DOUBLE",
+        "description": "Native nitrous oxide mass in metric tons."
+      },
+      {
+        "column_name": "hfc_mt",
+        "column_type": "DOUBLE",
+        "description": "Native hydrofluorocarbon mass in metric tons where reported."
+      },
+      {
+        "column_name": "co2e_mt",
+        "column_type": "DOUBLE",
+        "description": "Published carbon dioxide equivalent in metric tons using the stated warming potential vintage."
+      },
+      {
+        "column_name": "gwp_vintage",
+        "column_type": "VARCHAR",
+        "description": "Global warming potential assessment vintage, explicit or assigned by reporting year."
+      },
+      {
+        "column_name": "reporting_threshold_25k_mt_floor",
+        "column_type": "VARCHAR",
+        "description": "Reporting threshold and exceptions that limit comparisons with unreported emissions."
+      },
+      {
+        "column_name": "pgm_sys_acronym",
+        "column_type": "VARCHAR",
+        "description": "EPA program namespace required when matching the program identifier."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "epa_campd_emissions": {
+    "table": "epa_campd_emissions",
+    "label": "Power plant emissions",
+    "summary": "Inspect power plant or unit emissions by reporting period and air program.",
+    "grain": "One observation per orispl, period, unit_id, program.",
+    "technical_notes": "Separate hourly mercury records and annual totals. Check mass units before comparing programs.",
+    "coverage": "Derived. Retained observations from Clean Air Markets Program Data within the selected release.",
+    "kind": "derived",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained source file used for this observation."
+      },
+      {
+        "column_name": "orispl",
+        "column_type": "VARCHAR",
+        "description": "Power plant code used within the air program and reporting period."
+      },
+      {
+        "column_name": "reporting_year",
+        "column_type": "SMALLINT",
+        "description": "Year of the observation as assigned by the reporting program."
+      },
+      {
+        "column_name": "unit_id",
+        "column_type": "VARCHAR",
+        "description": "Generating unit or facility marker for a plant total."
+      },
+      {
+        "column_name": "period",
+        "column_type": "VARCHAR",
+        "description": "Reporting interval as a year or a local timestamp."
+      },
+      {
+        "column_name": "program",
+        "column_type": "VARCHAR",
+        "description": "Air reporting program distinguishing hourly mercury from other emissions."
+      },
+      {
+        "column_name": "co2_short_tons",
+        "column_type": "DOUBLE",
+        "description": "Carbon dioxide mass in short tons."
+      },
+      {
+        "column_name": "so2_lbs",
+        "column_type": "DOUBLE",
+        "description": "Sulfur dioxide mass in pounds."
+      },
+      {
+        "column_name": "nox_lbs",
+        "column_type": "DOUBLE",
+        "description": "Nitrogen oxides mass in pounds."
+      },
+      {
+        "column_name": "hg_lbs",
+        "column_type": "DOUBLE",
+        "description": "Mercury mass in pounds under the Mercury and Air Toxics Standards."
+      },
+      {
+        "column_name": "hg_measure_flag",
+        "column_type": "VARCHAR",
+        "description": "Method indicator for the reported mercury mass."
+      },
+      {
+        "column_name": "pgm_sys_acronym",
+        "column_type": "VARCHAR",
+        "description": "EPA program namespace required when matching the program identifier."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
+  "epa_aqs_design_values": {
+    "table": "epa_aqs_design_values",
+    "label": "Regulatory air quality design values",
+    "summary": "Compare three-year monitor design values for fine particles, ozone, nitrogen dioxide and sulfur dioxide.",
+    "grain": "One observation per aqs_id, pollutant, standard, end_year, exceptional_event_flag.",
+    "technical_notes": "Use the stated standard, validity and exceptional event treatment. Treatment alone cannot attribute pollution to wildfire.",
+    "coverage": "Derived. Retained observations from Air Quality System design values within the selected release.",
+    "kind": "derived",
+    "measured_on": "2027-01-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "row_key",
+        "column_type": "VARCHAR",
+        "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained source file used for this observation."
+      },
+      {
+        "column_name": "aqs_id",
+        "column_type": "VARCHAR",
+        "description": "Air Quality System monitoring site code."
+      },
+      {
+        "column_name": "pollutant",
+        "column_type": "VARCHAR",
+        "description": "Regulated air pollutant."
+      },
+      {
+        "column_name": "standard",
+        "column_type": "VARCHAR",
+        "description": "Air quality standard and averaging basis."
+      },
+      {
+        "column_name": "start_year",
+        "column_type": "SMALLINT",
+        "description": "First year of the design value window."
+      },
+      {
+        "column_name": "end_year",
+        "column_type": "SMALLINT",
+        "description": "Last year of the design value window."
+      },
+      {
+        "column_name": "design_value",
+        "column_type": "DOUBLE",
+        "description": "Regulatory design value for the stated standard and time window."
+      },
+      {
+        "column_name": "units",
+        "column_type": "VARCHAR",
+        "description": "Units of the measurement or published limit."
+      },
+      {
+        "column_name": "valid",
+        "column_type": "BOOLEAN",
+        "description": "Reported validity indicator for the design value."
+      },
+      {
+        "column_name": "exceptional_event_flag",
+        "column_type": "VARCHAR",
+        "description": "Published event treatment code or unknown where absent."
+      },
+      {
+        "column_name": "exceptional_event_note",
+        "column_type": "VARCHAR",
+        "description": "Event selection rule and limits on attributing readings to wildfire smoke."
+      }
+    ],
+    "subject": "oversight",
+    "identity_columns": [
+      "row_key"
+    ]
+  },
   "comment_attachments": {
     "table": "comment_attachments",
     "label": "Files attached to older public comments",

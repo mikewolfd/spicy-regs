@@ -1,0 +1,1795 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:epa-rfs-fifra",
+  "version": "1.0.0",
+  "name": "spicy-regs epa-rfs-fifra",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'epa-rfs-fifra' (8 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:RefSpec",
+    "family:epa-rfs-fifra",
+    "subject:oversight"
+  ],
+  "schema": [
+    {
+      "id": "epa_fifra_blt",
+      "name": "epa_fifra_blt",
+      "physicalName": "epa_fifra_blt.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Pesticide use limitations",
+      "description": "Find pesticide registrations associated with use limitation areas in Bulletins Live! Two.",
+      "properties": [
+        {
+          "name": "row_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained source file used for this observation."
+        },
+        {
+          "name": "limitation_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Bulletins Live! Two use limitation identifier."
+        },
+        {
+          "name": "pula_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Pesticide Use Limitation Area identifier."
+        },
+        {
+          "name": "code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Restriction code to look up in the corresponding bulletin."
+        },
+        {
+          "name": "epa_reg_no",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:environment:concept:epa-fifra-reg-no"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "EPA pesticide registration number under the Federal Insecticide, Fungicide, and Rodenticide Act (FIFRA), in Company-Product or Company-Product-Distributor form."
+            }
+          ],
+          "description": "EPA primary or distributor pesticide registration number.",
+          "logicalTypeOptions": {
+            "pattern": "^[1-9][0-9]{0,5}-[1-9][0-9]{0,4}(?:-[1-9][0-9]{0,4})?$"
+          }
+        },
+        {
+          "name": "base_epa_reg_no",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:environment:concept:epa-fifra-reg-no"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "EPA pesticide registration number under the Federal Insecticide, Fungicide, and Rodenticide Act (FIFRA), in Company-Product or Company-Product-Distributor form."
+            }
+          ],
+          "description": "Company and product components shared across distributor labels.",
+          "logicalTypeOptions": {
+            "pattern": "^[1-9][0-9]{0,5}-[1-9][0-9]{0,4}(?:-[1-9][0-9]{0,4})?$"
+          }
+        },
+        {
+          "name": "county_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Five-digit county code supplied directly or resolved from the facility state and county."
+        },
+        {
+          "name": "county_fips_2020",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:county-fips-2020"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Five-digit zero-padded Census 2020 vintage county or county-equivalent FIPS GEOID (STATE + COUNTY), e.g. 01001, 09001, 48201."
+            }
+          ],
+          "description": "County code eligible for comparison with the 2020 Census geography used by USDA. Ambiguous and incompatible areas remain empty.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{5}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "effective_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Effective date where supplied by the bulletin."
+        },
+        {
+          "name": "metric_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "USDA cropland_total_acres comparison series. Compare geographies and vintages separately."
+        }
+      ],
+      "dataGranularityDescription": "One observation per limitation_id, county_fips.",
+      "tags": [
+        "subject:oversight",
+        "coverage:derived"
+      ],
+      "relationships": [
+        {
+          "id": "fk-epa_fifra_blt-base_epa_reg_no-to-epa_fifra_products-base_epa_reg_no",
+          "type": "foreignKey",
+          "from": "epa_fifra_blt.base_epa_reg_no",
+          "to": "epa_fifra_products.base_epa_reg_no",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "epa-rfs-fifra"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "An area can constrain a product family. Verify the specific label in the dated bulletin."
+            }
+          ]
+        },
+        {
+          "id": "fk-epa_fifra_blt-county_fips_2020_metric_code-to-usda_coa_county_core-county_fips_2020_metric_code",
+          "type": "foreignKey",
+          "from": [
+            "epa_fifra_blt.county_fips_2020",
+            "epa_fifra_blt.metric_code"
+          ],
+          "to": [
+            "usda_coa_county_core.county_fips_2020",
+            "usda_coa_county_core.metric_code"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "usda-census-ag"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Only explicit county intersections support cropland context. Select one vintage and deduplicate counties."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "3d7baf60dc89009a45c33e1867287e08b4489958636cc3dafa2775374763757e"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "County context requires an explicit spatial intersection. Consult the bulletin for the application location and month."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "row_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "epa_fifra_ppls",
+      "name": "epa_fifra_ppls",
+      "physicalName": "epa_fifra_ppls.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Pesticide registrations",
+      "description": "Trace a primary or distributor registration to the company and product number on the primary registration.",
+      "properties": [
+        {
+          "name": "row_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained source file used for this observation."
+        },
+        {
+          "name": "epa_reg_no",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:environment:concept:epa-fifra-reg-no"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "EPA pesticide registration number under the Federal Insecticide, Fungicide, and Rodenticide Act (FIFRA), in Company-Product or Company-Product-Distributor form."
+            }
+          ],
+          "description": "EPA primary or distributor pesticide registration number.",
+          "logicalTypeOptions": {
+            "pattern": "^[1-9][0-9]{0,5}-[1-9][0-9]{0,4}(?:-[1-9][0-9]{0,4})?$"
+          }
+        },
+        {
+          "name": "base_epa_reg_no",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:environment:concept:epa-fifra-reg-no"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "EPA pesticide registration number under the Federal Insecticide, Fungicide, and Rodenticide Act (FIFRA), in Company-Product or Company-Product-Distributor form."
+            }
+          ],
+          "description": "Company and product components shared across distributor labels.",
+          "logicalTypeOptions": {
+            "pattern": "^[1-9][0-9]{0,5}-[1-9][0-9]{0,4}(?:-[1-9][0-9]{0,4})?$"
+          }
+        },
+        {
+          "name": "is_distributor",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True when the registration includes a distributor suffix."
+        },
+        {
+          "name": "registration_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Status of this specific registration as reported."
+        },
+        {
+          "name": "status_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Date the registration status took effect."
+        }
+      ],
+      "dataGranularityDescription": "One observation per epa_reg_no.",
+      "tags": [
+        "subject:oversight",
+        "coverage:derived"
+      ],
+      "relationships": [
+        {
+          "id": "fk-epa_fifra_ppls-base_epa_reg_no-to-epa_fifra_products-base_epa_reg_no",
+          "type": "foreignKey",
+          "from": "epa_fifra_ppls.base_epa_reg_no",
+          "to": "epa_fifra_products.base_epa_reg_no",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "epa-rfs-fifra"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Count distinct primary products independently of distributor labels."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "4e4b492719c9e0d61d9619ec562161c1b4ab521335680eb9440c5cb9f398c9c1"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "A distributor record can have a different status from its primary registration."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "row_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "epa_fifra_products",
+      "name": "epa_fifra_products",
+      "physicalName": "epa_fifra_products.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Distinct registered pesticide products",
+      "description": "Count each observed company and product pair once across distributor labels.",
+      "properties": [
+        {
+          "name": "row_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+        },
+        {
+          "name": "base_epa_reg_no",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:environment:concept:epa-fifra-reg-no"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "EPA pesticide registration number under the Federal Insecticide, Fungicide, and Rodenticide Act (FIFRA), in Company-Product or Company-Product-Distributor form."
+            }
+          ],
+          "description": "Company and product components shared across distributor labels.",
+          "logicalTypeOptions": {
+            "pattern": "^[1-9][0-9]{0,5}-[1-9][0-9]{0,4}(?:-[1-9][0-9]{0,4})?$"
+          }
+        },
+        {
+          "name": "primary_observed",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Whether a primary label appears among the retained records."
+        },
+        {
+          "name": "distributor_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Distinct distributor registrations observed for the product."
+        }
+      ],
+      "dataGranularityDescription": "One observation per base_epa_reg_no.",
+      "tags": [
+        "subject:oversight",
+        "coverage:derived"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "b1769c12ad4d9b64863097aa4beb75bc5a321d51d4dd63ea84b7df4e2e508257"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "A distributor label alone does not confirm the status of the primary registration."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "row_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "epa_rfs_generation",
+      "name": "epa_rfs_generation",
+      "physicalName": "epa_rfs_generation.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Monthly renewable fuel credit generation",
+      "description": "Compare Renewable Identification Numbers generated by production month and fuel code.",
+      "properties": [
+        {
+          "name": "row_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained source file used for this observation."
+        },
+        {
+          "name": "rin_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "Renewable Identification Number credit vintage."
+        },
+        {
+          "name": "production_month",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "Month of fuel production within the reported year."
+        },
+        {
+          "name": "d_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Renewable fuel category code as a D-prefixed value."
+        },
+        {
+          "name": "rin_quantity",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Number of renewable fuel credits in this record."
+        },
+        {
+          "name": "batch_volume",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Fuel batch volume as reported, separate from the number of credits."
+        },
+        {
+          "name": "feedstock",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported material or combination of materials."
+        },
+        {
+          "name": "origin",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported generator or producer type if available."
+        },
+        {
+          "name": "feedstock_quantity",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Amount of feedstock on the published unit basis."
+        },
+        {
+          "name": "feedstock_unit",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Unit corresponding to the feedstock amount."
+        }
+      ],
+      "dataGranularityDescription": "One observation per rin_year, production_month, d_code, feedstock, origin.",
+      "tags": [
+        "subject:oversight",
+        "coverage:derived"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "ebc05e8a82419842734df14bbabd2416e5cf4f897dae62efd7bdea36a13a2c8b"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Select a single release and reporting level. Feedstock units can differ between materials."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "row_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "epa_rfs_origins",
+      "name": "epa_rfs_origins",
+      "physicalName": "epa_rfs_origins.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Renewable fuel credits by origin",
+      "description": "Compare domestic generation, importer credits and foreign generation by vintage and fuel code.",
+      "properties": [
+        {
+          "name": "row_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained source file used for this observation."
+        },
+        {
+          "name": "rin_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "Renewable Identification Number credit vintage."
+        },
+        {
+          "name": "d_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Renewable fuel category code as a D-prefixed value."
+        },
+        {
+          "name": "domestic_rins",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Credits generated by domestic producers."
+        },
+        {
+          "name": "importer_rins",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Credits generated by importers."
+        },
+        {
+          "name": "foreign_rins",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Credits generated by foreign producers."
+        },
+        {
+          "name": "total_rins",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Total credits across the reported producer groups."
+        }
+      ],
+      "dataGranularityDescription": "One observation per rin_year, d_code.",
+      "tags": [
+        "subject:oversight",
+        "coverage:derived"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "a21d44f5e9909f7ff3501d9820231c58544efa51c1a45ba96a6c519d076751c1"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Annual totals overlap the monthly series. Generation location does not identify crop origin."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "row_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "epa_rfs_retirement",
+      "name": "epa_rfs_retirement",
+      "physicalName": "epa_rfs_retirement.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Renewable fuel credit retirement",
+      "description": "Compare retired credits by vintage, fuel code and reason.",
+      "properties": [
+        {
+          "name": "row_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained source file used for this observation."
+        },
+        {
+          "name": "rin_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "Renewable Identification Number credit vintage."
+        },
+        {
+          "name": "d_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Renewable fuel category code as a D-prefixed value."
+        },
+        {
+          "name": "retire_reason_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "EPA reason code for retiring credits."
+        },
+        {
+          "name": "rin_quantity",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Number of renewable fuel credits in this record."
+        },
+        {
+          "name": "retirement_month",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "Reported month of retirement if available."
+        }
+      ],
+      "dataGranularityDescription": "One observation per rin_year, d_code, retire_reason_code, retirement_month.",
+      "tags": [
+        "subject:oversight",
+        "coverage:derived"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "271deb62539b3e6f31b6da92c6abd7933ddbe4d438fc24411b30cf7050d42450"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "The monthly snapshot date does not identify the retirement month."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "row_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "epa_rfs_sre",
+      "name": "epa_rfs_sre",
+      "physicalName": "epa_rfs_sre.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Small refinery exemption petitions",
+      "description": "Track petitions and reported decisions by compliance year and compare with national cropland context.",
+      "properties": [
+        {
+          "name": "row_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained source file used for this observation."
+        },
+        {
+          "name": "compliance_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "Compliance year subject to the exemption request."
+        },
+        {
+          "name": "petitions",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Petitions received for this compliance year."
+        },
+        {
+          "name": "grants",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Reported grants including partial grants where identified."
+        },
+        {
+          "name": "partial_grants",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Reported partial grants included in the grant count."
+        },
+        {
+          "name": "denials",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Denied petitions for the compliance year."
+        },
+        {
+          "name": "remands",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Reported remands for further consideration."
+        },
+        {
+          "name": "pending",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Petitions still awaiting a decision at capture."
+        },
+        {
+          "name": "ineligible",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Petitions declared ineligible."
+        },
+        {
+          "name": "withdrawn",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Petitions withdrawn from consideration."
+        },
+        {
+          "name": "state_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "USDA national geography code 00 for national comparisons only."
+        },
+        {
+          "name": "metric_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "USDA cropland_total_acres comparison series. Compare geographies and vintages separately."
+        }
+      ],
+      "dataGranularityDescription": "One observation per compliance_year.",
+      "tags": [
+        "subject:oversight",
+        "coverage:derived"
+      ],
+      "relationships": [
+        {
+          "id": "fk-epa_rfs_sre-compliance_year_state_fips_metric_code-to-usda_coa_state_series-census_year_state_fips_metric_code",
+          "type": "foreignKey",
+          "from": [
+            "epa_rfs_sre.compliance_year",
+            "epa_rfs_sre.state_fips",
+            "epa_rfs_sre.metric_code"
+          ],
+          "to": [
+            "usda_coa_state_series.census_year",
+            "usda_coa_state_series.state_fips",
+            "usda_coa_state_series.metric_code"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "usda-census-ag"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Compare national petitions with national cropland in Census years only. Avoid allocating petitions to farms."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "112e6448493e48c3198dc8b0eaf4e807143ad4b03edc5a17036af6bea5362175"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Reconsidered petitions can change status. A national total cannot identify local effects."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "row_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "epa_tsca_cdr",
+      "name": "epa_tsca_cdr",
+      "physicalName": "epa_tsca_cdr.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Chemical production disclosures",
+      "description": "Inspect site production volume and confidential business information markers by chemical and year.",
+      "properties": [
+        {
+          "name": "row_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Lowercase, escaped observation key sorted for direct Parquet reads."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained source file used for this observation."
+        },
+        {
+          "name": "source_row",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "One-based source record ordinal within the retained file."
+        },
+        {
+          "name": "chemical_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported chemical identifier or explicit confidentiality marker."
+        },
+        {
+          "name": "program_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "EPA chemical reporting site number or withheld marker."
+        },
+        {
+          "name": "reporting_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i16"
+          },
+          "physicalType": "Int16",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "SMALLINT"
+            }
+          ],
+          "description": "Year of the observation as assigned by the reporting program."
+        },
+        {
+          "name": "production_volume_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original site volume cell, including CBI or NKRA when present."
+        },
+        {
+          "name": "production_volume_lb",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Site production volume in pounds, missing when withheld or unknown."
+        },
+        {
+          "name": "cbi_sentinel",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True for confidential business information in the volume cell. The raw marker remains available."
+        }
+      ],
+      "dataGranularityDescription": "One observation per source_sha256, source_row, reporting_year.",
+      "tags": [
+        "subject:oversight",
+        "coverage:derived"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "5a225bf112f97a7e5e13ae56930b31207537ce24cce6f4d5c94c82cac2a5e7a1"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Masked identifiers can repeat. The ordinal only identifies a row within its source file."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "row_key"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "RefSpec"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "epa-rfs-fifra"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "b7f7eca5101eb4db6ad7087b959e55c7ccb6ff267bd492db7de5fd258973f95d"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "a16443c82d6b91a07a72ae931a4043bc8522be30dffa82c5c3054221483451d6"
+    }
+  ]
+}

@@ -26,8 +26,8 @@ from spicy_regs.subject_catalog import descriptors as _policy_descriptors
 
 RECORD = Path(__file__).with_name("table_joins.json")
 RECORD_FORMAT = "spicy-regs-table-joins"
-#: A path on a maintainer's machine (``~/…`` or an absolute ``/dir/…``), which means nothing to a reader of a
-#: record the server ships. A repository-relative path, a URL and a token such as ``/002`` do not match.
+#: Reject home-relative and absolute paths that only work on a maintainer's machine.
+#: Readers can use repository-relative paths, URLs and tokens such as ``/002``.
 _MAINTAINER_PATH = re.compile(r"(?<![\w/.~])(?:~|/[A-Za-z][\w.-]*)/[^`\s]*")
 BASELINE_DATE = "2026-09-26"
 BASELINE_RECEIPTS = (
@@ -130,6 +130,7 @@ REISSUED_JOINS = {
         "fec_financial_profiles.entity_id+source_cycle -> fec_candidate_history.candidate_id+cycle",
         "fec_financial_profiles.entity_id+source_cycle -> fec_committee_history.committee_id+cycle",
         "cms_open_payments_summaries.native_id -> hospital_cost_reports.ccn",
+        "epa_frs_crosswalk.registry_id+pgm_sys_id -> epa_tri_facilities.frs_id+tri_facility_id",
         "sector_classification_evidence.native_entity_id -> fec_committees.committee_id",
         "person_identity_decisions.external_native_id -> lobbying_activity_lobbyists.lobbyist_id",
     )
@@ -2817,7 +2818,7 @@ JOINS += (
           expected_cardinality="one"),
     _join("usda_rma_county_year_summary", "county_fips_2022",
           "census_acs_county_observations", "county_geoid", 0, 0, "unmeasured",
-          "2024+ non-residual RMA county summaries (excluding COUNTY_CODE='999') join 2020-2024 Census ACS counties; pre-2024 rows use county_fips_2020.",
+          "From 2024, RMA summaries link to 2020–2024 ACS counties except for residual county code 999. Earlier summaries use county_fips_2020.",
           expected_cardinality="many"),
     _join("usda_rd_mfh_program_exits", ("project_mfis_id", "snapshot_date"),
           "usda_rd_mfh_active_projects", ("project_mfis_id", "snapshot_date"), 0, 0, "unmeasured",
@@ -2851,6 +2852,49 @@ JOINS += (
           "usda_ers_ruca_2020_tracts", "tract_fips_2020", 0, 0, "unmeasured",
           "CACFP/SFSP block-group eligibility rolls up via 11-digit tract_fips to 2020 ERS RUCA tracts (FY27 truncated erratum rows keep tract_fips=NULL).",
           expected_cardinality="many"),
+    # Program-qualified facilities. Only TRIS links can identify a TRI facility.
+    _join("epa_frs_crosswalk", ("registry_id", "pgm_sys_id"), "epa_tri_facilities",
+          ("frs_id", "tri_facility_id"), 0, 0, "unmeasured",
+          "Verify the TRIS identifier and registry together. Select one TRI reporting year before aggregation.",
+          expected_cardinality="many", child_filter=(("pgm_sys_acronym", "TRIS"),)),
+    _join("epa_frs_crosswalk", ("pgm_sys_acronym", "pgm_sys_id"), "epa_frs",
+          ("pgm_sys_acronym", "pgm_sys_id"), 0, 0, "unmeasured",
+          "Inspect registry_count before using the resolved facility.", expected_cardinality="one"),
+    _join("epa_echo_facilities", ("registry_id", "pgm_sys_acronym", "npdes_id"), "epa_frs_crosswalk",
+          ("registry_id", "pgm_sys_acronym", "pgm_sys_id"), 0, 0, "unmeasured",
+          "Check registry and permit together within the NPDES program.", expected_cardinality="many"),
+    _join("epa_echo_cafo_permits", "npdes_id", "epa_echo_facilities", "npdes_id", 0, 0, "unmeasured",
+          "Count distinct permits across facility interests. A permit component cannot prove discharge.",
+          expected_cardinality="many"),
+    _join("epa_echo_cafo_permits", "county_fips_2020", "usda_coa_county_core", "county_fips_2020",
+          0, 0, "unmeasured", "Compare distinct permit counts with one county metric and vintage. "
+          "USDA livestock tiers do not establish CAFO status.", expected_cardinality="many"),
+    _join("epa_rfs_sre", ("compliance_year", "state_fips", "metric_code"), "usda_coa_state_series",
+          ("census_year", "state_fips", "metric_code"), 0, 0, "unmeasured",
+          "Compare national petitions with national cropland in Census years only. Avoid allocating petitions to farms.",
+          expected_cardinality="many"),
+    _join("epa_fifra_blt", ("county_fips_2020", "metric_code"), "usda_coa_county_core",
+          ("county_fips_2020", "metric_code"), 0, 0, "unmeasured",
+          "Only explicit county intersections support cropland context. Select one vintage and deduplicate counties.",
+          expected_cardinality="many"),
+    _join("epa_fifra_ppls", "base_epa_reg_no", "epa_fifra_products", "base_epa_reg_no", 0, 0, "unmeasured",
+          "Count distinct primary products independently of distributor labels.", expected_cardinality="one"),
+    _join("epa_fifra_blt", "base_epa_reg_no", "epa_fifra_products", "base_epa_reg_no", 0, 0, "unmeasured",
+          "An area can constrain a product family. Verify the specific label in the dated bulletin.",
+          expected_cardinality="one"),
+    _join("epa_sdwis_violations", ("pwsid", "submission_quarter"), "epa_sdwis_systems",
+          ("pwsid", "submission_quarter"), 0, 0, "unmeasured",
+          "Match the reporting quarter. Deduplicate violation IDs across enforcement actions.",
+          expected_cardinality="one"),
+    _join("epa_ucmr5_results", "pwsid", "epa_sdwis_systems", "pwsid", 0, 0, "unmeasured",
+          "Select a system inventory quarter independently. Monitoring cannot establish a violation.",
+          expected_cardinality="many"),
+    _join("epa_campd_emissions", ("pgm_sys_acronym", "orispl"), "epa_frs", ("pgm_sys_acronym", "pgm_sys_id"),
+          0, 0, "unmeasured", "Resolve CAMDBS plant codes only where registry_count is one. Verify reporting year.",
+          expected_cardinality="one"),
+    _join("epa_ghgrp_facilities", ("pgm_sys_acronym", "ghgrp_id"), "epa_frs", ("pgm_sys_acronym", "pgm_sys_id"),
+          0, 0, "unmeasured", "Resolve E-GGRT identifiers only where registry_count is one. Check historical splits.",
+          expected_cardinality="one"),
     # Wave 2B-2: USDA NASS Census of Agriculture (usda-census-ag) joins (NEVER join county_geo_key to census_acs!).
     _join("usda_coa_county_core", ("census_year", "state_fips"),
           "usda_coa_state_series", ("census_year", "state_fips"), 0, 0, "unmeasured",

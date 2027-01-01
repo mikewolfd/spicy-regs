@@ -17103,7 +17103,7 @@
         "county_geoid"
       ],
       "kind": "unmeasured",
-      "reason": "2024+ non-residual RMA county summaries (excluding COUNTY_CODE='999') join 2020-2024 Census ACS counties; pre-2024 rows use county_fips_2020.",
+      "reason": "From 2024, RMA summaries link to 2020–2024 ACS counties except for residual county code 999. Earlier summaries use county_fips_2020.",
       "measured_via": null,
       "baseline_keys": 0,
       "baseline_missing": 0,
@@ -17261,6 +17261,263 @@
       "baseline_missing": 0,
       "floor_pct": null,
       "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "epa_frs_crosswalk",
+      "child_columns": [
+        "registry_id",
+        "pgm_sys_id"
+      ],
+      "parent": "epa_tri_facilities",
+      "parent_columns": [
+        "frs_id",
+        "tri_facility_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "Verify the TRIS identifier and registry together. Select one TRI reporting year before aggregation.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "child_filter": {
+        "pgm_sys_acronym": "TRIS"
+      }
+    },
+    {
+      "child": "epa_frs_crosswalk",
+      "child_columns": [
+        "pgm_sys_acronym",
+        "pgm_sys_id"
+      ],
+      "parent": "epa_frs",
+      "parent_columns": [
+        "pgm_sys_acronym",
+        "pgm_sys_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "Inspect registry_count before using the resolved facility.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "epa_echo_facilities",
+      "child_columns": [
+        "registry_id",
+        "pgm_sys_acronym",
+        "npdes_id"
+      ],
+      "parent": "epa_frs_crosswalk",
+      "parent_columns": [
+        "registry_id",
+        "pgm_sys_acronym",
+        "pgm_sys_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "Check registry and permit together within the NPDES program.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "epa_echo_cafo_permits",
+      "child_columns": [
+        "npdes_id"
+      ],
+      "parent": "epa_echo_facilities",
+      "parent_columns": [
+        "npdes_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "Count distinct permits across facility interests. A permit component cannot prove discharge.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "epa_echo_cafo_permits",
+      "child_columns": [
+        "county_fips_2020"
+      ],
+      "parent": "usda_coa_county_core",
+      "parent_columns": [
+        "county_fips_2020"
+      ],
+      "kind": "unmeasured",
+      "reason": "Compare distinct permit counts with one county metric and vintage. USDA livestock tiers do not establish CAFO status.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "epa_rfs_sre",
+      "child_columns": [
+        "compliance_year",
+        "state_fips",
+        "metric_code"
+      ],
+      "parent": "usda_coa_state_series",
+      "parent_columns": [
+        "census_year",
+        "state_fips",
+        "metric_code"
+      ],
+      "kind": "unmeasured",
+      "reason": "Compare national petitions with national cropland in Census years only. Avoid allocating petitions to farms.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "epa_fifra_blt",
+      "child_columns": [
+        "county_fips_2020",
+        "metric_code"
+      ],
+      "parent": "usda_coa_county_core",
+      "parent_columns": [
+        "county_fips_2020",
+        "metric_code"
+      ],
+      "kind": "unmeasured",
+      "reason": "Only explicit county intersections support cropland context. Select one vintage and deduplicate counties.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "epa_fifra_ppls",
+      "child_columns": [
+        "base_epa_reg_no"
+      ],
+      "parent": "epa_fifra_products",
+      "parent_columns": [
+        "base_epa_reg_no"
+      ],
+      "kind": "unmeasured",
+      "reason": "Count distinct primary products independently of distributor labels.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "epa_fifra_blt",
+      "child_columns": [
+        "base_epa_reg_no"
+      ],
+      "parent": "epa_fifra_products",
+      "parent_columns": [
+        "base_epa_reg_no"
+      ],
+      "kind": "unmeasured",
+      "reason": "An area can constrain a product family. Verify the specific label in the dated bulletin.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "epa_sdwis_violations",
+      "child_columns": [
+        "pwsid",
+        "submission_quarter"
+      ],
+      "parent": "epa_sdwis_systems",
+      "parent_columns": [
+        "pwsid",
+        "submission_quarter"
+      ],
+      "kind": "unmeasured",
+      "reason": "Match the reporting quarter. Deduplicate violation IDs across enforcement actions.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "epa_ucmr5_results",
+      "child_columns": [
+        "pwsid"
+      ],
+      "parent": "epa_sdwis_systems",
+      "parent_columns": [
+        "pwsid"
+      ],
+      "kind": "unmeasured",
+      "reason": "Select a system inventory quarter independently. Monitoring cannot establish a violation.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "epa_campd_emissions",
+      "child_columns": [
+        "pgm_sys_acronym",
+        "orispl"
+      ],
+      "parent": "epa_frs",
+      "parent_columns": [
+        "pgm_sys_acronym",
+        "pgm_sys_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "Resolve CAMDBS plant codes only where registry_count is one. Verify reporting year.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "epa_ghgrp_facilities",
+      "child_columns": [
+        "pgm_sys_acronym",
+        "ghgrp_id"
+      ],
+      "parent": "epa_frs",
+      "parent_columns": [
+        "pgm_sys_acronym",
+        "pgm_sys_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "Resolve E-GGRT identifiers only where registry_count is one. Check historical splits.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
       "measurement": null
     },
     {
@@ -26123,6 +26380,163 @@
         "parent_table": "usda_ers_ruca_2020_tracts",
         "parent_columns": [
           "tract_fips_2020"
+        ]
+      }
+    ],
+    "epa_frs_crosswalk": [
+      {
+        "child_columns": [
+          "registry_id",
+          "pgm_sys_id"
+        ],
+        "parent_table": "epa_tri_facilities",
+        "parent_columns": [
+          "frs_id",
+          "tri_facility_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "pgm_sys_acronym",
+          "pgm_sys_id"
+        ],
+        "parent_table": "epa_frs",
+        "parent_columns": [
+          "pgm_sys_acronym",
+          "pgm_sys_id"
+        ]
+      }
+    ],
+    "epa_echo_facilities": [
+      {
+        "child_columns": [
+          "registry_id",
+          "pgm_sys_acronym",
+          "npdes_id"
+        ],
+        "parent_table": "epa_frs_crosswalk",
+        "parent_columns": [
+          "registry_id",
+          "pgm_sys_acronym",
+          "pgm_sys_id"
+        ]
+      }
+    ],
+    "epa_echo_cafo_permits": [
+      {
+        "child_columns": [
+          "npdes_id"
+        ],
+        "parent_table": "epa_echo_facilities",
+        "parent_columns": [
+          "npdes_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "county_fips_2020"
+        ],
+        "parent_table": "usda_coa_county_core",
+        "parent_columns": [
+          "county_fips_2020"
+        ]
+      }
+    ],
+    "epa_rfs_sre": [
+      {
+        "child_columns": [
+          "compliance_year",
+          "state_fips",
+          "metric_code"
+        ],
+        "parent_table": "usda_coa_state_series",
+        "parent_columns": [
+          "census_year",
+          "state_fips",
+          "metric_code"
+        ]
+      }
+    ],
+    "epa_fifra_blt": [
+      {
+        "child_columns": [
+          "county_fips_2020",
+          "metric_code"
+        ],
+        "parent_table": "usda_coa_county_core",
+        "parent_columns": [
+          "county_fips_2020",
+          "metric_code"
+        ]
+      },
+      {
+        "child_columns": [
+          "base_epa_reg_no"
+        ],
+        "parent_table": "epa_fifra_products",
+        "parent_columns": [
+          "base_epa_reg_no"
+        ]
+      }
+    ],
+    "epa_fifra_ppls": [
+      {
+        "child_columns": [
+          "base_epa_reg_no"
+        ],
+        "parent_table": "epa_fifra_products",
+        "parent_columns": [
+          "base_epa_reg_no"
+        ]
+      }
+    ],
+    "epa_sdwis_violations": [
+      {
+        "child_columns": [
+          "pwsid",
+          "submission_quarter"
+        ],
+        "parent_table": "epa_sdwis_systems",
+        "parent_columns": [
+          "pwsid",
+          "submission_quarter"
+        ]
+      }
+    ],
+    "epa_ucmr5_results": [
+      {
+        "child_columns": [
+          "pwsid"
+        ],
+        "parent_table": "epa_sdwis_systems",
+        "parent_columns": [
+          "pwsid"
+        ]
+      }
+    ],
+    "epa_campd_emissions": [
+      {
+        "child_columns": [
+          "pgm_sys_acronym",
+          "orispl"
+        ],
+        "parent_table": "epa_frs",
+        "parent_columns": [
+          "pgm_sys_acronym",
+          "pgm_sys_id"
+        ]
+      }
+    ],
+    "epa_ghgrp_facilities": [
+      {
+        "child_columns": [
+          "pgm_sys_acronym",
+          "ghgrp_id"
+        ],
+        "parent_table": "epa_frs",
+        "parent_columns": [
+          "pgm_sys_acronym",
+          "pgm_sys_id"
         ]
       }
     ],

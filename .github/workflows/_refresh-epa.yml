@@ -1,0 +1,135 @@
+name: Verify and publish a pinned EPA release
+
+on:
+  workflow_call:
+    inputs:
+      family:
+        required: true
+        type: string
+      manifest_sha256:
+        required: true
+        type: string
+      skip_upload:
+        type: boolean
+        default: true
+    secrets:
+      R2_ACCESS_KEY_ID:
+        required: true
+      R2_SECRET_ACCESS_KEY:
+        required: true
+      R2_ENDPOINT:
+        required: true
+      R2_BUCKET_NAME:
+        required: false
+      CLOUDFLARE_API_TOKEN:
+        required: false
+      CLOUDFLARE_ZONE_ID:
+        required: false
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  FAMILY: ${{ inputs.family }}
+  MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      unchanged: ${{ steps.previous.outputs.unchanged }}
+    steps:
+      - name: Validate the selected private release
+        run: |
+          [[ "$FAMILY" =~ ^epa-(echo-water|sdwis-pfas|rfs-fifra|air-ghgrp)$ ]]
+          [[ "$MANIFEST_SHA256" =~ ^[0-9a-f]{64}$ ]]
+      - name: Check the last successful scheduled release
+        id: previous
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/refresh-$FAMILY.yml/runs"
+          previous=$(gh api "$runs?event=schedule&status=success&per_page=1" \
+            --jq '.workflow_runs[0].display_title // ""')
+          if [[ "$previous" == "Verify $FAMILY $MANIFEST_SHA256" ]]; then
+            echo 'unchanged=true' >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: check
+    if: needs.check.outputs.unchanged != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v4
+      - name: Reserve space for external sorting and local verification
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h "$RUNNER_TEMP"
+
+      - name: Install the pinned reader wheel
+        run: uv sync --frozen --group source-readers
+
+      - name: Replay retained EPA originals from private storage
+        env:
+          EPA_RAW_BUCKET: ${{ vars.EPA_RAW_BUCKET || 'spicy-regs-raw' }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP"
+          uv run --frozen python -m spicy_regs.pipelines.epa \
+            --family "$FAMILY" --r2-manifest-sha256 "$MANIFEST_SHA256" \
+            --r2-bucket "$EPA_RAW_BUCKET" --output-dir "$RUNNER_TEMP/build" > "$RUNNER_TEMP/build.json"
+
+      - name: Verify the full generation and ODCS schemas before publication
+        run: |
+          set -euo pipefail
+          EVIDENCE=$(jq -er .sourceEvidence "$RUNNER_TEMP/build.json")
+          uv run --frozen publish-local-generation --dry-run --require-odcs-contract \
+            --family "$FAMILY" --generation "$RUNNER_TEMP/build/generation" \
+            --evidence "$EVIDENCE" --output "$RUNNER_TEMP/dry-run"
+          mkdir -p output
+          cp "$RUNNER_TEMP/dry-run/dry-run.json" output/
+
+      - name: Publish only on explicit dispatch from main
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.skip_upload
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+        run: |
+          set -euo pipefail
+          EVIDENCE=$(jq -er .sourceEvidence "$RUNNER_TEMP/build.json")
+          prior=$(jq -r '.prior.artifactDigest // empty' "$RUNNER_TEMP/dry-run/dry-run.json")
+          args=(--family "$FAMILY" --require-odcs-contract)
+          if [[ -n "$prior" ]]; then args+=(--expect-prior "$prior"); fi
+          uv run --frozen publish-local-generation "${args[@]}" \
+            --generation "$RUNNER_TEMP/build/generation" \
+            --evidence "$EVIDENCE" --output "$RUNNER_TEMP/publish"
+          cp "$RUNNER_TEMP/publish/receipt.json" output/
+
+      - name: Keep publication receipts only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: refresh-${{ inputs.family }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            output/dry-run.json
+            output/receipt.json
+          if-no-files-found: ignore
+          retention-days: 30

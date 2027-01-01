@@ -280,6 +280,10 @@ FAMILY_CADENCE: dict[str, Cadence] = {
         release_lag=65,
         grace=30,
     ),
+    "epa-echo-water": Cadence("monthly review of EPA ECHO and Superfund captures", months=1, release_lag=7, grace=21),
+    "epa-sdwis-pfas": Cadence("quarterly drinking water inventory and monitoring review", months=3, release_lag=45, grace=45),
+    "epa-rfs-fifra": Cadence("monthly fuel credit and pesticide capture review", months=1, release_lag=30, grace=30),
+    "epa-air-ghgrp": Cadence("quarterly air release review with annual greenhouse gas inputs", months=3, release_lag=30, grace=60),
     "usda-census-ag": Cadence(
         "quinquennial USDA NASS Census of Agriculture retained archival releases refreshed via manual workflow_dispatch (refresh-usda-census-ag.yml)",
         months=60,
