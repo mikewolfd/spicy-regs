@@ -1054,14 +1054,43 @@ def test_anderl_single_pass_no_reclassification_and_post_mortem_filing_year_guar
     assert stats["court_financial_disclosure_debts"]["withheld_living_judge_rows"] == 2
 
 
+def test_anderl_alias_min_dod_year_is_order_independent_and_isolated():
+    """Child aliases with earlier date_dod never pollute canonical root or sibling alias dod_year regardless of row order."""
+    root_row = ("root", "1930-01-01", "2020-05-01", "%Y-%m-%d", None)
+    earlier_child = ("child_early", "1930-01-01", "2010-05-01", "%Y-%m-%d", "root")
+    sibling_child = ("child_sibling", "1930-01-01", "2021-05-01", "%Y-%m-%d", "root")
+    cutoff = date(2026, 9, 30)
+
+    expected = {"root": 2020, "child_early": 2010, "child_sibling": 2020}
+    assert module._classify_deceased_people([earlier_child, root_row, sibling_child], cutoff=cutoff) == expected
+    assert module._classify_deceased_people([root_row, earlier_child, sibling_child], cutoff=cutoff) == expected
+    assert module._classify_deceased_people([sibling_child, earlier_child, root_row], cutoff=cutoff) == expected
+
+
 def test_anderl_long_ocr_email_and_scrub_disclosure_addendum_direct_flags():
-    """Long >64-char concatenated OCR email tokens are redacted, and NULL/True flags fail closed with changed count."""
-    long_ocr = "See note part-viii-" + ("a" * 80) + "-judge@gmail.com and dept-x-" + ("b" * 70) + ".user@example.org."
+    """Long >64-char OCR emails and %40-encoded emails are redacted in linear O(N) time, and NULL/True flags fail closed."""
+    import time
+
+    long_ocr = (
+        "See note part-viii-"
+        + ("a" * 80)
+        + "-judge@gmail.com, dept-x-"
+        + ("b" * 70)
+        + ".user@example.org, and encoded%40example.net plus first.last%40court-firm.org."
+    )
     cleaned = module._scrub_public_addendum_text(long_ocr)
     assert cleaned is not None
-    assert "@gmail.com" not in cleaned
-    assert "@example.org" not in cleaned
+    for leaked in ("@gmail.com", "@example.org", "%40example.net", "%40court-firm.org"):
+        assert leaked not in cleaned
     assert "See note " in cleaned
+
+    # Pathological non-matching inputs must finish in linear time (no O(N^2) ReDoS backtracking).
+    t0 = time.perf_counter()
+    pathological_a = ("a" * 10_000) + "@x"
+    pathological_b = ("%40" * 2_000) + "1"
+    assert module._scrub_public_addendum_text(pathological_a) == pathological_a
+    assert module._scrub_public_addendum_text(pathological_b) == pathological_b
+    assert (time.perf_counter() - t0) < 0.5
 
     sample = pa.table(
         {
@@ -1119,14 +1148,17 @@ def test_anderl_verify_privacy_invariants_planted_negative_controls(tmp_path):
             bad_fd_living, fd_spec, temp_dir=spill, deceased_person_ids=frozenset({"200"}), deceased_dod_years={"200": 2018}
         )
 
-    # 2b. Post-mortem filing year > dod_year + 1.
-    bad_fd_year = _write_tampered(
-        fd_spec, {"financial_disclosure_id": "701", "person_id": "200", "year": 2020, "addendum_redacted": False}, "bad_fd_year"
-    )
-    with pytest.raises(ValueError, match="living/protected or post-mortem-year judge row"):
-        module._verify_privacy_invariants(
-            bad_fd_year, fd_spec, temp_dir=spill, deceased_person_ids=frozenset({"200"}), deceased_dod_years={"200": 2018}
+    # 2b. Post-mortem filing year > dod_year + 1 AND NULL year (3VL guard).
+    for label, bad_year in (("post_mortem", 2020), ("null", None)):
+        bad_fd_year = _write_tampered(
+            fd_spec,
+            {"financial_disclosure_id": "701", "person_id": "200", "year": bad_year, "addendum_redacted": False},
+            f"bad_fd_year_{label}",
         )
+        with pytest.raises(ValueError, match="living/protected or post-mortem-year judge row"):
+            module._verify_privacy_invariants(
+                bad_fd_year, fd_spec, temp_dir=spill, deceased_person_ids=frozenset({"200"}), deceased_dod_years={"200": 2018}
+            )
 
     # 2c. Orphan child row referencing withheld disclosure.
     inv_spec = module.SPECS_BY_DATASET["financial-disclosure-investments"]

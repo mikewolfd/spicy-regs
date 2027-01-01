@@ -58,9 +58,9 @@ DUCKDB_MEMORY_LIMIT = "2GB"
 
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
-# Linear-time (zero-backtracking) email matcher that still catches addresses inside long OCR tokens.
+# Linear-time (possessive-quantifier, zero-backtracking) email matcher covering long OCR and %40 tokens.
 _ANY_EMAIL_RE = re.compile(
-    r"[\w.+%-]+(?:@|%40)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b",
+    r"(?:(?<![\w.+%-])|(?<=%40))(?:[\w.+-]++|%(?!40))++(?:@|%40)[A-Za-z0-9-]++(?:\.[A-Za-z0-9-]++)*\.[A-Za-z]{2,}\b",
     re.IGNORECASE,
 )
 _RESIDUAL_SSN_RE = re.compile(r"(?<![\w-])\d{3}[- .]\d{2}[- .]\d{4}(?![\w-])")
@@ -641,7 +641,7 @@ def _classify_deceased_people(
         trail: list[str] = []
         seen: set[str] = set()
         curr: str | None = pid
-        min_year: int | None = None
+        tail_min: int | None = None
         valid = False
         while curr is not None:
             if curr in memo:
@@ -649,7 +649,7 @@ def _classify_deceased_people(
                 if cached is None:
                     valid = False
                 else:
-                    min_year = cached if min_year is None else min(min_year, cached)
+                    tail_min = cached
                     valid = True
                 break
             if curr in seen:
@@ -665,7 +665,6 @@ def _classify_deceased_people(
                 break
             seen.add(curr)
             trail.append(curr)
-            min_year = own_dod.year if min_year is None else min(min_year, own_dod.year)
             if parent is None:
                 valid = True
                 break
@@ -674,8 +673,8 @@ def _classify_deceased_people(
             for visited_id in trail:
                 memo[visited_id] = None
             return None
-        # Compute exact minimum death year from each node to the canonical root.
-        running_min: int | None = min_year
+        # Compute exact minimum death year from each node to its canonical root without child-to-root bleed.
+        running_min: int | None = tail_min
         for visited_id in reversed(trail):
             own_dod = people[visited_id][0]
             assert own_dod is not None
@@ -697,7 +696,10 @@ def load_deceased_person_dod_years(
     dump_date: str,
     as_of: date | None = None,
 ) -> dict[str, int]:
-    """Load verified deceased ``person_id -> dod_year`` mapping from a ``court_people.parquet`` file."""
+    """Load verified deceased ``person_id -> dod_year`` mapping from pre-scrub ``court_people`` vital rows.
+
+    Expects pre-scrub ``date_dob`` values so ``date_dod <= date_dob`` fail-closed checks remain active.
+    """
     cutoff = _vital_status_cutoff(dump_date, as_of=as_of)
     with duckdb.connect() as con:
         con.execute(f"SET memory_limit = '{DUCKDB_MEMORY_LIMIT}'")
@@ -714,7 +716,10 @@ def load_deceased_person_ids(
     dump_date: str,
     as_of: date | None = None,
 ) -> frozenset[str]:
-    """Load verified deceased ``person_id`` values from a built ``court_people.parquet``."""
+    """Load verified deceased ``person_id`` values from pre-scrub ``court_people`` vital rows.
+
+    Expects pre-scrub ``date_dob`` values so ``date_dod <= date_dob`` fail-closed checks remain active.
+    """
     return frozenset(load_deceased_person_dod_years(court_people_parquet, dump_date=dump_date, as_of=as_of))
 
 
@@ -933,7 +938,7 @@ def _verify_privacy_invariants(
             row = _fetchone_required(
                 con,
                 "SELECT "
-                "COUNT(*) FILTER (WHERE d.person_id IS NULL OR (d.max_filing_year IS NOT NULL AND f.year > d.max_filing_year))::BIGINT, "
+                "COUNT(*) FILTER (WHERE d.person_id IS NULL OR (d.max_filing_year IS NOT NULL AND (f.year IS NULL OR f.year > d.max_filing_year)))::BIGINT, "
                 "COUNT(*) FILTER (WHERE f.download_filepath IS NOT NULL OR f.filepath IS NOT NULL OR f.thumbnail IS NOT NULL)::BIGINT, "
                 "COUNT(*) FILTER (WHERE f.addendum_redacted IS NOT FALSE AND f.addendum_content_raw IS NOT NULL)::BIGINT "
                 "FROM read_parquet(?) f "
