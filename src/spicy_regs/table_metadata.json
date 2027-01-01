@@ -60537,7 +60537,7 @@
       {
         "column_name": "payment_usd",
         "column_type": "DECIMAL(20,2)",
-        "description": "Net nominal dollars after signed transactions and reversals. Negative balances stop the release for review."
+        "description": "Signed net payment amount in nominal dollars, including reversals."
       },
       {
         "column_name": "source_set_sha256",

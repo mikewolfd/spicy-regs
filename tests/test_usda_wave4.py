@@ -251,6 +251,22 @@ def test_payment_release_protects_connected_margins_across_input_parts(tmp_path)
     assert "NEVER_PUBLIC" not in str(row) and b"NEVER_PUBLIC" not in path.read_bytes()
 
 
+@pytest.mark.parametrize("category", ["REFUND", "ADJUSTMENT"])
+def test_signed_fsa_payments_keep_their_sign_through_publication(tmp_path, category):
+    from spicy_docs.sources import usda_fsa
+
+    header = "Fips,Program Year,Program Code,Category Code,Transaction Amount,Customer Number\n"
+    data = (header + "".join(f"01001,2025,CRP,{category},-1.23,{i}\n" for i in range(1, 12))).encode()
+    digest = sha256(data).hexdigest()
+    (cell,) = usda_fsa.iter_fsa_payments(data)
+    (row,) = public_rows(PAYMENTS, [cell], digest)
+    assert row["payment_category"] == category
+    assert row["recipient_count"] == 11
+    assert row["payment_usd"] == Decimal("-13.53")
+    path = write_table(PAYMENTS, [cell], digest, tmp_path)
+    assert pq.read_table(path).to_pylist() == [row]
+
+
 def test_double_check_payment_and_verify_before_replacement(tmp_path, monkeypatch):
     row = {
         "state_fips": "01",
@@ -277,7 +293,8 @@ def test_double_check_payment_and_verify_before_replacement(tmp_path, monkeypatc
         {"state_fips": "09", "county_fips": "09002"},
         {"county_fips": "01999"},
         {"payment_category": "TOTAL"},
-        {"payment_usd": Decimal("-1.00")},
+        {"payment_usd": Decimal("-1000000000000000000.00")},
+        {"payment_usd": Decimal("1000000000000000000.00")},
         {"payment_usd": Decimal("0.001")},
         {"payment_usd": Decimal("NaN")},
         {"fsa_program_code": "UNREVIEWED"},

@@ -73,8 +73,8 @@ reconstruct the original input. The evidence journal records hashes only.
   Cells need at least 11 distinct customers. The reader checks complementary
   suppression across categories, programs and counties before releasing rows.
   Never publish subtotals that would reverse suppression. Counts can overlap.
-  Signed transactions net in the reader. A negative net balance in a released
-  cell stops the entire build for review.
+  The reader nets signed transactions within each cell. Preserve the sign of
+  the balance, including negative refunds and adjustments.
 - For CBO, pass `vintage` as an ISO date, `program` and an explicit dollar
   `scale` for labeled outlay rows. Check the full ten-year horizon against
   the release. For CRP, compare the stock to reported county cropland once.

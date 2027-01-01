@@ -83,7 +83,7 @@ def _payment(row: Mapping[str, Any]) -> None:
         # or round a fraction of a cent to fit the public decimal(20, 2).
         or not isinstance(amount, Decimal)
         or not amount.is_finite()
-        or not 0 <= amount < 10**18
+        or not abs(amount) < 10**18
         or amount != amount.quantize(Decimal("0.01"))
     ):
         # Never publish a partial partition by silently skipping a bad cell.
