@@ -292,3 +292,60 @@ def test_fragments_need_mask_catches_flat_and_cross_fragment_leaks_and_keeps_5p_
     ]
     for payload in must_keep:
         assert not house._fragments_need_mask(payload), payload
+
+
+@pytest.mark.parametrize(
+    ("raw", "forbidden"),
+    [
+        # R3 Blocker 1: explicit-child lookback and multi-segment continuations.
+        ("Dependent Child: [minor redacted] - FBO Bobby Example", ("Bobby",)),
+        ("Minor Child: [minor redacted] - FBO Bobby Example", ("Bobby",)),
+        ("Dependent Child: Jane Example - FBO Bobby Example", ("Jane", "Bobby")),
+        ("Dependent Child: Jane Example - Bobby Example", ("Jane", "Bobby")),
+        ("Dependent Child: [minor redacted], Bobby Example", ("Bobby",)),
+        ("Dependent Child: [minor redacted] - Bobby Example - Sally Example", ("Bobby", "Sally")),
+        # R3 Blocker 2: chained plans, chained minors, parenthetical continuations, and [5P] asset codes.
+        ("529 Plan (VA) - Vanguard Target 2035 Portfolio - 529 Plan (NY) - Bobby Example", ("Bobby",)),
+        ("529 Plan (VA) - 529 Plan (NY) - Bobby Example", ("Bobby",)),
+        ("529 Plan (VA) - Jane Example - Bobby Example", ("Jane", "Bobby")),
+        ("UTMA Account: Jane Example - Bobby Example", ("Jane", "Bobby")),
+        ("UTMA - Jane Example - Bobby Example", ("Jane", "Bobby")),
+        ("Custodial Account - Jane Example - Bobby Example", ("Jane", "Bobby")),
+        ("Account #529-1234 - Jane Example", ("529-1234", "Jane")),
+        ("529 Plan (VA) (Jane Example): Bobby Example", ("Jane", "Bobby")),
+        ("529 Plan (VA) (Jane Example), Bobby Example", ("Jane", "Bobby")),
+        ("529 Plan (VA) [5P] - Jane Example", ("Jane",)),
+        ("529 Plan (NY) - Aggressive Growth Portfolio [5P] - Jane Example", ("Jane",)),
+        ("529 Plan (VA) - [5P] - Jane Example", ("Jane",)),
+        # R3 Blocker 3: bare_utma `for` handling and multi-segment broker-dash loops.
+        ("UTMA Schwab for Jane Example", ("Jane",)),
+        ("UTMA Account #1234-5678 for Jane Example", ("1234", "Jane")),
+        ("UTMA Jane Example for College", ("Jane",)),
+        ("UTMA Schwab - [minor redacted] - Bobby Example", ("Bobby",)),
+        ("UTMA Schwab - Jane Example - Bobby Example", ("Jane", "Bobby")),
+        # R3 Blocker 4: wrapped-line continuations and 529 account-number before dash.
+        ("529 Plan\n- Jane Example", ("Jane",)),
+        ("UTMA Account\n- Jane Example", ("Jane",)),
+        ("529 College Savings Plan\n- Jane Example", ("Jane",)),
+        ("529 Plan (VA)\nfor Jane Example", ("Jane",)),
+        ("529 Plan (VA)\n(Jane Example)", ("Jane",)),
+        ("529 Plan (VA)\n: Jane Example", ("Jane",)),
+        ("529 Account #1234-5678 - Jane Example", ("1234", "Jane")),
+    ],
+)
+def test_house_mask_text_handles_r3_redaction_blockers(raw, forbidden):
+    masked = house._mask_text(raw)
+    assert "[redacted]" in masked
+    for leak in forbidden:
+        assert leak not in masked
+
+
+def test_house_mask_text_preserves_us_equity_index_fund_and_chained_529_fund_prefix():
+    # R3 Blocker 5: U.S. period boundary no longer fails \b.
+    assert house._mask_text("529 Plan (VA) - U.S. Equity Index Fund") == "529 Plan (VA) - U.S. Equity Index Fund"
+    # Chained plan preserves the first fund and redacts only the second plan's minor.
+    chained = house._mask_text("529 Plan (VA) - Vanguard Target 2035 Portfolio - 529 Plan (NY) - Bobby Example")
+    assert chained == "529 Plan (VA) - Vanguard Target 2035 Portfolio - 529 Plan (NY) - [redacted]"
+    # Preserved fund before [5P] stays intact while trailing minor after [5P] - is redacted.
+    tagged = house._mask_text("529 Plan (NY) - Aggressive Growth Portfolio [5P] - Jane Example")
+    assert tagged == "529 Plan (NY) - Aggressive Growth Portfolio [5P] - [redacted]"
