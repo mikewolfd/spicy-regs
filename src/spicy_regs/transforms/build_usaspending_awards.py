@@ -808,11 +808,20 @@ def _summarize(transactions: Path, awards: Path, *, memory_limit: str | None = N
             raise ValueError("Repeated transaction identity. Do not combine archive revisions")
         # A blank and a known value disagree, including blank versus known zero.
         # Contract snapshots may change on each action. Assistance totals and outlays must agree.
+        # Aggregate assistance (record_type_code='1', URI) can never mix with non-aggregate awards ('2'/'3', FAIN).
+        # Real USDA NRCS/RD non-aggregate awards can transition between '2' (entity) and '3' (individual) across
+        # modifications; preserve literal codes on transactions and conservatively mark the summary award '3'.
+        strict_prime_ids = [item for item in PRIME_IDS if item[0] != "record_type_code"]
         strict_columns = [
             ("awarding_agency_code", TEXT),
             ("publisher_overall_award_outlayed_amount", MONEY),
-        ] + PRIME_IDS
+        ] + strict_prime_ids
         strict_checks = [f"min({c}) <> max({c}) OR count({c}) NOT IN (0, count(*))" for c, _ in strict_columns]
+        strict_checks.append(
+            "(count(record_type_code) NOT IN (0, count(*)) "
+            "OR (coalesce(bool_or(record_type_code = '1'), FALSE) "
+            "AND coalesce(bool_or(record_type_code <> '1'), FALSE)))"
+        )
         strict_checks.append(
             "(min(award_family) = 'assistance' AND ("
             "min(publisher_overall_award_obligated_amount) <> max(publisher_overall_award_obligated_amount) "
@@ -833,6 +842,8 @@ def _summarize(transactions: Path, awards: Path, *, memory_limit: str | None = N
              coalesce(try_cast(last_modified_date AS TIMESTAMP), TIMESTAMP '-infinity'), transaction_key
         """
         stable_exprs = [
+            "CASE WHEN coalesce(bool_or(record_type_code = '3'), FALSE) THEN '3' "
+            "ELSE min(record_type_code) END AS record_type_code",
             "arg_max(award_type_code, action_seq) AS award_type_code",
             "arg_max(publisher_overall_award_obligated_amount, action_seq) AS publisher_overall_award_obligated_amount",
             "arg_max(transaction_key, action_seq) FILTER (WHERE publisher_overall_award_obligated_amount IS NOT NULL) "
@@ -857,6 +868,7 @@ def _summarize(transactions: Path, awards: Path, *, memory_limit: str | None = N
                 "archive_sha256",
                 "award_key",
                 *strict_names,
+                "record_type_code",
                 "federal_action_obligation",
                 "action_date",
                 "award_type_code",
@@ -877,7 +889,7 @@ def _summarize(transactions: Path, awards: Path, *, memory_limit: str | None = N
             ),
             ranked AS (
                 SELECT {narrow_cols},
-                       (recipient_name = '{REDACTED_RECIPIENT_NAME}') AS is_redacted_recipient,
+                       (recipient_name = '{REDACTED_RECIPIENT_NAME}' OR record_type_code = '3') AS is_redacted_recipient,
                        row_number() OVER (
                            PARTITION BY archive_sha256, award_key ORDER BY {rank}
                        ) AS action_seq

@@ -68,6 +68,15 @@ Use the installed `spicy_docs.sources.usaspending_bulk.UsaspendingBulkReader` an
 python -m spicy_regs.pipelines.usaspending_awards --selection selections.json --output candidate
 ```
 
+To add a new agency such as Department of Agriculture (`012`, download database ID `14`) onto an
+existing multi-agency cohort (for example the live 7-agency baseline `015, 020, 036, 068, 070, 089, 513`)
+without overwriting prior agencies, pass `--base-selection prior-selections.json` (or call
+`merge_selections` and `build(..., preserve_agencies=...)`). The build refuses to drop any preserved
+agency code and refuses to replace an existing `(fiscal_year, agency_code, award_family)` pin unless
+`--replace-existing` is passed explicitly. CLI `--selection` builds also enforce a 60 GiB free-disk
+headroom pre-flight (`--min-free-bytes`) before staging or DuckDB spill, and clean temporary staging
+directories automatically on exit.
+
 An array produces one or more parts per table and fiscal year under
 `candidate/generation/<table>/fiscal_year=YYYY/part-NNNNNN.parquet`. Each closed file
 must fit within 180 MiB, including indexes and the footer. A legacy single selection
@@ -113,7 +122,15 @@ ORDER BY fiscal_year, net_obligations DESC;
   values and subsidy costs never enter this sum.
 - Contract identifiers use `award_id_piid`. Individual assistance awards use `award_id_fain`.
   Aggregate assistance uses `record_type_code = '1'` and its source `award_id_uri`.
-  Keep aggregate records separate when counting individual awards.
+  Keep aggregate records separate when counting individual awards. Aggregate (`'1'`) and
+  non-aggregate (`'2'`/`'3'`) actions never mix on the same award key and refuse the build.
+  When a non-aggregate assistance award carries both `'2'` (organization) and `'3'`
+  (PII-redacted individual) actions across modifications (observed in USDA NRCS conservation
+  and RD rental-assistance awards), `usaspending_transactions` keeps each action's literal
+  `record_type_code` while `usaspending_awards` conservatively records `'3'` and suppresses
+  `recipient_zip` to `NULL` so queries filtered to `record_type_code = '2'` never silently mix
+  in awards with individual-recipient history. Full archives refuse `correction_delete_indicator_code = 'D'`
+  rows because USAspending reserves delete indicators for delta archives requiring stateful reconciliation.
 - A recipient's Unique Entity Identifier (`recipient_uei`) can match several levels in
   `usaspending_recipients.uei`. Check the level and uniqueness before adding any amounts.
   `recipient_zip` describes the recipient address. `place_of_performance_cd` describes the

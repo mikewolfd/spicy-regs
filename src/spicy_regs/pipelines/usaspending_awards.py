@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 from collections import Counter
+from collections.abc import Callable, Iterable
 from contextlib import contextmanager, nullcontext
 from dataclasses import asdict, dataclass
 from functools import partial
@@ -59,6 +61,8 @@ DATASET = "declared:usaspending-award-downloads"
 SELECTION = "usaspending-full-transactions/1"
 CUSTOM = "usaspending-custom-subawards/1"
 DEFAULT_YEARS = tuple(range(2021, 2027))
+#: Minimum free disk space (60 GiB) enforced on CLI multi-agency builds before staging/DuckDB spill.
+MIN_BUILD_FREE_BYTES = 60 * 1024**3
 
 
 @dataclass(frozen=True)
@@ -466,6 +470,91 @@ def _build_cohort(
     return tuple(root / name for name in SCHEMAS) if split else tables
 
 
+def _selection_list(selection) -> list[dict[str, Any]]:
+    return [selection] if isinstance(selection, dict) else list(selection)
+
+
+def _selection_key(selected: dict[str, Any]) -> tuple[int, str, str]:
+    norm_code = "all" if is_all_agency(selected["agency_code"]) else selected["agency_code"]
+    return (selected["fiscal_year"], norm_code, selected["award_family"])
+
+
+def merge_selections(
+    existing,
+    additions,
+    *,
+    replace_existing: bool = False,
+) -> list[dict[str, Any]]:
+    """Compose multi-agency cohorts without dropping or silently overwriting existing agencies.
+
+    Every ``(fiscal_year, agency_code, award_family)`` cohort in ``existing`` is preserved.
+    An identical ``(url, sha256)`` in ``additions`` is idempotent; replacing an existing
+    cohort with a different archive requires ``replace_existing=True``.
+    """
+    base = _cohort(_selection_list(existing))
+    incoming = _cohort(_selection_list(additions))
+    merged: dict[tuple[int, str, str], dict[str, Any]] = {_selection_key(item): item for item in base}
+    for item in incoming:
+        key = _selection_key(item)
+        prior = merged.get(key)
+        if prior is not None:
+            prior_pin = (prior["archive"]["url"], prior["archive"]["sha256"])
+            new_pin = (item["archive"]["url"], item["archive"]["sha256"])
+            if prior_pin == new_pin:
+                continue
+            if not replace_existing:
+                raise ValueError(
+                    f"Existing cohort {key} already pins {prior_pin[1]}; pass replace_existing=True to update it"
+                )
+        merged[key] = item
+    return _cohort(list(merged.values()))
+
+
+def require_preserved_agencies(selections, required_agencies: Iterable[str]) -> None:
+    """Fail closed if any required awarding agency code is absent from the built cohort."""
+    required = sorted({code.strip() for code in required_agencies if isinstance(code, str) and code.strip()})
+    if not required:
+        return
+    present = {"all" if is_all_agency(s["agency_code"]) else s["agency_code"] for s in selections}
+    missing = [code for code in required if code not in present]
+    if missing:
+        raise ValueError(
+            "Cohort drops preserved awarding agencies: "
+            + ", ".join(missing)
+            + ". Compose new agencies onto the existing cohort instead of overwriting it."
+        )
+
+
+def _existing_ancestor(path: Path) -> Path:
+    current = path.resolve(strict=False)
+    while not current.exists():
+        parent = current.parent
+        if parent == current:
+            break
+        current = parent
+    return current
+
+
+def require_free_disk_headroom(
+    output_dir: Path,
+    *,
+    min_free_bytes: int = MIN_BUILD_FREE_BYTES,
+    disk_usage: Callable[[Path], Any] | None = None,
+) -> int:
+    """Refuse building when the target volume has less than ``min_free_bytes`` free."""
+    if type(min_free_bytes) is not int or min_free_bytes < 0:
+        raise ValueError("min_free_bytes must be a non-negative integer")
+    probe = _existing_ancestor(output_dir)
+    free_bytes = int((shutil.disk_usage if disk_usage is None else disk_usage)(probe).free)
+    if free_bytes < min_free_bytes:
+        gib = 1024**3
+        raise ValueError(
+            f"Insufficient free disk headroom for {FAMILY} build: "
+            f"{free_bytes / gib:.2f} GiB free, below required {min_free_bytes / gib:.1f} GiB floor"
+        )
+    return free_bytes
+
+
 def build(
     selection,
     output_dir: Path,
@@ -473,6 +562,9 @@ def build(
     archive_root: Path | None = None,
     enclave_dir: Path | None = None,
     max_part_bytes: int = DEFAULT_MAX_PART_BYTES,
+    preserve_agencies: Iterable[str] | None = None,
+    min_free_bytes: int | None = None,
+    disk_usage: Callable[[Path], Any] | None = None,
 ):
     """Replay a list as fiscal-year partitions. Preserve flat filenames for a single legacy selection object."""
     if type(max_part_bytes) is not int or not 0 < max_part_bytes <= DEFAULT_MAX_PART_BYTES:
@@ -482,7 +574,11 @@ def build(
         validate_enclave_dir(enclave_dir, (output_dir, output_dir / "generation"))
     if (output_dir / "generation").exists():
         raise ValueError("Use a fresh candidate directory")
-    selections = _cohort([selection] if isinstance(selection, dict) else list(selection))
+    selections = _cohort(_selection_list(selection))
+    if preserve_agencies is not None:
+        require_preserved_agencies(selections, preserve_agencies)
+    if min_free_bytes is not None:
+        require_free_disk_headroom(output_dir, min_free_bytes=min_free_bytes, disk_usage=disk_usage)
     split = not isinstance(selection, dict) or max_part_bytes != DEFAULT_MAX_PART_BYTES
     evidence = CaptureEvidence(output_dir, FAMILY, archive_root=archive_root)
     enclave_ctx = (
@@ -530,6 +626,29 @@ def main():
     mode.add_argument("--selection", type=Path, help="Retained selection object or list for fiscal-year partitions")
     mode.add_argument("--discover", action="store_true", help="List monthly offers without downloading ZIPs")
     mode.add_argument("--hash", type=Path, help="Probe and hash one explicitly selected archive descriptor JSON")
+    parser.add_argument(
+        "--base-selection",
+        type=Path,
+        default=None,
+        help="Existing multi-agency selection JSON to compose --selection onto without dropping prior agencies",
+    )
+    parser.add_argument(
+        "--replace-existing",
+        action="store_true",
+        help="Allow --selection to replace an existing (fiscal_year, agency_code, award_family) in --base-selection",
+    )
+    parser.add_argument(
+        "--preserve-agency",
+        action="append",
+        default=[],
+        help="Awarding agency code that must remain present in the built cohort (repeatable)",
+    )
+    parser.add_argument(
+        "--min-free-bytes",
+        type=int,
+        default=MIN_BUILD_FREE_BYTES,
+        help="Minimum free disk bytes required before staging/spilling a --selection build (default 60 GiB)",
+    )
     parser.add_argument("--agency-code", action="append")
     parser.add_argument("--fiscal-year", type=int, action="append")
     parser.add_argument("--award-family", choices=MONTHLY_AWARD_TYPES, action="append")
@@ -549,14 +668,30 @@ def main():
     args = parser.parse_args()
     if not args.discover and (args.agency_code or args.fiscal_year or args.award_family):
         parser.error("Filters apply only to --discover. A retained selection already fixes the population.")
-    if not args.selection and args.enclave_output is not None:
-        parser.error("--enclave-output applies only to --selection builds.")
+    if not args.selection and (
+        args.enclave_output is not None or args.base_selection is not None or args.replace_existing or args.preserve_agency
+    ):
+        parser.error(
+            "--enclave-output, --base-selection, --replace-existing and --preserve-agency apply only to --selection builds."
+        )
+    if args.replace_existing and args.base_selection is None:
+        parser.error("--replace-existing requires --base-selection.")
     if args.selection:
+        selected = json.loads(args.selection.read_text())
+        preserved = list(args.preserve_agency)
+        if args.base_selection is not None:
+            base = json.loads(args.base_selection.read_text())
+            preserved.extend(
+                "all" if is_all_agency(item["agency_code"]) else item["agency_code"] for item in _selection_list(base)
+            )
+            selected = merge_selections(base, selected, replace_existing=args.replace_existing)
         artifact, _ = build(
-            json.loads(args.selection.read_text()),
+            selected,
             args.output,
             enclave_dir=args.enclave_output,
             max_part_bytes=args.max_part_bytes,
+            preserve_agencies=preserved or None,
+            min_free_bytes=args.min_free_bytes,
         )
         print(json.dumps({"generation": artifact.pin.as_dict()}, indent=2))
         return
