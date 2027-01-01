@@ -75,11 +75,12 @@ class OfacSanctionsRollup(SourceRefreshRollup):
 
         evidence = self.evidence
         scopes = ofac.capture(evidence, ("sdn", "consolidated"), transport=self.transport)
-        # A generation built before the FEIN table needs a rebuild even if both ZIPs are unchanged.
+        # A generation built before the FEIN table or a declared schema change needs a rebuild even if both ZIPs are unchanged.
         prior = (evidence.read_snapshot or {}).get("families", {}).get(self.name)
         if (
             prior
             and set(prior.get("tables", ())) == set(self.outputs)
+            and self.prior_schemas_match()
             and all(published_before(evidence, ofac.STAGE, scope["capture"]["response_sha256"]) for scope in scopes)
         ):
             raise Unchanged("both exports are the published ones")
@@ -110,8 +111,16 @@ class GrantsOpportunitiesRollup(SourceRefreshRollup):
         if newest is None:
             raise RuntimeError(f"Grants.gov holds no daily export from the last {GRANTS_LOOKBACK_DAYS} days")
         published = evidence.inherited_event(grants_opportunities.RELEASE_EVENT)
-        if published and newest <= published["collection_outcome"]["requestedScope"]["snapshot_date"]:
-            raise Unchanged(f"the newest export, {newest}, is published")
+        published_date = published["collection_outcome"]["requestedScope"]["snapshot_date"] if published else None
+        if published_date is not None and newest <= published_date:
+            if self.prior_schemas_match():
+                raise Unchanged(f"the newest export, {newest}, is published")
+            if newest < published_date:
+                raise RuntimeError(
+                    f"Grants.gov newest export ({newest}) is older than the published snapshot ({published_date}); "
+                    "refusing to rebuild schema migration from an older export"
+                )
+            logger.info("Rollup {}: rebuilding published export {} for declared schema change", self.name, newest)
         scopes = grants_opportunities.capture(evidence, [newest], transport=self.transport)
         readers, _ = snapshot_readers(GRANTS_GOV_PROFILE, iter_retained_pages, scopes,
                                       output_dir / "source-releases", store=evidence.store)
@@ -152,9 +161,14 @@ class AdministrationPolicyRollup(SourceRefreshRollup):
         selection = administration_policy.capture(evidence, commit, (), published=published,
                                                   transport=self.transport)
         if all(source["commit"] == published[source["administration"]]["commit"] for source in selection["sources"]):
-            if not force_publish and not self._live_has_etl_receipts:
+            schemas_match = self.prior_schemas_match()
+            if not force_publish and not self._live_has_etl_receipts and schemas_match:
                 raise Unchanged(f"no archive file differs at {commit[:12]}")
-            reason = "force_publish was requested" if force_publish else "the live family still carries etlReceipts"
+            reason = (
+                "force_publish was requested"
+                if force_publish
+                else ("the live family still carries etlReceipts" if self._live_has_etl_receipts else "declared schema changed")
+            )
             logger.info("Rollup {}: bypassing unchanged check at {} because {}", self.name, commit[:12], reason)
         built = administration_policy.candidate(selection, output_dir, evidence, store=evidence.store, retain=False)
         return tuple(output_dir / "candidate" / built["outputs"][table]["path"]
@@ -192,9 +206,13 @@ class TreasuryFiscalRollup(SourceRefreshRollup):
         published_reports = set(published["reports"])
         new_mts_dates = [day for day in mts_dates if day.isoformat() not in published_reports]
         if not listed and not new_mts_dates:
-            if mts_dates:
-                raise Unchanged(f"no debt date is listed after {max(debt_days)} and MTS {mts_raw} is already published")
-            raise Unchanged(f"no debt date is listed after {max(debt_days)}")
+            if self.prior_schemas_match():
+                if mts_dates:
+                    raise Unchanged(
+                        f"no debt date is listed after {max(debt_days)} and MTS {mts_raw} is already published"
+                    )
+                raise Unchanged(f"no debt date is listed after {max(debt_days)}")
+            logger.info("Rollup {}: rebuilding published observations for declared schema change", self.name)
         selections = [("debt_to_penny", day) for day in listed]
         for day in new_mts_dates:
             selections.extend([("mts_table_1", day), ("mts_table_2", day)])
@@ -224,7 +242,7 @@ class ExecutiveOrdersRollup(SourceRefreshRollup):
         prior = executive_orders.prior_rows(table)
         selection = executive_orders.capture(evidence, prior=prior, results=output_dir / "body-captures",
                                              through=datetime.now(UTC).date(), fetch=self.fetch,
-                                             transport=self.transport)
+                                             transport=self.transport, rebuild=not self.prior_schemas_match())
         if "bodies" not in selection:
             raise Unchanged(f"the API lists the {len(prior)} published orders unchanged")
         return executive_orders.retain_and_build(selection, output_dir, evidence, prior=prior)
@@ -242,6 +260,25 @@ class HouseDisbursementsRollup(SourceRefreshRollup):
     outputs = tuple(f"{table}.parquet" for table in HOUSE_TABLES.values())
     partitioned = {key: HOUSE_PARTITIONS for key in outputs}
 
+    def _published_tables_match_schemas(self, published_dir: Path) -> bool:
+        import pyarrow.parquet as pq
+        from spicy_regs.contract_types import described_schema
+
+        schemas = self.generation_schemas() or {}
+        for key in self.outputs:
+            table = key.removesuffix(".parquet")
+            declared = schemas.get(table)
+            if declared is None:
+                continue
+            expected = [list(column) for column in declared]
+            members = sorted((published_dir / table).rglob("*.parquet"))
+            if not members:
+                return False
+            for member in members:
+                if [list(column) for column in described_schema(pq.read_schema(member).remove_metadata())] != expected:
+                    return False
+        return True
+
     def build(self, output_dir: Path) -> tuple[Path, ...]:
         from spicy_docs.sources.house_disbursements import HouseDisbursementsBudget
 
@@ -254,7 +291,9 @@ class HouseDisbursementsRollup(SourceRefreshRollup):
         files = house_disbursements.published_files(output_dir / "published")
         added = house_disbursements.additions(listed, files)
         if not added:
-            raise Unchanged("the House lists no CSV the published generation lacks")
+            if self.prior_schemas_match() and self._published_tables_match_schemas(output_dir / "published"):
+                raise Unchanged("the House lists no CSV the published generation lacks")
+            logger.info("Rollup {}: rebuilding published CSVs for declared schema change", self.name)
         restore_originals(evidence.store, [item["source_sha256"] for item in files],
                           getenv("R2_PUBLIC_URL", r2.VERIFIED_PUBLIC_URL), max_bytes=HouseDisbursementsBudget().max_bytes,
                           transport=self.transport, private_fallback=True)
@@ -358,7 +397,9 @@ class FecFinancialProfilesRollup(SourceRefreshRollup):
         evidence = self.evidence
         captures = fec_financial_profiles.acquire([self.cycle], output_dir / "capture", transport=self.transport,
                                                   publish=not self.skip_upload)["captures"]
-        if all(published_before(evidence, fec_financial_profiles.STAGE, item["response_sha256"]) for item in captures):
+        if self.prior_schemas_match() and all(
+            published_before(evidence, fec_financial_profiles.STAGE, item["response_sha256"]) for item in captures
+        ):
             raise Unchanged(f"both {self.cycle} summary files are the published ones")
         (published,) = self.published_tables(output_dir / "published")
         return fec_financial_profiles.profiles_table(evidence, captures, output_dir, published=published)
@@ -374,7 +415,7 @@ class CongressSessionsRollup(SourceRefreshRollup):
     def build(self, output_dir: Path) -> tuple[Path, ...]:
         evidence = self.evidence
         selection = congress_sessions.capture(evidence, transport=self.transport)
-        if all(
+        if self.prior_schemas_match() and all(
             published_before(evidence, congress_sessions.STAGE, source["sha256"])
             for source in selection["sources"].values()
         ):
@@ -458,7 +499,7 @@ class SectorComparisonsRollup(SourceRefreshRollup):
         selection_bytes = sector_comparisons.json_bytes({"scope": scope, "mapping": config["mapping"]})
         selection_sha256 = "sha256:" + hashlib.sha256(selection_bytes).hexdigest()
         act_sha256 = act_pin["sha256"]
-        if evidence.inherited_event(
+        if self.prior_schemas_match() and evidence.inherited_event(
             "sector-comparison-inputs",
             selection_sha256=selection_sha256,
             lda_activities_sha256=act_sha256,
@@ -546,6 +587,7 @@ class FaraRollup(SourceRefreshRollup):
         )
         if (
             same_code
+            and self.prior_schemas_match()
             and (not self._live_table_keys or set(self.outputs) <= self._live_table_keys)
             and all(published_before(evidence, fara.STAGE, scope["capture"]["response_sha256"]) for scope in scopes)
         ):
@@ -568,6 +610,7 @@ class StatuteCompilationsRollup(SourceRefreshRollup):
         if (
             isinstance(prior_root, Mapping)
             and prior_root.get("producer", {}).get("implementationId") == implementation_id()
+            and self.prior_schemas_match()
             and evidence.inherited_event(
                 "capture",
                 stage=statute_compilations.STAGE,
