@@ -868,6 +868,19 @@ def _ao10_child_transform_sql(spec: ReferenceTableSpec) -> str:
     )
 
 
+def _fetchone_required(
+    con: duckdb.DuckDBPyConnection,
+    sql: str,
+    params: Sequence[Any] | None = None,
+    *,
+    context: str,
+) -> tuple[Any, ...]:
+    row = con.execute(sql).fetchone() if params is None else con.execute(sql, list(params)).fetchone()
+    if row is None:
+        raise ValueError(f"{context}: aggregate query returned no row")
+    return row
+
+
 def _verify_privacy_invariants(
     parquet_path: Path,
     spec: ReferenceTableSpec,
@@ -895,14 +908,15 @@ def _verify_privacy_invariants(
                 _deceased_people_arrow_table(deceased_person_ids, deceased_dod_years=deceased_dod_years),
             )
             non_null_dob = " OR ".join(f"p.{_q(col)} IS NOT NULL" for col in LIVING_PERSON_SCRUBBED_COLUMNS)
-            leaked = int(
-                con.execute(
-                    f"SELECT COUNT(*)::BIGINT FROM read_parquet(?) p "
-                    f"LEFT JOIN _deceased_check d ON d.person_id = p.person_id "
-                    f"WHERE d.person_id IS NULL AND ({non_null_dob})",
-                    [str(parquet_path)],
-                ).fetchone()[0]
+            leaked_row = _fetchone_required(
+                con,
+                f"SELECT COUNT(*)::BIGINT FROM read_parquet(?) p "
+                f"LEFT JOIN _deceased_check d ON d.person_id = p.person_id "
+                f"WHERE d.person_id IS NULL AND ({non_null_dob})",
+                [str(parquet_path)],
+                context=f"{spec.table} privacy verification",
             )
+            leaked = int(leaked_row[0])
             if leaked:
                 raise ValueError(
                     f"{spec.table}: Daniel Anderl verification failed — {leaked} living/protected row(s) "
@@ -916,7 +930,8 @@ def _verify_privacy_invariants(
                 "_deceased_check",
                 _deceased_people_arrow_table(deceased_person_ids, deceased_dod_years=deceased_dod_years),
             )
-            row = con.execute(
+            row = _fetchone_required(
+                con,
                 "SELECT "
                 "COUNT(*) FILTER (WHERE d.person_id IS NULL OR (d.max_filing_year IS NOT NULL AND f.year > d.max_filing_year))::BIGINT, "
                 "COUNT(*) FILTER (WHERE f.download_filepath IS NOT NULL OR f.filepath IS NOT NULL OR f.thumbnail IS NOT NULL)::BIGINT, "
@@ -924,7 +939,8 @@ def _verify_privacy_invariants(
                 "FROM read_parquet(?) f "
                 "LEFT JOIN _deceased_check d ON d.person_id = f.person_id",
                 [str(parquet_path)],
-            ).fetchone()
+                context=f"{spec.table} privacy verification",
+            )
             leaked_living, leaked_paths, leaked_redacted = int(row[0]), int(row[1]), int(row[2])
             if leaked_living:
                 raise ValueError(
@@ -962,14 +978,16 @@ def _verify_privacy_invariants(
         )
         blanked_cols = _ao10_child_blanked_columns(spec)
         non_null_blanked = " OR ".join(f"c.{_q(col.name)} IS NOT NULL" for col in blanked_cols)
-        row = con.execute(
+        row = _fetchone_required(
+            con,
             f"SELECT "
             f"COUNT(*) FILTER (WHERE r.financial_disclosure_id IS NULL)::BIGINT, "
             f"COUNT(*) FILTER (WHERE c.redacted IS NOT FALSE AND ({non_null_blanked}))::BIGINT "
             f"FROM read_parquet(?) c "
             f"LEFT JOIN _retained_check r ON r.financial_disclosure_id = c.financial_disclosure_id",
             [str(parquet_path)],
-        ).fetchone()
+            context=f"{spec.table} privacy verification",
+        )
         leaked_living, leaked_redacted = int(row[0]), int(row[1])
         if leaked_living:
             raise ValueError(
@@ -1303,13 +1321,14 @@ def _build_reference_table_impl(
                         ),
                     )
                     non_null_dob = " OR ".join(f"p.{_q(col)} IS NOT NULL" for col in LIVING_PERSON_SCRUBBED_COLUMNS)
-                    scrubbed_living_people_dob_rows = int(
-                        con.execute(
-                            f"SELECT COUNT(*)::BIGINT FROM _people_raw p "
-                            f"LEFT JOIN _deceased_people d ON d.person_id = p.person_id "
-                            f"WHERE d.person_id IS NULL AND ({non_null_dob})"
-                        ).fetchone()[0]
+                    scrubbed_dob_row = _fetchone_required(
+                        con,
+                        f"SELECT COUNT(*)::BIGINT FROM _people_raw p "
+                        f"LEFT JOIN _deceased_people d ON d.person_id = p.person_id "
+                        f"WHERE d.person_id IS NULL AND ({non_null_dob})",
+                        context=f"{spec.table} DOB scrub count",
                     )
+                    scrubbed_living_people_dob_rows = int(scrubbed_dob_row[0])
 
                     scrubbed_cols_set = set(LIVING_PERSON_SCRUBBED_COLUMNS)
                     people_selects = [
@@ -1384,24 +1403,27 @@ def _build_reference_table_impl(
                                         )
 
                                 if dataset == AO10_PARENT_DATASET:
-                                    audit_row = con.execute(
+                                    audit_row = _fetchone_required(
+                                        con,
                                         "SELECT "
                                         "COUNT(*) FILTER (WHERE b.addendum_redacted IS DISTINCT FROM 'f' AND b.addendum_content_raw IS NOT NULL)::BIGINT, "
                                         "COUNT(*) FILTER (WHERE b.download_filepath IS NOT NULL OR b.filepath IS NOT NULL OR b.thumbnail IS NOT NULL)::BIGINT "
                                         "FROM _batch b INNER JOIN _deceased_people d ON d.person_id = b.person_id::VARCHAR "
-                                        "AND (d.max_filing_year IS NULL OR TRY_CAST(b.year AS BIGINT) <= d.max_filing_year)"
-                                    ).fetchone()
+                                        "AND (d.max_filing_year IS NULL OR TRY_CAST(b.year AS BIGINT) <= d.max_filing_year)",
+                                        context=f"{spec.table} batch {batch_index} audit",
+                                    )
                                     blanked_redacted_rows += int(audit_row[0])
                                     scrubbed_pdf_path_rows += int(audit_row[1])
                                 elif dataset in AO10_CHILD_DATASETS:
-                                    blanked_redacted_rows += int(
-                                        con.execute(
-                                            f"SELECT COUNT(*)::BIGINT FROM _batch b "
-                                            f"INNER JOIN _retained_disclosures r "
-                                            f"ON r.financial_disclosure_id = b.financial_disclosure_id::VARCHAR "
-                                            f"WHERE b.redacted IS DISTINCT FROM 'f' AND ({ao10_child_blanked_predicate})"
-                                        ).fetchone()[0]
+                                    child_audit_row = _fetchone_required(
+                                        con,
+                                        f"SELECT COUNT(*)::BIGINT FROM _batch b "
+                                        f"INNER JOIN _retained_disclosures r "
+                                        f"ON r.financial_disclosure_id = b.financial_disclosure_id::VARCHAR "
+                                        f"WHERE b.redacted IS DISTINCT FROM 'f' AND ({ao10_child_blanked_predicate})",
+                                        context=f"{spec.table} batch {batch_index} audit",
                                     )
+                                    blanked_redacted_rows += int(child_audit_row[0])
 
                                 typed_table = con.execute(transform_sql, [dump_date, observed_sha256]).to_arrow_table()
                             finally:

@@ -735,7 +735,11 @@ def test_anderl_court_people_living_dob_scrubbing_and_vital_status_fail_closed(t
 
     # Verify min dod_year along 3-hop chain on raw vital rows:
     raw_dod_years = module._classify_deceased_people(
-        [(r["id"], r["date_dob"], r["date_dod"], r["date_granularity_dod"], r["is_alias_of_id"]) for r in rows],
+        [
+            (str(r["id"]), r["date_dob"], r["date_dod"], r["date_granularity_dod"], r["is_alias_of_id"])
+            for r in rows
+            if r["id"] is not None
+        ],
         cutoff=date(2026, 6, 1),
     )
     assert set(raw_dod_years) == set(deceased_ids)
