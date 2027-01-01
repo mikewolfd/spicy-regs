@@ -44,4 +44,4 @@ Curated county and agricultural-area farm structure, acreage, sales, net cash fa
 | `bounds_lb` | `DOUBLE` | Deterministic clean-room Yi lower bound for (D) suppressed cells when published size-bin counts exist (NULL on published rows). |
 | `bounds_ub` | `DOUBLE` | Deterministic clean-room Yi upper bound tightened by state adding-up residual for (D) suppressed cells (NULL on published rows). |
 | `is_derived_bound` | `BOOLEAN` | True when bounds_lb and bounds_ub were deterministically derived for a (D) suppressed cell. |
-| `source_archive_sha256` | `VARCHAR` | SHA-256 hex digest of the retained QuickStats archive that produced the row. |
+| `source_archive_sha256` | `VARCHAR` | SHA-256 digest (sha256:<hex>) of the retained QuickStats archive that produced the row. |

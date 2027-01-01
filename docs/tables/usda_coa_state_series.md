@@ -38,4 +38,4 @@ U.S. national and state/territory Census of Agriculture longitudinal totals cove
 | `is_suppressed` | `BOOLEAN` | True when NASS withheld the cell for (D) disclosure avoidance. |
 | `cv_pct` | `DOUBLE` | Published NASS coefficient of variation percentage when numeric. |
 | `cv_sentinel` | `VARCHAR` | Coefficient of variation sentinel code (numeric, L, H, D, Z, NA, or blank). |
-| `source_archive_sha256` | `VARCHAR` | SHA-256 hex digest of the retained QuickStats archive. |
+| `source_archive_sha256` | `VARCHAR` | SHA-256 digest (sha256:<hex>) of the retained QuickStats archive. |

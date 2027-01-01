@@ -23078,7 +23078,7 @@ tables:
       bounds_lb: Deterministic clean-room Yi lower bound for (D) suppressed cells when published size-bin counts exist (NULL on published rows).
       bounds_ub: Deterministic clean-room Yi upper bound tightened by state adding-up residual for (D) suppressed cells (NULL on published rows).
       is_derived_bound: True when bounds_lb and bounds_ub were deterministically derived for a (D) suppressed cell.
-      source_archive_sha256: SHA-256 hex digest of the retained QuickStats archive that produced the row.
+      source_archive_sha256: SHA-256 digest (sha256:<hex>) of the retained QuickStats archive that produced the row.
 
   usda_coa_cd118_profiles:
     label: USDA Census of Agriculture 118th Congressional District Profiles
@@ -23118,7 +23118,7 @@ tables:
       value_raw: Literal cell string reported in cdp.csv before numeric parsing.
       value_sentinel: Value status code distinguishing numeric, blank_zero, D, Z, and NA.
       is_suppressed: True when NASS withheld the cell for (D) disclosure avoidance.
-      source_archive_sha256: SHA-256 hex digest of the retained cdp.csv archive.
+      source_archive_sha256: SHA-256 digest (sha256:<hex>) of the retained cdp.csv archive.
 
   usda_coa_producer_demographics:
     label: USDA Census of Agriculture Producer Demographics
@@ -23165,7 +23165,7 @@ tables:
       is_suppressed: True when NASS withheld the cell for (D) disclosure avoidance.
       cv_pct: Published NASS coefficient of variation percentage when numeric.
       cv_sentinel: Coefficient of variation sentinel code (numeric, L, H, D, Z, NA, or blank).
-      source_archive_sha256: SHA-256 hex digest of the retained QuickStats archive.
+      source_archive_sha256: SHA-256 digest (sha256:<hex>) of the retained QuickStats archive.
 
   usda_coa_livestock_concentration:
     label: USDA Census of Agriculture Livestock Concentration
@@ -23212,7 +23212,7 @@ tables:
       bounds_lb: Deterministic clean-room Yi lower bound for (D) suppressed cells when published size-bin operation counts exist (NULL on published rows).
       bounds_ub: Deterministic clean-room Yi upper bound tightened by state adding-up residual for (D) suppressed cells (NULL on published rows).
       is_derived_bound: True when bounds_lb and bounds_ub were deterministically derived for a (D) suppressed cell.
-      source_archive_sha256: SHA-256 hex digest of the retained QuickStats archive.
+      source_archive_sha256: SHA-256 digest (sha256:<hex>) of the retained QuickStats archive.
 
   usda_coa_state_series:
     label: USDA Census of Agriculture National and State Longitudinal Series
@@ -23253,7 +23253,7 @@ tables:
       is_suppressed: True when NASS withheld the cell for (D) disclosure avoidance.
       cv_pct: Published NASS coefficient of variation percentage when numeric.
       cv_sentinel: Coefficient of variation sentinel code (numeric, L, H, D, Z, NA, or blank).
-      source_archive_sha256: SHA-256 hex digest of the retained QuickStats archive.
+      source_archive_sha256: SHA-256 digest (sha256:<hex>) of the retained QuickStats archive.
 
   usda_coa_suppression_ledger:
     label: USDA Census of Agriculture State-Level (D) Suppression Ledger
@@ -23295,4 +23295,4 @@ tables:
       suppressed_value_share: Share of state_total_value accounted for by suppressed_residual_value.
       counties_with_derived_bounds: Count of (D) suppressed counties assigned deterministic Yi [bounds_lb, bounds_ub] intervals.
       bounds_coverage_share: Fraction of (D) suppressed counties covered by deterministic Yi interval bounds.
-      source_archive_sha256: SHA-256 hex digest of the retained QuickStats archive.
+      source_archive_sha256: SHA-256 digest (sha256:<hex>) of the retained QuickStats archive.

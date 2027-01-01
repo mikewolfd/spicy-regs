@@ -61717,7 +61717,7 @@
       {
         "column_name": "source_archive_sha256",
         "column_type": "VARCHAR",
-        "description": "SHA-256 hex digest of the retained QuickStats archive that produced the row."
+        "description": "SHA-256 digest (sha256:<hex>) of the retained QuickStats archive that produced the row."
       }
     ],
     "subject": "reference",
@@ -61821,7 +61821,7 @@
       {
         "column_name": "source_archive_sha256",
         "column_type": "VARCHAR",
-        "description": "SHA-256 hex digest of the retained cdp.csv archive."
+        "description": "SHA-256 digest (sha256:<hex>) of the retained cdp.csv archive."
       }
     ],
     "subject": "reference",
@@ -61955,7 +61955,7 @@
       {
         "column_name": "source_archive_sha256",
         "column_type": "VARCHAR",
-        "description": "SHA-256 hex digest of the retained QuickStats archive."
+        "description": "SHA-256 digest (sha256:<hex>) of the retained QuickStats archive."
       }
     ],
     "subject": "reference",
@@ -62096,7 +62096,7 @@
       {
         "column_name": "source_archive_sha256",
         "column_type": "VARCHAR",
-        "description": "SHA-256 hex digest of the retained QuickStats archive."
+        "description": "SHA-256 digest (sha256:<hex>) of the retained QuickStats archive."
       }
     ],
     "subject": "reference",
@@ -62216,7 +62216,7 @@
       {
         "column_name": "source_archive_sha256",
         "column_type": "VARCHAR",
-        "description": "SHA-256 hex digest of the retained QuickStats archive."
+        "description": "SHA-256 digest (sha256:<hex>) of the retained QuickStats archive."
       }
     ],
     "subject": "reference",
@@ -62335,7 +62335,7 @@
       {
         "column_name": "source_archive_sha256",
         "column_type": "VARCHAR",
-        "description": "SHA-256 hex digest of the retained QuickStats archive."
+        "description": "SHA-256 digest (sha256:<hex>) of the retained QuickStats archive."
       }
     ],
     "subject": "reference",

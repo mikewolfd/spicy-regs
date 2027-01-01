@@ -217,7 +217,8 @@ name, so their digests are recorded here, hashed from the bytes at `000770ea`:
   `rdflib` is optional, so `pyproject.toml` asks for the `rdf` extra to keep the DCAT and graph
   exports. Paired RefSpec wheel
   `refspec-0.1.0.dev33-py3-none-any.whl` (`sha256:aec482d3...`, 2,578,049 bytes) is built
-  with clean Apache-2.0 + MIT `NOTICE` metadata plus USDA NASS Alaska Ag Area / Puerto Rico
+  from `Formspec-Labs/RefSpec` `2a4c308f82ab81e44547437ca36b0612c15c6821` with clean
+  Apache-2.0 + MIT `NOTICE` metadata plus USDA NASS Alaska Ag Area / Puerto Rico
   Ag Region / CD-118 definitions and county-succession helpers (superseding
   `refspec-0.1.0.dev32`).
   Only the `ddk-bridge` extra and dependency group use `data-design-kit`.

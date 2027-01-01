@@ -35,4 +35,4 @@ Farm structure, sales, acreage, demographic, and top-crop indicators for the 118
 | `value_raw` | `VARCHAR` | Literal cell string reported in cdp.csv before numeric parsing. |
 | `value_sentinel` | `VARCHAR` | Value status code distinguishing numeric, blank_zero, D, Z, and NA. |
 | `is_suppressed` | `BOOLEAN` | True when NASS withheld the cell for (D) disclosure avoidance. |
-| `source_archive_sha256` | `VARCHAR` | SHA-256 hex digest of the retained cdp.csv archive. |
+| `source_archive_sha256` | `VARCHAR` | SHA-256 digest (sha256:<hex>) of the retained cdp.csv archive. |

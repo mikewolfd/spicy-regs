@@ -363,6 +363,12 @@ def test_senate_vote_freshness_is_held_apart_from_the_house(tmp_path):
     # 2025-12-31 + 170 days is 2026-06-19 (CMS dated its 2024 release 2026-06-25), due 70 days later.
     ("cms-part-d", date(2026, 11, 10), (date(2026, 6, 19), date(2026, 8, 28))),
     ("cms-part-d", date(2026, 8, 27), (date(2025, 6, 19), date(2025, 8, 28))),
+    # Quinquennial USDA Census of Agriculture anchored on 2017/2022/2027 (Dec 31 + 420d release, + 180d grace).
+    ("usda-census-ag", date(2024, 1, 15), (date(2019, 2, 24), date(2019, 8, 23))),
+    ("usda-census-ag", date(2027, 1, 15), (date(2024, 2, 24), date(2024, 8, 22))),
+    ("usda-census-ag", date(2029, 1, 15), (date(2024, 2, 24), date(2024, 8, 22))),
+    ("usda-census-ag", date(2029, 3, 1), (date(2024, 2, 24), date(2024, 8, 22))),
+    ("usda-census-ag", date(2031, 1, 15), (date(2029, 2, 23), date(2029, 8, 22))),
 ])
 def test_a_periodic_release_falls_due_after_its_period_lag_and_grace(family, today, expected):
     assert freshness.newest_release(freshness.FAMILY_CADENCE[family], today) == expected

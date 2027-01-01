@@ -657,7 +657,7 @@ def test_planted_negative_controls_fail_closed_on_ak_pr_fips_and_coerced_d_and_d
         "bounds_lb": None,
         "bounds_ub": None,
         "is_derived_bound": False,
-        "source_archive_sha256": "0" * 64,
+        "source_archive_sha256": "sha256:" + "0" * 64,
     }
     with pytest.raises(ValueError, match="county_fips_2020=None"):
         coa_mod.validate_county_rows(
@@ -684,6 +684,101 @@ def test_planted_negative_controls_fail_closed_on_ak_pr_fips_and_coerced_d_and_d
             identity_columns=("census_year", "county_geo_key", "metric_code"),
             check_bounds=True,
         )
+
+    # Planted county_2020 negative controls: non-digit prefixed FIPS, 998/999 suffix, and state prefix mismatch.
+    for bad_county in (
+        {
+            **base_ak_row,
+            "nass_geo_grain": "county_2020",
+            "state_fips": "19",
+            "county_geo_key": "ak_ag:02020",
+            "county_fips_2020": "ak_ag:02020",
+            "nass_ak_ag_area": None,
+        },
+        {
+            **base_ak_row,
+            "nass_geo_grain": "county_2020",
+            "state_fips": "19",
+            "county_geo_key": "19999",
+            "county_fips_2020": "19999",
+            "nass_ak_ag_area": None,
+        },
+        {
+            **base_ak_row,
+            "nass_geo_grain": "county_2020",
+            "state_fips": "19",
+            "county_geo_key": "01001",
+            "county_fips_2020": "01001",
+            "nass_ak_ag_area": None,
+        },
+    ):
+        with pytest.raises(ValueError, match="malformed county_2020"):
+            coa_mod.validate_county_rows(
+                [bad_county],
+                table_name=coa_mod.COUNTY_CORE_TABLE,
+                identity_columns=("census_year", "county_geo_key", "metric_code"),
+                check_bounds=True,
+            )
+
+    # Planted suppression_ledger negative control: state_fips="00" rejected to match state-fips ODCS concept.
+    bad_ledger_row = {
+        "state_fips": "00",
+        "census_year": 2022,
+        "state_abbr": "US",
+        "commodity_group": "all_farms",
+        "metric_code": "land_in_farms_acres",
+        "unit_desc": "ACRES",
+        "counties_reporting_ops": 10,
+        "counties_published": 10,
+        "counties_suppressed_d": 0,
+        "suppressed_county_share": 0.0,
+        "operations_total_state": 100,
+        "operations_in_suppressed_counties": 0,
+        "suppressed_farm_share": 0.0,
+        "state_total_value": 1000.0,
+        "published_county_sum": 1000.0,
+        "suppressed_residual_value": 0.0,
+        "suppressed_value_share": 0.0,
+        "counties_with_derived_bounds": 0,
+        "bounds_coverage_share": None,
+        "source_archive_sha256": "sha256:" + "0" * 64,
+    }
+    with pytest.raises(ValueError, match="invalid state_fips"):
+        coa_mod.validate_suppression_ledger_rows([bad_ledger_row])
+
+    # Planted CD-118 negative controls: "17ZZ" rejected and cd_geoid_118 != state_fips+cd_code rejected.
+    base_cdp_row = {
+        "cd_geoid_118": "17ZZ",
+        "census_year": 2022,
+        "congress_session": 118,
+        "state_fips": "17",
+        "state_abbr": "IL",
+        "cd_code": "ZZ",
+        "district_label": "IL-ZZ",
+        "is_retrojected_boundary_state": False,
+        "section_group": "Farms",
+        "metric_code": "farms_number_of_farms",
+        "metric_label": "Number of farms",
+        "unit_desc": "OPERATIONS",
+        "value_num": 0.0,
+        "value_raw": "0",
+        "value_sentinel": "numeric",
+        "is_suppressed": False,
+        "source_archive_sha256": "sha256:" + "0" * 64,
+    }
+    with pytest.raises(ValueError, match="invalid lowercase cd_geoid_118"):
+        coa_mod.validate_cdp_rows([base_cdp_row])
+
+    mismatched_cdp_row = {
+        **base_cdp_row,
+        "state_fips": "19",
+        "state_abbr": "IA",
+        "cd_code": "04",
+        "cd_geoid_118": "1901",
+        "district_label": "IA-04",
+    }
+    with pytest.raises(ValueError, match="disagrees with state_fips\\+cd_code"):
+        coa_mod.validate_cdp_rows([mismatched_cdp_row])
 
     # Planted (D) coerced to 0.0 fails closed.
     coerced_d_row = {
@@ -712,6 +807,62 @@ def test_planted_negative_controls_fail_closed_on_ak_pr_fips_and_coerced_d_and_d
             identity_columns=("census_year", "county_geo_key", "metric_code"),
             check_bounds=True,
         )
+
+
+def test_pipeline_trailing_slash_url_join_and_expected_year_filter(tmp_path: Path):
+    """Trailing-slash --source-url joins archive filename; expected_year inference filters non-census follow-on rows."""
+    # Add a follow-on non-census year row (2023) that would crash coa_methodology_era() without expected_year=2022!
+    raw_tsv = gzip.decompress(_build_synthetic_quickstats_gz(year=2022)).decode("utf-8")
+    extra_2023 = _qs_row(
+        year=2023, agg_level="STATE", state_fips="19", state_alpha="IA", state_name="IOWA",
+        short_desc="FARM OPERATIONS - NUMBER OF OPERATIONS", unit_desc="OPERATIONS", value="1,999",
+    )
+    qs_bytes = gzip.compress((raw_tsv + extra_2023 + "\n").encode("utf-8"), mtime=0)
+    cdp_bytes = _build_synthetic_cdp_csv()
+
+    qs_path = tmp_path / "qs.census2022.txt.gz"
+    cdp_path = tmp_path / "cdp_2022.csv"
+    qs_path.write_bytes(qs_bytes)
+    cdp_path.write_bytes(cdp_bytes)
+
+    assert coa_pipeline._infer_expected_year(qs_path) == 2022
+    assert coa_pipeline._infer_expected_year(Path("custom_archive.txt.gz")) is None
+    assert coa_pipeline._journal_location(qs_path, "r2://spicy-regs-raw/usda-pillar-20261231/nass/") == (
+        "r2://spicy-regs-raw/usda-pillar-20261231/nass/qs.census2022.txt.gz",
+        "r2://spicy-regs-raw/usda-pillar-20261231/nass/qs.census2022.txt.gz",
+    )
+
+    out_dir = tmp_path / "prefix_build"
+    raw_root = tmp_path / "isolated_raw"
+    _, ev_dir = coa_pipeline.build(
+        quickstats_paths=(qs_path,),
+        cdp_path=cdp_path,
+        source_url="r2://spicy-regs-raw/usda-pillar-20261231/nass/",
+        output_dir=out_dir,
+        archive_root=raw_root,
+    )
+    archive_receipts = [
+        json.loads(p.read_text("utf-8")).get("receipt", {})
+        for p in sorted((raw_root / "acquisitions").rglob("*"))
+        if p.is_file()
+    ]
+    by_stage = {r["stage"]: r for r in archive_receipts if r.get("event") == "retained-file"}
+    assert by_stage["usda-nass-quickstats"]["original_location"] == (
+        "r2://spicy-regs-raw/usda-pillar-20261231/nass/qs.census2022.txt.gz"
+    )
+    assert by_stage["usda-nass-quickstats"]["source_url"] == (
+        "r2://spicy-regs-raw/usda-pillar-20261231/nass/qs.census2022.txt.gz"
+    )
+    assert by_stage["usda-nass-cdp"]["original_location"] == (
+        "r2://spicy-regs-raw/usda-pillar-20261231/nass/cdp_2022.csv"
+    )
+    assert by_stage["usda-nass-cdp"]["source_url"] == (
+        "r2://spicy-regs-raw/usda-pillar-20261231/nass/cdp_2022.csv"
+    )
+    core_rows = pq.read_table(out_dir / "generation" / f"{coa_mod.COUNTY_CORE_TABLE}.parquet").to_pylist()
+    assert core_rows
+    assert all(r["census_year"] == 2022 for r in core_rows)
+    assert all(r["source_archive_sha256"] == f"sha256:{_sha256_bytes(qs_bytes)}" for r in core_rows)
 
 
 # ---------------------------------------------------------------------------
@@ -745,6 +896,11 @@ def test_usda_census_ag_enrolled_cleanly_with_forbidden_fk_guard():
     wf_text = wf_path.read_text(encoding="utf-8")
     assert "workflow_dispatch:" in wf_text
     assert "schedule:" not in wf_text
+    assert "Missing mandatory multipart manifest" in wf_text
+    assert "original_sha256" in wf_text
+    assert "--memory-limit 2GB" in wf_text
+    assert 'rm -rf "$NASS/qs" "$NASS/cdp"' in wf_text
+    assert "shopt -s nullglob" in wf_text
 
     # DDK bridge layer must be ("extracted", "derived", "rule") for all 6 tables.
     for t in expected_tables:

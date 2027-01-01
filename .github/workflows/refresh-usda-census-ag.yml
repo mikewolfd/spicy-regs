@@ -15,7 +15,7 @@ on:
         default: 'usda-pillar-20261231/nass'
         type: string
       quickstats_specs:
-        description: 'Space-separated QuickStats object stems or single .txt.gz keys under r2_prefix (multipart .part000.. auto-reassembled)'
+        description: 'Space-separated QuickStats .txt.gz object names under r2_prefix (multipart .part000.. auto-reassembled with mandatory .parts.json SHA-256 verification)'
         required: true
         default: 'qs.census2022.txt.gz'
         type: string
@@ -87,8 +87,9 @@ jobs:
           import boto3
 
           out = Path(sys.argv[1])
-          bucket = os.environ["R2_RAW_BUCKET"]
+          bucket = os.environ["R2_RAW_BUCKET"].strip()
           prefix = os.environ["R2_PREFIX"].strip("/")
+          hex64_re = re.compile(r"^[0-9a-f]{64}$")
           client = boto3.client(
               "s3",
               endpoint_url=os.environ["R2_ENDPOINT"],
@@ -96,62 +97,118 @@ jobs:
               aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"],
               region_name="auto",
           )
-          part_re = re.compile(r"\.part(\d+)$")
 
           def download_or_reassemble(rel_name: str, dest: Path) -> None:
-              key = f"{prefix}/{rel_name}"
+              clean_rel = rel_name.strip("/")
+              if not clean_rel or ".." in Path(clean_rel).parts:
+                  raise RuntimeError(f"Invalid R2 object spec: {rel_name!r}")
+              key = f"{prefix}/{clean_rel}" if prefix else clean_rel
+              part_re = re.compile(rf"^{re.escape(key)}\.part(\d+)$")
               paginator = client.get_paginator("list_objects_v2")
               listed = [
                   obj["Key"]
                   for page in paginator.paginate(Bucket=bucket, Prefix=f"{key}.part")
                   for obj in page.get("Contents", ())
               ]
-              parts = sorted(
-                  (k for k in listed if part_re.search(k)),
-                  key=lambda k: int(part_re.search(k).group(1)),
-              )
-              manifest_key = f"{key}.parts.json"
-              expected_sha = None
-              if manifest_key in listed:
+              matched_parts: list[tuple[int, str]] = []
+              for candidate in listed:
+                  m = part_re.fullmatch(candidate)
+                  if m is not None:
+                      matched_parts.append((int(m.group(1)), candidate))
+              matched_parts.sort(key=lambda item: item[0])
+
+              expected_sha: str | None = None
+              if matched_parts:
+                  indices = [idx for idx, _ in matched_parts]
+                  if indices != list(range(len(matched_parts))):
+                      raise RuntimeError(
+                          f"Non-contiguous multipart indices for {key}: {indices} (expected 0..{len(matched_parts) - 1})"
+                      )
+                  manifest_key = f"{key}.parts.json"
+                  if manifest_key not in listed:
+                      raise RuntimeError(f"Missing mandatory multipart manifest {manifest_key} for {key}")
                   manifest = json.loads(client.get_object(Bucket=bucket, Key=manifest_key)["Body"].read())
-                  expected_sha = manifest.get("original_sha256")
+                  raw_sha = str(manifest.get("original_sha256") or "").strip().lower().removeprefix("sha256:")
+                  if not hex64_re.fullmatch(raw_sha):
+                      raise RuntimeError(f"Missing or malformed original_sha256 in {manifest_key}: {raw_sha!r}")
+                  if "part_count" in manifest and int(manifest["part_count"]) != len(matched_parts):
+                      raise RuntimeError(
+                          f"Part count mismatch for {key}: found {len(matched_parts)}, manifest expects {manifest['part_count']}"
+                      )
+                  expected_sha = raw_sha
+
+              tmp_dest = dest.with_name(dest.name + ".tmp")
               digest = hashlib.sha256()
-              with dest.open("wb") as handle:
-                  if parts:
-                      for part_key in parts:
-                          body = client.get_object(Bucket=bucket, Key=part_key)["Body"]
+              try:
+                  with tmp_dest.open("wb") as handle:
+                      if matched_parts:
+                          for _, part_key in matched_parts:
+                              body = client.get_object(Bucket=bucket, Key=part_key)["Body"]
+                              for chunk in iter(lambda: body.read(8 * 1024 * 1024), b""):
+                                  handle.write(chunk)
+                                  digest.update(chunk)
+                      else:
+                          body = client.get_object(Bucket=bucket, Key=key)["Body"]
                           for chunk in iter(lambda: body.read(8 * 1024 * 1024), b""):
                               handle.write(chunk)
                               digest.update(chunk)
-                  else:
-                      body = client.get_object(Bucket=bucket, Key=key)["Body"]
-                      for chunk in iter(lambda: body.read(8 * 1024 * 1024), b""):
-                          handle.write(chunk)
-                          digest.update(chunk)
-              if expected_sha and digest.hexdigest() != expected_sha:
-                  raise RuntimeError(f"Reassembled SHA-256 mismatch for {key}: {digest.hexdigest()} != {expected_sha}")
+                  if expected_sha is not None and digest.hexdigest() != expected_sha:
+                      raise RuntimeError(
+                          f"Reassembled SHA-256 mismatch for {key}: {digest.hexdigest()} != {expected_sha}"
+                      )
+                  tmp_dest.replace(dest)
+              except BaseException:
+                  tmp_dest.unlink(missing_ok=True)
+                  raise
 
-          for spec in os.environ["QUICKSTATS_SPECS"].split():
-              download_or_reassemble(spec, out / "qs" / Path(spec).name)
-          cdp_name = os.environ["CDP_KEY"]
+          qs_specs = os.environ["QUICKSTATS_SPECS"].split()
+          if not qs_specs:
+              raise RuntimeError("quickstats_specs must list at least one retained .txt.gz archive")
+          downloaded_qs: list[str] = []
+          for spec in qs_specs:
+              if not spec.endswith(".txt.gz"):
+                  raise RuntimeError(f"QuickStats spec must end with .txt.gz: {spec!r}")
+              dest = out / "qs" / Path(spec).name
+              download_or_reassemble(spec, dest)
+              downloaded_qs.append(str(dest))
+          (out / "qs_paths.txt").write_text("\n".join(downloaded_qs) + "\n", encoding="utf-8")
+
+          cdp_name = os.environ["CDP_KEY"].strip("/")
           download_or_reassemble(cdp_name, out / "cdp" / Path(cdp_name).name)
           PY
 
       - name: Build generation
         run: |
           set -euo pipefail
+          shopt -s nullglob
           export TMPDIR="$RUNNER_TEMP"
           NASS="$RUNNER_TEMP/usda-nass"
+          PREFIX_CLEAN=$(printf '%s' "$R2_PREFIX" | sed 's|^/*||; s|/*$||')
+          CDP_CLEAN=$(printf '%s' "$CDP_KEY" | sed 's|^/*||; s|/*$||')
           ARGS=()
-          for f in "$NASS"/qs/*.txt.gz; do ARGS+=(--quickstats-gz "$f"); done
-          CDP_FILE="$NASS/cdp/$(basename "$CDP_KEY")"
-          SOURCE_URL="r2://${R2_RAW_BUCKET}/${R2_PREFIX}/"
+          while IFS= read -r qs_file; do
+            [ -n "$qs_file" ] && ARGS+=(--quickstats-gz "$qs_file")
+          done < "$NASS/qs_paths.txt"
+          if [ "${#ARGS[@]}" -eq 0 ]; then
+            echo "ERROR: No QuickStats archives downloaded" >&2
+            exit 1
+          fi
+          CDP_FILE="$NASS/cdp/$(basename "$CDP_CLEAN")"
+          if [ -n "$PREFIX_CLEAN" ]; then
+            SOURCE_URL="r2://${R2_RAW_BUCKET}/${PREFIX_CLEAN}/"
+            CDP_URL="r2://${R2_RAW_BUCKET}/${PREFIX_CLEAN}/${CDP_CLEAN}"
+          else
+            SOURCE_URL="r2://${R2_RAW_BUCKET}/"
+            CDP_URL="r2://${R2_RAW_BUCKET}/${CDP_CLEAN}"
+          fi
           uv run --frozen python -m spicy_regs.pipelines.usda_census_ag \
             "${ARGS[@]}" \
             --cdp-csv "$CDP_FILE" \
             --source-url "$SOURCE_URL" \
-            --cdp-source-url "r2://${R2_RAW_BUCKET}/${R2_PREFIX}/${CDP_KEY}" \
+            --cdp-source-url "$CDP_URL" \
+            --memory-limit 2GB \
             --output-dir "$NASS/build" | tee output/build.json
+          rm -rf "$NASS/qs" "$NASS/cdp"
 
       - name: Dry run, then publish
         env:

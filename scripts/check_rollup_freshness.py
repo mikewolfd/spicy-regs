@@ -189,6 +189,8 @@ class Cadence:
     months: int | None = None
     release_lag: int = 0
     grace: int = 0
+    #: Calendar year whose Dec 31 anchors multi-year cadences (``months > 12``, e.g. 2022 for 5-year Census).
+    anchor_year: int | None = None
     #: (table, column, installed digest): the input the family is rebuilt from, and nothing else.
     input_pin: tuple[str, str, Callable[[], str]] | None = None
 
@@ -283,6 +285,7 @@ FAMILY_CADENCE: dict[str, Cadence] = {
         months=60,
         release_lag=420,
         grace=180,
+        anchor_year=2022,
     ),
 }
 
@@ -290,9 +293,22 @@ FAMILY_CADENCE: dict[str, Cadence] = {
 def newest_release(cadence: Cadence, today: date) -> tuple[date, date]:
     """``(release day, due day)`` of the newest release due on or before ``today``."""
     assert cadence.months is not None
+    if cadence.months > 12:
+        if cadence.months % 12 != 0 or cadence.anchor_year is None:
+            raise ValueError(
+                f"Multi-year cadence (months={cadence.months}) requires months divisible by 12 and an anchor_year"
+            )
+        step_years = cadence.months // 12
+        year = cadence.anchor_year + ((today.year - cadence.anchor_year) // step_years) * step_years
+        while True:
+            released = date(year, 12, 31) + timedelta(days=cadence.release_lag)
+            due = released + timedelta(days=cadence.grace)
+            if due <= today:
+                return released, due
+            year -= step_years
     year, month = today.year, today.month - today.month % cadence.months
     while True:
-        while month <= 0:
+        if month <= 0:
             year, month = year - 1, month + 12
         released = date(year, month, calendar.monthrange(year, month)[1]) + timedelta(days=cadence.release_lag)
         if released + timedelta(days=cadence.grace) <= today:

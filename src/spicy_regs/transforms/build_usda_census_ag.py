@@ -20,7 +20,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 import re
-from typing import Any
+from typing import Any, cast
 
 import pyarrow as pa
 from spicy_docs.sources.usda_nass_census import (
@@ -58,7 +58,7 @@ AT_LARGE_CD118_STATE_FIPS: frozenset[str] = frozenset({"02", "10", "38", "46", "
 _COUNTY_GEO_KEY_RE = re.compile(r"^(?:[0-9]{5}|ak_ag:02[0-9]{3}|pr_ag:7200[1-8])$")
 _NASS_AK_AG_AREA_RE = re.compile(r"^(?:02010|02020|02090|02110|02122)$")
 _NASS_PR_AG_REGION_RE = re.compile(r"^7200[1-8]$")
-_CD_GEOID_118_RE = re.compile(r"^[0-9]{2}(?:[0-9]{2}|ZZ)$")
+_CD_GEOID_118_RE = re.compile(r"^[0-9]{4}$")
 _STATE_FIPS_RE = re.compile(r"^[0-9]{2}$")
 _DUCKDB_SORT_ROW_THRESHOLD = 250_000
 
@@ -298,34 +298,35 @@ def _assert_suppression_invariants(row: Mapping[str, Any], *, table_name: str, c
             )
 
 
-def _dedup_or_fail_identity(
-    rows: Iterable[dict[str, Any]],
+def _as_row_dict(raw: Mapping[str, Any]) -> dict[str, Any]:
+    return cast(dict[str, Any], raw) if isinstance(raw, dict) else dict(raw)
+
+
+def _insert_dedup_identity(
+    seen: dict[tuple[Any, ...], dict[str, Any]],
+    row: dict[str, Any],
     *,
     table_name: str,
     identity_columns: Sequence[str],
-) -> list[dict[str, Any]]:
-    seen: dict[tuple[Any, ...], dict[str, Any]] = {}
-    for row in rows:
-        key = tuple(row[col] for col in identity_columns)
-        existing = seen.get(key)
-        if existing is not None:
-            if existing != row:
-                raise ValueError(f"{table_name}: conflicting duplicate identity key {key!r}")
-            continue
-        seen[key] = row
-    return list(seen.values())
+) -> None:
+    key = tuple(row[col] for col in identity_columns)
+    existing = seen.get(key)
+    if existing is not None:
+        if existing != row:
+            raise ValueError(f"{table_name}: conflicting duplicate identity key {key!r}")
+        return
+    seen[key] = row
 
 
-def validate_county_rows(
+def _validate_county_rows_into(
     rows: Iterable[Mapping[str, Any]],
+    seen: dict[tuple[Any, ...], dict[str, Any]],
     *,
     table_name: str,
     identity_columns: Sequence[str],
     check_bounds: bool = False,
     require_race_vintage: bool = False,
-) -> list[dict[str, Any]]:
-    """Filter ``nass_other_combined`` and fail closed on AK/PR FIPS collisions, keys, suppression, and duplicates."""
-    validated: list[dict[str, Any]] = []
+) -> None:
     for raw in rows:
         grain = str(raw["nass_geo_grain"])
         if grain in EXCLUDED_COUNTY_GRAINS:
@@ -333,7 +334,7 @@ def validate_county_rows(
         if grain not in ALLOWED_COUNTY_GRAINS:
             raise ValueError(f"{table_name}: unrecognized nass_geo_grain {grain!r}")
 
-        row = dict(raw)
+        row = _as_row_dict(raw)
         ckey = str(row["county_geo_key"])
         st = str(row["state_fips"])
         fips20 = row["county_fips_2020"]
@@ -372,7 +373,18 @@ def validate_county_rows(
             ):
                 raise ValueError(f"{table_name}: malformed Puerto Rico NASS Ag Region row: {ckey!r}")
         else:
-            if st in ("02", "72") or fips20 != ckey or ak_area is not None or pr_reg is not None:
+            if (
+                st in ("02", "72")
+                or not isinstance(fips20, str)
+                or len(fips20) != 5
+                or not fips20.isascii()
+                or not fips20.isdigit()
+                or not fips20.startswith(st)
+                or fips20.endswith(("998", "999"))
+                or fips20 != ckey
+                or ak_area is not None
+                or pr_reg is not None
+            ):
                 raise ValueError(f"{table_name}: malformed county_2020 row: {ckey!r} (county_fips_2020={fips20!r})")
 
         if require_race_vintage and row.get("race_schema_vintage") != RACE_SCHEMA_VINTAGE:
@@ -381,32 +393,58 @@ def validate_county_rows(
             )
 
         _assert_suppression_invariants(row, table_name=table_name, check_bounds=check_bounds)
-        validated.append(row)
+        _insert_dedup_identity(seen, row, table_name=table_name, identity_columns=identity_columns)
 
-    return _dedup_or_fail_identity(validated, table_name=table_name, identity_columns=identity_columns)
+
+def validate_county_rows(
+    rows: Iterable[Mapping[str, Any]],
+    *,
+    table_name: str,
+    identity_columns: Sequence[str],
+    check_bounds: bool = False,
+    require_race_vintage: bool = False,
+) -> list[dict[str, Any]]:
+    """Filter ``nass_other_combined`` and fail closed on AK/PR FIPS collisions, keys, suppression, and duplicates."""
+    seen: dict[tuple[Any, ...], dict[str, Any]] = {}
+    _validate_county_rows_into(
+        rows,
+        seen,
+        table_name=table_name,
+        identity_columns=identity_columns,
+        check_bounds=check_bounds,
+        require_race_vintage=require_race_vintage,
+    )
+    return list(seen.values())
 
 
 def validate_cdp_rows(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """Normalize at-large CD-118 codes to Census ``00`` and fail closed on key shape, ``blank_zero`` vs ``(D)``, and duplicates."""
-    validated: list[dict[str, Any]] = []
+    seen: dict[tuple[Any, ...], dict[str, Any]] = {}
     for raw in rows:
-        row = dict(raw)
-        st = str(row["state_fips"])
-        abbr = str(row["state_abbr"])
-        cd_code = str(row["cd_code"])
+        st = str(raw["state_fips"])
+        abbr = str(raw["state_abbr"])
+        cd_code = str(raw["cd_code"])
         if not _STATE_FIPS_RE.fullmatch(st) or st == "00":
             raise ValueError(f"{CD118_PROFILES_TABLE}: invalid state_fips {st!r}")
-        if int(row["congress_session"]) == 118 and st in AT_LARGE_CD118_STATE_FIPS:
+        if int(raw["congress_session"]) == 118 and st in AT_LARGE_CD118_STATE_FIPS:
             if cd_code not in ("00", "01"):
                 raise ValueError(
                     f"{CD118_PROFILES_TABLE}: unexpected cd_code {cd_code!r} for 118th at-large state {abbr!r} ({st})"
                 )
+            row = dict(raw)
             row["cd_code"] = "00"
             row["cd_geoid_118"] = f"{st}00"
             row["district_label"] = f"{abbr}-AL"
+        else:
+            row = _as_row_dict(raw)
         cd = str(row["cd_geoid_118"])
+        norm_cd_code = str(row["cd_code"])
         if cd != cd.lower() or not _CD_GEOID_118_RE.fullmatch(cd):
             raise ValueError(f"{CD118_PROFILES_TABLE}: invalid lowercase cd_geoid_118 {cd!r}")
+        if cd != f"{st}{norm_cd_code}":
+            raise ValueError(
+                f"{CD118_PROFILES_TABLE}: cd_geoid_118 {cd!r} disagrees with state_fips+cd_code {st}{norm_cd_code!r}"
+            )
         expected_retro = abbr in RETROJECTED_CD118_STATES
         if bool(row["is_retrojected_boundary_state"]) != expected_retro:
             raise ValueError(
@@ -418,39 +456,48 @@ def validate_cdp_rows(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]
                     f"{CD118_PROFILES_TABLE}: blank_zero cell must have value_num=0.0 and is_suppressed=False"
                 )
         _assert_suppression_invariants(row, table_name=CD118_PROFILES_TABLE, check_bounds=False)
-        validated.append(row)
+        _insert_dedup_identity(
+            seen,
+            row,
+            table_name=CD118_PROFILES_TABLE,
+            identity_columns=("census_year", "cd_geoid_118", "metric_code"),
+        )
+    return list(seen.values())
 
-    return _dedup_or_fail_identity(
-        validated,
-        table_name=CD118_PROFILES_TABLE,
-        identity_columns=("census_year", "cd_geoid_118", "metric_code"),
-    )
 
-
-def validate_state_rows(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """Fail closed on state FIPS shape, suppression conservation, and duplicate identity keys."""
-    validated: list[dict[str, Any]] = []
+def _validate_state_rows_into(
+    rows: Iterable[Mapping[str, Any]],
+    seen: dict[tuple[Any, ...], dict[str, Any]],
+) -> None:
     for raw in rows:
-        row = dict(raw)
+        row = _as_row_dict(raw)
         st = str(row["state_fips"])
         if not _STATE_FIPS_RE.fullmatch(st):
             raise ValueError(f"{STATE_SERIES_TABLE}: invalid state_fips {st!r}")
         _assert_suppression_invariants(row, table_name=STATE_SERIES_TABLE, check_bounds=False)
-        validated.append(row)
-    return _dedup_or_fail_identity(
-        validated,
-        table_name=STATE_SERIES_TABLE,
-        identity_columns=("census_year", "state_fips", "metric_code"),
-    )
+        _insert_dedup_identity(
+            seen,
+            row,
+            table_name=STATE_SERIES_TABLE,
+            identity_columns=("census_year", "state_fips", "metric_code"),
+        )
 
 
-def validate_suppression_ledger_rows(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """Fail closed on state FIPS shape, count monotonicity, and duplicate identity keys."""
-    validated: list[dict[str, Any]] = []
+def validate_state_rows(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Fail closed on state FIPS shape, suppression conservation, and duplicate identity keys."""
+    seen: dict[tuple[Any, ...], dict[str, Any]] = {}
+    _validate_state_rows_into(rows, seen)
+    return list(seen.values())
+
+
+def _validate_suppression_ledger_rows_into(
+    rows: Iterable[Mapping[str, Any]],
+    seen: dict[tuple[Any, ...], dict[str, Any]],
+) -> None:
     for raw in rows:
-        row = dict(raw)
+        row = _as_row_dict(raw)
         st = str(row["state_fips"])
-        if not _STATE_FIPS_RE.fullmatch(st):
+        if not _STATE_FIPS_RE.fullmatch(st) or st == "00":
             raise ValueError(f"{SUPPRESSION_LEDGER_TABLE}: invalid state_fips {st!r}")
         n_rep = int(row["counties_reporting_ops"])
         n_pub = int(row["counties_published"])
@@ -466,26 +513,37 @@ def validate_suppression_ledger_rows(rows: Iterable[Mapping[str, Any]]) -> list[
             raise ValueError(
                 f"{SUPPRESSION_LEDGER_TABLE}: derived bounds ({n_bounds}) > suppressed ({n_supp})"
             )
-        validated.append(row)
-    return _dedup_or_fail_identity(
-        validated,
-        table_name=SUPPRESSION_LEDGER_TABLE,
-        identity_columns=("census_year", "state_fips", "commodity_group", "metric_code"),
-    )
+        _insert_dedup_identity(
+            seen,
+            row,
+            table_name=SUPPRESSION_LEDGER_TABLE,
+            identity_columns=("census_year", "state_fips", "commodity_group", "metric_code"),
+        )
+
+
+def validate_suppression_ledger_rows(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Fail closed on state FIPS shape (excluding '00'), count monotonicity, and duplicate identity keys."""
+    seen: dict[tuple[Any, ...], dict[str, Any]] = {}
+    _validate_suppression_ledger_rows_into(rows, seen)
+    return list(seen.values())
 
 
 def transform_quickstats_projections(
     quickstats_sources: Sequence[QuickStatsSourceLike],
 ) -> CoaProjectionBundle:
-    """Build and validate all 5 QuickStats-derived tables across one or more retained Census archives."""
+    """Build and validate all 5 QuickStats-derived tables across one or more retained Census archives.
+
+    Validates and deduplicates incrementally per archive, clearing raw lists immediately to keep
+    peak RAM bounded across full multi-vintage (2002-2022) runs.
+    """
     if not quickstats_sources:
         raise ValueError("Supply at least one retained QuickStats Census archive")
 
-    county_core: list[dict[str, Any]] = []
-    demographics: list[dict[str, Any]] = []
-    livestock: list[dict[str, Any]] = []
-    state_series: list[dict[str, Any]] = []
-    suppression_ledger: list[dict[str, Any]] = []
+    county_core_seen: dict[tuple[Any, ...], dict[str, Any]] = {}
+    demo_seen: dict[tuple[Any, ...], dict[str, Any]] = {}
+    livestock_seen: dict[tuple[Any, ...], dict[str, Any]] = {}
+    state_seen: dict[tuple[Any, ...], dict[str, Any]] = {}
+    ledger_seen: dict[tuple[Any, ...], dict[str, Any]] = {}
 
     for item in quickstats_sources:
         spec = _coerce_quickstats_input(item)
@@ -497,21 +555,18 @@ def transform_quickstats_projections(
             source_archive_sha256=spec.source_archive_sha256,
             expected_year=spec.expected_year,
         )
-        county_core.extend(bundle.county_core)
-        demographics.extend(bundle.producer_demographics)
-        livestock.extend(bundle.livestock_concentration)
-        state_series.extend(bundle.state_series)
-        suppression_ledger.extend(bundle.suppression_ledger)
-
-    return CoaProjectionBundle(
-        county_core=validate_county_rows(
-            county_core,
+        _validate_county_rows_into(
+            bundle.county_core,
+            county_core_seen,
             table_name=COUNTY_CORE_TABLE,
             identity_columns=("census_year", "county_geo_key", "metric_code"),
             check_bounds=True,
-        ),
-        producer_demographics=validate_county_rows(
-            demographics,
+        )
+        bundle.county_core.clear()
+
+        _validate_county_rows_into(
+            bundle.producer_demographics,
+            demo_seen,
             table_name=PRODUCER_DEMOGRAPHICS_TABLE,
             identity_columns=(
                 "census_year",
@@ -522,15 +577,41 @@ def transform_quickstats_projections(
             ),
             check_bounds=False,
             require_race_vintage=True,
-        ),
-        livestock_concentration=validate_county_rows(
-            livestock,
+        )
+        bundle.producer_demographics.clear()
+
+        _validate_county_rows_into(
+            bundle.livestock_concentration,
+            livestock_seen,
             table_name=LIVESTOCK_CONCENTRATION_TABLE,
             identity_columns=("census_year", "county_geo_key", "species", "metric_code"),
             check_bounds=True,
-        ),
-        state_series=validate_state_rows(state_series),
-        suppression_ledger=validate_suppression_ledger_rows(suppression_ledger),
+        )
+        bundle.livestock_concentration.clear()
+
+        _validate_state_rows_into(bundle.state_series, state_seen)
+        bundle.state_series.clear()
+
+        _validate_suppression_ledger_rows_into(bundle.suppression_ledger, ledger_seen)
+        bundle.suppression_ledger.clear()
+
+    county_core = list(county_core_seen.values())
+    county_core_seen.clear()
+    demographics = list(demo_seen.values())
+    demo_seen.clear()
+    livestock = list(livestock_seen.values())
+    livestock_seen.clear()
+    state_series = list(state_seen.values())
+    state_seen.clear()
+    suppression_ledger = list(ledger_seen.values())
+    ledger_seen.clear()
+
+    return CoaProjectionBundle(
+        county_core=county_core,
+        producer_demographics=demographics,
+        livestock_concentration=livestock,
+        state_series=state_series,
+        suppression_ledger=suppression_ledger,
     )
 
 
@@ -601,9 +682,7 @@ def build_usda_census_ag(
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    bundle = transform_quickstats_projections(quickstats_sources)
     cdp_rows = transform_cdp_profiles(cdp_sources)
-
     p_cd118 = _write_coa_table(
         cdp_rows,
         output_dir / f"{CD118_PROFILES_TABLE}.parquet",
@@ -612,6 +691,9 @@ def build_usda_census_ag(
         secondary_sort=("metric_code", "census_year"),
         memory_limit=memory_limit,
     )
+    cdp_rows.clear()
+
+    bundle = transform_quickstats_projections(quickstats_sources)
     p_county_core = _write_coa_table(
         bundle.county_core,
         output_dir / f"{COUNTY_CORE_TABLE}.parquet",
@@ -620,6 +702,8 @@ def build_usda_census_ag(
         secondary_sort=("census_year", "metric_group", "metric_code"),
         memory_limit=memory_limit,
     )
+    bundle.county_core.clear()
+
     p_livestock = _write_coa_table(
         bundle.livestock_concentration,
         output_dir / f"{LIVESTOCK_CONCENTRATION_TABLE}.parquet",
@@ -628,6 +712,8 @@ def build_usda_census_ag(
         secondary_sort=("census_year", "species", "metric_code"),
         memory_limit=memory_limit,
     )
+    bundle.livestock_concentration.clear()
+
     p_demographics = _write_coa_table(
         bundle.producer_demographics,
         output_dir / f"{PRODUCER_DEMOGRAPHICS_TABLE}.parquet",
@@ -636,6 +722,8 @@ def build_usda_census_ag(
         secondary_sort=("census_year", "demographic_dimension", "demographic_category", "metric_code"),
         memory_limit=memory_limit,
     )
+    bundle.producer_demographics.clear()
+
     p_state_series = _write_coa_table(
         bundle.state_series,
         output_dir / f"{STATE_SERIES_TABLE}.parquet",
@@ -644,6 +732,8 @@ def build_usda_census_ag(
         secondary_sort=("census_year", "metric_group", "metric_code"),
         memory_limit=memory_limit,
     )
+    bundle.state_series.clear()
+
     p_suppression = _write_coa_table(
         bundle.suppression_ledger,
         output_dir / f"{SUPPRESSION_LEDGER_TABLE}.parquet",
@@ -652,6 +742,7 @@ def build_usda_census_ag(
         secondary_sort=("census_year", "commodity_group", "metric_code"),
         memory_limit=memory_limit,
     )
+    bundle.suppression_ledger.clear()
 
     return (
         p_cd118,

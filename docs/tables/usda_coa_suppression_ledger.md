@@ -38,4 +38,4 @@ State-by-vintage disclosure suppression diagnostics summarizing county (D) suppr
 | `suppressed_value_share` | `DOUBLE` | Share of state_total_value accounted for by suppressed_residual_value. |
 | `counties_with_derived_bounds` | `INTEGER` | Count of (D) suppressed counties assigned deterministic Yi [bounds_lb, bounds_ub] intervals. |
 | `bounds_coverage_share` | `DOUBLE` | Fraction of (D) suppressed counties covered by deterministic Yi interval bounds. |
-| `source_archive_sha256` | `VARCHAR` | SHA-256 hex digest of the retained QuickStats archive. |
+| `source_archive_sha256` | `VARCHAR` | SHA-256 digest (sha256:<hex>) of the retained QuickStats archive. |
