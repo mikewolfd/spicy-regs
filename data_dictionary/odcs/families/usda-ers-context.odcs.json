@@ -2047,9 +2047,42 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-fips"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-digit zero-padded Census/ANSI INCITS 38 state, District of Columbia, or territory FIPS code, e.g. 01, 09, 48, 72."
             }
           ],
-          "description": "Two-digit state or territory FIPS code."
+          "description": "Two-digit state or territory FIPS code.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
         },
         {
           "name": "state_abbr",
@@ -2060,9 +2093,42 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-abbr"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-letter uppercase USPS/ANSI postal abbreviation for a U.S. state, District of Columbia, territory, or freely associated area, e.g. AL, CT, DC, PR."
             }
           ],
-          "description": "Postal abbreviation from the USDA county file."
+          "description": "Postal abbreviation from the USDA county file.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://pe.usps.com/text/pub28/28apb.htm"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
         },
         {
           "name": "county_name",
@@ -3135,9 +3201,42 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-fips"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-digit zero-padded Census/ANSI INCITS 38 state, District of Columbia, or territory FIPS code, e.g. 01, 09, 48, 72."
             }
           ],
-          "description": "Two-digit state or territory FIPS code."
+          "description": "Two-digit state or territory FIPS code.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
         },
         {
           "name": "state_abbr",
@@ -3148,9 +3247,42 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-abbr"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-letter uppercase USPS/ANSI postal abbreviation for a U.S. state, District of Columbia, territory, or freely associated area, e.g. AL, CT, DC, PR."
             }
           ],
-          "description": "Postal abbreviation from the USDA county file."
+          "description": "Postal abbreviation from the USDA county file.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://pe.usps.com/text/pub28/28apb.htm"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
         },
         {
           "name": "county_name",
@@ -3369,7 +3501,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "bf0d133e1651113dbd8a4de23b77f72ba15f72633e1302c372403d99d0a1f78f"
+      "value": "3fab128dbf5cbd84aab553c5f58d8823a97cc63378ea92a90a7f64e4ffb25b70"
     },
     {
       "vendor": "spicy-regs",

@@ -46,9 +46,11 @@ DEFAULT_ODCS_DIR = REPO_ROOT / "data_dictionary" / "odcs"
 DEFAULT_ODCS_MANIFEST_PATH = DEFAULT_ODCS_DIR / "manifest.json"
 
 # Keep the vendored reader out of schema discovery until wheel integration.
+_AMS_SLUG = ("urn:ddk:usda:concept:ams-lmr-slug", "^(?:LM_[A-Z]{2}[0-9]{3}|[1-9][0-9]{0,8})$")
 _USDA_CODES = {
-    ('usda_ams_lmr', 'slug'): ('urn:ddk:usda:concept:ams-lmr-slug', '^(?:LM_[A-Z]{2}[0-9]{3}|[1-9][0-9]{0,8})$'),
-    ('usda_ams_market_news', 'slug_id'): ('urn:ddk:usda:concept:ams-lmr-slug', '^(?:LM_[A-Z]{2}[0-9]{3}|[1-9][0-9]{0,8})$'),
+    ("usda_ams_lmr", "slug"): _AMS_SLUG,
+    ("usda_ams_lmr", "slug_id"): _AMS_SLUG,
+    ("usda_ams_market_news", "slug_id"): _AMS_SLUG,
     ('usda_fas_esr', 'commodity_code'): ('urn:ddk:usda:concept:fas-commodity-code', '^(?:[0-9]{1,4}|[0-9]{7})$'),
     ('usda_fas_psd', 'commodity_code'): ('urn:ddk:usda:concept:fas-commodity-code', '^(?:[0-9]{1,4}|[0-9]{7})$'),
     ('usda_fsa_arc_plc', 'fsa_program_code'): ('urn:ddk:usda:concept:fsa-program-code', '^(?:ARC-CO|ARC-IC|PLC|DMC|CRP|LFP|ELAP|LIP|NAP|ERP|ECAP|MFP|CFAP)$'),
@@ -1151,8 +1153,12 @@ _GEOGRAPHY_FIELDS = {
     ("usda_nrcs_practices", "state_fips"): "state-fips",
     ("usda_ers_rucc_2023", "county_fips_2020"): "county-fips-2020",
     ("usda_ers_rucc_2023", "county_fips_2022"): "county-fips-2022",
+    ("usda_ers_rucc_2023", "state_abbr"): "state-abbr",
+    ("usda_ers_rucc_2023", "state_fips"): "state-fips",
     ("usda_ers_uic_2024", "county_fips_2020"): "county-fips-2020",
     ("usda_ers_uic_2024", "county_fips_2022"): "county-fips-2022",
+    ("usda_ers_uic_2024", "state_abbr"): "state-abbr",
+    ("usda_ers_uic_2024", "state_fips"): "state-fips",
     ("usda_coa_county_core", "county_fips_2020"): "county-fips-2020",
     ("usda_coa_county_core", "state_fips"): "state-fips",
     ("usda_coa_livestock_concentration", "county_fips_2020"): "county-fips-2020",
@@ -1401,11 +1407,14 @@ def resolve_refspec_mapping(
             ),
             documented,
         )
-    if column_name in ("tract_fips_2020", "tract_fips_2023", "tract_fips") and table_name in (
-        "usda_ers_ruca_2020_tracts",
-        "usda_ers_poverty_area_2025",
-        "usda_ers_sram_2025",
-        "usda_fns_cacfp_sfsp_eligibility",
+    if (table_name, column_name) == ("usda_rd_reconnect_pfsa", "tract_geoid") or (
+        column_name in ("tract_fips_2020", "tract_fips_2023", "tract_fips")
+        and table_name in (
+            "usda_ers_ruca_2020_tracts",
+            "usda_ers_poverty_area_2025",
+            "usda_ers_sram_2025",
+            "usda_fns_cacfp_sfsp_eligibility",
+        )
     ):
         return (
             RefSpecMapping(
@@ -1554,7 +1563,9 @@ def resolve_refspec_mapping(
             ),
             documented,
         )
-    if column_name in ("provider_number", "ccn") and table_name.startswith("hospital_cost_report"):
+    if (table_name, column_name) == ("usda_rd_community_facilities", "ccn") or (
+        column_name in ("provider_number", "ccn") and table_name.startswith("hospital_cost_report")
+    ):
         return (
             RefSpecMapping(
                 refspec_urn=None,

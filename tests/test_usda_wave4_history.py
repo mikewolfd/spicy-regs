@@ -4,6 +4,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
+import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from spicy_docs.sources.usda_rma import SOB_COLUMNS
@@ -67,6 +68,44 @@ def test_rma_real_layout_history_never_borrows_plan_or_policy_counts(tmp_path: P
         usda_rma_insurance.build(
             sobcov_paths=annual("sobcov", {2009: old}), colsom_paths=col, output_dir=tmp_path / "mismatch"
         )
+
+
+def test_rma_rolling_ratios_require_consecutive_settled_years_and_positive_premiums(tmp_path):
+    rma = build_usda_rma_insurance
+    digest = "a" * 64
+    records = [
+        {
+            "commodity_year": year,
+            "state_code": "19",
+            "county_code": county,
+            "total_premium": Decimal(0 if county == "005" else year - 2014),
+            "indemnity_amount": Decimal(4),
+        }
+        for county in ("001", "003", "005", "007")
+        for year in range(2015, 2027)
+        if (county, year) != ("003", 2021)
+    ]
+    rows = list(rma.iter_sob_rows(records, source_archive_sha256=digest))
+    # The last observation is settled but a year inside both windows is not.
+    for row in rows:
+        if (row["county_fips"], row["commodity_year"]) == ("19007", 2022):
+            row["is_settled_crop_year"] = False
+    sob, col = tmp_path / "sob.parquet", tmp_path / "col.parquet"
+    pq.write_table(pa.Table.from_pylist(rows, schema=rma.SCHEMAS[rma.SOB_TABLE]), sob)
+    pq.write_table(pa.Table.from_pylist([], schema=rma.SCHEMAS[rma.COL_TABLE]), col)
+    result = rma.build_county_year_summary(sob, col, tmp_path / "summary.parquet", source_archive_sha256=digest)
+    summary = {(r["county_fips"], r["commodity_year"]): r for r in pq.read_table(result).to_pylist()}
+    early = summary["19001", 2019]
+    assert early["loss_ratio_5yr_rolling"] == pytest.approx(20 / 15)
+    assert early["loss_ratio_10yr_rolling"] is None
+    full = summary["19001", 2024]
+    assert full["loss_ratio_5yr_rolling"] == pytest.approx(20 / 40)
+    assert full["loss_ratio_10yr_rolling"] == pytest.approx(40 / 55)
+    assert summary["19003", 2024]["years_in_5yr_window"] == 4
+    assert summary["19003", 2024]["years_in_10yr_window"] == 9
+    for key in [("19003", 2024), ("19005", 2024), ("19007", 2024), ("19001", 2025), ("19001", 2026)]:
+        assert summary[key]["loss_ratio_5yr_rolling"] is None
+        assert summary[key]["loss_ratio_10yr_rolling"] is None
 
 
 def test_panel_by_archive_from_retained_quickstats(tmp_path: Path):

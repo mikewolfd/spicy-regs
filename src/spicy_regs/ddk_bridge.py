@@ -1089,7 +1089,8 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
         ),
         "limitations": (
             "Excludes non-acre commodities such as clams, trees, and vines from insured_acres. State 999 "
-            "residual rows do not map to a single county polygon."
+            "residual rows do not map to a single county polygon. Rolling ratios require complete, settled "
+            "crop years and positive total premium."
         ),
     },
     "usda_rd_mfh_tenant_summary": {
@@ -1171,7 +1172,10 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
     },
     "usda_fsa_payments": {
         "usage": "Use one row per county, program year, program and payment category.",
-        "limitations": "Compare net transactions within the published categories. Small recipient groups and complementary categories are withheld. Counts cannot be added across categories.",
+        "limitations": (
+            "Small groups and additional cells across categories, programs and counties are withheld. "
+            "Customer counts overlap and cannot be added across cells."
+        ),
     },
     "usda_nrcs_backlog": {
         "usage": "Use one row per state or county, fiscal year, program and funding source.",

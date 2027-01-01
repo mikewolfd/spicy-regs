@@ -8,7 +8,7 @@ FSA farm program payments by county, program year, program and payment category.
 
 **One row.** One county, program year, program and payment category.
 
-**Technical notes.** Compare net transactions within the published categories. Small recipient groups and complementary categories are withheld. Counts cannot be added across categories.
+**Technical notes.** Each released cell has at least 11 distinct customers. Additional cells are withheld across categories, programs and counties to keep small groups private. Omitted cells are unknown. Customer counts overlap and cannot be added across cells.
 
 **Coverage.** Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs. *(measured 2027-01-01)*
 
@@ -26,5 +26,5 @@ FSA farm program payments by county, program year, program and payment category.
 | `payment_category` | `VARCHAR` | Published transaction category, kept separate from the farm program. |
 | `state_fips` | `VARCHAR` | Two-digit state or territory code. |
 | `recipient_count` | `BIGINT` | Distinct customers in the released cell after combining the source parts. A customer may occur in several cells. |
-| `payment_usd` | `DECIMAL(20,2)` | Signed net payment amount in nominal dollars, including reversals. |
+| `payment_usd` | `DECIMAL(20,2)` | Net nominal dollars after signed transactions and reversals. Negative balances stop the release for review. |
 | `source_set_sha256` | `VARCHAR` | Digest of the sorted input pins, publisher URLs and parser settings for this table. |

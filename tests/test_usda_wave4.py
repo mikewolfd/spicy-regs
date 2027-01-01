@@ -217,12 +217,38 @@ def test_build_publish_and_bridge_without_network(tmp_path, family):
 def test_guard_private_release_and_pins(tmp_path):
     family = "usda-fsa-programs"
     parts = _sources(family, tmp_path)
+    repeated = {**parts, PAYMENTS: [*parts[PAYMENTS], *parts[PAYMENTS]]}
+    with pytest.raises(ValueError, match="Repeated input"):
+        pipeline.build(family=family, sources=repeated, output_dir=tmp_path / "out")
     parts[PAYMENTS][0].path.write_text("input drift")
     with pytest.raises(ValueError, match="digest"):
         pipeline.build(family=family, sources=parts, output_dir=tmp_path / "out")
     with pytest.raises(ValueError, match="all and only"):
         pipeline.build(family=family, sources={}, output_dir=tmp_path / "out")
     assert not (tmp_path / "out/generation").exists()
+
+
+def test_payment_release_protects_connected_margins_across_input_parts(tmp_path):
+    family = "usda-fsa-programs"
+    parts = _sources(family, tmp_path)
+    inputs = []
+    for i, groups in enumerate((
+        [("19001", "LIP", 2), ("19153", "PLC", 15)],
+        [("19153", "LIP", 11), ("19113", "LIP", 12), ("19113", "PLC", 13), ("01001", "PLC", 11)],
+    )):
+        path = tmp_path / f"payments-{i}.csv"
+        data = "Fips,Program Year,Program Code,Category Code,Transaction Amount,Customer Number,Name\n"
+        for county, program, count in groups:
+            data += "".join(f"{county},2024,{program},01,2,{n},NEVER_PUBLIC\n" for n in range(1, count + 1))
+        path.write_bytes(data.encode())
+        inputs.append(pipeline.Input(path, f"https://www.fsa.usda.gov/{path.name}", sha256(data.encode()).hexdigest(), {}))
+    out = tmp_path / "out"
+    pipeline.build(family=family, sources={**parts, PAYMENTS: inputs}, output_dir=out)
+    path = out / "generation" / f"{PAYMENTS}.parquet"
+    (row,) = pq.read_table(path).to_pylist()
+    assert (row["county_fips"], row["recipient_count"], row["payment_usd"]) == ("01001", 11, Decimal("22"))
+    assert set(row) == set(SCHEMAS[PAYMENTS].names)
+    assert "NEVER_PUBLIC" not in str(row) and b"NEVER_PUBLIC" not in path.read_bytes()
 
 
 def test_double_check_payment_and_verify_before_replacement(tmp_path, monkeypatch):
@@ -239,11 +265,21 @@ def test_double_check_payment_and_verify_before_replacement(tmp_path, monkeypatc
     digest = "a" * 64
     (clean,) = public_rows(PAYMENTS, [row], digest)
     assert "NEVER_PUBLIC" not in str(clean)
+    for county in ("09001", "09015", "09110", "09190"):
+        (valid,) = public_rows(PAYMENTS, [row | {"state_fips": "09", "county_fips": county}], digest)
+        assert valid["county_fips"] == county
     for bad in [
+        {"recipient_count": -1},
         {"recipient_count": 10},
         {"recipient_count": True},
         {"payment_category": "NEVER_PUBLIC"},
         {"state_fips": "02"},
+        {"state_fips": "09", "county_fips": "09002"},
+        {"county_fips": "01999"},
+        {"payment_category": "TOTAL"},
+        {"payment_usd": Decimal("-1.00")},
+        {"payment_usd": Decimal("0.001")},
+        {"payment_usd": Decimal("NaN")},
         {"fsa_program_code": "UNREVIEWED"},
     ]:
         with pytest.raises(ValueError):

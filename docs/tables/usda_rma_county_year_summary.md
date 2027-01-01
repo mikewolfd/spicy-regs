@@ -8,7 +8,7 @@ County-year rollup of USDA RMA crop insurance liabilities, premiums, federal sub
 
 **One row.** One reinsurance year and county rollup combining RMA Summary of Business premiums, federal subsidies, indemnities, insured acres (Acres-only), and 5- and 10-year rolling loss ratios.
 
-**Technical notes.** Derived deterministically from usda_rma_sob_county_crop and usda_rma_cause_of_loss_monthly. Sums insured_acres strictly over Acres rows and computes trailing 5- and 10-year cumulative loss ratios per county_fips. Ratios use available observations. For a complete historical period, require is_settled_crop_year and a year count equal to the window length.
+**Technical notes.** Derived deterministically from usda_rma_sob_county_crop and usda_rma_cause_of_loss_monthly. Sums insured_acres strictly over Acres rows and computes trailing 5- and 10-year cumulative loss ratios per county_fips. A rolling ratio requires every crop year in the window to be present and settled and the total premium to be positive. The window counts include preliminary years.
 
 **Coverage.** Derived. Aggregates every reinsurance year present in usda_rma_sob_county_crop and usda_rma_cause_of_loss_monthly. *(measured 2027-01-01)*
 
@@ -41,8 +41,8 @@ County-year rollup of USDA RMA crop insurance liabilities, premiums, federal sub
 | `loss_ratio_1yr` | `DOUBLE` | Single-year ratio of indemnity_amount_usd to total_premium_usd. |
 | `years_in_5yr_window` | `SMALLINT` | Distinct crop years represented in the trailing five calendar years. |
 | `years_in_10yr_window` | `SMALLINT` | Distinct crop years represented in the trailing ten calendar years. |
-| `loss_ratio_5yr_rolling` | `DOUBLE` | Trailing five-year cumulative indemnity divided by five-year total premium. |
-| `loss_ratio_10yr_rolling` | `DOUBLE` | Trailing ten-year cumulative indemnity divided by ten-year total premium. |
+| `loss_ratio_5yr_rolling` | `DOUBLE` | Total indemnity divided by positive total premium over five consecutive settled crop years. Null otherwise. |
+| `loss_ratio_10yr_rolling` | `DOUBLE` | Total indemnity divided by positive total premium over ten consecutive settled crop years. Null otherwise. |
 | `top_cause_of_loss_code` | `VARCHAR` | Cause-of-loss code accounting for the largest county-year indemnity payout (NULL when total indemnity is zero). |
 | `top_cause_of_loss_desc` | `VARCHAR` | Description of the leading cause of loss for the county-year (NULL when total indemnity is zero). |
 | `top_cause_indemnity_usd` | `DECIMAL(18,2)` | Indemnity dollars paid for the leading cause of loss in exact USD (NULL when total indemnity is zero). |

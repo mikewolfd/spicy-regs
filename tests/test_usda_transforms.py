@@ -532,7 +532,7 @@ def test_usda_rma_insurance_pipeline_and_negative_controls(tmp_path: Path):
     assert (ct23["county_geo_vintage"], ct23["county_fips_2020"], ct23["county_fips_2022"]) == ("2020_legacy", "09001", None)
     assert (ct24["county_geo_vintage"], ct24["county_fips_2020"], ct24["county_fips_2022"]) == ("2022_modern", None, "09110")
 
-    # Summary checks: clams county insured_acres stays None, rolling 5yr loss ratio and top cause of loss exact!
+    # Keep non-acre quantities out of the summary and require complete trailing windows.
     sum_rows = {(r["commodity_year"], r["county_fips"]): r for r in pq.read_table(gen_dir / "usda_rma_county_year_summary.parquet").to_pylist()}
     assert sum_rows[(2023, "12075")]["insured_acres"] is None
     polk_2023 = sum_rows[(2023, "19153")]
@@ -541,10 +541,11 @@ def test_usda_rma_insurance_pipeline_and_negative_controls(tmp_path: Path):
     assert polk_2023["top_cause_of_loss_code"] == "11"
     assert polk_2023["top_cause_indemnity_share"] == pytest.approx(0.8)
     polk_2024 = sum_rows[(2024, "19153")]
-    # 2023 + 2024 cumulative: (50k + 150k) / (100k + 100k) = 1.0
+    # A two-year cumulative ratio would be 1.0 but neither window is complete.
     assert polk_2024["loss_ratio_1yr"] == pytest.approx(1.5)
-    assert polk_2024["loss_ratio_5yr_rolling"] == pytest.approx(1.0)
-    assert polk_2024["loss_ratio_10yr_rolling"] == pytest.approx(1.0)
+    assert polk_2024["years_in_5yr_window"] == polk_2024["years_in_10yr_window"] == 2
+    assert polk_2024["loss_ratio_5yr_rolling"] is None
+    assert polk_2024["loss_ratio_10yr_rolling"] is None
 
     # P2 #8: COL uses net_determined_quantity (never net_determined_acres), $0-indemnity top cause is None,
     # and missing/non-numeric state_code or county_code fails closed.

@@ -270,9 +270,32 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:usda:concept:ams-lmr-slug"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "AMS report slug or numeric Market Analysis and Reporting Services report ID."
             }
           ],
-          "description": "Numeric Market Analysis and Reporting Services report identifier as a string."
+          "description": "Numeric Market Analysis and Reporting Services report identifier as a string.",
+          "logicalTypeOptions": {
+            "pattern": "^(?:LM_[A-Z]{2}[0-9]{3}|[1-9][0-9]{0,8})$"
+          }
         },
         {
           "name": "published_date",
@@ -1044,7 +1067,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "bf0d133e1651113dbd8a4de23b77f72ba15f72633e1302c372403d99d0a1f78f"
+      "value": "3fab128dbf5cbd84aab553c5f58d8823a97cc63378ea92a90a7f64e4ffb25b70"
     },
     {
       "vendor": "spicy-regs",

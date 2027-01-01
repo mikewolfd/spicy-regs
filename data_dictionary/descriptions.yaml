@@ -22782,8 +22782,8 @@ tables:
     technical_notes: >-
       Derived deterministically from usda_rma_sob_county_crop and usda_rma_cause_of_loss_monthly. Sums
       insured_acres strictly over Acres rows and computes trailing 5- and 10-year cumulative loss ratios per
-      county_fips. Ratios use available observations. For a complete historical period, require
-      is_settled_crop_year and a year count equal to the window length.
+      county_fips. A rolling ratio requires every crop year in the window to be present and settled
+      and the total premium to be positive. The window counts include preliminary years.
     coverage: Derived. Aggregates every reinsurance year present in usda_rma_sob_county_crop and usda_rma_cause_of_loss_monthly.
     measured_on: '2027-01-01'
     subject: spending
@@ -22814,8 +22814,8 @@ tables:
       loss_ratio_1yr: Single-year ratio of indemnity_amount_usd to total_premium_usd.
       years_in_5yr_window: Distinct crop years represented in the trailing five calendar years.
       years_in_10yr_window: Distinct crop years represented in the trailing ten calendar years.
-      loss_ratio_5yr_rolling: Trailing five-year cumulative indemnity divided by five-year total premium.
-      loss_ratio_10yr_rolling: Trailing ten-year cumulative indemnity divided by ten-year total premium.
+      loss_ratio_5yr_rolling: Total indemnity divided by positive total premium over five consecutive settled crop years. Null otherwise.
+      loss_ratio_10yr_rolling: Total indemnity divided by positive total premium over ten consecutive settled crop years. Null otherwise.
       top_cause_of_loss_code: Cause-of-loss code accounting for the largest county-year indemnity payout (NULL when total indemnity is zero).
       top_cause_of_loss_desc: Description of the leading cause of loss for the county-year (NULL when total indemnity is zero).
       top_cause_indemnity_usd: Indemnity dollars paid for the leading cause of loss in exact USD (NULL when total indemnity is zero).
@@ -23385,7 +23385,10 @@ tables:
   usda_fsa_payments:
     label: FSA farm program payments
     summary: FSA farm program payments by county, program year, program and payment category.
-    technical_notes: Compare net transactions within the published categories. Small recipient groups and complementary categories are withheld. Counts cannot be added across categories.
+    technical_notes: >-
+      Each released cell has at least 11 distinct customers. Additional cells are withheld across categories,
+      programs and counties to keep small groups private. Omitted cells are unknown. Customer counts overlap
+      and cannot be added across cells.
     coverage: Window. Observations in the selected publisher releases, with coverage limited to the pinned inputs.
     measured_on: '2027-01-01'
     subject: reference
@@ -23400,7 +23403,7 @@ tables:
       payment_category: Published transaction category, kept separate from the farm program.
       state_fips: Two-digit state or territory code.
       recipient_count: Distinct customers in the released cell after combining the source parts. A customer may occur in several cells.
-      payment_usd: Signed net payment amount in nominal dollars, including reversals.
+      payment_usd: Net nominal dollars after signed transactions and reversals. Negative balances stop the release for review.
       source_set_sha256: Digest of the sorted input pins, publisher URLs and parser settings for this table.
   usda_nrcs_backlog:
     label: NRCS conservation application backlog

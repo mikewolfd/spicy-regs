@@ -389,11 +389,15 @@ def build_county_year_summary(
                          ELSE NULL END AS loss_ratio_1yr,
                     COUNT(*) OVER w5 AS years_in_5yr_window,
                     COUNT(*) OVER w10 AS years_in_10yr_window,
-                    CASE WHEN SUM(total_premium_usd) OVER w5 > 0
+                    CASE WHEN COUNT(*) OVER w5 = 5
+                              AND bool_and(is_settled_crop_year) OVER w5
+                              AND SUM(total_premium_usd) OVER w5 > 0
                          THEN CAST(SUM(indemnity_amount_usd) OVER w5 AS DOUBLE)
                               / CAST(SUM(total_premium_usd) OVER w5 AS DOUBLE)
                          ELSE NULL END AS loss_ratio_5yr_rolling,
-                    CASE WHEN SUM(total_premium_usd) OVER w10 > 0
+                    CASE WHEN COUNT(*) OVER w10 = 10
+                              AND bool_and(is_settled_crop_year) OVER w10
+                              AND SUM(total_premium_usd) OVER w10 > 0
                          THEN CAST(SUM(indemnity_amount_usd) OVER w10 AS DOUBLE)
                               / CAST(SUM(total_premium_usd) OVER w10 AS DOUBLE)
                          ELSE NULL END AS loss_ratio_10yr_rolling

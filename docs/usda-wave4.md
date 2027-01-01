@@ -70,9 +70,11 @@ reconstruct the original input. The evidence journal records hashes only.
   maps the published numeric strings to reviewed program abbreviations. For
   workbooks, set `format` to `xlsx`, choose `sheet`, one-based `header_row`
   and a `columns` map from published headings to the reader's field names.
-  Cells need at least 11 distinct customers. A small category also withholds
-  a sibling. Never publish subtotals that would reverse suppression. Do not
-  sum customer counts across programs or categories.
+  Cells need at least 11 distinct customers. The reader checks complementary
+  suppression across categories, programs and counties before releasing rows.
+  Never publish subtotals that would reverse suppression. Counts can overlap.
+  Signed transactions net in the reader. A negative net balance in a released
+  cell stops the entire build for review.
 - For CBO, pass `vintage` as an ISO date, `program` and an explicit dollar
   `scale` for labeled outlay rows. Check the full ten-year horizon against
   the release. For CRP, compare the stock to reported county cropland once.

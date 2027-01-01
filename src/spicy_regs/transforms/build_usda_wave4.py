@@ -44,16 +44,19 @@ def map_578_crops(rows: Iterable[Row], crosswalk: list[Row]) -> Iterator[Row]:
 
 
 def _payment(row: Mapping[str, Any]) -> None:
-    """Check released dimensions again, without copying any private source fields."""
+    """Check individual public cells after the reader has protected all margins."""
     state = row["state_fips"]
     county = row["county_fips"]
+    amount = row["payment_usd"]
     if (
-        state not in STATE_FIPS_TO_INFO
+        not isinstance(state, str)
+        or state not in STATE_FIPS_TO_INFO
         or state == "00"
         or not isinstance(county, str)
         or not re.fullmatch("[0-9]{5}", county)
         or county[:2] != state
         or county[2:] in {"000", "998", "999"}
+        or (state == "09" and not re.fullmatch("09(?:00[13579]|01[135]|1[1-9]0)", county))
         or type(row["program_year"]) is not int
         or not 1900 <= row["program_year"] < 2100
         or row["fsa_program_code"]
@@ -72,11 +75,16 @@ def _payment(row: Mapping[str, Any]) -> None:
             "MFP",
             "CFAP",
         }
+        or not isinstance(row["payment_category"], str)
         or not re.fullmatch("[0-9]{2}|PAYMENT|REFUND|ADJUSTMENT|RENTAL|DISASTER|COST_SHARE", row["payment_category"])
         or type(row["recipient_count"]) is not int
         or row["recipient_count"] < 11
-        or not isinstance(row["payment_usd"], Decimal)
-        or not row["payment_usd"].is_finite()
+        # Signed transactions net privately. Never flip a negative balance
+        # or round a fraction of a cent to fit the public decimal(20, 2).
+        or not isinstance(amount, Decimal)
+        or not amount.is_finite()
+        or not 0 <= amount < 10**18
+        or amount != amount.quantize(Decimal("0.01"))
     ):
         # Never publish a partial partition by silently skipping a bad cell.
         raise ValueError("Unsafe FSA payment cell")
