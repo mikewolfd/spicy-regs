@@ -16,6 +16,7 @@ import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from spicy_regs.identifiers import RIN_PATTERN
 from spicy_regs.transforms.public_contacts import clean_public_text, redact_phones
 
 FEDERAL_APPELLATE_COURTS: frozenset[str] = frozenset(
@@ -46,7 +47,7 @@ DISPOSITION_PRIORITY: Mapping[str, int] = {
 }
 
 _FR_DOC_RE = re.compile(r"\b((?:19|20)\d{2}-\d{4,5})\b")
-_RIN_RE = re.compile(r"\b(\d{4}-[A-Z]{2}\d{2})\b")
+_RIN_RE = re.compile(rf"\b({RIN_PATTERN})\b")
 _CFR_RE = re.compile(
     r"\b(\d{1,2})\s+C\.?F\.?R\.?\s+(?:(?:part|pt\.?)\s*)?(\d+)(?:\.\d+)?\b",
     re.IGNORECASE,

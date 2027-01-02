@@ -19,6 +19,8 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from spicy_regs.identifiers import RIN_PATTERN
+
 RULE_POSTURE_OUTPUT = "rule_current_posture.parquet"
 
 RULE_POSTURE_SCHEMA = pa.schema(
@@ -50,7 +52,7 @@ VALID_POSTURES = frozenset(
     }
 )
 
-_RIN_RE = re.compile(r"\b(\d{4}-[A-Z]{2}\d{2})\b", re.IGNORECASE)
+_RIN_RE = re.compile(rf"\b({RIN_PATTERN})\b", re.IGNORECASE)
 _FR_DOC_RE = re.compile(r"\b((?:[A-Z]\d-)?(?:19|20)\d{2}-\d{4,5})\b")
 _FILE_CODE_RE = re.compile(r"\b([A-Z]{2,5}-\d{3,5}-[A-Z0-9]{1,4})\b")
 _CORRECTION_RE = re.compile(r"(?:\bcorrect(?:ion|ing|ed)\b|-cn\b)", re.IGNORECASE)

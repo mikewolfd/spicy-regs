@@ -16,6 +16,8 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from spicy_regs.identifiers import RIN_PATTERN
+
 CRA_LINKS_OUTPUT = "cra_disapproval_links.parquet"
 STATUTORY_BASIS = "5 U.S.C. 801"
 
@@ -50,7 +52,7 @@ _NO_FORCE_RE = re.compile(
 )
 _FR_DOC_RE = re.compile(r"\b((?:[A-Z]\d-)?(?:19|20)\d{2}-\d{4,5})\b")
 _FR_CITE_RE = re.compile(r"\b(\d{2,3})\s+(?:FR|Fed\.?\s*Reg\.?)\s+(\d{1,5})\b", re.IGNORECASE)
-_RIN_RE = re.compile(r"\b(\d{4}-[A-Z]{2}\d{2})\b", re.IGNORECASE)
+_RIN_RE = re.compile(rf"\b({RIN_PATTERN})\b", re.IGNORECASE)
 _EXCLUDED_NON_CRA_RE = re.compile(
     r"\b(?:continuing\s+appropriations|proposing\s+an\s+amendment\s+to\s+the\s+constitution|war\s+powers|directing\s+the\s+removal\s+of\s+united\s+states\s+armed\s+forces|national\s+emergency\s+declared)\b",
     re.IGNORECASE,
