@@ -124,7 +124,14 @@ def represented_submissions_for(duplicate_comments_raw: object) -> int:
         return 1
     if isinstance(duplicate_comments_raw, bool):
         raise TypeError("duplicate_comments must be an integer or None, not bool")
-    val = int(duplicate_comments_raw)
+    if isinstance(duplicate_comments_raw, int):
+        val = duplicate_comments_raw
+    elif isinstance(duplicate_comments_raw, float) and duplicate_comments_raw.is_integer():
+        val = int(duplicate_comments_raw)
+    elif isinstance(duplicate_comments_raw, str):
+        val = int(duplicate_comments_raw)
+    else:
+        raise TypeError(f"unsupported duplicate_comments value: {duplicate_comments_raw!r}")
     return val if val >= 1 else 1
 
 

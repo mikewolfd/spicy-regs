@@ -21,7 +21,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from urllib.parse import unquote, urlsplit
 
 import pyarrow as pa
@@ -192,11 +192,12 @@ def _select_pdf_format(formats: object) -> tuple[bool, str | None, int | None, b
     for fmt in formats:
         if not isinstance(fmt, Mapping):
             continue
-        url = _clean_opt_str(fmt.get("url"))
-        label = (_clean_opt_str(fmt.get("format")) or "").split(";", 1)[0].strip().lower().lstrip(".")
+        fmt_map = cast(Mapping[str, Any], fmt)
+        url = _clean_opt_str(fmt_map.get("url"))
+        label = (_clean_opt_str(fmt_map.get("format")) or "").split(";", 1)[0].strip().lower().lstrip(".")
         is_pdf = label in ("pdf", "application/pdf") or bool(url and url.lower().endswith(".pdf"))
         if is_pdf:
-            size_norm, had_neg = normalize_attachment_size(fmt.get("size"))
+            size_norm, had_neg = normalize_attachment_size(fmt_map.get("size"))
             return True, url, size_norm, had_neg
     return False, None, None, False
 
@@ -249,11 +250,12 @@ def _extract_pages(raw_result: Any) -> tuple[list[dict[str, Any]], bool, str | N
     if isinstance(raw_pages, Sequence) and not isinstance(raw_pages, (str, bytes, bytearray)):
         for idx, page in enumerate(raw_pages, start=1):
             if isinstance(page, Mapping):
-                pnum = int(page.get("page_number") or idx)
-                pstatus = str(page.get("text_extraction_status") or page.get("status") or "").strip().lower()
-                ptext = str(page.get("text") or "")
-                pconf_raw = page.get("confidence")
-                pbackend = _clean_opt_str(page.get("backend_used"))
+                page_map = cast(Mapping[str, Any], page)
+                pnum = int(page_map.get("page_number") or idx)
+                pstatus = str(page_map.get("text_extraction_status") or page_map.get("status") or "").strip().lower()
+                ptext = str(page_map.get("text") or "")
+                pconf_raw = page_map.get("confidence")
+                pbackend = _clean_opt_str(page_map.get("backend_used"))
             else:
                 pnum = int(getattr(page, "page_number", idx) or idx)
                 pstatus = str(

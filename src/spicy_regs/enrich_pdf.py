@@ -30,7 +30,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
-from typing import Any, cast, overload
+from typing import Any, Protocol, cast, overload
 from urllib.parse import unquote, urlsplit
 
 import polars as pl
@@ -41,7 +41,6 @@ from spicy_regs.parquet_layout import write_table
 from spicy_regs.schemas import RecordType
 from spicy_regs.transforms.pdf_text import (
     PAGE_SEPARATOR,
-    PdfTextResult,
     PdfTextStatus,
     extract_pdf_text,
 )
@@ -114,8 +113,26 @@ def fetch_pdf_bytes(url: str) -> bytes | None:
     return capture.body
 
 
+class _StatusValue(Protocol):
+    @property
+    def value(self) -> str: ...
+
+
+class PdfExtractionResult(Protocol):
+    """Structural contract satisfied by ``PdfTextResult``, ``EnrichPdfTextResult``, and OCR adapters."""
+
+    @property
+    def status(self) -> _StatusValue: ...
+    @property
+    def text(self) -> str: ...
+    @property
+    def page_count(self) -> int | None: ...
+    @property
+    def error(self) -> str | None: ...
+
+
 FetchFn = Callable[[str], bytes | None]
-ExtractFn = Callable[[bytes], PdfTextResult]
+ExtractFn = Callable[[bytes], PdfExtractionResult]
 UrlsFn = Callable[[Mapping[str, object]], list[str]]
 RenditionGroup = dict[str, list[str]]
 GroupsFn = Callable[[Mapping[str, object]], list[RenditionGroup]]
@@ -160,7 +177,7 @@ class _PdfAttempt:
     """One fetched attachment's source digest and extraction result."""
 
     source_sha256: str | None
-    extraction: PdfTextResult | _WordTextResult | None
+    extraction: PdfExtractionResult | _WordTextResult | None
 
     @property
     def text(self) -> str | None:
@@ -248,7 +265,7 @@ def pdf_urls_for_comment(attachments_json: str | None) -> list[str]:
 
 
 def _extract_unique(
-    urls: list[str], fetch: FetchFn, extract: Callable[[bytes], PdfTextResult | _WordTextResult], max_workers: int,
+    urls: list[str], fetch: FetchFn, extract: Callable[[bytes], PdfExtractionResult | _WordTextResult], max_workers: int,
     *, replace_derived: bool = False,
 ) -> dict[str, _PdfAttempt]:
     """Fetch each URL once and reuse extraction results by source digest for one rendition type.
@@ -260,7 +277,7 @@ def _extract_unique(
     """
     from spicy_docs.schemas.tables import bytes_digest
 
-    by_digest: dict[str, PdfTextResult | _WordTextResult] = {}
+    by_digest: dict[str, PdfExtractionResult | _WordTextResult] = {}
     lock = Lock()
 
     def _one(url: str) -> tuple[str, _PdfAttempt]:
