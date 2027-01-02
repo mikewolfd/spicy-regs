@@ -250,8 +250,8 @@ def segment_sentences(text: str) -> list[tuple[str, str]]:
     return pairs
 
 
-def _deterministic_cluster_id(docket_id: str | None, member_ids: Sequence[str]) -> str:
-    prefix = docket_id if docket_id else "NULL_DOCKET"
+def _deterministic_cluster_id(agency_code: str, docket_id: str | None, member_ids: Sequence[str]) -> str:
+    prefix = docket_id if docket_id else f"{agency_code}:NULL_DOCKET"
     min_id = min(member_ids)
     digest8 = compute_sha256_hex(min_id)[:8]
     return f"{prefix}:C-{digest8}"
@@ -311,6 +311,7 @@ def _norm_row(row: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _cluster_docket_rows(
+    agency_code: str,
     docket_id: str | None,
     rows: list[dict[str, Any]],
     *,
@@ -394,14 +395,14 @@ def _cluster_docket_rows(
 
     assignments: dict[str, DurianAssignment] = {}
     clusters: list[dict[str, Any]] = []
-    docket_agency = sorted({r["agency_code"] for r in rows})[0]
+    docket_agency = agency_code
     total_modified_unique = 0
 
     for method, threshold, member_pairs in cluster_entries:
         members = [row for row, _ in member_pairs]
         sims = {row["comment_id"]: sim for row, sim in member_pairs}
         member_ids = [row["comment_id"] for row in members]
-        cluster_id = _deterministic_cluster_id(docket_id, member_ids)
+        cluster_id = _deterministic_cluster_id(docket_agency, docket_id, member_ids)
         posted_count = len(members)
         rep_total = sum(row["represented_submissions"] for row in members)
 
@@ -585,29 +586,32 @@ def verify_durian_conservation(
 def cluster_comments_durian(
     rows: Sequence[Mapping[str, Any]],
     *,
-    shard_byte_sizes: Mapping[str | None, int] | None = None,
+    shard_byte_sizes: Mapping[tuple[str, str | None] | str | None, int] | None = None,
 ) -> DurianResult:
-    """Run deterministic 3-stage DURIAN clustering per ``docket_id`` and verify conservation."""
+    """Run deterministic 3-stage DURIAN clustering per ``(agency_code, docket_id)`` and verify conservation."""
     seen_ids: set[str] = set()
-    by_docket: dict[str | None, list[dict[str, Any]]] = defaultdict(list)
+    by_agency_docket: dict[tuple[str, str | None], list[dict[str, Any]]] = defaultdict(list)
     for raw in rows:
         norm = _norm_row(raw)
         cid = norm["comment_id"]
         if cid in seen_ids:
             raise ValueError(f"duplicate comment_id in DURIAN input: {cid!r}")
         seen_ids.add(cid)
-        by_docket[norm["docket_id"]].append(norm)
+        by_agency_docket[(norm["agency_code"], norm["docket_id"])].append(norm)
 
     all_assignments: dict[str, DurianAssignment] = {}
     all_clusters: list[dict[str, Any]] = []
     all_summaries: list[dict[str, Any]] = []
 
     sizes = shard_byte_sizes or {}
-    for docket_id in sorted(by_docket, key=lambda d: (d is None, d or "")):
+    for agency_code, docket_id in sorted(by_agency_docket, key=lambda key: (key[0], key[1] is None, key[1] or "")):
+        group_key = (agency_code, docket_id)
+        byte_size = sizes.get(group_key, sizes.get(docket_id, 0))
         assignments, clusters, summary = _cluster_docket_rows(
+            agency_code,
             docket_id,
-            by_docket[docket_id],
-            shard_byte_size=int(sizes.get(docket_id, 0)),
+            by_agency_docket[group_key],
+            shard_byte_size=int(byte_size),
         )
         all_assignments.update(assignments)
         all_clusters.extend(clusters)

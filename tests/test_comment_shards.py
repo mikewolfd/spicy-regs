@@ -178,14 +178,15 @@ def test_build_comment_shards_layout_metadata_router_and_fsbm3_parity(tmp_path) 
     assert manifest["cache_control_manifest"] == "public, no-cache, must-revalidate"
     assert manifest["cache_control_shards"] == "public, max-age=31536000, immutable"
 
-    # Detached FSBM0003 exact BM25 IDF parity against monolithic corpus!
+    # Detached FSBM0003 exact BM25 IDF parity against monolithic corpus (excluding statutory takedowns)!
     assert result.global_df_path.stat().st_size <= MAX_GLOBAL_DF_BYTES
     global_df = load_global_corpus_df(result.global_df_path)
     query = ["hydroperiod", "estuary", "ozone"]
     docs = [r["comment_text"] or "" for r in all_out_rows if not r["se2_statutory_takedown"]]
-    mono_n = len(all_out_rows)
+    mono_n = len(docs)
     mono_avgdl = sum(len(tokenize_alnum(d)) for d in docs) / mono_n
     mono_df = {t: sum(1 for d in docs if t in set(tokenize_alnum(d))) for t in query}
+    assert global_df.n_docs == 6
     assert global_df.n_docs == mono_n
     assert math.isclose(global_df.avgdl, mono_avgdl, rel_tol=1e-12)
     for t in query:
@@ -259,4 +260,40 @@ def test_indivisible_gt_16mib_single_row_emits_dedicated_row_group(tmp_path) -> 
     rg_sizes = [pf.metadata.row_group(i).num_rows for i in range(pf.metadata.num_row_groups)]
     assert rg_sizes == [1, 1]
     assert pf.read().num_rows == 2
+
+
+def test_pii_gate_checks_all_rows_and_path_traversal_and_null_dockets(tmp_path) -> None:
+    # Row 1 is clean, row 2 carries forbidden PII -> MUST fail closed!
+    clean = _make_row(1, docket_id="D-1", agency_code="EPA", text="Clean comment body text.")
+    dirty = _make_row(2, docket_id="D-1", agency_code="EPA", text="Second row body.", first_name="Jane")
+    with pytest.raises(CommentShardPrivacyError, match="first_name"):
+        build_comment_shards([clean, dirty], tmp_path / "row2_pii")
+
+    # Path traversal in docket_id or agency_code -> MUST fail closed without escaping output_dir.
+    bad_docket = _make_row(1, docket_id="../../escape", agency_code="EPA", text="Traversal attempt body text.")
+    with pytest.raises(ValueError, match="unsafe docket_id"):
+        build_comment_shards([bad_docket], tmp_path / "trav_d", large_docket_threshold=1)
+    bad_agency = _make_row(1, docket_id="D-1", agency_code="../EPA", text="Traversal attempt body text.")
+    with pytest.raises(ValueError, match="unsafe agency_code"):
+        build_comment_shards([bad_agency], tmp_path / "trav_a", large_docket_threshold=1)
+
+    # Personal email in individual title is redacted cleanly before emission.
+    titled = _make_row(
+        1, docket_id="D-TITLE", agency_code="EPA", title="Call me 703-555-0199 or bob@example.org", text="Body text here."
+    )
+    titled_res = build_comment_shards([titled], tmp_path / "titled")
+    emitted_title = pq.ParquetFile(titled_res.shard_paths[0]).read()["title"].to_pylist()[0]
+    assert "bob@example.org" not in emitted_title
+    assert "703-555-0199" not in emitted_title
+
+    # Multi-agency docket_id=None rows stay strictly separated across router & summary!
+    null_epa = _make_row(1, docket_id=None, agency_code="EPA", text="EPA null docket body text exceeding forty chars.")
+    null_cms = _make_row(2, docket_id=None, agency_code="CMS", text="CMS null docket body text exceeding forty chars.")
+    null_res = build_comment_shards([null_epa, null_cms], tmp_path / "null_multi")
+    router = pq.read_table(null_res.router_path).to_pylist()
+    summary = pq.read_table(null_res.docket_summary_path).to_pylist()
+    assert {(r["agency_code"], r["docket_id"]) for r in router} == {("CMS", None), ("EPA", None)}
+    assert {(s["agency_code"], s["docket_id"]) for s in summary} == {("CMS", None), ("EPA", None)}
+    assert all(s["shard_byte_size"] > 0 for s in summary)
+
 

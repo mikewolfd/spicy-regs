@@ -407,6 +407,20 @@ def test_replace_derived_reprocesses_mirrulations_rows_and_keeps_fast_ocr_metada
 
 
 def test_catalog_replace_derived_updates_derived_rows() -> None:
+    from dataclasses import dataclass
+
+    from spicy_regs.transforms.pdf_text import PdfTextStatus
+
+    @dataclass(frozen=True)
+    class _FastOcrResult:
+        status: PdfTextStatus = PdfTextStatus.OK
+        text: str = "Fresh OCR text"
+        page_count: int = 1
+        error: str | None = None
+        engine_name: str = "fast-ocr"
+        engine_backend: str = "apple-vision"
+        engine_version: str = "0.9.1"
+
     con = duckdb.connect()
     con.execute(f"ATTACH ':memory:' AS {iceberg._CATALOG_ALIAS};")
     try:
@@ -429,7 +443,12 @@ def test_catalog_replace_derived_updates_derived_rows() -> None:
         assert skipped["selected"] == 0
 
         updated = _enrich_comment_agency_in_catalog(
-            con, COMMENT, "ACF", fetch=lambda url: make_pdf(["Fresh OCR text"]), replace_derived=True
+            con,
+            COMMENT,
+            "ACF",
+            fetch=lambda url: make_pdf(["Fresh OCR text"]),
+            extract=lambda _: _FastOcrResult(),
+            replace_derived=True,
         )
         assert updated["selected"] == 1
         assert updated["ok"] == 1
@@ -441,4 +460,59 @@ def test_catalog_replace_derived_updates_derived_rows() -> None:
         assert row[1] == "ok"
     finally:
         con.close()
+
+
+def test_replace_derived_refuses_default_pypdf_and_cli_flag(monkeypatch) -> None:
+    import sys
+
+    import pytest
+
+    from spicy_regs import enrich_pdf
+
+    frame = pl.DataFrame(
+        {
+            "comment_id": ["C-derived"],
+            "attachments_json": [_pdf_attach("https://x/d1.pdf")],
+            "text_content": ["old pypdf"],
+            "text_extraction_status": ["derived"],
+            "pdf_extraction_results_json": [json.dumps([{"url": "https://x/d1.pdf", "status": "derived"}])],
+        }
+    )
+    called = False
+
+    def _no_fetch(url: str) -> bytes:
+        nonlocal called
+        called = True
+        return make_pdf(["should never fetch"])
+
+    with pytest.raises(ValueError, match="Refusing to run default extract_pdf_text"):
+        enrich_pdf.enrich_comments_with_pdf_text(frame, fetch=_no_fetch, replace_derived=True)
+    assert called is False
+
+    con = duckdb.connect()
+    con.execute(f"ATTACH ':memory:' AS {iceberg._CATALOG_ALIAS};")
+    try:
+        _seed_catalog(
+            con,
+            [
+                {
+                    "comment_id": "ACF-D2",
+                    "docket_id": "ACF-2025-0001",
+                    "agency_code": "ACF",
+                    "attachments_json": _pdf_attach("https://x/d2.pdf"),
+                    "text_extraction_status": "derived",
+                }
+            ],
+        )
+        with pytest.raises(ValueError, match="Refusing to run default extract_pdf_text"):
+            _enrich_comment_agency_in_catalog(con, COMMENT, "ACF", fetch=_no_fetch, replace_derived=True)
+        assert called is False
+    finally:
+        con.close()
+
+    monkeypatch.setattr(sys, "argv", ["enrich_pdf", "--target", "comments", "--replace-derived"])
+    with pytest.raises(SystemExit) as exc:
+        enrich_pdf.main()
+    assert exc.value.code != 0
+
 

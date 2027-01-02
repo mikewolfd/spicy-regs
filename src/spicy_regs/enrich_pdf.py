@@ -371,6 +371,15 @@ def assert_not_derived_result(result: object) -> None:
         )
 
 
+def assert_not_default_pypdf_extractor(extract: object) -> None:
+    """Fail closed when ``replace_derived=True`` or ``attachment-ocr.v1`` receives default ``pypdf``."""
+    if extract is extract_pdf_text:
+        raise ValueError(
+            "Refusing to run default extract_pdf_text (pypdf) when replace_derived=True; "
+            "inject a non-pypdf extractor (e.g., FastOcrPdfAdapter.as_enrich_pdf_extractor())"
+        )
+
+
 def _needs_rendition_update(
     row: Mapping[str, object],
     groups: list[RenditionGroup],
@@ -442,6 +451,8 @@ def _attachment_text_updates(
     extract: ExtractFn, limit: int | None, max_workers: int, overwrite: bool,
     replace_derived: bool = False, guard_catalog_source: bool = False,
 ) -> tuple[pl.DataFrame, dict[str, int]]:
+    if replace_derived:
+        assert_not_default_pypdf_extractor(extract)
     work: dict[str, tuple[Mapping[str, object], list[RenditionGroup]]] = {}
     seen: set[str] = set()
     for row in rows:
@@ -538,6 +549,8 @@ def _pdf_text_updates(
     catalog path upserts exactly these rows. Requires ``text_extraction_status``
     to be present on ``df`` (the caller ensures it or SELECTs it).
     """
+    if replace_derived:
+        assert_not_default_pypdf_extractor(extract)
     select_cols = [id_col, *url_cols, "text_extraction_status"]
     if "pdf_extraction_results_json" in df.columns:
         select_cols.append("pdf_extraction_results_json")
@@ -710,6 +723,8 @@ def enrich_documents_parquet(
     extract: ExtractFn = extract_pdf_text,
 ) -> dict[str, int]:
     """Read ``documents.parquet``, enrich it in place, and write it back."""
+    if replace_derived:
+        assert_not_default_pypdf_extractor(extract)
     if not documents_path.exists():
         raise FileNotFoundError(f"{documents_path} not found; run the ETL first")
     return _enrich_parquet_file(
@@ -732,6 +747,8 @@ def enrich_comments_parquet(
     extract: ExtractFn = extract_pdf_text,
 ) -> dict[str, int]:
     """Read a single comments Parquet file, enrich it in place, write it back."""
+    if replace_derived:
+        assert_not_default_pypdf_extractor(extract)
     if not comments_path.exists():
         raise FileNotFoundError(f"{comments_path} not found; run the ETL first")
     return _enrich_parquet_file(
@@ -759,6 +776,8 @@ def enrich_comment_partitions(
     rewritten independently. ``limit`` (if given) is the total budget across
     all partitions, so a capped run won't silently process every agency.
     """
+    if replace_derived:
+        assert_not_default_pypdf_extractor(extract)
     parts = sorted(partition_dir.glob("agency_code=*/*.parquet"))
     if not parts:
         raise FileNotFoundError(f"No comment partitions found under {partition_dir}")
@@ -812,6 +831,8 @@ def _enrich_comment_agency_in_catalog(
 
     from spicy_regs.sources.regulatory_catalog import processing_table
 
+    if replace_derived:
+        assert_not_default_pypdf_extractor(extract)
     ag = iceberg._sql_str(agency)
     tbl = processing_table(con, record_type, where=f"agency_code = '{ag}'")
     if overwrite:
@@ -881,6 +902,8 @@ def enrich_comments_catalog(
     """
     from spicy_regs.sources import iceberg
 
+    if replace_derived:
+        assert_not_default_pypdf_extractor(extract)
     con = iceberg._connect_for_table(record_type)
     try:
         tbl = iceberg._qualified(record_type)
@@ -953,6 +976,11 @@ def main() -> None:
         help="Comma-separated agency codes to limit the --use-iceberg comment run (default: all)",
     )
     args = parser.parse_args()
+    if args.replace_derived:
+        parser.error(
+            "--replace-derived requires an injected non-pypdf extractor (e.g., FastOcrPdfAdapter); "
+            "the default CLI uses pypdf extract_pdf_text and cannot overwrite derived rows"
+        )
 
     # Durable comment path: write the catalog (the mirror is regenerated from it).
     # Documents are published as a whole-file monolith, not via the catalog, so

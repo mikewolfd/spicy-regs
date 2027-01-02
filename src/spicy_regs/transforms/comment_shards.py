@@ -172,7 +172,25 @@ _NON_GOV_EMAIL_RE = re.compile(
 _US_PHONE_RE = re.compile(
     r"(?<!\d)(?:\+?1[ .-]{0,3})?(?:\(\d{3}\)[ .-]{0,3}|\d{3}[ .-]{1,3})\d{3}[ .-]{1,3}\d{4}(?!\d)"
 )
+_SAFE_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 _VALID_SORTS = ("newest", "oldest", "represented")
+
+
+def _validate_path_segment(value: str, *, label: str) -> str:
+    if not value or value in (".", "..") or "/" in value or "\\" in value or not _SAFE_SEGMENT_RE.fullmatch(value):
+        raise ValueError(f"unsafe {label} path segment: {value!r}")
+    return value
+
+
+def _resolve_safe_shard_path(output_dir: Path, *parts: str) -> Path:
+    base = output_dir.resolve()
+    candidate = output_dir.joinpath(*parts)
+    resolved = candidate.resolve()
+    try:
+        resolved.relative_to(base)
+    except ValueError as exc:
+        raise ValueError(f"shard path escapes output_dir: {candidate}") from exc
+    return candidate
 
 
 class CommentShardPrivacyError(ValueError):
@@ -320,6 +338,7 @@ def _prepare_public_rows(raw_rows: Sequence[Mapping[str, Any]]) -> list[dict[str
             title = _redact_plain_text(raw.get("title"), is_individual=is_individual)
             comment_text = _redact_plain_text(raw_body, is_individual=is_individual)
             if is_individual:
+                assert_individual_text_redacted(title, comment_id=comment_id)
                 assert_individual_text_redacted(comment_text, comment_id=comment_id)
 
         comment_text_chars = len(comment_text) if comment_text else 0
@@ -381,12 +400,13 @@ def _prepare_public_rows(raw_rows: Sequence[Mapping[str, Any]]) -> list[dict[str
 
 
 def _build_global_corpus_df(rows: Sequence[Mapping[str, Any]]) -> GlobalCorpusDf:
-    n_docs = len(rows)
+    n_docs = 0
     total_tokens = 0
     doc_freq: Counter[str] = Counter()
     for row in rows:
         if row.get("se2_statutory_takedown"):
             continue
+        n_docs += 1
         text = row.get("comment_text") or ""
         tokens = tokenize_alnum(text)
         total_tokens += len(tokens)
@@ -574,10 +594,11 @@ def build_comment_shards(
 ) -> CommentShardBuildResult:
     """Build ``comment-shard.v1`` shards, router, DURIAN tables, manifest, and ``FSBM0003`` sidecar."""
     if raw_rows:
-        first_cols = list(raw_rows[0].keys())
-        # Note: public output schema is strictly checked below; callers may pass `comment` internally
+        # Validate the union of keys across EVERY row so PII on rows 1..N never bypasses the gate.
+        all_input_cols = {col for row in raw_rows for col in row.keys()}
+        # Public output schema is strictly checked below; callers may pass `comment` internally
         # only when projecting raw comments, so explicitly forbid PII-only columns here except `comment`.
-        bad_input = sorted(c for c in first_cols if is_forbidden_pii_column(c) and c.lower() != "comment")
+        bad_input = sorted(c for c in all_input_cols if is_forbidden_pii_column(c) and c.lower() != "comment")
         if bad_input:
             raise CommentShardPrivacyError(f"input contains forbidden PII column(s): {bad_input}")
 
@@ -636,22 +657,26 @@ def build_comment_shards(
     output_dir.mkdir(parents=True, exist_ok=True)
     router_rows: list[dict[str, Any]] = []
     shard_paths: list[Path] = []
-    docket_byte_sizes: dict[str | None, int] = {}
+    docket_byte_sizes: dict[tuple[str, str | None], int] = {}
 
     for agency in sorted(by_agency_docket):
+        safe_agency = _validate_path_segment(agency, label="agency_code")
         dockets = by_agency_docket[agency]
         tail_rows: list[dict[str, Any]] = []
         tail_counts: dict[str | None, int] = {}
         for docket_id in sorted(dockets, key=lambda d: (d is None, d or "")):
             rows = dockets[docket_id]
             if docket_id is not None and len(rows) >= large_docket_threshold:
+                safe_docket = _validate_path_segment(docket_id, label="docket_id")
                 rows.sort(key=lambda r: (r["posted_date"] or "", r["comment_id"]), reverse=True)
-                placeholder = output_dir / f"agency_code={agency}" / f"docket_id={docket_id}" / "part.parquet"
+                placeholder = _resolve_safe_shard_path(
+                    output_dir, f"agency_code={safe_agency}", f"docket_id={safe_docket}", "part.parquet"
+                )
                 byte_size, sha256, rg_bounds = _write_shard_parquet(placeholder, rows)
                 final_path = placeholder.with_name(f"part-{sha256[:12]}.parquet")
                 rel_path = final_path.relative_to(output_dir).as_posix()
                 shard_paths.append(final_path)
-                docket_byte_sizes[docket_id] = byte_size
+                docket_byte_sizes[(agency, docket_id)] = byte_size
                 router_rows.append(
                     {
                         "docket_id": docket_id,
@@ -673,14 +698,16 @@ def build_comment_shards(
             # Strict sort: (docket_id ASC NULLS LAST, posted_date DESC, comment_id DESC).
             tail_rows.sort(key=lambda r: (r["posted_date"] or "", r["comment_id"]), reverse=True)
             tail_rows.sort(key=lambda r: (r["docket_id"] is None, r["docket_id"] or ""))
-            placeholder = output_dir / f"agency_code={agency}" / "_tail" / "part.parquet"
+            placeholder = _resolve_safe_shard_path(
+                output_dir, f"agency_code={safe_agency}", "_tail", "part.parquet"
+            )
             byte_size, sha256, rg_bounds = _write_shard_parquet(placeholder, tail_rows)
             final_path = placeholder.with_name(f"part-{sha256[:12]}.parquet")
             rel_path = final_path.relative_to(output_dir).as_posix()
             shard_paths.append(final_path)
             for docket_id, count in sorted(tail_counts.items(), key=lambda kv: (kv[0] is None, kv[0] or "")):
                 first_rg, last_rg = _rg_span_for_docket(docket_id, rg_bounds)
-                docket_byte_sizes[docket_id] = byte_size
+                docket_byte_sizes[(agency, docket_id)] = byte_size
                 router_rows.append(
                     {
                         "docket_id": docket_id,
@@ -697,7 +724,7 @@ def build_comment_shards(
 
     # Populate verified shard_byte_size (> 0) into docket_durian_summary (closes dd-w0fb).
     updated_summaries = [
-        {**summary, "shard_byte_size": int(docket_byte_sizes[summary["docket_id"]])}
+        {**summary, "shard_byte_size": int(docket_byte_sizes[(summary["agency_code"], summary["docket_id"])])}
         for summary in durian.docket_summaries
     ]
     for summary in updated_summaries:

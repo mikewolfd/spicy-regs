@@ -231,3 +231,143 @@ def test_attachment_ocr_refuses_derived_pypdf_engine() -> None:
             extract=lambda _: _DerivedResult(),
             fetch=lambda _: b"%PDF-1.7\nbody",
         )
+
+
+def test_attachment_ocr_refuses_default_pypdf_extractor() -> None:
+    from spicy_regs.transforms.pdf_text import extract_pdf_text
+
+    with pytest.raises(ValueError, match="Refusing to run default extract_pdf_text"):
+        build_attachment_ocr_artifacts([], extract=extract_pdf_text, fetch=lambda _: None)
+
+
+def test_attachment_ocr_sdskp_focr_shape_and_multi_agency_null_dockets() -> None:
+    """Matches ``FastOcrPdfResult`` / ``FastOcrPageSpan`` field names and separates null dockets by agency."""
+
+    @dataclass(frozen=True)
+    class _FocrSpan:
+        page_number: int
+        text: str
+        text_extraction_status: str
+        source_sha256: str
+        engine_version: str
+        backend_used: str | None = None
+
+    @dataclass(frozen=True)
+    class _FocrResult:
+        source_sha256: str
+        status: str
+        page_count: int
+        pages: tuple[_FocrSpan, ...]
+        text: str
+        engine_version: str
+        error: str | None = None
+        withheld_reason: str | None = None
+        encrypted: bool = False
+
+    blobs_by_url = {
+        "https://x/ovis.pdf": b"%PDF-1.7\novis",
+        "https://x/partial_span.pdf": b"%PDF-1.7\npartial",
+        "https://x/withheld.pdf": b"%PDF-1.7\nwithheld",
+        "https://x/enc.pdf": b"%PDF-1.7\nenc",
+    }
+
+    def extract(data: bytes):
+        if data.endswith(b"ovis"):
+            return _FocrResult(
+                source_sha256="sha256:" + "1" * 64,
+                status="ok",
+                page_count=1,
+                pages=(_FocrSpan(1, "Ovis extracted page text", "ok", "sha256:" + "1" * 64, "fast-ocr/0.9.1", "ovis"),),
+                text="Ovis extracted page text",
+                engine_version="fast-ocr/0.9.1",
+            )
+        if data.endswith(b"partial"):
+            return _FocrResult(
+                source_sha256="sha256:" + "2" * 64,
+                status="ok",
+                page_count=2,
+                pages=(
+                    _FocrSpan(1, "Page 1 ok", "ok", "sha256:" + "2" * 64, "fast-ocr/0.9.1", "apple-vision"),
+                    _FocrSpan(2, "", "unreadable", "sha256:" + "2" * 64, "fast-ocr/0.9.1", "apple-vision"),
+                ),
+                text="",
+                engine_version="fast-ocr/0.9.1",
+            )
+        if data.endswith(b"withheld"):
+            return _FocrResult(
+                source_sha256="sha256:" + "3" * 64,
+                status="withheld",
+                page_count=0,
+                pages=(),
+                text="",
+                engine_version="fast-ocr/0.9.1",
+                withheld_reason="restricted_source",
+            )
+        return _FocrResult(
+            source_sha256="sha256:" + "4" * 64,
+            status="unreadable",
+            page_count=0,
+            pages=(),
+            text="",
+            engine_version="fast-ocr/0.9.1-ovis",
+            encrypted=True,
+        )
+
+    rows = [
+        # EPA null-docket row
+        {
+            "comment_id": "E-1",
+            "docket_id": None,
+            "agency_code": "EPA",
+            "attachment_index": 0,
+            "formats": [{"url": "https://x/ovis.pdf", "format": "pdf", "size": 10}],
+        },
+        # CMS null-docket rows (must NOT merge with EPA null-docket!)
+        {
+            "comment_id": "C-1",
+            "docket_id": None,
+            "agency_code": "CMS",
+            "attachment_index": 0,
+            "formats": [{"url": "https://x/partial_span.pdf", "format": "pdf", "size": 10}],
+        },
+        {
+            "comment_id": "C-2",
+            "docket_id": None,
+            "agency_code": "CMS",
+            "attachment_index": 0,
+            "formats": [{"url": "https://x/withheld.pdf", "format": "pdf", "size": 10}],
+        },
+        {
+            "comment_id": "C-3",
+            "docket_id": None,
+            "agency_code": "CMS",
+            "attachment_index": 0,
+            "formats": [{"url": "https://x/enc.pdf", "format": "pdf", "size": 10}],
+        },
+    ]
+
+    result = build_attachment_ocr_artifacts(rows, extract=extract, fetch=lambda u: blobs_by_url[u])
+    by_cid = {link["comment_id"]: link for link in result.links}
+    assert by_cid["E-1"]["survival_bucket"] == "indexed"
+    assert by_cid["C-1"]["survival_bucket"] == "unreadable"
+    assert by_cid["C-1"]["ocr_reason"] == "corrupt_pdf"
+    assert by_cid["C-2"]["survival_bucket"] == "withheld"
+    assert by_cid["C-2"]["ocr_reason"] == "withheld_restricted"
+    assert by_cid["C-3"]["survival_bucket"] == "unreadable"
+    assert by_cid["C-3"]["ocr_reason"] == "encrypted"
+
+    by_sha = {b["content_sha256"]: b for b in result.blobs}
+    e1_blob = by_sha[by_cid["E-1"]["content_sha256"]]
+    c3_blob = by_sha[by_cid["C-3"]["content_sha256"]]
+    assert e1_blob["engine_backend"] == "ovis"
+    assert c3_blob["engine_backend"] == "ovis"
+
+    # Separate accounting rows for (CMS, None) and (EPA, None).
+    acc_by_agency = {a["agency_code"]: a for a in result.accounting}
+    assert set(acc_by_agency) == {"CMS", "EPA"}
+    assert acc_by_agency["EPA"]["pdf_attachments"] == 1
+    assert acc_by_agency["EPA"]["indexed_count"] == 1
+    assert acc_by_agency["CMS"]["pdf_attachments"] == 3
+    assert acc_by_agency["CMS"]["unreadable_count"] == 2
+    assert acc_by_agency["CMS"]["withheld_count"] == 1
+

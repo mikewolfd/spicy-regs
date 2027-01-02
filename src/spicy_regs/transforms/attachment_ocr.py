@@ -1,11 +1,13 @@
 """Build ``attachment-ocr.v1`` content-hash-deduped ``fast-ocr`` artifacts and survival accounting.
 
-Compatible with any duck-typed ``sdskp-focr`` ``FastOcrPdfAdapter.as_enrich_pdf_extractor()``
-callable injected through the DI seam. Never promotes Mirrulations ``pypdf`` / ``pdfminer``
-``"derived"`` output as production OCR, checks ``%PDF-`` magic bytes before invoking OCR,
-classifies restricted / empty-format rows as ``withheld`` with zero HTTP calls, normalizes
-``-1`` attachment byte sizes to ``NULL`` (recording ``had_negative_size_sentinel``), fails
-closed on partial-page failures, and enforces exact survival accounting:
+Compatible with any duck-typed ``sdskp-focr`` ``FastOcrPdfAdapter.extract_pdf`` callable
+returning page-numbered ``FastOcrPdfResult`` / ``FastOcrPageSpan`` spans (whereas
+``as_enrich_pdf_extractor()`` returns flat ``EnrichPdfTextResult`` for ``enrich_pdf.py``).
+Never promotes Mirrulations ``pypdf`` / ``pdfminer`` ``"derived"`` output as production OCR,
+checks ``%PDF-`` magic bytes before invoking OCR, classifies restricted / empty-format rows
+as ``withheld`` with zero HTTP calls, normalizes ``-1`` attachment byte sizes to ``NULL``
+(recording ``had_negative_size_sentinel``), fails closed on partial-page failures, and
+enforces exact survival accounting:
 
     indexed_count + unreadable_count + withheld_count == pdf_attachments
 """
@@ -24,7 +26,11 @@ from urllib.parse import unquote, urlsplit
 
 import pyarrow as pa
 
-from spicy_regs.enrich_pdf import assert_not_derived_result, fetch_pdf_bytes
+from spicy_regs.enrich_pdf import (
+    assert_not_default_pypdf_extractor,
+    assert_not_derived_result,
+    fetch_pdf_bytes,
+)
 from spicy_regs.parquet_layout import BufferedParquetWriter
 from spicy_regs.transforms.rules_hygiene import normalize_attachment_size
 
@@ -206,20 +212,27 @@ def _is_non_pdf_only(formats: object) -> bool:
 
 
 def _map_status_to_bucket(raw_result: Any, pages: list[dict[str, Any]], has_unreadable_page: bool) -> tuple[str, str]:
-    if has_unreadable_page:
-        return "unreadable", "corrupt_pdf"
     status_obj = getattr(raw_result, "status", None)
     status_val = (status_obj.value if hasattr(status_obj, "value") else str(status_obj or "")).strip().lower()
     err = (getattr(raw_result, "error", None) or "").strip().lower()
+    withheld_reason = (getattr(raw_result, "withheld_reason", None) or "").strip().lower()
 
+    if status_val == "withheld":
+        if "oversize" in withheld_reason or "100mb" in withheld_reason:
+            return "withheld", "oversize_gt_100mb"
+        return "withheld", "withheld_restricted"
+    if status_val == "http_403":
+        return "unreadable", "http_403"
+    if has_unreadable_page:
+        return "unreadable", "corrupt_pdf"
+    if getattr(raw_result, "encrypted", False) or status_val == "encrypted":
+        return "unreadable", "encrypted"
     if status_val == "ok":
         if any(p["char_count"] > 0 for p in pages):
             return "indexed", "ok"
         return "unreadable", "empty_scan"
     if status_val == "empty":
         return "unreadable", "empty_scan"
-    if status_val == "encrypted":
-        return "unreadable", "encrypted"
     if "timeout" in err:
         return "unreadable", "timeout"
     if "encrypt" in err or "password" in err:
@@ -227,27 +240,34 @@ def _map_status_to_bucket(raw_result: Any, pages: list[dict[str, Any]], has_unre
     return "unreadable", "corrupt_pdf"
 
 
-def _extract_pages(raw_result: Any) -> tuple[list[dict[str, Any]], bool]:
+def _extract_pages(raw_result: Any) -> tuple[list[dict[str, Any]], bool, str | None]:
     raw_pages = getattr(raw_result, "pages", None)
     pages: list[dict[str, Any]] = []
     has_unreadable_page = False
+    first_backend: str | None = None
 
     if isinstance(raw_pages, Sequence) and not isinstance(raw_pages, (str, bytes, bytearray)):
         for idx, page in enumerate(raw_pages, start=1):
             if isinstance(page, Mapping):
                 pnum = int(page.get("page_number") or idx)
-                pstatus = str(page.get("status") or "").strip().lower()
+                pstatus = str(page.get("text_extraction_status") or page.get("status") or "").strip().lower()
                 ptext = str(page.get("text") or "")
                 pconf_raw = page.get("confidence")
+                pbackend = _clean_opt_str(page.get("backend_used"))
             else:
                 pnum = int(getattr(page, "page_number", idx) or idx)
-                pstatus = str(getattr(page, "status", "") or "").strip().lower()
+                pstatus = str(
+                    getattr(page, "text_extraction_status", None) or getattr(page, "status", "") or ""
+                ).strip().lower()
                 ptext = str(getattr(page, "text", "") or "")
                 pconf_raw = getattr(page, "confidence", None)
+                pbackend = _clean_opt_str(getattr(page, "backend_used", None))
             if pnum < 1:
                 raise ValueError(f"OCR page_number must be >= 1, got {pnum}")
             if pstatus == "unreadable":
                 has_unreadable_page = True
+            if first_backend is None and pbackend is not None:
+                first_backend = pbackend
             pconf = float(pconf_raw) if isinstance(pconf_raw, (int, float)) and not isinstance(pconf_raw, bool) else None
             pages.append(
                 {
@@ -269,7 +289,26 @@ def _extract_pages(raw_result: Any) -> tuple[list[dict[str, Any]], bool]:
                     "confidence": None,
                 }
             )
-    return pages, has_unreadable_page
+    return pages, has_unreadable_page, first_backend
+
+
+def _resolve_engine_backend(
+    raw_result: Any,
+    first_page_backend: str | None,
+    engine_version: str,
+    default_engine_backend: str,
+) -> str:
+    explicit = _clean_opt_str(getattr(raw_result, "engine_backend", None))
+    if explicit:
+        return explicit
+    if first_page_backend:
+        return first_page_backend
+    low_ver = engine_version.lower()
+    if "ovis" in low_ver:
+        return "ovis"
+    if "apple-vision" in low_ver or "vision" in low_ver:
+        return "apple-vision"
+    return default_engine_backend
 
 
 def _chunk_page_text(text: str, max_chars: int = PASSAGE_MAX_CHARS) -> list[tuple[int, int, str]]:
@@ -337,18 +376,20 @@ def build_attachment_ocr_artifacts(
     processed_at: str | None = None,
 ) -> AttachmentOcrBuildResult:
     """Run content-hash-deduped ``fast-ocr`` extraction and emit ``attachment-ocr.v1`` outputs."""
+    assert_not_default_pypdf_extractor(extract)
     run_ts = processed_at or _utc_now_iso()
     blob_cache: dict[str, dict[str, Any]] = {}
     links: list[dict[str, Any]] = []
     passages: list[dict[str, Any]] = []
 
-    docket_agency: dict[str | None, str] = {}
-    docket_total: Counter[str | None] = Counter()
-    docket_pdf: Counter[str | None] = Counter()
-    docket_non_pdf: Counter[str | None] = Counter()
-    docket_buckets: dict[str | None, Counter[str]] = defaultdict(Counter)
-    docket_unreadable_reasons: dict[str | None, Counter[str]] = defaultdict(Counter)
-    docket_unique_shas: dict[str | None, set[str]] = defaultdict(set)
+    # Key accounting by (agency_code, docket_id) so null-docket rows from distinct agencies never merge.
+    group_keys: set[tuple[str, str | None]] = set()
+    docket_total: Counter[tuple[str, str | None]] = Counter()
+    docket_pdf: Counter[tuple[str, str | None]] = Counter()
+    docket_non_pdf: Counter[tuple[str, str | None]] = Counter()
+    docket_buckets: dict[tuple[str, str | None], Counter[str]] = defaultdict(Counter)
+    docket_unreadable_reasons: dict[tuple[str, str | None], Counter[str]] = defaultdict(Counter)
+    docket_unique_shas: dict[tuple[str, str | None], set[str]] = defaultdict(set)
 
     for row in attachment_rows:
         comment_id = _clean_opt_str(row.get("comment_id"))
@@ -356,6 +397,7 @@ def build_attachment_ocr_artifacts(
         if not comment_id or not agency_code:
             raise ValueError("attachment row requires non-empty comment_id and agency_code")
         docket_id = _clean_opt_str(row.get("docket_id"))
+        group_key = (agency_code, docket_id)
         modify_date = _clean_opt_str(row.get("modify_date"))
         att_index = int(row.get("attachment_index") or 0)
         att_id = _clean_opt_str(row.get("attachment_id"))
@@ -364,21 +406,21 @@ def build_attachment_ocr_artifacts(
         restrict_reason_type = _clean_opt_str(row.get("restrict_reason_type"))
         formats = row.get("formats")
 
-        docket_agency.setdefault(docket_id, agency_code)
-        docket_total[docket_id] += 1
+        group_keys.add(group_key)
+        docket_total[group_key] += 1
 
         # Non-PDF-only rows count toward total_attachments/non_pdf_attachments, never pdf_attachments.
         if _is_non_pdf_only(formats):
-            docket_non_pdf[docket_id] += 1
+            docket_non_pdf[group_key] += 1
             continue
 
         has_pdf, pdf_url, reported_size, had_neg_sentinel = _select_pdf_format(formats)
-        docket_pdf[docket_id] += 1
+        docket_pdf[group_key] += 1
         filename = _clean_opt_str(row.get("attachment_filename")) or _filename_from_url(pdf_url)
 
         # Immediate withheld classification with ZERO HTTP fetch on restricted or empty-format rows.
         if restrict_reason or restrict_reason_type or not has_pdf or not pdf_url:
-            docket_buckets[docket_id]["withheld"] += 1
+            docket_buckets[group_key]["withheld"] += 1
             links.append(
                 {
                     "comment_id": comment_id,
@@ -415,8 +457,8 @@ def build_attachment_ocr_artifacts(
                 if http_status == 404
                 else (fetched.reason if fetched.reason in OCR_REASONS else "http_404")
             )
-            docket_buckets[docket_id]["unreadable"] += 1
-            docket_unreadable_reasons[docket_id][reason] += 1
+            docket_buckets[group_key]["unreadable"] += 1
+            docket_unreadable_reasons[group_key][reason] += 1
             links.append(
                 {
                     "comment_id": comment_id,
@@ -442,7 +484,7 @@ def build_attachment_ocr_artifacts(
             continue
 
         content_sha = _sha256_prefixed(body)
-        docket_unique_shas[docket_id].add(content_sha)
+        docket_unique_shas[group_key].add(content_sha)
 
         if content_sha not in blob_cache:
             if len(body) > MAX_PDF_BYTES:
@@ -480,11 +522,13 @@ def build_attachment_ocr_artifacts(
             else:
                 raw_result = extract(body)
                 assert_not_derived_result(raw_result)
-                pages, has_unreadable_page = _extract_pages(raw_result)
+                pages, has_unreadable_page, first_page_backend = _extract_pages(raw_result)
                 bucket, reason = _map_status_to_bucket(raw_result, pages, has_unreadable_page)
                 engine_name = _clean_opt_str(getattr(raw_result, "engine_name", None)) or "fast-ocr"
-                engine_backend = _clean_opt_str(getattr(raw_result, "engine_backend", None)) or default_engine_backend
                 engine_version = _clean_opt_str(getattr(raw_result, "engine_version", None)) or default_engine_version
+                engine_backend = _resolve_engine_backend(
+                    raw_result, first_page_backend, engine_version, default_engine_backend
+                )
                 settings_digest = _clean_opt_str(getattr(raw_result, "settings_digest", None)) or (
                     _default_settings_digest(engine_name, engine_backend, engine_version)
                 )
@@ -513,9 +557,9 @@ def build_attachment_ocr_artifacts(
         blob = blob_cache[content_sha]
         bucket = blob["survival_bucket"]
         reason = blob["ocr_reason"]
-        docket_buckets[docket_id][bucket] += 1
+        docket_buckets[group_key][bucket] += 1
         if bucket == "unreadable":
-            docket_unreadable_reasons[docket_id][reason] += 1
+            docket_unreadable_reasons[group_key][reason] += 1
 
         links.append(
             {
@@ -564,23 +608,24 @@ def build_attachment_ocr_artifacts(
 
     blobs = [blob_cache[k] for k in sorted(blob_cache)]
     accounting: list[dict[str, Any]] = []
-    for docket_id in sorted(docket_agency, key=lambda d: (d is None, d or "")):
-        pdf_count = docket_pdf[docket_id]
-        unique_count = len(docket_unique_shas[docket_id])
+    for agency_code, docket_id in sorted(group_keys, key=lambda key: (key[0], key[1] is None, key[1] or "")):
+        group_key = (agency_code, docket_id)
+        pdf_count = docket_pdf[group_key]
+        unique_count = len(docket_unique_shas[group_key])
         dedup_ratio = (pdf_count / unique_count) if unique_count > 0 else None
         accounting.append(
             {
                 "docket_id": docket_id,
-                "agency_code": docket_agency[docket_id],
-                "total_attachments": docket_total[docket_id],
+                "agency_code": agency_code,
+                "total_attachments": docket_total[group_key],
                 "pdf_attachments": pdf_count,
-                "non_pdf_attachments": docket_non_pdf[docket_id],
+                "non_pdf_attachments": docket_non_pdf[group_key],
                 "unique_pdf_sha256_count": unique_count,
                 "dedup_ratio": dedup_ratio,
-                "indexed_count": docket_buckets[docket_id]["indexed"],
-                "unreadable_count": docket_buckets[docket_id]["unreadable"],
-                "withheld_count": docket_buckets[docket_id]["withheld"],
-                "unreadable_breakdown_json": json.dumps(dict(sorted(docket_unreadable_reasons[docket_id].items()))),
+                "indexed_count": docket_buckets[group_key]["indexed"],
+                "unreadable_count": docket_buckets[group_key]["unreadable"],
+                "withheld_count": docket_buckets[group_key]["withheld"],
+                "unreadable_breakdown_json": json.dumps(dict(sorted(docket_unreadable_reasons[group_key].items()))),
                 "last_ocr_run_at": run_ts,
             }
         )

@@ -281,3 +281,21 @@ def test_two_record_cluster_does_not_swallow_unique_paragraph_into_core() -> Non
     assert a["T-2"].durian_residual_tokens >= 25
     assert "rural clinic" in (a["T-2"].durian_residual_text or "")
 
+
+def test_null_docket_rows_stay_separated_by_agency() -> None:
+    body = "Shared body text exceeding forty characters across two agencies without a docket."
+    rows = [
+        {"comment_id": "E-1", "docket_id": None, "agency_code": "EPA", "comment_text": body},
+        {"comment_id": "C-1", "docket_id": None, "agency_code": "CMS", "comment_text": body},
+    ]
+    res = cluster_comments_durian(rows, shard_byte_sizes={("EPA", None): 111, ("CMS", None): 222})
+    verify_durian_conservation(rows, res)
+    assert res.assignments["E-1"].cluster_id.startswith("EPA:NULL_DOCKET:C-")
+    assert res.assignments["C-1"].cluster_id.startswith("CMS:NULL_DOCKET:C-")
+    assert res.assignments["E-1"].cluster_id != res.assignments["C-1"].cluster_id
+    by_agency = {s["agency_code"]: s for s in res.docket_summaries}
+    assert set(by_agency) == {"CMS", "EPA"}
+    assert by_agency["EPA"]["shard_byte_size"] == 111
+    assert by_agency["CMS"]["shard_byte_size"] == 222
+
+
