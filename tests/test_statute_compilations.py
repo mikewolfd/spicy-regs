@@ -496,14 +496,97 @@ def test_the_preface_supplies_a_stat_cite_that_the_meta_citations_lack():
     assert (row["statutes_at_large_cite"], row["citable_as"]) == ("48 Stat. 1216", ["Chapter 750, as amended"])
 
 
+def _currency_note(
+    explanation: str,
+    *,
+    congress: str = "111",
+    meta: str = "<docNumber/>",
+    citation_note: str = "",
+) -> dict:
+    """A compilation whose only Public Law citation is in the preface's Currency note."""
+    body = f"""<statuteCompilation xmlns="http://schemas.gpo.gov/xml/uslm" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <meta><dc:title>Currency Act</dc:title>{meta}<dc:type>Statute Compilation</dc:type>
+    <property role="fileId">886</property><congress>{congress}</congress></meta>
+  <preface>{citation_note}<explanationNote>{explanation}</explanationNote>
+    <editionNote>[As Amended Through <currentThroughPublicLaw>P.L. 119\u2013163</currentThroughPublicLaw>]</editionNote>
+  </preface>
+  <main><section><num value="1">SECTION 1.</num><content>Text.</content></section></main>
+</statuteCompilation>""".encode()
+    row, _ = comps_transform.parse_compilation_xml(
+        body, selection=comps_transform.StatuteCompilationSelection(886), member_name="COMPS-886.xml",
+        member_sha256="sha256:0", archive_sha256="sha256:0", source_url="https://example.test", observed_at=OBSERVED_AT)
+    return row
+
+
+@pytest.mark.parametrize("citation", [
+    "Public Law 96\u2013510",
+    "Public Law 96-510",
+    "Pub. L. 96\u2013510",
+    "P.L. 96-510",
+])
+def test_the_currency_note_fills_the_enacted_law_when_meta_and_citation_note_omit_it(citation):
+    row = _currency_note(
+        f"[Currency: This publication is a compilation of the text of {citation}, approved December 11, 1980.]",
+        congress="96",
+    )
+    assert row["enacted_law_number"] == "96-510"
+    assert row["enacted_law_id"] == "96-public-510"
+    # The fallback only fills the enacted law; it does not invent a citation or Stat. cite.
+    assert row["citable_as"] == []
+    assert row["statutes_at_large_cite"] is None
+    assert row["current_through_law_number"] == "119-163"
+
+
+@pytest.mark.parametrize(("citation", "congress"), [
+    # The five live files whose Currency note Congress differs from the file's Congress.
+    ("113-23", "95"),
+    ("95-344", "89"),
+    ("184-1016", "84"),
+    ("107-96", "104"),
+    ("99-272", "95"),
+])
+def test_the_currency_note_is_ignored_when_its_congress_differs_from_the_file(citation, congress):
+    row = _currency_note(
+        f"[Currency: This publication is a compilation of the text of Public Law {citation}, as amended.]",
+        congress=congress,
+    )
+    assert row["enacted_law_number"] is None
+    assert row["enacted_law_id"] is None
+
+
+def test_the_currency_note_is_only_used_as_a_last_choice_and_only_for_its_sentence():
+    currency = "[Currency: This publication is a compilation of the text of Public Law 96\u2013510.]"
+    meta_law = _currency_note(
+        currency,
+        congress="111",
+        meta="<citableAs>Public Law 111\u2013148</citableAs><docNumber>148</docNumber>",
+    )
+    assert meta_law["enacted_law_number"] == "111-148"
+    citation_law = _currency_note(
+        "[Currency: This publication is a compilation of the text of Public Law 96\u2013510.]",
+        congress="111",
+        citation_note="<citationNote><citableAs>Public Law 111\u2013148</citableAs></citationNote>",
+    )
+    assert citation_law["enacted_law_number"] == "111-148"
+    other_note = _currency_note(
+        "[Editorial note: this Act amended Public Law 111\u20135.]",
+        congress="111",
+    )
+    assert other_note["enacted_law_number"] is None
+
+
+def test_reader_version_is_bumped_for_currency_note_parsing():
+    assert READER_VERSION == "statute-compilations-uslm-v3"
+
+
 def test_parser_version_changes_with_reader_version_and_source_modules(monkeypatch):
     baseline = comps_pipeline._parser_version()
     assert baseline.startswith(f"{READER_VERSION}:sha256:")
 
-    monkeypatch.setattr(comps_transform, "READER_VERSION", "statute-compilations-uslm-v3")
+    monkeypatch.setattr(comps_transform, "READER_VERSION", "statute-compilations-uslm-v4")
     bumped_reader = comps_pipeline._parser_version()
     assert bumped_reader != baseline
-    assert bumped_reader.startswith("statute-compilations-uslm-v3:sha256:")
+    assert bumped_reader.startswith("statute-compilations-uslm-v4:sha256:")
 
 
 def _wire_remote_store(monkeypatch: pytest.MonkeyPatch, store: Store, base_url: str = "https://example.test") -> None:
