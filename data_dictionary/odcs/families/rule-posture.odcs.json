@@ -1,0 +1,65 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:rule-posture",
+  "version": "1.0.0",
+  "name": "spicy-regs rule-posture",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for CRA disapproval resolution links (5 U.S.C. 801) and cross-docket rule_current_posture legal-posture overlay (ss-2hld).",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming rulemaking legal-posture overlays."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "family:rule-posture",
+    "subject:rulemaking",
+    "legal-posture"
+  ],
+  "schema": [
+    {
+      "id": "cra_disapproval_links",
+      "name": "cra_disapproval_links",
+      "physicalName": "cra_disapproval_links.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Congressional Review Act disapproval links",
+      "description": "Deterministic links from CRA H.J.Res./S.J.Res. joint resolutions (5 U.S.C. 801) to their target Federal Register documents, RINs, FR citations, and agencies.",
+      "properties": [
+        { "name": "resolution_bill_id", "logicalType": "string", "physicalType": "Utf8", "required": true, "primaryKey": true, "primaryKeyPosition": 1 },
+        { "name": "congress", "logicalType": "integer", "physicalType": "Int32", "required": true },
+        { "name": "law_number", "logicalType": "string", "physicalType": "Utf8", "required": false },
+        { "name": "resolution_status", "logicalType": "string", "physicalType": "Utf8", "required": true },
+        { "name": "target_fr_document_number", "logicalType": "string", "physicalType": "Utf8", "required": false },
+        { "name": "target_rin", "logicalType": "string", "physicalType": "Utf8", "required": false },
+        { "name": "target_fr_citation", "logicalType": "string", "physicalType": "Utf8", "required": false },
+        { "name": "target_agency_code", "logicalType": "string", "physicalType": "Utf8", "required": false },
+        { "name": "match_method", "logicalType": "string", "physicalType": "Utf8", "required": true },
+        { "name": "evidence_excerpt", "logicalType": "string", "physicalType": "Utf8", "required": false },
+        { "name": "statutory_basis", "logicalType": "string", "physicalType": "Utf8", "required": true }
+      ]
+    },
+    {
+      "id": "rule_current_posture",
+      "name": "rule_current_posture",
+      "physicalName": "rule_current_posture.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Current rulemaking legal-posture overlay",
+      "description": "Per-document legal-posture synthesis combining CRA disapprovals, omnibus withdrawals, cross-RIN rescissions, -CN corrections, OIRA pending drafts, and a nullable ss-h2sy litigation seam.",
+      "properties": [
+        { "name": "fr_document_number", "logicalType": "string", "physicalType": "Utf8", "required": true, "primaryKey": true, "primaryKeyPosition": 1 },
+        { "name": "rin", "logicalType": "string", "physicalType": "Utf8", "required": false },
+        { "name": "cfr_parts_json", "logicalType": "string", "physicalType": "Utf8", "required": true },
+        { "name": "current_posture", "logicalType": "string", "physicalType": "Utf8", "required": true },
+        { "name": "posture_reason", "logicalType": "string", "physicalType": "Utf8", "required": true },
+        { "name": "superseded_by_fr_doc", "logicalType": "string", "physicalType": "Utf8", "required": false },
+        { "name": "correction_fr_docs_json", "logicalType": "string", "physicalType": "Utf8", "required": true },
+        { "name": "cra_resolution_ids_json", "logicalType": "string", "physicalType": "Utf8", "required": true },
+        { "name": "litigation_disposition", "logicalType": "string", "physicalType": "Utf8", "required": false },
+        { "name": "as_of_date", "logicalType": "string", "physicalType": "Utf8", "required": true }
+      ]
+    }
+  ]
+}
