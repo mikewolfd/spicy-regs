@@ -738,7 +738,7 @@ _CONCEPT_DESCRIPTIONS = {
         "Seven-digit EPA Greenhouse Gas Reporting Program (GHGRP) facility identifier."
     ),
     "urn:ddk:environment:concept:epa-npdes-id": (
-        "EPA National Pollutant Discharge Elimination System (NPDES) permit identifier, published as NPDES_ID or EXTERNAL_PERMIT_NMBR."
+        "EPA National Pollutant Discharge Elimination System (NPDES) permit identifier, published as NPDES_ID or EXTERNAL_PERMIT_NMBR, prefixed by a two-letter state/territory code or a two-digit EPA region (01 through 10) for EPA-administered permits."
     ),
     "urn:ddk:environment:concept:epa-orispl": (
         "Power plant code (ORISPL) used in EPA Clean Air Markets Program Data (CAMPD) and U.S. Energy Information Administration (EIA) plant data."

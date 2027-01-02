@@ -86,7 +86,7 @@
             {
               "vendor": "ddk",
               "property": "conceptDescription",
-              "value": "EPA National Pollutant Discharge Elimination System (NPDES) permit identifier, published as NPDES_ID or EXTERNAL_PERMIT_NMBR."
+              "value": "EPA National Pollutant Discharge Elimination System (NPDES) permit identifier, published as NPDES_ID or EXTERNAL_PERMIT_NMBR, prefixed by a two-letter state/territory code or a two-digit EPA region (01 through 10) for EPA-administered permits."
             }
           ],
           "description": "National Pollutant Discharge Elimination System permit identifier.",
@@ -568,7 +568,7 @@
             {
               "vendor": "ddk",
               "property": "conceptDescription",
-              "value": "EPA National Pollutant Discharge Elimination System (NPDES) permit identifier, published as NPDES_ID or EXTERNAL_PERMIT_NMBR."
+              "value": "EPA National Pollutant Discharge Elimination System (NPDES) permit identifier, published as NPDES_ID or EXTERNAL_PERMIT_NMBR, prefixed by a two-letter state/territory code or a two-digit EPA region (01 through 10) for EPA-administered permits."
             }
           ],
           "description": "National Pollutant Discharge Elimination System permit identifier.",
