@@ -171,13 +171,20 @@ class _PdfAttempt:
         return self.extraction.status.value if self.extraction is not None else PdfTextStatus.ERROR.value
 
     def diagnostic(self, url: str) -> dict[str, object]:
-        return {
+        payload: dict[str, object] = {
             "url": url,
             "source_sha256": self.source_sha256,
             "status": self.status,
             "page_count": self.extraction.page_count if self.extraction is not None else None,
             "error": self.extraction.error if self.extraction is not None else "fetch returned no bytes",
         }
+        # Preserve optional duck-typed fast-ocr provenance (sdskp-focr FastOcrPdfAdapter) when present.
+        if self.extraction is not None:
+            for attr in ("engine_name", "engine_backend", "engine_version", "settings_digest"):
+                val = getattr(self.extraction, attr, None)
+                if isinstance(val, str) and val:
+                    payload[attr] = val
+        return payload
 
 
 def _is_pdf(url: str | None, fmt: str | None) -> bool:
@@ -242,6 +249,7 @@ def pdf_urls_for_comment(attachments_json: str | None) -> list[str]:
 
 def _extract_unique(
     urls: list[str], fetch: FetchFn, extract: Callable[[bytes], PdfTextResult | _WordTextResult], max_workers: int,
+    *, replace_derived: bool = False,
 ) -> dict[str, _PdfAttempt]:
     """Fetch each URL once and reuse extraction results by source digest for one rendition type.
 
@@ -264,6 +272,8 @@ def _extract_unique(
             result = by_digest.get(digest)
         if result is None:
             result = extract(data)
+            if replace_derived:
+                assert_not_derived_result(result)
             with lock:
                 result = by_digest.setdefault(digest, result)
         return url, _PdfAttempt(digest, result)
@@ -339,16 +349,43 @@ def _comment_renditions(row: Mapping[str, object]) -> list[RenditionGroup]:
     ]
 
 
-def _needs_rendition_update(row: Mapping[str, object], groups: list[RenditionGroup]) -> bool:
+#: Engine identifiers belonging to Mirrulations derived text extraction — never promoted as fast-ocr.
+DERIVED_ENGINE_NAMES = frozenset({"pypdf", "pdfminer", "pdfminer.six", "mirrulations", "derived"})
+
+
+def is_derived_status_or_provenance(row: Mapping[str, object]) -> bool:
+    """Return True when a row carries Mirrulations ``derived`` status or object-shaped provenance."""
     stored = row.get("pdf_extraction_results_json")
-    # Older Mirrulations fills may carry status "ok" and object-shaped provenance.
     if isinstance(stored, str) and stored.lstrip().startswith("{"):
-        return False
+        return True
     status = row.get("text_extraction_status")
+    return isinstance(status, str) and status.strip().lower() == "derived"
+
+
+def assert_not_derived_result(result: object) -> None:
+    """Fail closed if an extraction result declares a derived pypdf/pdfminer engine on a fast-ocr run."""
+    engine = getattr(result, "engine_name", None)
+    if isinstance(engine, str) and engine.strip().lower() in DERIVED_ENGINE_NAMES:
+        raise ValueError(
+            f"Refusing to promote derived engine {engine!r} as production fast-ocr output"
+        )
+
+
+def _needs_rendition_update(
+    row: Mapping[str, object],
+    groups: list[RenditionGroup],
+    *,
+    replace_derived: bool = False,
+) -> bool:
+    stored = row.get("pdf_extraction_results_json")
+    status = row.get("text_extraction_status")
+    # Older Mirrulations fills may carry status "derived" or "ok" with object-shaped provenance.
+    if is_derived_status_or_provenance(row):
+        return replace_derived
     if not status:
         return True
     if status not in {value.value for value in PdfTextStatus}:
-        return False  # Another source, such as Mirrulations derived text, owns this result.
+        return False  # Another non-derived source owns this result.
     if not any(fmt != "pdf" for group in groups for fmt in group):
         return False
 
@@ -376,6 +413,7 @@ def _needs_rendition_update(row: Mapping[str, object], groups: list[RenditionGro
 
 def _preferred_attempts(
     groups: list[list[RenditionGroup]], fetch: FetchFn, extract: ExtractFn, max_workers: int,
+    *, replace_derived: bool = False,
 ) -> list[list[tuple[int, str, str, _PdfAttempt]]]:
     """Try the next format only for attachments whose earlier formats produced no text."""
     pending = [(row, position, group) for row, attachments in enumerate(groups)
@@ -386,7 +424,9 @@ def _preferred_attempts(
         if not urls:
             continue
         reader = extract if rendition == "pdf" else lambda data, kind=rendition: extract_word_text(data, kind)
-        outcomes = _extract_unique(urls, fetch, reader, max_workers)
+        outcomes = _extract_unique(
+            urls, fetch, reader, max_workers, replace_derived=(replace_derived and rendition == "pdf"),
+        )
         unresolved = []
         for row, position, group in pending:
             attempts = [(position, rendition, url, outcomes[url]) for url in group.get(rendition, [])]
@@ -399,7 +439,8 @@ def _preferred_attempts(
 
 def _attachment_text_updates(
     rows: Iterable[Mapping[str, object]], *, id_col: str, groups_fn: GroupsFn, fetch: FetchFn,
-    extract: ExtractFn, limit: int | None, max_workers: int, overwrite: bool, guard_catalog_source: bool = False,
+    extract: ExtractFn, limit: int | None, max_workers: int, overwrite: bool,
+    replace_derived: bool = False, guard_catalog_source: bool = False,
 ) -> tuple[pl.DataFrame, dict[str, int]]:
     work: dict[str, tuple[Mapping[str, object], list[RenditionGroup]]] = {}
     seen: set[str] = set()
@@ -411,7 +452,7 @@ def _attachment_text_updates(
             continue
         seen.add(key)
         groups = groups_fn(row)
-        if groups and (overwrite or _needs_rendition_update(row, groups)):
+        if groups and (overwrite or _needs_rendition_update(row, groups, replace_derived=replace_derived)):
             work[key] = (row, groups)
 
     stats = {"selected": len(work), "ok": 0, "empty": 0, "encrypted": 0, "error": 0}
@@ -420,7 +461,9 @@ def _attachment_text_updates(
     if guard_catalog_source:
         schema |= {"_source_" + field: pl.String for field in guard_fields}
     updates = []
-    result = _preferred_attempts([groups for _, groups in work.values()], fetch, extract, max_workers)
+    result = _preferred_attempts(
+        [groups for _, groups in work.values()], fetch, extract, max_workers, replace_derived=replace_derived,
+    )
     for (key, (row, groups)), attempts in zip(work.items(), result, strict=True):
         attempts.sort(key=lambda entry: entry[0])
         diagnostic = []
@@ -445,7 +488,7 @@ def _attachment_text_updates(
                 if first_text and digest is not None:
                     seen_bodies.add(digest)
         text, status = _combine(selected)
-        if not overwrite and row.get("_has_text") and len(filled) < len(groups):
+        if not overwrite and not replace_derived and row.get("_has_text") and len(filled) < len(groups):
             # A retry that only recovered some attachments must preserve prior text.
             text = None
             status = _opt_str(row.get("text_extraction_status")) or status
@@ -457,6 +500,7 @@ def _attachment_text_updates(
 
 def _enrich_attachment_frame(
     df: pl.DataFrame, *, id_col: str, groups_fn: GroupsFn, limit: int | None, max_workers: int, overwrite: bool,
+    replace_derived: bool = False,
     fetch: FetchFn = fetch_pdf_bytes, extract: ExtractFn = extract_pdf_text,
 ) -> tuple[pl.DataFrame, dict[str, int]]:
     df = with_text_columns(df)
@@ -467,7 +511,7 @@ def _enrich_attachment_frame(
     )
     updates, stats = _attachment_text_updates(
         candidates.iter_rows(named=True), id_col=id_col, groups_fn=groups_fn, fetch=fetch, extract=extract,
-        limit=limit, max_workers=max_workers, overwrite=overwrite,
+        limit=limit, max_workers=max_workers, overwrite=overwrite, replace_derived=replace_derived,
     )
     return (df if updates.is_empty() else apply_text_updates(df, updates, id_col)), stats
 
@@ -483,6 +527,7 @@ def _pdf_text_updates(
     limit: int | None,
     max_workers: int,
     overwrite: bool,
+    replace_derived: bool = False,
 ) -> tuple[pl.DataFrame, dict[str, int]]:
     """Fetch + extract PDF text for a frame's candidate rows.
 
@@ -493,7 +538,10 @@ def _pdf_text_updates(
     catalog path upserts exactly these rows. Requires ``text_extraction_status``
     to be present on ``df`` (the caller ensures it or SELECTs it).
     """
-    candidates = df.select(id_col, *url_cols, "text_extraction_status").unique(subset=id_col, keep="first")
+    select_cols = [id_col, *url_cols, "text_extraction_status"]
+    if "pdf_extraction_results_json" in df.columns:
+        select_cols.append("pdf_extraction_results_json")
+    candidates = df.select(*select_cols).unique(subset=id_col, keep="first")
 
     work: list[tuple[str, list[str]]] = []
     for row in candidates.iter_rows(named=True):
@@ -501,7 +549,8 @@ def _pdf_text_updates(
         if row_id is None:
             continue
         if not overwrite and row["text_extraction_status"] is not None:
-            continue
+            if not (replace_derived and is_derived_status_or_provenance(row)):
+                continue
         urls = urls_fn(row)
         if urls:
             work.append((row_id, urls))
@@ -520,7 +569,7 @@ def _pdf_text_updates(
     logger.info(
         "Enriching {} rows with PDF text: {} distinct URLs ({} workers)...", len(work), len(unique_urls), max_workers
     )
-    per_url = _extract_unique(unique_urls, fetch, extract, max_workers)
+    per_url = _extract_unique(unique_urls, fetch, extract, max_workers, replace_derived=replace_derived)
 
     ids: list[str] = []
     texts: list[str | None] = []
@@ -559,13 +608,15 @@ def _enrich_with_pdf_text(
     limit: int | None,
     max_workers: int,
     overwrite: bool,
+    replace_derived: bool = False,
 ) -> tuple[pl.DataFrame, dict[str, int]]:
     """Generic core: fill ``text_content`` / ``text_extraction_status`` for the
     rows of ``df`` whose attachments (via ``urls_fn``) include a PDF.
 
     Each unique ``id_col`` is processed once. Unless ``overwrite`` is set, rows
-    that already have a ``text_extraction_status`` are skipped, so repeated runs
-    are incremental.
+    that already have a ``text_extraction_status`` are skipped (except Mirrulations
+    ``derived`` / object-shaped provenance rows when ``replace_derived=True``),
+    so repeated runs are incremental.
     """
     df = with_text_columns(df)
     updates, stats = _pdf_text_updates(
@@ -578,6 +629,7 @@ def _enrich_with_pdf_text(
         limit=limit,
         max_workers=max_workers,
         overwrite=overwrite,
+        replace_derived=replace_derived,
     )
     if updates.is_empty():
         return df, stats
@@ -593,6 +645,7 @@ def enrich_documents_with_pdf_text(
     limit: int | None = None,
     max_workers: int = 8,
     overwrite: bool = False,
+    replace_derived: bool = False,
 ) -> tuple[pl.DataFrame, dict[str, int]]:
     """Fill ``text_content`` / ``text_extraction_status`` for PDF documents."""
     return _enrich_with_pdf_text(
@@ -605,6 +658,7 @@ def enrich_documents_with_pdf_text(
         limit=limit,
         max_workers=max_workers,
         overwrite=overwrite,
+        replace_derived=replace_derived,
     )
 
 
@@ -616,6 +670,7 @@ def enrich_comments_with_pdf_text(
     limit: int | None = None,
     max_workers: int = 8,
     overwrite: bool = False,
+    replace_derived: bool = False,
 ) -> tuple[pl.DataFrame, dict[str, int]]:
     """Fill ``text_content`` / ``text_extraction_status`` for comment PDF attachments."""
     return _enrich_with_pdf_text(
@@ -628,6 +683,7 @@ def enrich_comments_with_pdf_text(
         limit=limit,
         max_workers=max_workers,
         overwrite=overwrite,
+        replace_derived=replace_derived,
     )
 
 
@@ -650,6 +706,8 @@ def enrich_documents_parquet(
     limit: int | None = None,
     max_workers: int = 8,
     overwrite: bool = False,
+    replace_derived: bool = False,
+    extract: ExtractFn = extract_pdf_text,
 ) -> dict[str, int]:
     """Read ``documents.parquet``, enrich it in place, and write it back."""
     if not documents_path.exists():
@@ -659,6 +717,7 @@ def enrich_documents_parquet(
         lambda df: _enrich_attachment_frame(
             df, id_col="document_id", groups_fn=_document_renditions,
             limit=limit, max_workers=max_workers, overwrite=overwrite,
+            replace_derived=replace_derived, extract=extract,
         ),
     )
 
@@ -669,6 +728,8 @@ def enrich_comments_parquet(
     limit: int | None = None,
     max_workers: int = 8,
     overwrite: bool = False,
+    replace_derived: bool = False,
+    extract: ExtractFn = extract_pdf_text,
 ) -> dict[str, int]:
     """Read a single comments Parquet file, enrich it in place, write it back."""
     if not comments_path.exists():
@@ -678,6 +739,7 @@ def enrich_comments_parquet(
         lambda df: _enrich_attachment_frame(
             df, id_col="comment_id", groups_fn=_comment_renditions,
             limit=limit, max_workers=max_workers, overwrite=overwrite,
+            replace_derived=replace_derived, extract=extract,
         ),
     )
 
@@ -688,6 +750,8 @@ def enrich_comment_partitions(
     limit: int | None = None,
     max_workers: int = 8,
     overwrite: bool = False,
+    replace_derived: bool = False,
+    extract: ExtractFn = extract_pdf_text,
 ) -> dict[str, int]:
     """Enrich every ``agency_code=*/*.parquet`` partition under ``partition_dir``.
 
@@ -705,7 +769,14 @@ def enrich_comment_partitions(
         if remaining is not None and remaining <= 0:
             logger.info("Reached --limit budget; {} partitions left unprocessed", len(parts) - parts.index(part))
             break
-        stats = enrich_comments_parquet(part, limit=remaining, max_workers=max_workers, overwrite=overwrite)
+        stats = enrich_comments_parquet(
+            part,
+            limit=remaining,
+            max_workers=max_workers,
+            overwrite=overwrite,
+            replace_derived=replace_derived,
+            extract=extract,
+        )
         for k, v in stats.items():
             totals[k] += v
         if remaining is not None:
@@ -725,6 +796,7 @@ def _enrich_comment_agency_in_catalog(
     limit: int | None = None,
     max_workers: int = 8,
     overwrite: bool = False,
+    replace_derived: bool = False,
 ) -> dict[str, int]:
     """Enrich one agency's PDF and Word comment attachments directly in the catalog.
 
@@ -742,7 +814,12 @@ def _enrich_comment_agency_in_catalog(
 
     ag = iceberg._sql_str(agency)
     tbl = processing_table(con, record_type, where=f"agency_code = '{ag}'")
-    status_filter = "" if overwrite else "AND coalesce(text_extraction_status, '') IN ('', 'ok', 'empty', 'encrypted', 'error')"
+    if overwrite:
+        status_filter = ""
+    elif replace_derived:
+        status_filter = "AND coalesce(text_extraction_status, '') IN ('', 'ok', 'empty', 'encrypted', 'error', 'derived')"
+    else:
+        status_filter = "AND coalesce(text_extraction_status, '') IN ('', 'ok', 'empty', 'encrypted', 'error')"
     con.execute(
         f"""
         SELECT comment_id, CAST(modify_date AS VARCHAR) AS modify_date, attachments_json,
@@ -759,7 +836,7 @@ def _enrich_comment_agency_in_catalog(
         updates, stats = _attachment_text_updates(
             (row for batch in batches for row in batch.to_pylist()), id_col="comment_id", groups_fn=_comment_renditions,
             fetch=fetch, extract=extract, limit=limit, max_workers=max_workers, overwrite=overwrite,
-            guard_catalog_source=True,
+            replace_derived=replace_derived, guard_catalog_source=True,
         )
     if updates.is_empty():
         return stats
@@ -792,6 +869,7 @@ def enrich_comments_catalog(
     limit: int | None = None,
     max_workers: int = 8,
     overwrite: bool = False,
+    replace_derived: bool = False,
 ) -> dict[str, int]:
     """Enrich PDF and Word comment attachments in the R2 Data Catalog (durable path).
 
@@ -831,6 +909,7 @@ def enrich_comments_catalog(
                 limit=remaining,
                 max_workers=max_workers,
                 overwrite=overwrite,
+                replace_derived=replace_derived,
             )
             for key, value in stats.items():
                 totals[key] = totals.get(key, 0) + value
@@ -857,6 +936,11 @@ def main() -> None:
     parser.add_argument("--limit", type=int, default=None, help="Max rows to process this run")
     parser.add_argument("--max-workers", type=int, default=8)
     parser.add_argument("--overwrite", action="store_true", help="Re-extract rows that already have a status")
+    parser.add_argument(
+        "--replace-derived",
+        action="store_true",
+        help="Replace Mirrulations 'derived' / object-shaped provenance rows with fresh extraction (e.g., fast-ocr)",
+    )
     parser.add_argument(
         "--use-iceberg",
         action="store_true",
@@ -886,6 +970,7 @@ def main() -> None:
             limit=args.limit,
             max_workers=args.max_workers,
             overwrite=args.overwrite,
+            replace_derived=args.replace_derived,
         )
         return
 
@@ -895,6 +980,7 @@ def main() -> None:
             limit=args.limit,
             max_workers=args.max_workers,
             overwrite=args.overwrite,
+            replace_derived=args.replace_derived,
         )
         return
 
@@ -906,6 +992,7 @@ def main() -> None:
             limit=args.limit,
             max_workers=args.max_workers,
             overwrite=args.overwrite,
+            replace_derived=args.replace_derived,
         )
     else:
         enrich_comments_parquet(
@@ -913,6 +1000,7 @@ def main() -> None:
             limit=args.limit,
             max_workers=args.max_workers,
             overwrite=args.overwrite,
+            replace_derived=args.replace_derived,
         )
 
 

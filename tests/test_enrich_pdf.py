@@ -311,3 +311,134 @@ def test_enrich_fetches_each_url_once_and_extracts_each_pdf_once() -> None:
     assert len(extractions) == 1
     assert all(r["text_extraction_status"] == "ok" for r in enriched.iter_rows(named=True))
     assert stats == {"selected": 3, "ok": 3, "empty": 0, "encrypted": 0, "error": 0}
+
+
+def test_replace_derived_reprocesses_mirrulations_rows_and_keeps_fast_ocr_metadata() -> None:
+    """``replace_derived=True`` overrides Mirrulations 'derived' and object-shaped provenance rows."""
+    from dataclasses import dataclass
+
+    import pytest
+
+    from spicy_regs.transforms.pdf_text import PdfTextStatus
+
+    @dataclass(frozen=True)
+    class _FastOcrResult:
+        status: PdfTextStatus
+        text: str
+        page_count: int
+        error: str | None = None
+        engine_name: str = "fast-ocr"
+        engine_backend: str = "apple-vision"
+        engine_version: str = "0.9.1"
+
+    frame = pl.DataFrame(
+        {
+            "comment_id": ["C-derived", "C-obj", "C-done"],
+            "attachments_json": [
+                _pdf_attach("https://x/d1.pdf"),
+                _pdf_attach("https://x/d2.pdf"),
+                _pdf_attach("https://x/d3.pdf"),
+            ],
+            "text_content": ["old pypdf", "old mirrulations", "already fast-ocr"],
+            "text_extraction_status": ["derived", "ok", "ok"],
+            "pdf_extraction_results_json": [
+                json.dumps([{"url": "https://x/d1.pdf", "status": "derived"}]),
+                json.dumps({"source": "mirrulations", "extractor": "pdfminer"}),
+                json.dumps([{"url": "https://x/d3.pdf", "status": "ok", "engine_name": "fast-ocr"}]),
+            ],
+        },
+        schema={
+            "comment_id": pl.Utf8,
+            "attachments_json": pl.Utf8,
+            "text_content": pl.Utf8,
+            "text_extraction_status": pl.Utf8,
+            "pdf_extraction_results_json": pl.Utf8,
+        },
+    )
+
+    # Default (replace_derived=False) leaves derived & object-shaped rows untouched.
+    _, stats_default = enrich_comments_with_pdf_text(
+        frame,
+        fetch=lambda url: make_pdf(["fast-ocr text"]),
+        extract=lambda data: _FastOcrResult(PdfTextStatus.OK, "fast-ocr text", 1),
+    )
+    assert stats_default["selected"] == 0
+
+    # With replace_derived=True, BOTH derived and object-shaped rows are replaced; C-done stays untouched.
+    enriched, stats_replace = enrich_comments_with_pdf_text(
+        frame,
+        fetch=lambda url: make_pdf(["fast-ocr text"]),
+        extract=lambda data: _FastOcrResult(PdfTextStatus.OK, "fast-ocr text", 1),
+        replace_derived=True,
+    )
+    assert stats_replace["selected"] == 2
+    by_id = {r["comment_id"]: r for r in enriched.iter_rows(named=True)}
+    assert by_id["C-derived"]["text_content"] == "fast-ocr text"
+    assert by_id["C-derived"]["text_extraction_status"] == "ok"
+    assert json.loads(by_id["C-derived"]["pdf_extraction_results_json"])[0]["engine_name"] == "fast-ocr"
+    assert by_id["C-obj"]["text_content"] == "fast-ocr text"
+    assert by_id["C-done"]["text_content"] == "already fast-ocr"
+
+    # Idempotent second pass: list-shaped provenance + status "ok" is not re-selected.
+    _, stats_again = enrich_comments_with_pdf_text(
+        enriched,
+        fetch=lambda url: make_pdf(["unused"]),
+        extract=lambda data: _FastOcrResult(PdfTextStatus.OK, "unused", 1),
+        replace_derived=True,
+    )
+    assert stats_again["selected"] == 0
+
+    # Negative control: refuse extractor declaring a derived engine name on replace_derived=True.
+    @dataclass(frozen=True)
+    class _BadDerivedResult:
+        status: PdfTextStatus = PdfTextStatus.OK
+        text: str = "pypdf text"
+        page_count: int = 1
+        error: str | None = None
+        engine_name: str = "pdfminer"
+
+    with pytest.raises(ValueError, match="Refusing to promote derived engine"):
+        enrich_comments_with_pdf_text(
+            frame.head(1),
+            fetch=lambda url: make_pdf(["x"]),
+            extract=lambda data: _BadDerivedResult(),
+            replace_derived=True,
+        )
+
+
+def test_catalog_replace_derived_updates_derived_rows() -> None:
+    con = duckdb.connect()
+    con.execute(f"ATTACH ':memory:' AS {iceberg._CATALOG_ALIAS};")
+    try:
+        _seed_catalog(
+            con,
+            [
+                {
+                    "comment_id": "ACF-D1",
+                    "docket_id": "ACF-2025-0001",
+                    "agency_code": "ACF",
+                    "attachments_json": _pdf_attach("https://x/d1.pdf"),
+                    "text_content": "old pypdf",
+                    "text_extraction_status": "derived",
+                },
+            ],
+        )
+        skipped = _enrich_comment_agency_in_catalog(
+            con, COMMENT, "ACF", fetch=lambda url: make_pdf(["Fresh OCR text"])
+        )
+        assert skipped["selected"] == 0
+
+        updated = _enrich_comment_agency_in_catalog(
+            con, COMMENT, "ACF", fetch=lambda url: make_pdf(["Fresh OCR text"]), replace_derived=True
+        )
+        assert updated["selected"] == 1
+        assert updated["ok"] == 1
+        row = con.execute(
+            f"SELECT text_content, text_extraction_status FROM {processing_table(con, COMMENT)} WHERE comment_id = 'ACF-D1'"
+        ).fetchone()
+        assert row is not None
+        assert "Fresh OCR text" in row[0]
+        assert row[1] == "ok"
+    finally:
+        con.close()
+
