@@ -132,7 +132,9 @@ def build_bundle(index: dict, *, descriptions: dict | None = None, registry: dic
                  join_record: dict | None = None, audit: dict | None = None,
                  scorecard_publishers: list[dict] | None = None, source_revision: str = "unknown",
                  generated_at: str | None = None, extra_tables: dict | None = None,
-                 measurements: list[dict] | None = None, input_digests: dict[str, str | None] | None = None) -> dict:
+                 measurements: list[dict] | None = None, input_digests: dict[str, str | None] | None = None,
+                 base_url: str | None = None, client=None, bucket: str | None = None,
+                 fetch_manifest=None) -> dict:
     """Pure construction and validation; reads committed dictionaries by default.
 
     ``input_digests`` records, as ``inputs``, each mutable storage object read (``explorer_inputs``).
@@ -269,7 +271,7 @@ def build_bundle(index: dict, *, descriptions: dict | None = None, registry: dic
                                       record_identities,
                                       generation_pins=selected_generation_pins(index))
     if measurements:
-        from spicy_regs.navigation_measurements import attached_directions, scalar_navigation
+        from spicy_regs.navigation_measurements import attached_directions, binding_resolver, scalar_navigation
         proofs = {}
         for proof in measurements:
             if not isinstance(proof, dict) or not isinstance(proof.get("route"), dict):
@@ -283,18 +285,19 @@ def build_bundle(index: dict, *, descriptions: dict | None = None, registry: dic
                 proofs[identity] = None  # Conflicting evidence never selects an arbitrary winner.
             else:
                 proofs[identity] = proof
-        for spec in navigation:
-            for i, target in enumerate(spec["targets"]):
-                proof = proofs.get((spec["id"], i))
-                qualified = attached_directions(index, spec, i, proof, extra_tables) if proof else None
+        with binding_resolver(base_url=base_url, client=client, bucket=bucket, fetch_manifest=fetch_manifest):
+            for spec in navigation:
+                for i, target in enumerate(spec["targets"]):
+                    proof = proofs.get((spec["id"], i))
+                    qualified = attached_directions(index, spec, i, proof, extra_tables) if proof else None
+                    if qualified:
+                        target["directions"] = qualified
+            for join in joins:
+                spec = scalar_navigation(join)
+                proof = proofs.get((spec["id"], 0))
+                qualified = attached_directions(index, spec, 0, proof, extra_tables) if proof else None
                 if qualified:
-                    target["directions"] = qualified
-        for join in joins:
-            spec = scalar_navigation(join)
-            proof = proofs.get((spec["id"], 0))
-            qualified = attached_directions(index, spec, 0, proof, extra_tables) if proof else None
-            if qualified:
-                join["directions"] = qualified
+                    join["directions"] = qualified
     for name, table in tables.items():
         available = sum(join["child"] == name or join["parent"] == name for join in joins)
         available += sum(spec["source"] == name and any(t["available"] and t["sourceAvailable"] for t in spec["targets"])

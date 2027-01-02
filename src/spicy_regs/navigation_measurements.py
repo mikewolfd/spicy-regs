@@ -7,13 +7,17 @@ local main files only; receipt tables and acquisition are outside this adapter.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Callable, Mapping
 from contextlib import contextmanager
+from contextvars import ContextVar
 from copy import deepcopy
+from dataclasses import dataclass, field
 import hashlib
 import inspect
 import json
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
+from typing import Any
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -72,6 +76,41 @@ def recipe_digest(spec, target_index, source_identity):
                    'implementation': implementation_digest()})
 
 
+@dataclass(frozen=True)
+class _BindingResolver:
+    base_url: str | None = None
+    client: Any = None
+    bucket: str | None = None
+    fetch_manifest: Callable[[str, Mapping[str, Any]], bytes] | None = None
+    manifest_cache: dict[tuple[str, str], bytes] = field(default_factory=dict)
+
+
+_BINDING_RESOLVER: ContextVar[_BindingResolver | None] = ContextVar('_BINDING_RESOLVER', default=None)
+
+
+@contextmanager
+def binding_resolver(
+    *,
+    base_url: str | None = None,
+    client: Any = None,
+    bucket: str | None = None,
+    fetch_manifest: Callable[[str, Mapping[str, Any]], bytes] | None = None,
+):
+    """Bind manifest resolution parameters for ``selected_binding`` without altering proof-hashed helpers."""
+    token = _BINDING_RESOLVER.set(
+        _BindingResolver(
+            base_url=base_url,
+            client=client,
+            bucket=bucket,
+            fetch_manifest=fetch_manifest,
+        )
+    )
+    try:
+        yield
+    finally:
+        _BINDING_RESOLVER.reset(token)
+
+
 def selected_binding(index, table, extra_tables=None, *, base_url=None):
     descriptor = table_descriptor(index, table + '.parquet')
     if descriptor is None:
@@ -84,10 +123,20 @@ def selected_binding(index, table, extra_tables=None, *, base_url=None):
                                       'descriptor': descriptor},
                 'schema': extra['publicationSchema'], 'rows': sum(m['rows'] for m in descriptor['members']),
                 'members': descriptor['members']}
+    resolver = _BINDING_RESOLVER.get()
+    effective_base_url = base_url if base_url is not None else (resolver.base_url if resolver is not None else None)
     return {'table': table, 'pin': table_pin(index, table + '.parquet'),
             'schema': descriptor['columns'], 'rows': descriptor['rows'],
             'members': [{'path': m.path, 'sha256': m.sha256, 'byteSize': m.byte_size, 'rows': m.rows}
-                        for m in table_members(index, table + '.parquet', base_url=base_url)]}
+                        for m in table_members(
+                            index,
+                            table + '.parquet',
+                            base_url=effective_base_url,
+                            client=resolver.client if resolver is not None else None,
+                            bucket=resolver.bucket if resolver is not None else None,
+                            fetch_manifest=resolver.fetch_manifest if resolver is not None else None,
+                            manifest_cache=resolver.manifest_cache if resolver is not None else None,
+                        )]}
 
 
 def identity_key(row, columns):

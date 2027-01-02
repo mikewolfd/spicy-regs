@@ -208,8 +208,17 @@ def main() -> None:
         raw_measurements = get_optional_public(args.base_url.rstrip("/") + "/" + MEASUREMENTS_KEY, METADATA_LIMIT)
     inputs[MEASUREMENTS_KEY] = input_digest(raw_measurements)
     measurements = measurement_results(raw_measurements)
-    bundle = build_bundle(index, scorecard_publishers=scorecard_sources(index, args.base_url), source_revision=revision,
-                          extra_tables=extra_tables, measurements=measurements, input_digests=inputs)
+    bundle = build_bundle(
+        index,
+        scorecard_publishers=scorecard_sources(index, args.base_url),
+        source_revision=revision,
+        extra_tables=extra_tables,
+        measurements=measurements,
+        input_digests=inputs,
+        base_url=None if client else args.base_url,
+        client=client,
+        bucket=bucket,
+    )
     encoded = canonical_bytes(bundle)
     if len(encoded) > METADATA_LIMIT:
         raise ValueError("Explorer metadata exceeds its reader limit")

@@ -871,3 +871,90 @@ def test_court_parentheticals_group_id_documents_unexported_group_table():
         "Publisher's group label for parentheticals making the same point; NULL when ungrouped. "
         "Compare within this table only: the publisher declares but never exports its group table."
     )
+
+
+def test_build_bundle_resolves_externalized_member_manifest_for_measurements(tmp_path):
+    """Externalized memberManifest tables resolve cleanly during measurement attachment via client/bucket or fetch_manifest."""
+    import hashlib
+
+    from botocore.exceptions import ClientError
+
+    from spicy_regs.navigation_measurements import MeasurementCache, binding_resolver
+    from spicy_regs.sources import publication as pub
+    from tests.test_navigation_measurements import selection
+
+    selected, paths, spec = selection(tmp_path, split=True)
+
+    # Externalize source.parquet's inline members into members.json just like fec-query in R2.
+    fam = selected["families"]["fixture"]
+    src_desc = fam["tables"]["source.parquet"]
+    inline_members = src_desc.pop("members")
+    manifest_doc = {
+        "format": "spicy-artifact-members",
+        "formatVersion": "1.0",
+        "members": [
+            {
+                "role": "table",
+                "objectKey": m["key"],
+                "sha256": m["sha256"],
+                "byteSize": m["byteSize"],
+                "recordCount": m["rows"],
+                "partition": m["partition"],
+            }
+            for m in inline_members
+        ],
+    }
+    raw_manifest = json.dumps(manifest_doc, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    manifest_key = f"{fam['prefix']}/members.json"
+    src_desc["memberCount"] = len(inline_members)
+    src_desc["memberManifest"] = {
+        "key": "members.json",
+        "sha256": "sha256:" + hashlib.sha256(raw_manifest).hexdigest(),
+        "byteSize": len(raw_manifest),
+    }
+
+    class Store:
+        def __init__(self, objs: dict[str, bytes]) -> None:
+            self.objects = objs
+            self.reads: list[str] = []
+
+        def get_object(self, **kwargs):
+            key = kwargs["Key"]
+            self.reads.append(key)
+            if key not in self.objects:
+                raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
+            return {"Body": io.BytesIO(self.objects[key])}
+
+    with binding_resolver(client=Store({manifest_key: raw_manifest}), bucket="test"):
+        proof = MeasurementCache(tmp_path / "cache").measure(selected, paths, spec, source_identity=("id",))
+
+    common = dict(
+        descriptions={
+            "source": {"label": "Source", "columns": [], "identity_columns": ["id"]},
+            "target": {"label": "Target", "columns": [], "identity_columns": ["id"]},
+        },
+        registry={"sources": {}, "families": {"fixture": {"sources": []}}, "tables": {}},
+        join_record={"joins": [], "navigation": [spec]},
+        audit={},
+        measurements=[proof],
+    )
+
+    # Without a manifest resolver, externalized tables must still fail closed.
+    with pytest.raises(pub.PublicationError, match="externalized memberManifest"):
+        build_bundle(selected, **common)
+
+    # With authoritative R2 client/bucket (publish path), manifest resolves once and attaches verified directions.
+    store = Store({manifest_key: raw_manifest})
+    bundle = build_bundle(selected, client=store, bucket="test", **common)
+    assert store.reads == [manifest_key]
+    assert bundle["navigation"][0]["targets"][0]["directions"]["forward"]["measurement"]["status"] == "measured"
+
+    # With fetch_manifest callback (public validation path), manifest resolves identically.
+    fetched: list[str] = []
+    bundle_pub = build_bundle(
+        selected,
+        fetch_manifest=lambda key, _ref: fetched.append(key) or raw_manifest,
+        **common,
+    )
+    assert fetched == [manifest_key]
+    assert bundle_pub["navigation"][0]["targets"][0]["directions"]["forward"]["measurement"]["status"] == "measured"
