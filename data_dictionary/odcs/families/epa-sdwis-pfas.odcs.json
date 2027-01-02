@@ -153,7 +153,6 @@
           "name": "activity_code",
           "logicalType": "string",
           "physicalType": "Utf8",
-          "required": true,
           "customProperties": [
             {
               "vendor": "spicy-regs",
@@ -209,7 +208,6 @@
           "name": "primary_source_code",
           "logicalType": "string",
           "physicalType": "Utf8",
-          "required": true,
           "customProperties": [
             {
               "vendor": "spicy-regs",
@@ -275,7 +273,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "89ced6098dba052382504868579146f516cf132bd6183f13245b1a8fcb22ad98"
+          "value": "628b10c841e3c9de99e07dea92665b11be4f0b24169241953207ffe8882a9281"
         },
         {
           "vendor": "spicy-regs",
@@ -431,7 +429,6 @@
           "name": "enforcement_id",
           "logicalType": "string",
           "physicalType": "Utf8",
-          "required": true,
           "customProperties": [
             {
               "vendor": "spicy-regs",
@@ -445,7 +442,6 @@
           "name": "violation_code",
           "logicalType": "string",
           "physicalType": "Utf8",
-          "required": true,
           "customProperties": [
             {
               "vendor": "spicy-regs",
@@ -500,7 +496,6 @@
           "name": "contaminant_code",
           "logicalType": "string",
           "physicalType": "Utf8",
-          "required": true,
           "customProperties": [
             {
               "vendor": "spicy-regs",
@@ -514,7 +509,6 @@
           "name": "noncompliance_start",
           "logicalType": "string",
           "physicalType": "Utf8",
-          "required": true,
           "customProperties": [
             {
               "vendor": "spicy-regs",
@@ -522,10 +516,63 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Source date marking the beginning of the noncompliance period."
+          "description": "ISO YYYY-MM-DD date marking the beginning of the noncompliance period."
         },
         {
           "name": "noncompliance_end",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "ISO YYYY-MM-DD date marking the end of the noncompliance period (NULL when ongoing or blank)."
+        },
+        {
+          "name": "noncompliance_start_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Verbatim noncompliance start date string as filed by EPA."
+        },
+        {
+          "name": "noncompliance_end_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Verbatim noncompliance end date string as filed by EPA (including '--->' for ongoing violations)."
+        },
+        {
+          "name": "noncompliance_ongoing",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True when EPA filed literal '--->' indicating an ongoing noncompliance period."
+        },
+        {
+          "name": "noncompliance_date_anomaly",
           "logicalType": "string",
           "physicalType": "Utf8",
           "required": true,
@@ -536,7 +583,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Source date marking the end of the noncompliance period when known."
+          "description": "Date quality status: ok, ongoing, missing, or inverted_range (genuine upstream start > end); filter noncompliance_date_anomaly = 'ok' for duration math."
         }
       ],
       "dataGranularityDescription": "One observation per pwsid, submission_quarter, violation_id, enforcement_id.",
@@ -599,7 +646,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "8687a93ff1e94388cebe6f7b9ed7c46226fc29e38687d88fd4147e8acb7b7575"
+          "value": "891f9ce06c731195aff2f4da739571b2c8e8afb9fc5a9c40eccc0990fcbaa6c8"
         },
         {
           "vendor": "spicy-regs",
@@ -609,7 +656,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "Enforcement actions repeat violations. Count distinct system and violation pairs within one quarter."
+          "value": "Enforcement actions repeat violations. Count distinct system and violation pairs within one quarter. Filter noncompliance_date_anomaly = 'ok' before computing violation durations (ongoing periods use '--->' and inverted ranges mark upstream start > end)."
         },
         {
           "vendor": "ddk",
@@ -741,7 +788,6 @@
           "name": "sample_point_id",
           "logicalType": "string",
           "physicalType": "Utf8",
-          "required": true,
           "customProperties": [
             {
               "vendor": "spicy-regs",
@@ -777,13 +823,26 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Collection date from the occurrence file."
+          "description": "ISO YYYY-MM-DD collection date normalized from the occurrence file."
+        },
+        {
+          "name": "collection_date_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Verbatim collection date string as filed in the UCMR 5 occurrence file."
         },
         {
           "name": "method_id",
           "logicalType": "string",
           "physicalType": "Utf8",
-          "required": true,
           "customProperties": [
             {
               "vendor": "spicy-regs",
@@ -870,7 +929,6 @@
           "name": "result_sign",
           "logicalType": "string",
           "physicalType": "Utf8",
-          "required": true,
           "customProperties": [
             {
               "vendor": "spicy-regs",
@@ -884,7 +942,6 @@
           "name": "result_raw",
           "logicalType": "string",
           "physicalType": "Utf8",
-          "required": true,
           "customProperties": [
             {
               "vendor": "spicy-regs",
@@ -1023,7 +1080,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "44da350f60475efb21ad8803cc2b9e949407d36fb18da43ae266e0c712b13aee"
+          "value": "2531674efcd7220c5a54f32cef77847dfaa0c5d59e654051fc5475b023af5090"
         },
         {
           "vendor": "spicy-regs",
@@ -1076,7 +1133,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "24f7116066f174932c1668a42ea3cb76d40d3c7f15740baab24ae111c24fbf2d"
+      "value": "de09eb94bd8834c16eaa7cb4a0613277e4d82a5776dd1edd8b107b48eee038d0"
     },
     {
       "vendor": "spicy-regs",

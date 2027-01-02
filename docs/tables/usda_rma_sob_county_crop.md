@@ -57,5 +57,7 @@ Reinsurance-year county and crop federal crop insurance participation, liabiliti
 | `efa_premium_discount_usd` | `DECIMAL(18,2)` | Enterprise/beginning-farmer or EFA premium discount in exact USD. |
 | `indemnity_amount_usd` | `DECIMAL(18,2)` | Total indemnity claims paid to producers in exact USD. |
 | `indemnity_minus_producer_premium_usd` | `DECIMAL(18,2)` | Indemnities less producer-paid premiums in USD. This difference does not measure farm profit or total subsidies. |
-| `loss_ratio` | `DOUBLE` | Reported ratio of indemnities to total premiums. |
+| `loss_ratio` | `DOUBLE` | Reported ratio of indemnities to total premiums (NULL when total_premium_usd is 0). |
+| `loss_ratio_raw` | `VARCHAR` | Verbatim loss ratio string as filed by RMA before zero-premium sentinel handling. |
+| `loss_ratio_status` | `VARCHAR` | Loss ratio quality status: ok, zero_premium_undefined, or missing. |
 | `source_archive_sha256` | `VARCHAR` | SHA-256 hex digest of the retained original RMA SOBCOV ZIP archive. |

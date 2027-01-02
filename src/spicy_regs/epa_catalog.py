@@ -51,10 +51,11 @@ IDENTITY = {
     "epa_echo_cases": ("activity_id",),
     "epa_sems_sites": (
         "source_sha256",
+        "record_grain",
         "epa_id",
         "operable_unit",
         "contaminant",
-        "cas_number",
+        "cas_number_raw",
     ),
     "epa_sdwis_systems": (
         "pwsid",
@@ -187,7 +188,10 @@ GUIDANCE = {
     },
     "epa_sdwis_violations": {
         "usage": "Separate health-based violations from monitoring and reporting failures in EPA drinking water records.",
-        "limitations": "Enforcement actions repeat violations. Count distinct system and violation pairs within one quarter.",
+        "limitations": (
+            "Enforcement actions repeat violations. Count distinct system and violation pairs within one quarter. "
+            "Filter noncompliance_date_anomaly = 'ok' before computing violation durations (ongoing periods use '--->' and inverted ranges mark upstream start > end)."
+        ),
     },
     "epa_ucmr5_results": {
         "usage": "Compare PFAS and lithium measurements with the laboratory reporting limit at each sampling point.",

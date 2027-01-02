@@ -43,6 +43,8 @@ JSON_LISTS = frozenset({"agencies", "cfr_references"})
 OBJECTS = frozenset({"president", "regulations_dot_gov_info"})
 TEXT = frozenset({"abstract", "action", "body_html_url", "correction_of", "disposition_notes",
                   "executive_order_notes", "full_text_xml_url", "html_url", "pdf_url", "subtype", "title", "type"})
+# Upstream spicy-docs FR reader fields intentionally excluded from Layer 1 until historical backfill.
+PENDING_SCHEMA_FIELDS = frozenset({"amendatory_instructions", "dates"})
 VERSION = "federal-register-layer1/1"
 LINK_FIELDS = [("source_record_id", pa.string()), ("document_number", pa.string()),
                ("publication_date", pa.date32()), ("source_sha256", pa.string()), ("source_locator", pa.string())]
@@ -122,10 +124,10 @@ def document_schema() -> pa.Schema:
     from spicy_docs.sources.federal_register.native import DOCUMENT_FIELDS
 
     accounted = DATES | INTEGERS | TEXT_LISTS | JSON_LISTS | OBJECTS | TEXT | {"document_number", "significant"}
-    if accounted != DOCUMENT_FIELDS:
+    if accounted | PENDING_SCHEMA_FIELDS != DOCUMENT_FIELDS:
         raise ValueError("Federal Register reader fields differ from the typed mapping")
     fields = dict(LINK_FIELDS)
-    for name in sorted(DOCUMENT_FIELDS - fields.keys()):
+    for name in sorted((DOCUMENT_FIELDS - PENDING_SCHEMA_FIELDS) - fields.keys()):
         fields[name] = (pa.date32() if name in DATES else pa.int64() if name in INTEGERS else
                         pa.bool_() if name == "significant" else pa.list_(pa.string())
                         if name in TEXT_LISTS | JSON_LISTS else pa.string())
@@ -188,7 +190,7 @@ def normalized_document(record: dict, sha256: str, locator: str) -> dict:
     from spicy_regs.transforms.public_contacts import clean_public_text
 
     classified = classify_document(record)
-    row = dict(classified)
+    row = {k: v for k, v in classified.items() if k not in PENDING_SCHEMA_FIELDS}
     if row.get("abstract"):
         row["abstract"] = clean_public_text(row["abstract"])
     for name in DATES:
@@ -255,20 +257,22 @@ def validate_page_field_set(
     sha256: str,
     require_full_field_set: bool = True,
 ) -> None:
-    """Validate that a retained API page matches the current 31-field schema 1.3 set.
+    """Validate that a retained API page carries the required 31-field schema 1.3 set (or newer 33-field set).
 
-    Refuses legacy 22-field or pre-1.3 (28-field) pages and any cursor URL carrying
-    a drifted ``fields[]`` parameter.
+    Accepts both existing retained 31-field R2 pages/cursors and newer 33-field captures that
+    also include ``PENDING_SCHEMA_FIELDS``. Refuses legacy 22-field or pre-1.3 (28-field) pages,
+    unclassified fields, and drifted ``fields[]`` cursor parameters.
     """
     from spicy_docs.sources.federal_register import native
 
-    requested_fields = sorted(native.DOCUMENT_FIELDS)
+    required_fields = native.DOCUMENT_FIELDS - PENDING_SCHEMA_FIELDS
+    allowed_request_sets = (sorted(required_fields), sorted(native.DOCUMENT_FIELDS))
     for cursor_key in ("next_page_url", "previous_page_url"):
         cursor = response.get(cursor_key)
         if isinstance(cursor, str) and cursor:
             params = parse_qs(urlsplit(cursor).query, keep_blank_values=True)
-            if "fields[]" in params and sorted(params["fields[]"]) != requested_fields:
-                missing = sorted(native.DOCUMENT_FIELDS - set(params["fields[]"]))
+            if "fields[]" in params and sorted(params["fields[]"]) not in allowed_request_sets:
+                missing = sorted(required_fields - set(params["fields[]"]))
                 if LEGACY_22_ABSENT_FIELDS <= set(missing):
                     raise ValueError(
                         f"Refusing legacy 22-field Federal Register page {sha256} ({cursor_key} fields[] drift)"
@@ -289,7 +293,7 @@ def validate_page_field_set(
     unknown = sorted(observed - native.DOCUMENT_FIELDS)
     if unknown:
         raise ValueError(f"Federal Register page {sha256} contains unclassified fields: {unknown}")
-    missing_fields = native.DOCUMENT_FIELDS - observed
+    missing_fields = required_fields - observed
     if missing_fields:
         if LEGACY_22_ABSENT_FIELDS <= missing_fields:
             raise ValueError(

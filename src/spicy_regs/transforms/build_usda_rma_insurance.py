@@ -20,6 +20,10 @@ from spicy_docs.sources.usda_rma import (
 )
 
 from spicy_regs.transforms.usda_parquet import (
+    DDK_LARGE_TABLE_MAX_BLOCK_BYTES,
+    DDK_LARGE_TABLE_RG_MAX_BYTES,
+    DDK_LARGE_TABLE_RG_ROWS,
+    DDK_MAX_FOOTER_BYTES,
     DEFAULT_DUCKDB_MEMORY_LIMIT,
     write_duckdb_sorted_usda_table,
     write_sorted_usda_table,
@@ -53,7 +57,7 @@ USDA_RMA_SOB_COUNTY_CROP_SCHEMA = pa.schema([
     pa.field("commodity_name", pa.string(), nullable=False),
     pa.field("insurance_plan_code", pa.string(), nullable=False),
     pa.field("insurance_plan_abbr", pa.string(), nullable=False),
-    pa.field("coverage_category", pa.string(), nullable=False),
+    pa.field("coverage_category", pa.string(), nullable=True),
     pa.field("delivery_type", pa.string(), nullable=False),
     pa.field("coverage_level_pct", pa.float64(), nullable=True),
     pa.field("a_and_o_subsidy_usd", pa.decimal128(18, 2), nullable=True),
@@ -76,6 +80,8 @@ USDA_RMA_SOB_COUNTY_CROP_SCHEMA = pa.schema([
     pa.field("indemnity_amount_usd", pa.decimal128(18, 2), nullable=True),
     pa.field("indemnity_minus_producer_premium_usd", pa.decimal128(18, 2), nullable=True),
     pa.field("loss_ratio", pa.float64(), nullable=True),
+    pa.field("loss_ratio_raw", pa.string(), nullable=True),
+    pa.field("loss_ratio_status", pa.string(), nullable=False),
     pa.field("source_archive_sha256", pa.string(), nullable=False),
 ])
 
@@ -83,8 +89,11 @@ USDA_RMA_CAUSE_OF_LOSS_MONTHLY_SCHEMA = pa.schema([
     pa.field("county_fips", pa.string(), nullable=False),
     *CROP_YEAR_FIELDS,
     pa.field("year_of_loss", pa.int16(), nullable=True),
+    pa.field("year_of_loss_raw", pa.string(), nullable=True),
     pa.field("month_of_loss", pa.int16(), nullable=True),
+    pa.field("month_of_loss_raw", pa.string(), nullable=True),
     pa.field("month_of_loss_name", pa.string(), nullable=True),
+    pa.field("loss_date_status", pa.string(), nullable=False),
     pa.field("state_fips", pa.string(), nullable=False),
     pa.field("state_abbr", pa.string(), nullable=False),
     pa.field("county_code", pa.string(), nullable=False),
@@ -97,10 +106,10 @@ USDA_RMA_CAUSE_OF_LOSS_MONTHLY_SCHEMA = pa.schema([
     pa.field("commodity_name", pa.string(), nullable=False),
     pa.field("insurance_plan_code", pa.string(), nullable=False),
     pa.field("insurance_plan_abbr", pa.string(), nullable=False),
-    pa.field("coverage_category", pa.string(), nullable=False),
+    pa.field("coverage_category", pa.string(), nullable=True),
     pa.field("stage_code", pa.string(), nullable=True),
     pa.field("cause_of_loss_code", pa.string(), nullable=False),
-    pa.field("cause_of_loss_desc", pa.string(), nullable=False),
+    pa.field("cause_of_loss_desc", pa.string(), nullable=True),
     pa.field("policies_earning_prem_count", pa.int64(), nullable=True),
     pa.field("policies_indemnified_count", pa.int64(), nullable=True),
     pa.field("net_planted_quantity", pa.decimal128(18, 2), nullable=True),
@@ -115,6 +124,8 @@ USDA_RMA_CAUSE_OF_LOSS_MONTHLY_SCHEMA = pa.schema([
     pa.field("efa_premium_discount_usd", pa.decimal128(18, 2), nullable=True),
     pa.field("indemnity_amount_usd", pa.decimal128(18, 2), nullable=True),
     pa.field("loss_ratio", pa.float64(), nullable=True),
+    pa.field("loss_ratio_raw", pa.string(), nullable=True),
+    pa.field("loss_ratio_status", pa.string(), nullable=False),
     pa.field("source_archive_sha256", pa.string(), nullable=False),
 ])
 
@@ -242,6 +253,14 @@ def iter_sob_rows(
 
         cov_level = rec.get("coverage_level_pct", rec.get("coverage_level"))
         loss_ratio = rec.get("loss_ratio")
+        loss_ratio_status = rec.get("loss_ratio_status") or (
+            "zero_premium_undefined"
+            if total_prem == Decimal(0)
+            else "ok"
+            if loss_ratio is not None
+            else "missing"
+        )
+        cov_cat = str(rec.get("coverage_category") or "").strip() or None
         yield {
             "county_fips": county_fips,
             **_crop_year_fields(year),
@@ -257,7 +276,7 @@ def iter_sob_rows(
             "commodity_name": str(rec.get("commodity_name") or "").strip(),
             "insurance_plan_code": str(rec.get("insurance_plan_code") or "").strip(),
             "insurance_plan_abbr": str(rec.get("insurance_plan_abbr") or "").strip(),
-            "coverage_category": str(rec.get("coverage_category") or "").strip(),
+            "coverage_category": cov_cat,
             "delivery_type": str(rec.get("delivery_type") or "").strip(),
             "coverage_level_pct": float(cov_level) if cov_level is not None else None,
             "a_and_o_subsidy_usd": _q2(rec.get("a_and_o_subsidy_usd")),
@@ -281,7 +300,9 @@ def iter_sob_rows(
             "indemnity_minus_producer_premium_usd": (
                 indemnity - producer_paid if indemnity is not None and producer_paid is not None else None
             ),
-            "loss_ratio": float(loss_ratio) if loss_ratio is not None else None,
+            "loss_ratio": None if loss_ratio_status == "zero_premium_undefined" else (float(loss_ratio) if loss_ratio is not None else None),
+            "loss_ratio_raw": rec.get("loss_ratio_raw"),
+            "loss_ratio_status": loss_ratio_status,
             "source_archive_sha256": source_archive_sha256,
         }
 
@@ -300,13 +321,29 @@ def iter_col_rows(
             state_fips=state_fips,
             county_code=county_code,
         )
+        total_prem = _q2(rec.get("total_premium"))
         loss_ratio = rec.get("loss_ratio")
+        loss_ratio_status = rec.get("loss_ratio_status") or (
+            "zero_premium_undefined"
+            if total_prem == Decimal(0)
+            else "ok"
+            if loss_ratio is not None
+            else "missing"
+        )
+        cov_cat = str(rec.get("coverage_category") or "").strip() or None
+        cause_desc = str(rec.get("cause_of_loss_description") or "").strip() or None
+        loss_date_status = rec.get("loss_date_status") or (
+            "ok" if rec.get("year_of_loss") is not None and rec.get("month_of_loss") is not None else "missing"
+        )
         yield {
             "county_fips": county_fips,
             **_crop_year_fields(year),
             "year_of_loss": rec.get("year_of_loss"),
+            "year_of_loss_raw": rec.get("year_of_loss_raw"),
             "month_of_loss": rec.get("month_of_loss"),
+            "month_of_loss_raw": rec.get("month_of_loss_raw"),
             "month_of_loss_name": rec.get("month_of_loss_name"),
+            "loss_date_status": loss_date_status,
             "state_fips": state_fips,
             "state_abbr": str(rec.get("state_abbr") or "").strip().upper(),
             "county_code": county_code,
@@ -319,24 +356,26 @@ def iter_col_rows(
             "commodity_name": str(rec.get("commodity_name") or "").strip(),
             "insurance_plan_code": str(rec.get("insurance_plan_code") or "").strip(),
             "insurance_plan_abbr": str(rec.get("insurance_plan_abbr") or "").strip(),
-            "coverage_category": str(rec.get("coverage_category") or "").strip(),
+            "coverage_category": cov_cat,
             "stage_code": rec.get("stage_code"),
             "cause_of_loss_code": str(rec.get("cause_of_loss_code") or "").strip(),
-            "cause_of_loss_desc": str(rec.get("cause_of_loss_description") or "").strip(),
+            "cause_of_loss_desc": cause_desc,
             "policies_earning_prem_count": rec.get("policies_earning_premium_count"),
             "policies_indemnified_count": rec.get("policies_indemnified_count"),
             "net_planted_quantity": _q2(rec.get("net_planted_quantity")),
             "net_endorsed_acres": _q2(rec.get("net_endorsed_acres")),
             "net_determined_quantity": _q2(rec.get("net_determined_quantity")),
             "liability_amount_usd": _q2(rec.get("liability_amount")),
-            "total_premium_usd": _q2(rec.get("total_premium")),
+            "total_premium_usd": total_prem,
             "producer_paid_premium_usd": _q2(rec.get("producer_paid_premium")),
             "subsidy_amount_usd": _q2(rec.get("subsidy_amount")),
             "state_private_subsidy_usd": _q2(rec.get("state_private_subsidy")),
             "additional_subsidy_usd": _q2(rec.get("additional_subsidy")),
             "efa_premium_discount_usd": _q2(rec.get("efa_premium_discount")),
             "indemnity_amount_usd": _q2(rec.get("indemnity_amount")),
-            "loss_ratio": float(loss_ratio) if loss_ratio is not None else None,
+            "loss_ratio": None if loss_ratio_status == "zero_premium_undefined" else (float(loss_ratio) if loss_ratio is not None else None),
+            "loss_ratio_raw": rec.get("loss_ratio_raw"),
+            "loss_ratio_status": loss_ratio_status,
             "source_archive_sha256": source_archive_sha256,
         }
 
@@ -544,8 +583,11 @@ def build_usda_rma_insurance(
             "delivery_type",
             "coverage_level_pct",
         ),
-        batch_size=1_500,
-        max_bytes=384 * 1024,
+        batch_size=DDK_LARGE_TABLE_RG_ROWS,
+        max_bytes=DDK_LARGE_TABLE_RG_MAX_BYTES,
+        max_block_bytes=DDK_LARGE_TABLE_MAX_BLOCK_BYTES,
+        max_footer_bytes=DDK_MAX_FOOTER_BYTES,
+        write_page_index=False,
         memory_limit=memory_limit,
     )
     col_path = write_duckdb_sorted_usda_table(
@@ -563,8 +605,11 @@ def build_usda_rma_insurance(
             "cause_of_loss_code",
             "stage_code",
         ),
-        batch_size=1_500,
-        max_bytes=384 * 1024,
+        batch_size=DDK_LARGE_TABLE_RG_ROWS,
+        max_bytes=DDK_LARGE_TABLE_RG_MAX_BYTES,
+        max_block_bytes=DDK_LARGE_TABLE_MAX_BLOCK_BYTES,
+        max_footer_bytes=DDK_MAX_FOOTER_BYTES,
+        write_page_index=False,
         memory_limit=memory_limit,
     )
     all_shas = [sha for _, sha in sobcov_sources] + [sha for _, sha in colsom_sources]

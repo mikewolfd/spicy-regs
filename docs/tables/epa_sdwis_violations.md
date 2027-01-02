@@ -8,7 +8,7 @@ Separate health-based violations from monitoring and reporting failures in EPA d
 
 **One row.** One observation per pwsid, submission_quarter, violation_id, enforcement_id.
 
-**Technical notes.** Enforcement actions repeat violations. Count distinct system and violation pairs within one quarter.
+**Technical notes.** Enforcement actions repeat violations. Count distinct system and violation pairs within one quarter. Filter noncompliance_date_anomaly = 'ok' before computing violation durations (ongoing periods use '--->' and inverted ranges mark upstream start > end).
 
 **Coverage.** Derived. Retained observations from Safe Drinking Water Information System within the selected release. *(measured 2027-01-01)*
 
@@ -32,5 +32,9 @@ Separate health-based violations from monitoring and reporting failures in EPA d
 | `health_based` | `BOOLEAN` | Health-based violation indicator as supplied by EPA. |
 | `monitoring_reporting` | `BOOLEAN` | True for EPA monitoring or reporting categories MR, MON or RPT. |
 | `contaminant_code` | `VARCHAR` | Contaminant code on the violation record. |
-| `noncompliance_start` | `VARCHAR` | Source date marking the beginning of the noncompliance period. |
-| `noncompliance_end` | `VARCHAR` | Source date marking the end of the noncompliance period when known. |
+| `noncompliance_start` | `VARCHAR` | ISO YYYY-MM-DD date marking the beginning of the noncompliance period. |
+| `noncompliance_end` | `VARCHAR` | ISO YYYY-MM-DD date marking the end of the noncompliance period (NULL when ongoing or blank). |
+| `noncompliance_start_raw` | `VARCHAR` | Verbatim noncompliance start date string as filed by EPA. |
+| `noncompliance_end_raw` | `VARCHAR` | Verbatim noncompliance end date string as filed by EPA (including '--->' for ongoing violations). |
+| `noncompliance_ongoing` | `BOOLEAN` | True when EPA filed literal '--->' indicating an ongoing noncompliance period. |
+| `noncompliance_date_anomaly` | `VARCHAR` | Date quality status: ok, ongoing, missing, or inverted_range (genuine upstream start > end); filter noncompliance_date_anomaly = 'ok' for duration math. |

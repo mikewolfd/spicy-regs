@@ -27,8 +27,11 @@ Count affected workers once per case and report the back wages employers agreed 
 | `trade_nm` | `VARCHAR` | Employer trade name after institutional screening. |
 | `state` | `VARCHAR` | Postal abbreviation for the reported state or territory. |
 | `naics_code` | `VARCHAR` | North American Industry Classification System code. Injury case records retain at most the first four digits. |
-| `findings_start_date` | `VARCHAR` | Start of the period covered by findings. |
-| `findings_end_date` | `VARCHAR` | End of the findings window. Case closure may occur later. |
+| `findings_start_date` | `VARCHAR` | ISO start of the period covered by findings (NULL when out-of-bounds or inverted). |
+| `findings_end_date` | `VARCHAR` | ISO end of the findings window (NULL when out-of-bounds or inverted). Case closure may occur later. |
+| `findings_start_date_raw` | `VARCHAR` | Verbatim findings start date string as filed by WHD before bounds validation. |
+| `findings_end_date_raw` | `VARCHAR` | Verbatim findings end date string as filed by WHD before bounds validation. |
+| `findings_date_anomaly` | `VARCHAR` | Findings date quality status: ok, pre_flsa_date, future_date, or inverted_range. |
 | `as_of` | `VARCHAR` | Pinned observation date for the lag screen. |
 | `recent_18m_lag_caution` | `BOOLEAN` | True within the latest 18 months of findings end dates. Concluded investigations can lag. |
 | `ee_violtd_cnt` | `BIGINT` | Only deduplicated worker count within this case. Never add statutory employee subsets. |

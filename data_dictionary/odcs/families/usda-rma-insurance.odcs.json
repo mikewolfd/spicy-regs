@@ -101,7 +101,20 @@
           ],
           "primaryKey": true,
           "primaryKeyPosition": 2,
-          "description": "Calendar year of loss. Early files can report a null byte here, leaving this field null even when the commodity year is known."
+          "description": "Calendar year of loss (NULL when blank, sentinel 9999, or outside valid range)."
+        },
+        {
+          "name": "year_of_loss_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Verbatim year of loss string as filed by RMA before sentinel handling."
         },
         {
           "name": "month_of_loss",
@@ -119,7 +132,20 @@
           ],
           "primaryKey": true,
           "primaryKeyPosition": 3,
-          "description": "Calendar month of loss 1 through 12 (NULL when blank in RMA source)."
+          "description": "Calendar month of loss 1 through 12 (NULL when blank, 0, or invalid code)."
+        },
+        {
+          "name": "month_of_loss_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Verbatim month of loss string as filed by RMA before sentinel handling."
         },
         {
           "name": "month_of_loss_name",
@@ -133,6 +159,19 @@
             }
           ],
           "description": "Uppercase month abbreviation reported by RMA."
+        },
+        {
+          "name": "loss_date_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Loss date quality status: ok, sentinel_9999, out_of_range_year, missing_month_0, invalid_month_code, or missing."
         },
         {
           "name": "state_fips",
@@ -696,7 +735,33 @@
               "value": "DOUBLE"
             }
           ],
-          "description": "Reported ratio of indemnity to total premium."
+          "description": "Reported ratio of indemnity to total premium (NULL when total_premium_usd is 0)."
+        },
+        {
+          "name": "loss_ratio_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Verbatim loss ratio string as filed by RMA before zero-premium sentinel handling."
+        },
+        {
+          "name": "loss_ratio_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Loss ratio quality status: ok, zero_premium_undefined, or missing."
         },
         {
           "name": "source_archive_sha256",
@@ -772,7 +837,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "3ca28142c8b49069cb9d5325761e468befd75b3e8040d0044afc586d57caa917"
+          "value": "18c3690f680ae75b73c75950e0baf95786fd50b5ac78fe1712f81001c12575b4"
         },
         {
           "vendor": "spicy-regs",
@@ -2163,7 +2228,33 @@
               "value": "DOUBLE"
             }
           ],
-          "description": "Reported ratio of indemnities to total premiums."
+          "description": "Reported ratio of indemnities to total premiums (NULL when total_premium_usd is 0)."
+        },
+        {
+          "name": "loss_ratio_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Verbatim loss ratio string as filed by RMA before zero-premium sentinel handling."
+        },
+        {
+          "name": "loss_ratio_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Loss ratio quality status: ok, zero_premium_undefined, or missing."
         },
         {
           "name": "source_archive_sha256",
@@ -2239,7 +2330,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "d68a9fda44b8818724d87cfb4a7b97d0d013777e535a1e3b84cb417cbc1be6bf"
+          "value": "91e0f2fc39f425eab6c8319308d1ae2cb97a01d9ca2414dd02da0c6821c51efa"
         },
         {
           "vendor": "spicy-regs",
@@ -2296,7 +2387,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "24f7116066f174932c1668a42ea3cb76d40d3c7f15740baab24ae111c24fbf2d"
+      "value": "de09eb94bd8834c16eaa7cb4a0613277e4d82a5776dd1edd8b107b48eee038d0"
     },
     {
       "vendor": "spicy-regs",

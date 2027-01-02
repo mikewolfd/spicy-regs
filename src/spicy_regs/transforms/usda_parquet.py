@@ -20,6 +20,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from itertools import islice
 from pathlib import Path
+import struct
 from tempfile import TemporaryDirectory
 from typing import Any
 
@@ -36,6 +37,12 @@ from spicy_regs.parquet_rows import write_rows
 SPICYDASH_MAX_BLOCK_BYTES = 150_000
 DEFAULT_USDA_RG_ROWS = 1_000
 DEFAULT_USDA_RG_MAX_BYTES = 256 * 1024  # ~256 KiB uncompressed -> ~45-110 KiB ZSTD compressed
+# Multi-million-row DDK tables (read via key-indexes rather than spicydash sourceBlocks) need
+# larger row groups so Parquet footers stay well under Cloudflare Worker's 16 MiB fetch budget.
+DDK_LARGE_TABLE_RG_ROWS = 32_768
+DDK_LARGE_TABLE_RG_MAX_BYTES = 8 * 1024 * 1024
+DDK_LARGE_TABLE_MAX_BLOCK_BYTES = 16 * 1024 * 1024
+DDK_MAX_FOOTER_BYTES = 8 * 1024 * 1024
 DEFAULT_DUCKDB_MEMORY_LIMIT = "4GB"
 
 #: Canonical ANSI/Census 2-digit state/territory FIPS -> (USPS abbr, standard name).
@@ -146,15 +153,37 @@ def _quote_ident(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
+def _parquet_footer_bytes(parquet_path: Path) -> int:
+    size = parquet_path.stat().st_size
+    if size < 12:
+        raise ValueError(f"{parquet_path.name}: file too small ({size} B) to be a valid Parquet file")
+    with parquet_path.open("rb") as fh:
+        fh.seek(-8, 2)
+        tail = fh.read(8)
+    if len(tail) != 8 or tail[4:] != b"PAR1":
+        raise ValueError(f"{parquet_path.name}: missing Parquet PAR1 trailer")
+    footer_len = int(struct.unpack("<I", tail[:4])[0])
+    if footer_len <= 0 or footer_len > size - 12:
+        raise ValueError(f"{parquet_path.name}: invalid Parquet footer length ({footer_len} B for {size} B file)")
+    return footer_len
+
+
 def verify_source_blocks_layout(
     parquet_path: Path,
     key_column: str,
     *,
     max_block_bytes: int = SPICYDASH_MAX_BLOCK_BYTES,
+    max_footer_bytes: int | None = None,
     require_lowercase: bool = True,
 ) -> dict[str, Any]:
-    """Fail closed if a Parquet table violates ``spicydash`` ``sourceBlocks.ts`` direct-read constraints."""
+    """Fail closed if a Parquet table violates ``spicydash`` ``sourceBlocks.ts`` or DDK footer constraints."""
     parquet_path = Path(parquet_path)
+    footer_bytes = _parquet_footer_bytes(parquet_path)
+    if max_footer_bytes is not None and footer_bytes > max_footer_bytes:
+        raise ValueError(
+            f"{parquet_path.name}: Parquet footer ({footer_bytes:,} B) exceeds {max_footer_bytes:,} B budget; "
+            "increase row group size or disable page indexes"
+        )
     pf = pq.ParquetFile(parquet_path)
     schema = pf.schema_arrow
     _validate_odcs_arrow_types(schema, label=parquet_path.name)
@@ -167,7 +196,7 @@ def verify_source_blocks_layout(
 
     meta = pf.metadata
     if meta.num_rows == 0:
-        return {"rows": 0, "row_groups": 0, "avg_rg_bytes": 0, "max_rg_bytes": 0}
+        return {"rows": 0, "row_groups": 0, "avg_rg_bytes": 0, "max_rg_bytes": 0, "footer_bytes": footer_bytes}
 
     prev_stat_max: str | None = None
     prev_row_last: str | None = None
@@ -248,6 +277,7 @@ def verify_source_blocks_layout(
         "row_groups": meta.num_row_groups,
         "avg_rg_bytes": int(avg_bytes),
         "max_rg_bytes": int(max_bytes),
+        "footer_bytes": footer_bytes,
     }
 
 
@@ -267,6 +297,7 @@ def write_sorted_usda_table(
     batch_size: int = DEFAULT_USDA_RG_ROWS,
     max_bytes: int = DEFAULT_USDA_RG_MAX_BYTES,
     max_block_bytes: int = SPICYDASH_MAX_BLOCK_BYTES,
+    max_footer_bytes: int | None = DDK_MAX_FOOTER_BYTES,
     require_lowercase: bool = True,
 ) -> Path:
     """Sort on ``(key_column, *secondary_sort)``, stage ZSTD RGs, verify layout, then atomically commit."""
@@ -306,6 +337,7 @@ def write_sorted_usda_table(
             staged,
             key_column,
             max_block_bytes=max_block_bytes,
+            max_footer_bytes=max_footer_bytes,
             require_lowercase=require_lowercase,
         )
         staged.replace(destination)
@@ -322,6 +354,8 @@ def write_duckdb_sorted_usda_table(
     batch_size: int = 1_500,
     max_bytes: int = 384 * 1024,
     max_block_bytes: int = SPICYDASH_MAX_BLOCK_BYTES,
+    max_footer_bytes: int | None = DDK_MAX_FOOTER_BYTES,
+    write_page_index: bool = True,
     memory_limit: str = DEFAULT_DUCKDB_MEMORY_LIMIT,
     unique_keys: bool = False,
     require_lowercase: bool = True,
@@ -357,12 +391,14 @@ def write_duckdb_sorted_usda_table(
                 compression="zstd",
                 max_bytes=max_bytes,
                 write_statistics=stats_cols,
+                write_page_index=write_page_index,
             ):
                 pass
             verify_source_blocks_layout(
                 staged_out,
                 key_column,
                 max_block_bytes=max_block_bytes,
+                max_footer_bytes=max_footer_bytes,
                 require_lowercase=require_lowercase,
             )
             staged_out.replace(destination)
@@ -390,6 +426,7 @@ def write_duckdb_sorted_usda_table(
                 compression="zstd",
                 max_bytes=max_bytes,
                 write_statistics=stats_cols,
+                write_page_index=write_page_index,
             ) as writer:
                 last_key = None
                 for batch in reader:
@@ -402,7 +439,7 @@ def write_duckdb_sorted_usda_table(
                             raise ValueError(f"{destination.name}: missing or conflicting record key")
                         last_key = keys[-1].as_py()
                     table = pa.Table.from_batches([batch]).cast(schema)
-                    writer.write_table(table)
+                    writer.write_table(table, row_group_size=batch_size)
         finally:
             conn.close()
 
@@ -410,6 +447,7 @@ def write_duckdb_sorted_usda_table(
             staged_out,
             key_column,
             max_block_bytes=max_block_bytes,
+            max_footer_bytes=max_footer_bytes,
             require_lowercase=require_lowercase,
         )
         staged_out.replace(destination)

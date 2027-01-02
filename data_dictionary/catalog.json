@@ -15776,6 +15776,8 @@
         "indemnity_amount_usd",
         "indemnity_minus_producer_premium_usd",
         "loss_ratio",
+        "loss_ratio_raw",
+        "loss_ratio_status",
         "source_archive_sha256"
       ]
     },
@@ -15795,8 +15797,11 @@
         "is_settled_crop_year",
         "settlement_status",
         "year_of_loss",
+        "year_of_loss_raw",
         "month_of_loss",
+        "month_of_loss_raw",
         "month_of_loss_name",
+        "loss_date_status",
         "state_fips",
         "state_abbr",
         "county_code",
@@ -15827,6 +15832,8 @@
         "efa_premium_discount_usd",
         "indemnity_amount_usd",
         "loss_ratio",
+        "loss_ratio_raw",
+        "loss_ratio_status",
         "source_archive_sha256"
       ]
     },
@@ -16361,6 +16368,9 @@
         "naics_code",
         "findings_start_date",
         "findings_end_date",
+        "findings_start_date_raw",
+        "findings_end_date_raw",
+        "findings_date_anomaly",
         "as_of",
         "recent_18m_lag_caution",
         "ee_violtd_cnt",
@@ -17023,7 +17033,7 @@
       "table": "epa_sems_sites",
       "label": "Superfund sites and cleanup units",
       "summary": "Find Superfund site identifiers, National Priorities List status, hazard scores and reported contaminants.",
-      "grain": "One observation per source_sha256, epa_id, operable_unit, contaminant, cas_number.",
+      "grain": "One observation per source_sha256, record_grain, epa_id, operable_unit, contaminant, cas_number_raw.",
       "technical_notes": "Report coverage differs. Count distinct site identifiers across cleanup units and contaminants.",
       "coverage": "Derived. Retained observations from Superfund Enterprise Management System within the selected release.",
       "kind": "derived",
@@ -17033,12 +17043,18 @@
         "row_key",
         "source_sha256",
         "epa_id",
+        "record_grain",
         "npl_status",
+        "npl_status_code",
+        "npl_status_raw",
         "hrs_score",
         "operable_unit",
         "contaminant",
         "active",
-        "cas_number"
+        "cas_number",
+        "epa_srs_id",
+        "cas_number_raw",
+        "cas_number_scheme"
       ]
     },
     {
@@ -17074,7 +17090,7 @@
       "label": "Drinking water violations",
       "summary": "Separate health-based violations from monitoring and reporting failures in EPA drinking water records.",
       "grain": "One observation per pwsid, submission_quarter, violation_id, enforcement_id.",
-      "technical_notes": "Enforcement actions repeat violations. Count distinct system and violation pairs within one quarter.",
+      "technical_notes": "Enforcement actions repeat violations. Count distinct system and violation pairs within one quarter. Filter noncompliance_date_anomaly = 'ok' before computing violation durations (ongoing periods use '--->' and inverted ranges mark upstream start > end).",
       "coverage": "Derived. Retained observations from Safe Drinking Water Information System within the selected release.",
       "kind": "derived",
       "measured_on": "2027-01-01",
@@ -17094,7 +17110,11 @@
         "monitoring_reporting",
         "contaminant_code",
         "noncompliance_start",
-        "noncompliance_end"
+        "noncompliance_end",
+        "noncompliance_start_raw",
+        "noncompliance_end_raw",
+        "noncompliance_ongoing",
+        "noncompliance_date_anomaly"
       ]
     },
     {
@@ -17117,6 +17137,7 @@
         "sample_point_id",
         "sample_id",
         "collection_date",
+        "collection_date_raw",
         "method_id",
         "contaminant",
         "analyte_group",

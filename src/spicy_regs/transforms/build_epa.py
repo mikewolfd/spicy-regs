@@ -21,11 +21,30 @@ from spicy_regs.parquet_layout import BufferedParquetWriter, statistics_columns
 from spicy_regs.parquet_rows import write_rows
 from spicy_regs.schemas.epa import SCHEMAS
 from spicy_regs.transforms.build_geo_crosswalks import validate_county_fips_2020
-from spicy_regs.transforms.usda_parquet import DEFAULT_DUCKDB_MEMORY_LIMIT, verify_source_blocks_layout
+from spicy_regs.transforms.usda_parquet import (
+    DDK_LARGE_TABLE_MAX_BLOCK_BYTES,
+    DDK_LARGE_TABLE_RG_MAX_BYTES,
+    DDK_LARGE_TABLE_RG_ROWS,
+    DDK_MAX_FOOTER_BYTES,
+    DEFAULT_DUCKDB_MEMORY_LIMIT,
+    SPICYDASH_MAX_BLOCK_BYTES,
+    verify_source_blocks_layout,
+)
 
 Row = dict[str, Any]
 _PROGRAM = {"epa_ghgrp_facilities": "E-GGRT", "epa_campd_emissions": "CAMDBS", "epa_echo_facilities": "NPDES"}
 _CROPLAND = "cropland_total_acres"
+# Multi-million-row EPA tables read via DDK key-indexes (not spicydash sourceBlocks) use 32K-row /
+# 8 MiB row groups without page indexes so Parquet footers stay ~0.2-1.5 MiB instead of 12-67 MiB.
+_LARGE_DDK_TABLES = frozenset(
+    {
+        "epa_frs_crosswalk",
+        "epa_frs",
+        "epa_echo_facilities",
+        "epa_sdwis_violations",
+        "epa_ucmr5_results",
+    }
+)
 
 
 def _county(raw: str | None) -> str | None:
@@ -145,17 +164,21 @@ def _permits(con: duckdb.DuckDBPyConnection, inputs: Sequence[Path], scratch: Pa
                     county_code_raw=row["county_code_raw"] or code, county_fips=county, county_fips_2020=_county(county)
                 )
             elif count:
-                row.update(county_code_raw="", county_fips=None, county_fips_2020=None)
+                row.update(county_code_raw=None, county_fips=None, county_fips_2020=None)
             yield row
 
 
 def _stage(con: duckdb.DuckDBPyConnection, name: str, rows: Iterable[Row], scratch: Path) -> Path:
     schema = SCHEMAS[name]
     unsorted = write_rows(rows, scratch / "incoming.parquet", schema, batch_size=4096)
+    is_large = name in _LARGE_DDK_TABLES
+    rg_rows = DDK_LARGE_TABLE_RG_ROWS if is_large else 1_024
+    rg_max_bytes = DDK_LARGE_TABLE_RG_MAX_BYTES if is_large else 100_000
+    block_cap = DDK_LARGE_TABLE_MAX_BLOCK_BYTES if is_large else SPICYDASH_MAX_BLOCK_BYTES
     # DISTINCT removes only byte-equivalent observations in a single release.
     # Any remaining equal keys are conflicting claims, including across batches.
     reader = con.execute("SELECT DISTINCT * FROM read_parquet(?) ORDER BY row_key", [str(unsorted)]).to_arrow_reader(
-        batch_size=1024
+        batch_size=rg_rows
     )
     staged = scratch / f"{name}.parquet"
     last = None
@@ -163,10 +186,13 @@ def _stage(con: duckdb.DuckDBPyConnection, name: str, rows: Iterable[Row], scrat
         staged,
         schema,
         compression="zstd",
-        max_bytes=100_000,
+        max_bytes=rg_max_bytes,
         write_statistics=statistics_columns(schema, required=("row_key",)),
+        write_page_index=not is_large,
     ) as writer:
         for batch in reader:
+            if batch.num_rows == 0:
+                continue
             table = pa.Table.from_batches([batch]).cast(schema)
             keys = table["row_key"].combine_chunks()
             if (last is not None and keys[0].as_py() <= last) or pc.call_function(
@@ -174,10 +200,16 @@ def _stage(con: duckdb.DuckDBPyConnection, name: str, rows: Iterable[Row], scrat
             ).as_py():
                 raise ValueError(f"Conflicting duplicate EPA identity in {name}")
             last = keys[-1].as_py()
-            writer.write_table(table)
+            writer.write_table(table, row_group_size=rg_rows)
     if last is None:
         raise ValueError(f"No {name} observations")
-    verify_source_blocks_layout(staged, "row_key", max_block_bytes=150_000, require_lowercase=True)
+    verify_source_blocks_layout(
+        staged,
+        "row_key",
+        max_block_bytes=block_cap,
+        max_footer_bytes=DDK_MAX_FOOTER_BYTES,
+        require_lowercase=True,
+    )
     con.from_parquet(str(staged)).create_view(name)
     return staged
 

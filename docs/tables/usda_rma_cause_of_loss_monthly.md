@@ -23,9 +23,12 @@ Monthly county, crop, and weather/peril cause-of-loss indemnity filings from USD
 | `commodity_year` | `SMALLINT` | Four-digit federal crop insurance reinsurance year. |
 | `is_settled_crop_year` | `BOOLEAN` | True through 2024. Claims for 2025 and later remain preliminary in this release. |
 | `settlement_status` | `VARCHAR` | Crop-year maturity, either settled or preliminary. |
-| `year_of_loss` | `SMALLINT` | Calendar year of loss. Early files can report a null byte here, leaving this field null even when the commodity year is known. |
-| `month_of_loss` | `SMALLINT` | Calendar month of loss 1 through 12 (NULL when blank in RMA source). |
+| `year_of_loss` | `SMALLINT` | Calendar year of loss (NULL when blank, sentinel 9999, or outside valid range). |
+| `year_of_loss_raw` | `VARCHAR` | Verbatim year of loss string as filed by RMA before sentinel handling. |
+| `month_of_loss` | `SMALLINT` | Calendar month of loss 1 through 12 (NULL when blank, 0, or invalid code). |
+| `month_of_loss_raw` | `VARCHAR` | Verbatim month of loss string as filed by RMA before sentinel handling. |
 | `month_of_loss_name` | `VARCHAR` | Uppercase month abbreviation reported by RMA. |
+| `loss_date_status` | `VARCHAR` | Loss date quality status: ok, sentinel_9999, out_of_range_year, missing_month_0, invalid_month_code, or missing. |
 | `state_fips` | `VARCHAR` | Two-digit zero-padded Census/ANSI state FIPS code. |
 | `state_abbr` | `VARCHAR` | Two-letter uppercase USPS state postal abbreviation. |
 | `county_code` | `VARCHAR` | Three-digit RMA county code (000, 998 and 999 denote residuals). |
@@ -55,5 +58,7 @@ Monthly county, crop, and weather/peril cause-of-loss indemnity filings from USD
 | `additional_subsidy_usd` | `DECIMAL(18,2)` | Additional federal premium subsidy in exact USD. |
 | `efa_premium_discount_usd` | `DECIMAL(18,2)` | EFA premium discount in exact USD. |
 | `indemnity_amount_usd` | `DECIMAL(18,2)` | Indemnity payout for this peril and month in exact USD. |
-| `loss_ratio` | `DOUBLE` | Reported ratio of indemnity to total premium. |
+| `loss_ratio` | `DOUBLE` | Reported ratio of indemnity to total premium (NULL when total_premium_usd is 0). |
+| `loss_ratio_raw` | `VARCHAR` | Verbatim loss ratio string as filed by RMA before zero-premium sentinel handling. |
+| `loss_ratio_status` | `VARCHAR` | Loss ratio quality status: ok, zero_premium_undefined, or missing. |
 | `source_archive_sha256` | `VARCHAR` | SHA-256 hex digest of the retained original RMA COLSOM ZIP archive. |

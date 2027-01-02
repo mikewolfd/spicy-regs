@@ -57,6 +57,10 @@ OUTPUT = "federal_register.parquet"
 #: The column naming the retained API page a row was last read from; appended after the contract's columns.
 POINTER = "source_sha256"
 
+#: Upstream spicy-docs Federal Register projection fields intentionally excluded from the legacy
+#: ``federal_register`` subject table until schema mapping and historical backfill are completed.
+PENDING_PROJECTION_FIELDS = frozenset({"amendatory_instructions_json", "dates"})
+
 #: Number of projected rows buffered per Parquet batch while streaming observations to disk,
 #: keeping peak RSS bounded well below hosted runner limits on multi-year backfills.
 STREAM_BATCH_ROWS = 10_000
@@ -101,15 +105,15 @@ def layer1_main() -> None:
 
 
 def published_columns() -> tuple[str, ...]:
-    """The built width: SpicyDocs' ``federal_register`` contract (the projection plus the derived ``rin``), then
-    this builder's page pointer.
+    """The built width: SpicyDocs' ``federal_register`` contract (the projection plus the derived ``rin``,
+    minus any pending fields awaiting historical backfill), then this builder's page pointer.
 
     A function, not a constant, because base installs import this module
     without the source-readers extra that carries SpicyDocs.
     """
     from spicy_docs.schemas.federal_register import FEDERAL_REGISTER
 
-    return (*FEDERAL_REGISTER.columns, POINTER)
+    return (*(c for c in FEDERAL_REGISTER.columns if c not in PENDING_PROJECTION_FIELDS), POINTER)
 
 #: ``rin`` as a projection of the array, in each shape the table takes: the night's text rows and the published
 #: table's native list, where the merge derives it for every row. ``[]`` and NULL both give NULL: a join key is
@@ -337,17 +341,22 @@ def build_federal_register(
     interval = _validate_request_interval(request_interval_seconds)
     chunk_rows = _validate_batch_size(batch_size)
 
+    active_columns = tuple(c for c in FEDERAL_REGISTER_COLUMNS if c not in PENDING_PROJECTION_FIELDS)
     out_file = output_dir / OUTPUT
-    schema = pa.schema([(c, pa.string()) for c in (*FEDERAL_REGISTER_COLUMNS, POINTER)])
+    schema = pa.schema([(c, pa.string()) for c in (*active_columns, POINTER)])
     if until_date is not None:
         logger.info("FR: fetching documents published from {} through {}", since_date, until_date)
     else:
         logger.info("FR: fetching documents published since {}", since_date)
     if documents is not None:
-        projected_rows: Iterator[dict] = (project_federal_register_document(doc) for doc in documents(since_date))
+        projected_rows: Iterator[dict] = (
+            {k: v for k, v in project_federal_register_document(doc).items() if k not in PENDING_PROJECTION_FIELDS}
+            for doc in documents(since_date)
+        )
     else:
         projected_rows = (
-            project_federal_register_document(doc) | {POINTER: page}
+            {k: v for k, v in project_federal_register_document(doc).items() if k not in PENDING_PROJECTION_FIELDS}
+            | {POINTER: page}
             for page, doc in _live_federal_register_documents(
                 since_date,
                 until=until_date,
@@ -388,7 +397,7 @@ def build_federal_register(
     con.execute(f"SET temp_directory='{spill_dir}'")
     # The pointer rides with each row but is no part of the record: one document read from two pages is one
     # observation, so the conflict check below compares the projection alone.
-    cols = ", ".join(FEDERAL_REGISTER_COLUMNS)
+    cols = ", ".join(active_columns)
     merged_file = output_dir / "_fr_merged.parquet"
     try:
         con.execute(f"CREATE TEMP TABLE _fresh AS SELECT {cols}, {POINTER}, file_row_number AS _row "
@@ -413,7 +422,7 @@ def build_federal_register(
             raise ValueError(f"Federal Register conflicting observations of the same number/date: {conflict!r}")
         # Written in the contract's published order; SpicyDocs 0.66.6 lists ``rin`` before its newest fields.
         published = published_columns()
-        if sorted(published) != sorted((*FEDERAL_REGISTER_COLUMNS, "rin", POINTER)):
+        if sorted(published) != sorted((*active_columns, "rin", POINTER)):
             raise ValueError("Federal Register contract differs from its projection plus the derived rin")
         selected = _public_columns(published, _RIN_SQL)
         # One row per dated key, the first page's: a document on two pages is one observation (checked above).

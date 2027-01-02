@@ -72,7 +72,8 @@ SCHEMAS = {
         "first_fiscal_year max_nonfamily_employees camp_lookback_months annual_appropriations source_url"
     ),
     "dol_whd_enforcement": _schema("""case_id legal_name trade_nm state naics_code findings_start_date
-        findings_end_date as_of recent_18m_lag_caution ee_violtd_cnt back_wages_agreed_to_pay cmp_assd
+        findings_end_date findings_start_date_raw findings_end_date_raw findings_date_anomaly
+        as_of recent_18m_lag_caution ee_violtd_cnt back_wages_agreed_to_pay cmp_assd
         case_violtn_cnt flsa_cl_cmp_assd_amt flsa_cl_minor_cnt flsa_violtn_cnt flsa_cl_violtn_cnt
         h2a_violtn_cnt h2b_violtn_cnt mspa_violtn_cnt dbra_violtn_cnt sca_violtn_cnt fmla_violtn_cnt"""),
     "dol_whd_debarments": _schema("program registry_status employer_name state start_date end_date permanent uei"),

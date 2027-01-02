@@ -646,3 +646,46 @@ def test_consolidated_counts_must_be_positive_integers(count):
     with pytest.raises(ValueError, match="member_count"):
         build_dol.public_row("nlrb_cases", dict(row, member_count=count))
     assert build_dol.public_row("nlrb_cases", dict(row, member_count=1))["member_count"] == 1
+
+
+def test_whd_round4_date_bounds_survive_double_normalization_and_parquet(tmp_path, monkeypatch):
+    """Out-of-bounds and inverted WHISARD findings dates survive reader -> build_dol.public_row -> Parquet intact."""
+    family = "dol-whd-enforcement"
+    csv_body = (
+        "case_id,ee_violtd_cnt,bw_atp_amt,findings_start_date,findings_end_date,naic_cd,legal_name\n"
+        "101,5,100.00,1899-12-30,2024-03-07,311611,Acme LLC\n"
+        "102,4,200.00,2024-01-01,2035-06-01,311611,Acme LLC\n"
+        "103,3,300.00,2025-05-01,2024-05-01,311611,Acme LLC\n"
+        "104,2,400.00,2024-01-01,2024-06-01,311611,Acme LLC\n"
+    )
+    monkeypatch.setitem(_INPUTS, "dol_whd_enforcement", (csv_body, {"as_of": "2027-01-01"}))
+    out = tmp_path / "whd_out"
+    dol.build(family=family, manifest=recipe(tmp_path / "raw", family), output_dir=out)
+    by_case = {
+        r["case_id"]: r
+        for r in pq.read_table(out / "generation" / "dol_whd_enforcement.parquet").to_pylist()
+    }
+    assert by_case["101"]["findings_start_date"] is None
+    assert by_case["101"]["findings_start_date_raw"] == "1899-12-30"
+    assert by_case["101"]["findings_end_date"] == "2024-03-07"
+    assert by_case["101"]["findings_date_anomaly"] == "pre_flsa_date"
+    assert by_case["101"]["recent_18m_lag_caution"] is None
+
+    assert by_case["102"]["findings_start_date"] == "2024-01-01"
+    assert by_case["102"]["findings_end_date"] is None
+    assert by_case["102"]["findings_end_date_raw"] == "2035-06-01"
+    assert by_case["102"]["findings_date_anomaly"] == "future_date"
+    assert by_case["102"]["recent_18m_lag_caution"] is None
+
+    assert by_case["103"]["findings_start_date"] is None and by_case["103"]["findings_end_date"] is None
+    assert by_case["103"]["findings_start_date_raw"] == "2025-05-01"
+    assert by_case["103"]["findings_end_date_raw"] == "2024-05-01"
+    assert by_case["103"]["findings_date_anomaly"] == "inverted_range"
+
+    assert by_case["104"]["findings_start_date"] == "2024-01-01"
+    assert by_case["104"]["findings_end_date"] == "2024-06-01"
+    assert by_case["104"]["findings_date_anomaly"] == "ok"
+    assert by_case["104"]["recent_18m_lag_caution"] is False
+
+    # Re-passing a published row through public_row must stay idempotent.
+    assert build_dol.public_row("dol_whd_enforcement", by_case["101"]) == by_case["101"]

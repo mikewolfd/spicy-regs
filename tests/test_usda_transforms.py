@@ -169,6 +169,10 @@ def test_verify_source_blocks_layout_planted_negative_controls(tmp_path: Path):
     with pytest.raises(ValueError, match="disallowed Arrow type"):
         verify_source_blocks_layout(bad_type_path, "county_geo_key")
 
+    # 7. Oversized Parquet footer (> max_footer_bytes) rejected fail-closed.
+    with pytest.raises(ValueError, match="Parquet footer"):
+        verify_source_blocks_layout(oversized_path, "county_geo_key", max_block_bytes=10_000_000, max_footer_bytes=10)
+
 
 def test_write_duckdb_sorted_usda_table_streams_and_sorts(tmp_path: Path):
     schema = pa.schema([
@@ -1488,3 +1492,83 @@ def test_usda_families_pass_odcs_parity_local_pub_and_ddk_bridge_dry_run(tmp_pat
             "usda-rd-housing",
             "usda-fns-nutrition",
         }
+
+
+def test_rma_large_ddk_layout_footer_guard_and_round4_3rule_columns(tmp_path: Path):
+    """Large RMA tables coalesce >1,500 rows with write_page_index=False while county summary stays <=150KB, and footer guards fail closed."""
+    from spicy_regs.transforms.usda_parquet import (
+        DDK_LARGE_TABLE_MAX_BLOCK_BYTES,
+        DDK_MAX_FOOTER_BYTES,
+        _parquet_footer_bytes,
+    )
+
+    # 1. Corrupt / truncated Parquet footer length guard (Finding 9).
+    tiny = tmp_path / "tiny.parquet"
+    tiny.write_bytes(b"PAR1PAR1")
+    with pytest.raises(ValueError, match="too small"):
+        _parquet_footer_bytes(tiny)
+    bad_len = tmp_path / "bad_len.parquet"
+    bad_len.write_bytes(b"PAR1" + b"\xff\xff\xff\x7f" + b"PAR1")
+    with pytest.raises(ValueError, match="invalid Parquet footer length"):
+        _parquet_footer_bytes(bad_len)
+
+    # 2. Build 1,600 SOB + COL rows across 2 counties plus Round-4 3-Rule edge cases.
+    sob_lines = [
+        _sob_line(2024, "19", "IA", "153", "Polk", f"{i:04d}", '"CORN, SWEET"', "Acres", "10.00", "1000", "0", "0", "0")
+        for i in range(1, 1601)
+    ]
+    col_lines = [
+        _col_line(2024, "19", "IA", "153", "Polk", "11", '"Other (Snow,Lightning,etc)"', "0", "UNK", "0", "0", "0", "0"),
+        # Override year_of_loss=9999 and NULL cause_of_loss_desc on row 2
+        _col_line(2024, "19", "IA", "153", "Polk", "99", "", "80", "UNK", "1000", "400", "600", "200"),
+    ]
+    p2 = col_lines[1].split("|")
+    p2[15] = "9999"
+    col_lines[1] = "|".join(p2)
+    col_lines.extend(
+        _col_line(2024, "19", "IA", "153", "Polk", f"{(i % 90) + 10:02d}", "Drought", "7", "JUL", "1000", "400", "600", "100")
+        for i in range(1600)
+    )
+
+    sob_zip = tmp_path / "sobcov_2024.zip"
+    col_zip = tmp_path / "colsom_2024.zip"
+    sob_zip.write_bytes(_make_zip_bytes({"sobcov_2024.txt": "\n".join(sob_lines).encode("cp1252")}))
+    col_zip.write_bytes(_make_zip_bytes({"colsom_2024.txt": "\n".join(col_lines).encode("cp1252")}))
+
+    out_dir = tmp_path / "rma_large"
+    rma_pipeline.build(sobcov_paths=(sob_zip,), colsom_paths=(col_zip,), output_dir=out_dir)
+    gen = out_dir / "generation"
+
+    for large_name in ("usda_rma_sob_county_crop.parquet", "usda_rma_cause_of_loss_monthly.parquet"):
+        p = gen / large_name
+        meta = pq.read_metadata(p)
+        assert meta.num_row_groups == 1 and meta.num_rows >= 1600
+        assert meta.row_group(0).column(0).has_column_index is False
+        layout = verify_source_blocks_layout(
+            p,
+            "county_fips",
+            max_block_bytes=DDK_LARGE_TABLE_MAX_BLOCK_BYTES,
+            max_footer_bytes=DDK_MAX_FOOTER_BYTES,
+        )
+        assert layout["footer_bytes"] < 65_536
+        with pytest.raises(ValueError, match="exceeds 1 B budget"):
+            verify_source_blocks_layout(p, "county_fips", max_block_bytes=DDK_LARGE_TABLE_MAX_BLOCK_BYTES, max_footer_bytes=1)
+
+    # Summary table keeps compact <=150KB sourceBlocks layout + page index intact.
+    sum_path = gen / "usda_rma_county_year_summary.parquet"
+    assert verify_source_blocks_layout(sum_path, "county_fips")["max_rg_bytes"] <= SPICYDASH_MAX_BLOCK_BYTES
+    assert pq.read_metadata(sum_path).row_group(0).column(0).has_column_index is True
+
+    # Round-4 3-Rule columns survive into published Parquet.
+    sob0 = pq.read_table(gen / "usda_rma_sob_county_crop.parquet").to_pylist()[0]
+    assert sob0["commodity_name"] == "CORN, SWEET"
+    assert sob0["loss_ratio"] is None and sob0["loss_ratio_status"] == "zero_premium_undefined"
+
+    col_rows = pq.read_table(gen / "usda_rma_cause_of_loss_monthly.parquet").to_pylist()
+    s9999 = next(r for r in col_rows if r["loss_date_status"] == "sentinel_9999")
+    assert s9999["year_of_loss"] is None and s9999["year_of_loss_raw"] == "9999"
+    assert s9999["month_of_loss"] is None and s9999["month_of_loss_raw"] == "80"
+    assert s9999["cause_of_loss_desc"] is None
+    m0 = next(r for r in col_rows if r["loss_date_status"] == "missing_month_0")
+    assert m0["cause_of_loss_desc"] == "Other (Snow,Lightning,etc)"
+    assert m0["loss_ratio"] is None and m0["loss_ratio_status"] == "zero_premium_undefined"

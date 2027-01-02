@@ -21469,19 +21469,25 @@ tables:
     coverage: "Derived. Retained observations from Superfund Enterprise Management System within the selected release."
     measured_on: '2027-01-01'
     subject: oversight
-    grain: "One observation per source_sha256, epa_id, operable_unit, contaminant, cas_number."
+    grain: "One observation per source_sha256, record_grain, epa_id, operable_unit, contaminant, cas_number_raw."
     identity_columns:
     - row_key
     columns:
       row_key: "Lowercase, escaped observation key sorted for direct Parquet reads."
       source_sha256: "SHA-256 of the retained source file used for this observation."
       epa_id: "Superfund site EPA identifier, distinct from the internal numeric site number."
-      npl_status: "Reported National Priorities List status."
+      record_grain: "Source observation grain: foia_015_contaminant, list_8r_operable_unit, frs_sems_program, arcgis_operable_unit, or site_summary."
+      npl_status: "Normalized National Priorities List status code (F, D, P, N, A, R, W, O, or verbatim single-letter EPA code) or raw text when unmapped."
+      npl_status_code: "Canonical one-letter National Priorities List status code (F, D, P, N, A, R, W, O, or verbatim single-letter EPA code) when mapped."
+      npl_status_raw: "Verbatim National Priorities List status text or code as reported by EPA."
       hrs_score: "Hazard Ranking System score where the source reports one."
       operable_unit: "Cleanup unit identifier within the site. Numeric units use at least two digits across reports."
       contaminant: "Contaminant reported for the site or unit."
       active: "Active inventory indicator where supplied."
-      cas_number: "Chemical Abstracts Service registry number where supplied."
+      cas_number: "Syntactically hyphenated Chemical Abstracts Service registry number (CASRN pattern) when present; EPA SRS IDs and TBD placeholders are split out."
+      epa_srs_id: "EPA Substance Registry Services internal identifier (E-prefixed) when reported in the CAS field."
+      cas_number_raw: "Verbatim chemical identifier as reported by EPA before scheme classification."
+      cas_number_scheme: "Scheme of cas_number_raw: casrn, epa_srs_id, placeholder_tbd, or unclassified_raw."
   epa_sdwis_systems:
     label: "Public drinking water systems"
     summary: "Inspect system type, reported population and water purchasing indicators by inventory quarter."
@@ -21511,7 +21517,7 @@ tables:
   epa_sdwis_violations:
     label: "Drinking water violations"
     summary: "Separate health-based violations from monitoring and reporting failures in EPA drinking water records."
-    technical_notes: "Enforcement actions repeat violations. Count distinct system and violation pairs within one quarter."
+    technical_notes: "Enforcement actions repeat violations. Count distinct system and violation pairs within one quarter. Filter noncompliance_date_anomaly = 'ok' before computing violation durations (ongoing periods use '--->' and inverted ranges mark upstream start > end)."
     coverage: "Derived. Retained observations from Safe Drinking Water Information System within the selected release."
     measured_on: '2027-01-01'
     subject: oversight
@@ -21532,8 +21538,12 @@ tables:
       health_based: "Health-based violation indicator as supplied by EPA."
       monitoring_reporting: "True for EPA monitoring or reporting categories MR, MON or RPT."
       contaminant_code: "Contaminant code on the violation record."
-      noncompliance_start: "Source date marking the beginning of the noncompliance period."
-      noncompliance_end: "Source date marking the end of the noncompliance period when known."
+      noncompliance_start: "ISO YYYY-MM-DD date marking the beginning of the noncompliance period."
+      noncompliance_end: "ISO YYYY-MM-DD date marking the end of the noncompliance period (NULL when ongoing or blank)."
+      noncompliance_start_raw: "Verbatim noncompliance start date string as filed by EPA."
+      noncompliance_end_raw: "Verbatim noncompliance end date string as filed by EPA (including '--->' for ongoing violations)."
+      noncompliance_ongoing: "True when EPA filed literal '--->' indicating an ongoing noncompliance period."
+      noncompliance_date_anomaly: "Date quality status: ok, ongoing, missing, or inverted_range (genuine upstream start > end); filter noncompliance_date_anomaly = 'ok' for duration math."
   epa_ucmr5_results:
     label: "UCMR 5 drinking water samples"
     summary: "Compare PFAS and lithium measurements with the laboratory reporting limit at each sampling point."
@@ -21553,7 +21563,8 @@ tables:
       facility_id: "Sampling facility identifier within a public water system."
       sample_point_id: "Sampling point within a facility."
       sample_id: "Laboratory sample identifier as reported."
-      collection_date: "Collection date from the occurrence file."
+      collection_date: "ISO YYYY-MM-DD collection date normalized from the occurrence file."
+      collection_date_raw: "Verbatim collection date string as filed in the UCMR 5 occurrence file."
       method_id: "EPA laboratory analytical method identifier."
       contaminant: "Substance tested in this drinking water sample."
       analyte_group: "PFAS, lithium or an unclassified analyte."
@@ -23215,7 +23226,9 @@ tables:
       efa_premium_discount_usd: Enterprise/beginning-farmer or EFA premium discount in exact USD.
       indemnity_amount_usd: Total indemnity claims paid to producers in exact USD.
       indemnity_minus_producer_premium_usd: Indemnities less producer-paid premiums in USD. This difference does not measure farm profit or total subsidies.
-      loss_ratio: Reported ratio of indemnities to total premiums.
+      loss_ratio: "Reported ratio of indemnities to total premiums (NULL when total_premium_usd is 0)."
+      loss_ratio_raw: "Verbatim loss ratio string as filed by RMA before zero-premium sentinel handling."
+      loss_ratio_status: "Loss ratio quality status: ok, zero_premium_undefined, or missing."
       source_archive_sha256: SHA-256 hex digest of the retained original RMA SOBCOV ZIP archive.
 
   usda_rma_cause_of_loss_monthly:
@@ -23249,9 +23262,12 @@ tables:
       commodity_year: Four-digit federal crop insurance reinsurance year.
       is_settled_crop_year: True through 2024. Claims for 2025 and later remain preliminary in this release.
       settlement_status: Crop-year maturity, either settled or preliminary.
-      year_of_loss: Calendar year of loss. Early files can report a null byte here, leaving this field null even when the commodity year is known.
-      month_of_loss: Calendar month of loss 1 through 12 (NULL when blank in RMA source).
-      month_of_loss_name: Uppercase month abbreviation reported by RMA.
+      year_of_loss: "Calendar year of loss (NULL when blank, sentinel 9999, or outside valid range)."
+      year_of_loss_raw: "Verbatim year of loss string as filed by RMA before sentinel handling."
+      month_of_loss: "Calendar month of loss 1 through 12 (NULL when blank, 0, or invalid code)."
+      month_of_loss_raw: "Verbatim month of loss string as filed by RMA before sentinel handling."
+      month_of_loss_name: "Uppercase month abbreviation reported by RMA."
+      loss_date_status: "Loss date quality status: ok, sentinel_9999, out_of_range_year, missing_month_0, invalid_month_code, or missing."
       state_fips: Two-digit zero-padded Census/ANSI state FIPS code.
       state_abbr: Two-letter uppercase USPS state postal abbreviation.
       county_code: Three-digit RMA county code (000, 998 and 999 denote residuals).
@@ -23281,7 +23297,9 @@ tables:
       additional_subsidy_usd: Additional federal premium subsidy in exact USD.
       efa_premium_discount_usd: EFA premium discount in exact USD.
       indemnity_amount_usd: Indemnity payout for this peril and month in exact USD.
-      loss_ratio: Reported ratio of indemnity to total premium.
+      loss_ratio: "Reported ratio of indemnity to total premium (NULL when total_premium_usd is 0)."
+      loss_ratio_raw: "Verbatim loss ratio string as filed by RMA before zero-premium sentinel handling."
+      loss_ratio_status: "Loss ratio quality status: ok, zero_premium_undefined, or missing."
       source_archive_sha256: SHA-256 hex digest of the retained original RMA COLSOM ZIP archive.
 
   usda_rma_county_year_summary:
@@ -23850,8 +23868,11 @@ tables:
       trade_nm: Employer trade name after institutional screening.
       state: Postal abbreviation for the reported state or territory.
       naics_code: North American Industry Classification System code. Injury case records retain at most the first four digits.
-      findings_start_date: Start of the period covered by findings.
-      findings_end_date: End of the findings window. Case closure may occur later.
+      findings_start_date: "ISO start of the period covered by findings (NULL when out-of-bounds or inverted)."
+      findings_end_date: "ISO end of the findings window (NULL when out-of-bounds or inverted). Case closure may occur later."
+      findings_start_date_raw: "Verbatim findings start date string as filed by WHD before bounds validation."
+      findings_end_date_raw: "Verbatim findings end date string as filed by WHD before bounds validation."
+      findings_date_anomaly: "Findings date quality status: ok, pre_flsa_date, future_date, or inverted_range."
       as_of: Pinned observation date for the lag screen.
       recent_18m_lag_caution: True within the latest 18 months of findings end dates. Concluded investigations can lag.
       ee_violtd_cnt: Only deduplicated worker count within this case. Never add statutory employee subsets.

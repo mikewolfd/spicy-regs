@@ -140,7 +140,6 @@
           "name": "county_code_raw",
           "logicalType": "string",
           "physicalType": "Utf8",
-          "required": true,
           "customProperties": [
             {
               "vendor": "spicy-regs",
@@ -302,7 +301,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "f08b672eed1ad3001c1020b485544da6934fab0f9406387fdfc0dcd1fad89b01"
+          "value": "46196108289323bbef59ca0b85da03e9834d5654c464c600eed0ccf2bd25d737"
         },
         {
           "vendor": "spicy-regs",
@@ -424,7 +423,6 @@
           "name": "activity_status_code",
           "logicalType": "string",
           "physicalType": "Utf8",
-          "required": true,
           "customProperties": [
             {
               "vendor": "spicy-regs",
@@ -438,7 +436,6 @@
           "name": "outcome_code",
           "logicalType": "string",
           "physicalType": "Utf8",
-          "required": true,
           "customProperties": [
             {
               "vendor": "spicy-regs",
@@ -479,7 +476,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "8685e9688aa3bae5a61aaa0a259e1718b170dad76df35ab04e32a45f876d2b34"
+          "value": "4ea8dd8cdd34d8e26021b50a17e67650924a97f8619485fae3d92130b5248ee4"
         },
         {
           "vendor": "spicy-regs",
@@ -644,7 +641,6 @@
           "name": "facility_type_code",
           "logicalType": "string",
           "physicalType": "Utf8",
-          "required": true,
           "customProperties": [
             {
               "vendor": "spicy-regs",
@@ -658,7 +654,6 @@
           "name": "state_code",
           "logicalType": "string",
           "physicalType": "Utf8",
-          "required": true,
           "customProperties": [
             {
               "vendor": "spicy-regs",
@@ -672,7 +667,6 @@
           "name": "county_code_raw",
           "logicalType": "string",
           "physicalType": "Utf8",
-          "required": true,
           "customProperties": [
             {
               "vendor": "spicy-regs",
@@ -758,7 +752,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "21faf7da10653a2715d6737cdbddeacc22ea7ac5cf084ef11cda1367a84b5037"
+          "value": "87f5bc708167d5c9adcccf2ad0f8a99b07f860b15631d5b937353f979ea66d2a"
         },
         {
           "vendor": "spicy-regs",
@@ -1263,7 +1257,7 @@
           }
         },
         {
-          "name": "npl_status",
+          "name": "record_grain",
           "logicalType": "string",
           "physicalType": "Utf8",
           "required": true,
@@ -1274,7 +1268,46 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Reported National Priorities List status."
+          "description": "Source observation grain: foia_015_contaminant, list_8r_operable_unit, frs_sems_program, arcgis_operable_unit, or site_summary."
+        },
+        {
+          "name": "npl_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Normalized National Priorities List status code (F, D, P, N, A, R, W, O, or verbatim single-letter EPA code) or raw text when unmapped."
+        },
+        {
+          "name": "npl_status_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Canonical one-letter National Priorities List status code (F, D, P, N, A, R, W, O, or verbatim single-letter EPA code) when mapped."
+        },
+        {
+          "name": "npl_status_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Verbatim National Priorities List status text or code as reported by EPA."
         },
         {
           "name": "hrs_score",
@@ -1296,7 +1329,6 @@
           "name": "operable_unit",
           "logicalType": "string",
           "physicalType": "Utf8",
-          "required": true,
           "customProperties": [
             {
               "vendor": "spicy-regs",
@@ -1310,7 +1342,6 @@
           "name": "contaminant",
           "logicalType": "string",
           "physicalType": "Utf8",
-          "required": true,
           "customProperties": [
             {
               "vendor": "spicy-regs",
@@ -1337,7 +1368,6 @@
           "name": "cas_number",
           "logicalType": "string",
           "physicalType": "Utf8",
-          "required": true,
           "customProperties": [
             {
               "vendor": "spicy-regs",
@@ -1345,10 +1375,49 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Chemical Abstracts Service registry number where supplied."
+          "description": "Syntactically hyphenated Chemical Abstracts Service registry number (CASRN pattern) when present; EPA SRS IDs and TBD placeholders are split out."
+        },
+        {
+          "name": "epa_srs_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "EPA Substance Registry Services internal identifier (E-prefixed) when reported in the CAS field."
+        },
+        {
+          "name": "cas_number_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Verbatim chemical identifier as reported by EPA before scheme classification."
+        },
+        {
+          "name": "cas_number_scheme",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Scheme of cas_number_raw: casrn, epa_srs_id, placeholder_tbd, or unclassified_raw."
         }
       ],
-      "dataGranularityDescription": "One observation per source_sha256, epa_id, operable_unit, contaminant, cas_number.",
+      "dataGranularityDescription": "One observation per source_sha256, record_grain, epa_id, operable_unit, contaminant, cas_number_raw.",
       "tags": [
         "subject:oversight",
         "coverage:derived"
@@ -1362,7 +1431,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "853df21b49cd8029834e0939a0e1251a6ecc011fc4248cfe9bf598c53b56b8fd"
+          "value": "a2078afa5ebddc28765edbe693faa644fd8c1ccb4bbff9c1845cfc1a3e998d4c"
         },
         {
           "vendor": "spicy-regs",
@@ -1415,7 +1484,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "24f7116066f174932c1668a42ea3cb76d40d3c7f15740baab24ae111c24fbf2d"
+      "value": "de09eb94bd8834c16eaa7cb4a0613277e4d82a5776dd1edd8b107b48eee038d0"
     },
     {
       "vendor": "spicy-regs",

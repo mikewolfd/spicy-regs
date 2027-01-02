@@ -27,7 +27,8 @@ Compare PFAS and lithium measurements with the laboratory reporting limit at eac
 | `facility_id` | `VARCHAR` | Sampling facility identifier within a public water system. |
 | `sample_point_id` | `VARCHAR` | Sampling point within a facility. |
 | `sample_id` | `VARCHAR` | Laboratory sample identifier as reported. |
-| `collection_date` | `VARCHAR` | Collection date from the occurrence file. |
+| `collection_date` | `VARCHAR` | ISO YYYY-MM-DD collection date normalized from the occurrence file. |
+| `collection_date_raw` | `VARCHAR` | Verbatim collection date string as filed in the UCMR 5 occurrence file. |
 | `method_id` | `VARCHAR` | EPA laboratory analytical method identifier. |
 | `contaminant` | `VARCHAR` | Substance tested in this drinking water sample. |
 | `analyte_group` | `VARCHAR` | PFAS, lithium or an unclassified analyte. |

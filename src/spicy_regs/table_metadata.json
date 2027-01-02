@@ -62125,7 +62125,17 @@
       {
         "column_name": "loss_ratio",
         "column_type": "DOUBLE",
-        "description": "Reported ratio of indemnities to total premiums."
+        "description": "Reported ratio of indemnities to total premiums (NULL when total_premium_usd is 0)."
+      },
+      {
+        "column_name": "loss_ratio_raw",
+        "column_type": "VARCHAR",
+        "description": "Verbatim loss ratio string as filed by RMA before zero-premium sentinel handling."
+      },
+      {
+        "column_name": "loss_ratio_status",
+        "column_type": "VARCHAR",
+        "description": "Loss ratio quality status: ok, zero_premium_undefined, or missing."
       },
       {
         "column_name": "source_archive_sha256",
@@ -62178,17 +62188,32 @@
       {
         "column_name": "year_of_loss",
         "column_type": "SMALLINT",
-        "description": "Calendar year of loss. Early files can report a null byte here, leaving this field null even when the commodity year is known."
+        "description": "Calendar year of loss (NULL when blank, sentinel 9999, or outside valid range)."
+      },
+      {
+        "column_name": "year_of_loss_raw",
+        "column_type": "VARCHAR",
+        "description": "Verbatim year of loss string as filed by RMA before sentinel handling."
       },
       {
         "column_name": "month_of_loss",
         "column_type": "SMALLINT",
-        "description": "Calendar month of loss 1 through 12 (NULL when blank in RMA source)."
+        "description": "Calendar month of loss 1 through 12 (NULL when blank, 0, or invalid code)."
+      },
+      {
+        "column_name": "month_of_loss_raw",
+        "column_type": "VARCHAR",
+        "description": "Verbatim month of loss string as filed by RMA before sentinel handling."
       },
       {
         "column_name": "month_of_loss_name",
         "column_type": "VARCHAR",
         "description": "Uppercase month abbreviation reported by RMA."
+      },
+      {
+        "column_name": "loss_date_status",
+        "column_type": "VARCHAR",
+        "description": "Loss date quality status: ok, sentinel_9999, out_of_range_year, missing_month_0, invalid_month_code, or missing."
       },
       {
         "column_name": "state_fips",
@@ -62338,7 +62363,17 @@
       {
         "column_name": "loss_ratio",
         "column_type": "DOUBLE",
-        "description": "Reported ratio of indemnity to total premium."
+        "description": "Reported ratio of indemnity to total premium (NULL when total_premium_usd is 0)."
+      },
+      {
+        "column_name": "loss_ratio_raw",
+        "column_type": "VARCHAR",
+        "description": "Verbatim loss ratio string as filed by RMA before zero-premium sentinel handling."
+      },
+      {
+        "column_name": "loss_ratio_status",
+        "column_type": "VARCHAR",
+        "description": "Loss ratio quality status: ok, zero_premium_undefined, or missing."
       },
       {
         "column_name": "source_archive_sha256",
@@ -64158,12 +64193,27 @@
       {
         "column_name": "findings_start_date",
         "column_type": "VARCHAR",
-        "description": "Start of the period covered by findings."
+        "description": "ISO start of the period covered by findings (NULL when out-of-bounds or inverted)."
       },
       {
         "column_name": "findings_end_date",
         "column_type": "VARCHAR",
-        "description": "End of the findings window. Case closure may occur later."
+        "description": "ISO end of the findings window (NULL when out-of-bounds or inverted). Case closure may occur later."
+      },
+      {
+        "column_name": "findings_start_date_raw",
+        "column_type": "VARCHAR",
+        "description": "Verbatim findings start date string as filed by WHD before bounds validation."
+      },
+      {
+        "column_name": "findings_end_date_raw",
+        "column_type": "VARCHAR",
+        "description": "Verbatim findings end date string as filed by WHD before bounds validation."
+      },
+      {
+        "column_name": "findings_date_anomaly",
+        "column_type": "VARCHAR",
+        "description": "Findings date quality status: ok, pre_flsa_date, future_date, or inverted_range."
       },
       {
         "column_name": "as_of",
@@ -66415,7 +66465,7 @@
     "table": "epa_sems_sites",
     "label": "Superfund sites and cleanup units",
     "summary": "Find Superfund site identifiers, National Priorities List status, hazard scores and reported contaminants.",
-    "grain": "One observation per source_sha256, epa_id, operable_unit, contaminant, cas_number.",
+    "grain": "One observation per source_sha256, record_grain, epa_id, operable_unit, contaminant, cas_number_raw.",
     "technical_notes": "Report coverage differs. Count distinct site identifiers across cleanup units and contaminants.",
     "coverage": "Derived. Retained observations from Superfund Enterprise Management System within the selected release.",
     "kind": "derived",
@@ -66438,9 +66488,24 @@
         "description": "Superfund site EPA identifier, distinct from the internal numeric site number."
       },
       {
+        "column_name": "record_grain",
+        "column_type": "VARCHAR",
+        "description": "Source observation grain: foia_015_contaminant, list_8r_operable_unit, frs_sems_program, arcgis_operable_unit, or site_summary."
+      },
+      {
         "column_name": "npl_status",
         "column_type": "VARCHAR",
-        "description": "Reported National Priorities List status."
+        "description": "Normalized National Priorities List status code (F, D, P, N, A, R, W, O, or verbatim single-letter EPA code) or raw text when unmapped."
+      },
+      {
+        "column_name": "npl_status_code",
+        "column_type": "VARCHAR",
+        "description": "Canonical one-letter National Priorities List status code (F, D, P, N, A, R, W, O, or verbatim single-letter EPA code) when mapped."
+      },
+      {
+        "column_name": "npl_status_raw",
+        "column_type": "VARCHAR",
+        "description": "Verbatim National Priorities List status text or code as reported by EPA."
       },
       {
         "column_name": "hrs_score",
@@ -66465,7 +66530,22 @@
       {
         "column_name": "cas_number",
         "column_type": "VARCHAR",
-        "description": "Chemical Abstracts Service registry number where supplied."
+        "description": "Syntactically hyphenated Chemical Abstracts Service registry number (CASRN pattern) when present; EPA SRS IDs and TBD placeholders are split out."
+      },
+      {
+        "column_name": "epa_srs_id",
+        "column_type": "VARCHAR",
+        "description": "EPA Substance Registry Services internal identifier (E-prefixed) when reported in the CAS field."
+      },
+      {
+        "column_name": "cas_number_raw",
+        "column_type": "VARCHAR",
+        "description": "Verbatim chemical identifier as reported by EPA before scheme classification."
+      },
+      {
+        "column_name": "cas_number_scheme",
+        "column_type": "VARCHAR",
+        "description": "Scheme of cas_number_raw: casrn, epa_srs_id, placeholder_tbd, or unclassified_raw."
       }
     ],
     "subject": "oversight",
@@ -66570,7 +66650,7 @@
     "label": "Drinking water violations",
     "summary": "Separate health-based violations from monitoring and reporting failures in EPA drinking water records.",
     "grain": "One observation per pwsid, submission_quarter, violation_id, enforcement_id.",
-    "technical_notes": "Enforcement actions repeat violations. Count distinct system and violation pairs within one quarter.",
+    "technical_notes": "Enforcement actions repeat violations. Count distinct system and violation pairs within one quarter. Filter noncompliance_date_anomaly = 'ok' before computing violation durations (ongoing periods use '--->' and inverted ranges mark upstream start > end).",
     "coverage": "Derived. Retained observations from Safe Drinking Water Information System within the selected release.",
     "kind": "derived",
     "measured_on": "2027-01-01",
@@ -66644,12 +66724,32 @@
       {
         "column_name": "noncompliance_start",
         "column_type": "VARCHAR",
-        "description": "Source date marking the beginning of the noncompliance period."
+        "description": "ISO YYYY-MM-DD date marking the beginning of the noncompliance period."
       },
       {
         "column_name": "noncompliance_end",
         "column_type": "VARCHAR",
-        "description": "Source date marking the end of the noncompliance period when known."
+        "description": "ISO YYYY-MM-DD date marking the end of the noncompliance period (NULL when ongoing or blank)."
+      },
+      {
+        "column_name": "noncompliance_start_raw",
+        "column_type": "VARCHAR",
+        "description": "Verbatim noncompliance start date string as filed by EPA."
+      },
+      {
+        "column_name": "noncompliance_end_raw",
+        "column_type": "VARCHAR",
+        "description": "Verbatim noncompliance end date string as filed by EPA (including '--->' for ongoing violations)."
+      },
+      {
+        "column_name": "noncompliance_ongoing",
+        "column_type": "BOOLEAN",
+        "description": "True when EPA filed literal '--->' indicating an ongoing noncompliance period."
+      },
+      {
+        "column_name": "noncompliance_date_anomaly",
+        "column_type": "VARCHAR",
+        "description": "Date quality status: ok, ongoing, missing, or inverted_range (genuine upstream start > end); filter noncompliance_date_anomaly = 'ok' for duration math."
       }
     ],
     "subject": "oversight",
@@ -66711,7 +66811,12 @@
       {
         "column_name": "collection_date",
         "column_type": "VARCHAR",
-        "description": "Collection date from the occurrence file."
+        "description": "ISO YYYY-MM-DD collection date normalized from the occurrence file."
+      },
+      {
+        "column_name": "collection_date_raw",
+        "column_type": "VARCHAR",
+        "description": "Verbatim collection date string as filed in the UCMR 5 occurrence file."
       },
       {
         "column_name": "method_id",

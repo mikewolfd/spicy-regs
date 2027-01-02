@@ -18,7 +18,13 @@ import pytest
 
 from spicy_docs.schemas.federal_register import FEDERAL_REGISTER_COLUMNS, project_federal_register_document
 
-from spicy_regs.transforms.build_federal_register import build_federal_register, merge_federal_register, published_columns
+from spicy_regs.schemas.regulations_subjects import SOURCE_COLUMNS
+from spicy_regs.transforms.build_federal_register import (
+    PENDING_PROJECTION_FIELDS,
+    build_federal_register,
+    merge_federal_register,
+    published_columns,
+)
 
 COLUMNS = published_columns()
 
@@ -52,9 +58,10 @@ def test_shape_produces_exact_schema():
     row = project_federal_register_document(_RAW_DOC)
     # Every fetched column present, and nothing extra; ``rin`` is derived in the merge.
     assert set(row) == set(FEDERAL_REGISTER_COLUMNS)
-    # The contract orders them; SpicyDocs 0.66.6 lists ``rin`` before its newest fields. The builder's own page
-    # pointer follows the contract's columns.
-    assert sorted(COLUMNS[:-1]) == sorted((*FEDERAL_REGISTER_COLUMNS, "rin")) and len(COLUMNS) == len(set(COLUMNS))
+    # The contract orders them minus pending backfill fields; SpicyDocs 0.66.6 lists ``rin`` before its newest fields.
+    active = tuple(c for c in FEDERAL_REGISTER_COLUMNS if c not in PENDING_PROJECTION_FIELDS)
+    assert sorted(COLUMNS[:-1]) == sorted((*active, "rin")) and len(COLUMNS) == len(set(COLUMNS))
+    assert set(COLUMNS) == {c for c, _ in SOURCE_COLUMNS["federal_register"]}
     assert COLUMNS[-1] == "source_sha256"
 
 

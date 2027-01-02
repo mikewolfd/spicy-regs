@@ -261,7 +261,7 @@ def test_a2_maps_all_31_fields_without_drops(tmp_path):
         tmp_path / "out", fr_path=fr_path, fetch_blob=lambda digest: {sha: raw}[digest]
     )
     table = pq.read_table(docs_path)
-    assert native.DOCUMENT_FIELDS <= set(table.schema.names)
+    assert (native.DOCUMENT_FIELDS - layer1.PENDING_SCHEMA_FIELDS) <= set(table.schema.names)
     row = table.to_pylist()[0]
     assert row["action"] == "Final rule."
     assert row["correction_of"] == full["correction_of"]
@@ -308,6 +308,27 @@ def test_a2_refuses_legacy_22_field_pre_13_and_cursor_drift():
     raw_extra, sha_extra = _page_blob([extra])
     with pytest.raises(ValueError, match="unclassified"):
         list(layer1.iter_typed_page_records(raw_extra, sha_extra))
+
+    # Retained 31-field R2 blob + 31-field cursor must pass alongside 33-field captures,
+    # while a drifted 32-field cursor must still refuse fail-closed.
+    retained_31 = {k: v for k, v in document().items() if k not in layer1.PENDING_SCHEMA_FIELDS}
+    url_33 = native.federal_register_documents_url(scope)
+    url_31 = url_33
+    for pending in sorted(layer1.PENDING_SCHEMA_FIELDS):
+        url_31 = url_31.replace(f"&fields%5B%5D={pending}", "")
+    raw_31, sha_31 = _page_blob([retained_31], body_changes={"next_page_url": url_31 + "&page=2"})
+    (parsed_31,) = list(layer1.iter_typed_page_records(raw_31, sha_31))
+    assert parsed_31[0]["document_number"] == retained_31["document_number"]
+    assert set(parsed_31[0]["member_names"]) == (native.DOCUMENT_FIELDS - layer1.PENDING_SCHEMA_FIELDS)
+
+    raw_33, sha_33 = _page_blob([document()], body_changes={"next_page_url": url_33 + "&page=2"})
+    (parsed_33,) = list(layer1.iter_typed_page_records(raw_33, sha_33))
+    assert parsed_33[0]["document_number"] == document()["document_number"]
+
+    url_32 = url_33.replace("&fields%5B%5D=dates", "")
+    raw_32, sha_32 = _page_blob([retained_31], body_changes={"next_page_url": url_32 + "&page=2"})
+    with pytest.raises(ValueError, match="field set differs"):
+        list(layer1.iter_typed_page_records(raw_32, sha_32))
 
 
 def test_a3_real_00_111_collision_fixture_preserves_both_dates_and_children(tmp_path):

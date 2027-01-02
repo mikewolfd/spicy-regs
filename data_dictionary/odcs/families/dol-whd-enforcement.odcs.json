@@ -704,7 +704,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Start of the period covered by findings."
+          "description": "ISO start of the period covered by findings (NULL when out-of-bounds or inverted)."
         },
         {
           "name": "findings_end_date",
@@ -717,7 +717,46 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "End of the findings window. Case closure may occur later."
+          "description": "ISO end of the findings window (NULL when out-of-bounds or inverted). Case closure may occur later."
+        },
+        {
+          "name": "findings_start_date_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Verbatim findings start date string as filed by WHD before bounds validation."
+        },
+        {
+          "name": "findings_end_date_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Verbatim findings end date string as filed by WHD before bounds validation."
+        },
+        {
+          "name": "findings_date_anomaly",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Findings date quality status: ok, pre_flsa_date, future_date, or inverted_range."
         },
         {
           "name": "as_of",
@@ -1103,7 +1142,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "31c564de72523720e1b2c71d1455b59bbcdfc628d238a06f5486fbd29f5a1412"
+          "value": "7f7a3b3633e24709e1337d6f52eef452936fac1c76e874f04fed8726b4912174"
         },
         {
           "vendor": "spicy-regs",
@@ -1156,7 +1195,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "24f7116066f174932c1668a42ea3cb76d40d3c7f15740baab24ae111c24fbf2d"
+      "value": "de09eb94bd8834c16eaa7cb4a0613277e4d82a5776dd1edd8b107b48eee038d0"
     },
     {
       "vendor": "spicy-regs",

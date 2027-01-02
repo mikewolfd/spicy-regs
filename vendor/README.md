@@ -38,7 +38,22 @@ name, so their digests are recorded here, hashed from the bytes at `000770ea`:
 | `spicy_docs-0.63.0-py3-none-any.whl` | `7e5786e93d2bd8dc9773313b6b4dcc5f8d96513da02de734f9011097b44d82e4` | 2,587,129 |
 | `spicy_docs-0.64.0-py3-none-any.whl` | `fbe34056c040b624c00b38117eb57f8b945e9ce5d188ec59de46454e2141ff0e` | 2,613,712 |
 
-- **Current reader provider** `spicy_docs-0.85.0+readers.20270102.1` fixes real-data EPA,
+- **Current reader provider** `spicy_docs-0.85.0+readers.20270102.4` resolves Round-4
+  PII and 3-Rule data-integrity audits across USDA RD housing, USDA RMA, EPA Wave 4
+  (SDWIS/UCMR5/SEMS/ECHO), and DOL WHD (`sdskp-urph`, `sdskp-urma`, `sdskp-epaw`, `sdskp-whdd`),
+  carries forward the blind-review parser tightenings from `20270102.2`, and settles the
+  Round-4 blind-review findings (RMA quote/dead-call cleanup, RD bare-phone label/paren/ext
+  hardening, and schema-derived SEMS `record_grain`).
+  It pairs with `spicy_docs_citations-1.2.3+ss.kew8.20270101.1` and
+  `spicy_docs_persons-0.1.8`. Built from `mikewolfd/spicy-docs` commit `5abd9c449ad428e43e66fec39e5d4e01d868b1b5`
+  (tree `0680a604fdb4e0761797eb106c3cd3aa86ba5e51`) with `uv build --wheel` (`SOURCE_DATE_EPOCH=1700000000`).
+  All 709 packaged source files (713 `RECORD` entries) match their `RECORD` hashes.
+  The wheel contains 4,351,067 bytes and has SHA-256 `1da170a14141272f7cfcd9c21c5e3910b6efbf3c2d8d35709ad9d58e07fc5d39`.
+  [Reader receipt](spicy_docs-0.85.0+readers.20270102.4.json) ·
+  [Citations receipt](spicy_docs_citations-1.2.3+ss.kew8.20270101.1.json) ·
+  [Persons receipt](spicy_docs_persons-0.1.8.json)
+
+- **Prior reader provider** `spicy_docs-0.85.0+readers.20270102.1` fixes real-data EPA,
   DOL WHD, and USDA RD Infrastructure parsing edge cases atop `20270101.4`.
   It pairs with `spicy_docs_citations-1.2.3+ss.kew8.20270101.1` and
   `spicy_docs_persons-0.1.8`. Built from `mikewolfd/spicy-docs` commit `db6d2dace25b41ac815aff4470aa1dd13ccb9109`

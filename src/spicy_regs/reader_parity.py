@@ -365,6 +365,12 @@ def registered_reader_specs() -> tuple[ReaderTableParitySpec, ...]:
             "Excluded from legacy federal_register: SpicyDocs public projection emits structured "
             "agencies objects and agency_slugs instead; retained verbatim on federal_register_documents."
         ),
+        "amendatory_instructions": (
+            "Excluded from legacy federal_register pending rules-site schema mapping and historical backfill."
+        ),
+        "dates": (
+            "Excluded from legacy federal_register pending rules-site schema mapping and historical backfill."
+        ),
         "full_text_xml_url": (
             "Excluded from legacy federal_register schema pending historical backfill per PLAN.md; "
             "carried directly on federal_register_documents."
@@ -388,7 +394,16 @@ def registered_reader_specs() -> tuple[ReaderTableParitySpec, ...]:
                     "signing_date", "start_page", "subtype", "title", "topics", "type", "volume",
                 )
             },
-            exclusions={},
+            exclusions={
+                "amendatory_instructions": (
+                    "Excluded from federal_register_documents pending rules-site Layer-1 schema mapping "
+                    "and historical backfill."
+                ),
+                "dates": (
+                    "Excluded from federal_register_documents pending rules-site Layer-1 schema mapping "
+                    "and historical backfill."
+                ),
+            },
             reader_identity_mapping={"document_number": "document_number", "publication_date": "publication_date"},
             expected_identity_columns=fr_identity,
             emitted_columns=partial(_fr_layer1_cols, "federal_register_documents"),

@@ -349,3 +349,87 @@ def test_local_epa_bridge_reads_transformed_members_without_upload(built, tmp_pa
         )
         assert not server.put_log
     assert json.loads(receipt.read_text())["parquet_upload_count"] == 0
+
+
+def test_epa_large_ddk_tables_coalesce_row_groups_and_disable_page_index(tmp_path):
+    """Multi-million-row DDK EPA tables coalesce >1,024 rows/RG without page indexes while compact tables split."""
+    family = "epa-sdwis-pfas"
+    paths = sources(tmp_path, family)
+    # 1,500 rows exceeds the 1,024 compact RG ceiling so compact epa_sdwis_systems splits (>=2 RGs)
+    # while large epa_sdwis_violations coalesces into 1 RG with no page index.
+    paths["epa_sdwis_systems"][0].write_text(
+        "PWSID,SUBMISSIONYEARQUARTER,PWS_TYPE_CODE,IS_WHOLESALER_IND\n"
+        + "".join(f"NC{i:07d},2026Q3,CWS,N\n" for i in range(1500)),
+        encoding="utf-8",
+    )
+    paths["epa_sdwis_violations"][0].write_text(
+        "PWSID,SUBMISSIONYEARQUARTER,VIOLATION_ID,ENFORCEMENT_ID,VIOLATION_CATEGORY_CODE,IS_HEALTH_BASED_IND,"
+        "NON_COMPL_PER_BEGIN_DATE,NON_COMPL_PER_END_DATE\n"
+        + "".join(f"NC0000123,2026Q3,{i},,MON,N,01/01/2025,--->\n" for i in range(1500)),
+        encoding="utf-8",
+    )
+    files = build_epa.build_tables(family, paths, tmp_path / "out")
+
+    sys_meta = pq.read_metadata(files["epa_sdwis_systems.parquet"])
+    assert sys_meta.num_row_groups >= 2
+    assert sys_meta.row_group(0).column(0).has_column_index is True
+
+    viol_path = files["epa_sdwis_violations.parquet"]
+    viol_meta = pq.read_metadata(viol_path)
+    assert viol_meta.num_row_groups == 1 and viol_meta.num_rows == 1500
+    assert viol_meta.row_group(0).column(0).has_column_index is False
+    assert build_epa.verify_source_blocks_layout(
+        viol_path,
+        "row_key",
+        max_block_bytes=build_epa.DDK_LARGE_TABLE_MAX_BLOCK_BYTES,
+        max_footer_bytes=build_epa.DDK_MAX_FOOTER_BYTES,
+    )["footer_bytes"] < 65_536
+
+
+def test_epa_round4_3rule_columns_round_trip_through_parquet(tmp_path):
+    """SDWIS NULL enforcement_id / ongoing / inverted ranges, UCMR5 ISO dates, and SEMS grain+CAS/SRS survive end-to-end."""
+    # SDWIS + UCMR5
+    sdwis_in = tmp_path / "sdwis_in"
+    sdwis_in.mkdir()
+    sdwis_paths = sources(sdwis_in, "epa-sdwis-pfas")
+    sdwis_paths["epa_sdwis_violations"][0].write_text(
+        "PWSID,SUBMISSIONYEARQUARTER,VIOLATION_ID,ENFORCEMENT_ID,VIOLATION_CATEGORY_CODE,IS_HEALTH_BASED_IND,"
+        "NON_COMPL_PER_BEGIN_DATE,NON_COMPL_PER_END_DATE\n"
+        "NC0000123,2026Q3,10,,MON,N,01/15/2025,--->\n"
+        "NC0000123,2026Q3,11,ENF1,MCL,Y,06/01/2025,01/01/2025\n",
+        encoding="utf-8",
+    )
+    sdwis_out = build_epa.build_tables("epa-sdwis-pfas", sdwis_paths, tmp_path / "sdwis_out")
+    vrows = {r["violation_id"]: r for r in pq.read_table(sdwis_out["epa_sdwis_violations.parquet"]).to_pylist()}
+    assert vrows["10"]["enforcement_id"] is None
+    assert vrows["10"]["noncompliance_start"] == "2025-01-15"
+    assert vrows["10"]["noncompliance_end"] is None and vrows["10"]["noncompliance_end_raw"] == "--->"
+    assert vrows["10"]["noncompliance_ongoing"] is True and vrows["10"]["noncompliance_date_anomaly"] == "ongoing"
+    assert vrows["11"]["noncompliance_date_anomaly"] == "inverted_range"
+    urows = pq.read_table(sdwis_out["epa_ucmr5_results.parquet"]).to_pylist()
+    assert all(r["collection_date"] == "2023-09-27" and r["collection_date_raw"] == "9/27/2023" for r in urows)
+
+    # SEMS: distinct record_grain + CASRN vs EPA SRS ID split
+    echo_in = tmp_path / "echo_in"
+    echo_in.mkdir()
+    echo_paths = sources(echo_in, "epa-echo-water")
+    echo_paths["epa_sems_sites"][0].write_text(
+        "EPA_ID,NPL_STATUS,CONTAMINANT,CAS_NUMBER\n"
+        "MAD001026319,Currently on the Final NPL,BENZENE,71-43-2\n"
+        "MAD001026319,Deleted from the Final NPL,TOTAL PAHS,E1615229\n",
+        encoding="utf-8",
+    )
+    frs_sems = tmp_path / "echo_in" / "frs_sems.csv"
+    frs_sems.write_text(
+        "PGM_SYS_ID,PGM_SYS_ACRNM,ACTIVE_STATUS\nWID980610059,SEMS,DELETED FROM THE FINAL NPL\n",
+        encoding="utf-8",
+    )
+    echo_paths["epa_sems_sites"].append(frs_sems)
+    echo_out = build_epa.build_tables("epa-echo-water", echo_paths, tmp_path / "echo_out")
+    srows = pq.read_table(echo_out["epa_sems_sites.parquet"]).to_pylist()
+    by_cas = {r["cas_number_raw"]: r for r in srows}
+    assert by_cas["71-43-2"]["record_grain"] == "foia_015_contaminant"
+    assert by_cas["71-43-2"]["cas_number"] == "71-43-2" and by_cas["71-43-2"]["cas_number_scheme"] == "casrn"
+    assert by_cas["E1615229"]["cas_number"] is None and by_cas["E1615229"]["epa_srs_id"] == "E1615229"
+    assert by_cas["E1615229"]["cas_number_scheme"] == "epa_srs_id"
+    assert by_cas[None]["record_grain"] == "frs_sems_program" and by_cas[None]["npl_status_code"] == "D"
