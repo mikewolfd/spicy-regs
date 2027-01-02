@@ -217,7 +217,7 @@ def test_rule_current_posture_flags_withdrawn_rescinded_corrected_cra_and_oira_d
 
 
 def test_odcs_contract_and_parquet_schema_parity(tmp_path: Path) -> None:
-    contract_path = Path(__file__).resolve().parents[1] / "data_dictionary" / "odcs" / "families" / "rule-posture.odcs.json"
+    contract_path = Path(__file__).resolve().parents[1] / "data_dictionary" / "odcs" / "candidates" / "rule-posture.odcs.json"
     contract = json.loads(contract_path.read_text(encoding="utf-8"))
     assert contract["apiVersion"] == "v3.2.0"
     declared = odcs.contract_declared_schemas(contract)
