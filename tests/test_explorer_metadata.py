@@ -928,24 +928,36 @@ def test_build_bundle_resolves_externalized_member_manifest_for_measurements(tmp
     with binding_resolver(client=Store({manifest_key: raw_manifest}), bucket="test"):
         proof = MeasurementCache(tmp_path / "cache").measure(selected, paths, spec, source_identity=("id",))
 
-    common = dict(
-        descriptions={
-            "source": {"label": "Source", "columns": [], "identity_columns": ["id"]},
-            "target": {"label": "Target", "columns": [], "identity_columns": ["id"]},
-        },
-        registry={"sources": {}, "families": {"fixture": {"sources": []}}, "tables": {}},
-        join_record={"joins": [], "navigation": [spec]},
-        audit={},
-        measurements=[proof],
-    )
+    descriptions = {
+        "source": {"label": "Source", "columns": [], "identity_columns": ["id"]},
+        "target": {"label": "Target", "columns": [], "identity_columns": ["id"]},
+    }
+    registry = {"sources": {}, "families": {"fixture": {"sources": []}}, "tables": {}}
+    join_record = {"joins": [], "navigation": [spec]}
 
     # Without a manifest resolver, externalized tables must still fail closed.
     with pytest.raises(pub.PublicationError, match="externalized memberManifest"):
-        build_bundle(selected, **common)
+        build_bundle(
+            selected,
+            descriptions=descriptions,
+            registry=registry,
+            join_record=join_record,
+            audit={},
+            measurements=[proof],
+        )
 
     # With authoritative R2 client/bucket (publish path), manifest resolves once and attaches verified directions.
     store = Store({manifest_key: raw_manifest})
-    bundle = build_bundle(selected, client=store, bucket="test", **common)
+    bundle = build_bundle(
+        selected,
+        descriptions=descriptions,
+        registry=registry,
+        join_record=join_record,
+        audit={},
+        measurements=[proof],
+        client=store,
+        bucket="test",
+    )
     assert store.reads == [manifest_key]
     assert bundle["navigation"][0]["targets"][0]["directions"]["forward"]["measurement"]["status"] == "measured"
 
@@ -953,8 +965,12 @@ def test_build_bundle_resolves_externalized_member_manifest_for_measurements(tmp
     fetched: list[str] = []
     bundle_pub = build_bundle(
         selected,
+        descriptions=descriptions,
+        registry=registry,
+        join_record=join_record,
+        audit={},
+        measurements=[proof],
         fetch_manifest=lambda key, _ref: fetched.append(key) or raw_manifest,
-        **common,
     )
     assert fetched == [manifest_key]
     assert bundle_pub["navigation"][0]["targets"][0]["directions"]["forward"]["measurement"]["status"] == "measured"
