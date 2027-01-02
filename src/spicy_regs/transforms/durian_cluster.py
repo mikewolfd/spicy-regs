@@ -219,9 +219,18 @@ def strip_salutation_and_signature(text: str) -> str:
         # Preserve inline body text when a salutation shares the same line after a comma/colon + long prose.
         head = lines[0]
         if len(head) > 120 and ("," in head or ":" in head):
-            sep = "," if "," in head[:90] else ":"
-            _, rest = head.split(sep, 1)
-            lines[0] = rest.strip()
+            comma_pos = head.find(",")
+            colon_pos = head.find(":")
+            # Choose the earliest delimiter present in the salutation prefix (avoid crashing when ',' is past index 90 and ':' is absent).
+            if comma_pos != -1 and comma_pos < 90:
+                sep_pos = comma_pos
+            elif colon_pos != -1 and colon_pos < 90:
+                sep_pos = colon_pos
+            else:
+                sep_pos = -1
+            if sep_pos != -1:
+                lines[0] = head[sep_pos + 1 :].strip()
+                break
             break
         lines.pop(0)
     # Remove short closing/signature tail only if bounded (<= 6 lines, <= 320 chars) so addenda survive.

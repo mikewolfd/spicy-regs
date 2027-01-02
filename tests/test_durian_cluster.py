@@ -225,6 +225,12 @@ def test_strip_salutation_and_signature_preserves_long_body() -> None:
         "Dr. Pat Lee, Rural Clinic"
     )
     assert strip_salutation_and_signature(text) == "Please retain the rural hospital wage index adjustment."
+    # Regression (live 61,299-comment canary): long "Dear ..." line with ',' past index 90 and no ':'.
+    long_salutation = (
+        "Dear Administrator of the Federal Agency Reviewing This Important Proposed Rule "
+        "on Public Health Standards, I urge you to retain full monitoring coverage."
+    )
+    assert strip_salutation_and_signature(long_salutation) == long_salutation
 
 
 def test_neutral_vocabulary_and_duplicate_id_refusal() -> None:
