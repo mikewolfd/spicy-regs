@@ -128,6 +128,22 @@ def test_strip_html_xml_and_duckdb_udf_hygiene_and_single_decode() -> None:
     unclosed_nested = "<head><template>Ignored<body><p>Still Visible</p></body>"
     assert strip_html_xml(unclosed_nested) == "Still Visible"
 
+    # Teams wrapper markup, leading truncated "> " fragment before <html>, and &rsquo;/&amp; entities.
+    teams_html = (
+        '<!DOCTYPE html> <html> <head> </head> <body> '
+        '<p><span data-teams="true">Agency&rsquo;s guidance &amp; standards.</span></p></body></html>'
+    )
+    assert strip_html_xml(teams_html) == "Agency\u2019s guidance & standards."
+    broken_head = "> <html> <head> </head> <body> <p>Updates 23 CFR part 771.</p></body></html>"
+    assert strip_html_xml(broken_head) == "Updates 23 CFR part 771."
+    assert strip_html_xml("> 5% threshold") == "> 5% threshold"
+
+    from spicy_regs.transforms.search_hygiene import clean_table_field
+
+    assert clean_table_field("regulatory_agenda_items", "abstract", teams_html) == "Agency\u2019s guidance & standards."
+    assert clean_table_field("regulatory_agenda_items", "title", "Rule &amp; Guidance") == "Rule & Guidance"
+    assert clean_table_field("unified_agenda", "title", "<span>Air &amp; Water</span>") == "Air & Water"
+
     # DuckDB Arrow UDF parity with NULL pass-through.
     with duckdb.connect() as con:
         register_strip_html_xml(con)

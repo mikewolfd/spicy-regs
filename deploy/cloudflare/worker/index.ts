@@ -15,6 +15,89 @@ import startReader from "../start_reader.py";
 
 const ALLOWED_PUBLIC_POINTER_ORIGINS = new Set(["https://data.spicygov.ai"]);
 
+const DEFAULT_ALLOWED_CORS_ORIGINS = [
+  "https://govdataatlas.com",
+  "https://www.govdataatlas.com",
+  "https://spicygov.ai",
+  "https://www.spicygov.ai",
+  "https://mikewolfd.github.io",
+] as const;
+
+const CORS_ALLOW_METHODS = "GET, POST, DELETE, OPTIONS";
+const CORS_ALLOW_HEADERS =
+  "Content-Type, Accept, Mcp-Session-Id, Mcp-Protocol-Version, Last-Event-ID";
+const CORS_EXPOSE_HEADERS = "Mcp-Session-Id, Mcp-Protocol-Version";
+const CORS_MAX_AGE_SECONDS = "86400";
+const VALID_DOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i;
+
+function normalizeCorsOrigin(raw: string, allowLocalHttp = false): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === "null") return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed.origin !== trimmed) return null;
+  if (parsed.protocol === "https:") return parsed.origin.toLowerCase();
+  if (
+    allowLocalHttp &&
+    parsed.protocol === "http:" &&
+    (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")
+  ) {
+    return parsed.origin.toLowerCase();
+  }
+  return null;
+}
+
+function allowedCorsOrigins(env: Env): Set<string> {
+  const origins = new Set<string>(DEFAULT_ALLOWED_CORS_ORIGINS);
+  const domain = typeof env.SPICYREGS_DOMAIN === "string" ? env.SPICYREGS_DOMAIN.trim().toLowerCase() : "";
+  if (domain && VALID_DOMAIN_RE.test(domain)) {
+    origins.add(`https://${domain}`);
+    origins.add(`https://www.${domain}`);
+  }
+  const extraRaw =
+    "MCP_ALLOWED_ORIGINS" in env && typeof env.MCP_ALLOWED_ORIGINS === "string"
+      ? env.MCP_ALLOWED_ORIGINS
+      : "";
+  if (extraRaw) {
+    for (const token of extraRaw.split(/[\s,]+/)) {
+      const normalized = normalizeCorsOrigin(token, true);
+      if (normalized) origins.add(normalized);
+    }
+  }
+  return origins;
+}
+
+function resolveAllowedOrigin(request: Request, env: Env): string | null {
+  const rawOrigin = request.headers.get("Origin");
+  if (!rawOrigin) return null;
+  const normalized = normalizeCorsOrigin(rawOrigin, true);
+  if (!normalized) return null;
+  return allowedCorsOrigins(env).has(normalized) ? normalized : null;
+}
+
+function withCorsHeaders(response: Response, allowedOrigin: string | null): Response {
+  if (!allowedOrigin) return response;
+  const headers = new Headers(response.headers);
+  headers.set("Access-Control-Allow-Origin", allowedOrigin);
+  headers.set("Access-Control-Expose-Headers", CORS_EXPOSE_HEADERS);
+  const existingVary = (headers.get("Vary") ?? "")
+    .split(",")
+    .map((part) => part.trim().toLowerCase())
+    .filter(Boolean);
+  if (!existingVary.includes("origin")) {
+    headers.append("Vary", "Origin");
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 function sanitizeJsonPointerUrl(raw: unknown, allowedOrigins?: ReadonlySet<string>): string {
   if (typeof raw !== "string") return "";
   const trimmed = raw.trim();
@@ -152,22 +235,39 @@ export default {
     if (pathname === "/" && (request.method === "GET" || request.method === "HEAD") && env.MCP_GUIDE_URL) {
       return Response.redirect(env.MCP_GUIDE_URL, 302);
     }
+    const isMcpPath = pathname === "/mcp" || pathname.startsWith("/mcp/");
+    const allowedOrigin = isMcpPath ? resolveAllowedOrigin(request, env) : null;
+    if (isMcpPath && request.method === "OPTIONS") {
+      if (!allowedOrigin) {
+        return new Response("Origin not allowed", {
+          status: request.headers.has("Origin") ? 403 : 405,
+          headers: { Allow: CORS_ALLOW_METHODS, Vary: "Origin" },
+        });
+      }
+      return new Response(null, {
+        status: 204,
+        headers: {
+          "Access-Control-Allow-Origin": allowedOrigin,
+          "Access-Control-Allow-Methods": CORS_ALLOW_METHODS,
+          "Access-Control-Allow-Headers": CORS_ALLOW_HEADERS,
+          "Access-Control-Expose-Headers": CORS_EXPOSE_HEADERS,
+          "Access-Control-Max-Age": CORS_MAX_AGE_SECONDS,
+          Vary: "Origin",
+        },
+      });
+    }
     if (!env.SPICY_REGS_R2_URL) {
-      return new Response("Data is not available yet.", { status: 503 });
+      return withCorsHeaders(new Response("Data is not available yet.", { status: 503 }), allowedOrigin);
     }
     // /mcp is the protocol endpoint; / and /icon.png are the human-facing setup
     // page, which the Python server serves (see mcp_server._register_landing_page).
-    if (
-      pathname === "/mcp" ||
-      pathname.startsWith("/mcp/") ||
-      pathname === "/" ||
-      pathname === "/icon.png"
-    ) {
+    if (isMcpPath || pathname === "/" || pathname === "/icon.png") {
       // The Python reader loads one resolver at startup. A data-only release
       // can reuse the image, but must never route to the previous process.
       const publication = env.SPICYENTITIES_RESOLVER_PUBLICATION_SHA256 || "off";
       const seal = env.SPICYENTITIES_RESOLVER_SEAL_SHA256 || "off";
-      return getContainer(env.MCP_CONTAINER, `reader-${publication}-${seal}`).fetch(request);
+      const response = await getContainer(env.MCP_CONTAINER, `reader-${publication}-${seal}`).fetch(request);
+      return isMcpPath ? withCorsHeaders(response, allowedOrigin) : response;
     }
     return new Response("Not found", { status: 404 });
   },
