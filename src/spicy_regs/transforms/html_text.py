@@ -42,6 +42,9 @@ STRIP_HTML_XML_SQL_NAME = "strip_html_xml"
 
 _CHARREF_RE = re.compile(r"&(?:#\d+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]+);")
 _EXCESS_BLANK_LINES_RE = re.compile(r"\n(?:[ \t]*\n){2,}")
+_LEADING_BROKEN_TAG_CLOSE_RE = re.compile(
+    r"^\s*>\s*(?=<(?:!doctype|html|head|body|p|div|span)\b)", re.IGNORECASE
+)
 
 
 class _TextCollector(HTMLParser):
@@ -133,7 +136,7 @@ def strip_html_xml(value: str | None, *, unescape_literal_newlines: bool = False
         if "\\n" in text or "\\r" in text:
             text = text.replace("\\r\\n", "\n").replace("\\n", "\n")
     else:
-        text = value
+        text = _LEADING_BROKEN_TAG_CLOSE_RE.sub("", value)
         if "<" in text or "&" in text:
             collector = _TextCollector(
                 visible_only=True,
