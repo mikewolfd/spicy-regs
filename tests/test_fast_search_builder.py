@@ -100,7 +100,7 @@ def test_core_pack_plan_covers_five_collections_and_preserves_key_index() -> Non
         assert col_plan["facets"]["format"] == FACET_BITMAP_FORMAT_MAGIC
         assert col_plan["facets"]["fields"], f"{col_name}: facets must be non-empty"
         assert col_plan["ddkSourceMap"]["extension"] == ddk_bridge.SEARCH_SOURCE_MAP_EXT
-        assert col_plan["keyIndexesPreserved"]["secondKeysCount"] == len(key_index.SECOND_KEYS) == 35
+        assert col_plan["keyIndexesPreserved"]["secondKeysCount"] == len(key_index.SECOND_KEYS) == 48
         for src_id, ek in col_plan["exactKey"]["sources"].items():
             if len(ek["keyFields"]) > 1:
                 assert ek["keyEncoding"] == "at", f"{col_name}.{src_id} composite key must use 'at'"

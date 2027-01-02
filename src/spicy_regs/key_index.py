@@ -70,6 +70,9 @@ SECOND_KEYS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("court_parentheticals", ("described_opinion_id",)),
     ("court_parentheticals", ("describing_opinion_id",)),
     ("documents", ("fr_doc_num",)),
+    ("epa_frs_crosswalk", ("pgm_sys_acronym", "pgm_sys_id")),
+    ("epa_sdwis_violations", ("pwsid", "submission_quarter")),
+    ("epa_ucmr5_results", ("pwsid",)),
     ("fec_disbursements", ("payee_zip",)),
     ("fec_intercommittee_transactions", ("candidate_id",)),
     ("fec_receipts", ("contributor_zip",)),
@@ -93,6 +96,16 @@ SECOND_KEYS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("sec_company_tickers", ("ticker",)),
     ("usaspending_transactions", ("recipient_state_code",)),
     ("usaspending_transactions", ("recipient_uei",)),
+    ("usda_rma_cause_of_loss_monthly", ("commodity_year", "county_fips")),
+    ("usda_rma_cause_of_loss_monthly", ("county_fips_2020",)),
+    ("usda_rma_cause_of_loss_monthly", ("county_fips_2022",)),
+    ("usda_rma_cause_of_loss_monthly", ("state_abbr",)),
+    ("usda_rma_cause_of_loss_monthly", ("state_fips",)),
+    ("usda_rma_sob_county_crop", ("commodity_year", "county_fips")),
+    ("usda_rma_sob_county_crop", ("county_fips_2020",)),
+    ("usda_rma_sob_county_crop", ("county_fips_2022",)),
+    ("usda_rma_sob_county_crop", ("state_abbr",)),
+    ("usda_rma_sob_county_crop", ("state_fips",)),
 )
 _SHA256_RE = re.compile(r"^sha256:[a-f0-9]{64}$")
 _SAFE_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
