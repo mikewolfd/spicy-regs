@@ -14,6 +14,11 @@ on:
         description: Verify without publishing
         type: boolean
         default: true
+      allow_shrink_tables:
+        description: Optional space-separated *.parquet names for reviewed layout compaction (manual dispatch only)
+        type: string
+        required: false
+        default: ''
 
 permissions:
   actions: read
@@ -31,6 +36,7 @@ jobs:
       family: epa-sdwis-pfas
       manifest_sha256: ${{ inputs.manifest_sha256 || vars.EPA_SDWIS_PFAS_MANIFEST_SHA256 }}
       skip_upload: ${{ github.event_name != 'workflow_dispatch' || inputs.skip_upload }}
+      allow_shrink_tables: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_shrink_tables || '' }}
     secrets:
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}

@@ -12,6 +12,11 @@ on:
       skip_upload:
         type: boolean
         default: true
+      allow_shrink_tables:
+        description: Optional space-separated *.parquet names for reviewed layout compaction (manual dispatch only)
+        type: string
+        required: false
+        default: ''
     secrets:
       R2_ACCESS_KEY_ID:
         required: true
@@ -33,6 +38,7 @@ permissions:
 env:
   FAMILY: ${{ inputs.family }}
   MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
+  ALLOW_SHRINK_TABLES: ${{ inputs.allow_shrink_tables }}
 
 jobs:
   check:
@@ -44,6 +50,9 @@ jobs:
         run: |
           [[ "$FAMILY" =~ ^epa-(echo-water|sdwis-pfas|rfs-fifra|air-ghgrp)$ ]]
           [[ "$MANIFEST_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          for tbl in $ALLOW_SHRINK_TABLES; do
+            [[ "$tbl" =~ ^[a-z0-9_]+\.parquet$ ]]
+          done
       - name: Check the last successful scheduled release
         id: previous
         if: github.event_name == 'schedule'
@@ -97,7 +106,13 @@ jobs:
         run: |
           set -euo pipefail
           EVIDENCE=$(jq -er .sourceEvidence "$RUNNER_TEMP/build.json")
+          shrink_args=()
+          for tbl in $ALLOW_SHRINK_TABLES; do
+            [[ "$tbl" =~ ^[a-z0-9_]+\.parquet$ ]]
+            shrink_args+=(--allow-shrink-table "$tbl")
+          done
           uv run --frozen publish-local-generation --dry-run --require-odcs-contract \
+            "${shrink_args[@]}" \
             --family "$FAMILY" --generation "$RUNNER_TEMP/build/generation" \
             --evidence "$EVIDENCE" --output "$RUNNER_TEMP/dry-run"
           mkdir -p output
@@ -118,6 +133,10 @@ jobs:
           prior=$(jq -r '.prior.artifactDigest // empty' "$RUNNER_TEMP/dry-run/dry-run.json")
           args=(--family "$FAMILY" --require-odcs-contract)
           if [[ -n "$prior" ]]; then args+=(--expect-prior "$prior"); fi
+          for tbl in $ALLOW_SHRINK_TABLES; do
+            [[ "$tbl" =~ ^[a-z0-9_]+\.parquet$ ]]
+            args+=(--allow-shrink-table "$tbl")
+          done
           uv run --frozen publish-local-generation "${args[@]}" \
             --generation "$RUNNER_TEMP/build/generation" \
             --evidence "$EVIDENCE" --output "$RUNNER_TEMP/publish"
