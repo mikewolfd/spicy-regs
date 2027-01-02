@@ -26,7 +26,7 @@ TABLE_FAMILY = {table: family for family, tables in FAMILY_TABLES.items() for ta
 # Mirror the RefSpec property definitions without importing a wheel in the MCP image.
 SCHEMES = {
     "osha-activity-nr": (r"^[1-9][0-9]{0,8}$", "OSHA inspection activity number."),
-    "whd-case-id": (r"^[1-9][0-9]*$", "Wage and Hour Division investigation number."),
+    "whd-case-id": (r"^(?:0|[1-9][0-9]*)$", "Wage and Hour Division investigation number."),
     "oflc-case-number": (
         r"^(?:(?:H-[34]00|I-20[0-3]|G-10[01])-[0-9]{5}-[0-9]{6}|[AC]-[0-9]{5}-[0-9]{5})$",
         "Office of Foreign Labor Certification application number.",

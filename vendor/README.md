@@ -38,7 +38,18 @@ name, so their digests are recorded here, hashed from the bytes at `000770ea`:
 | `spicy_docs-0.63.0-py3-none-any.whl` | `7e5786e93d2bd8dc9773313b6b4dcc5f8d96513da02de734f9011097b44d82e4` | 2,587,129 |
 | `spicy_docs-0.64.0-py3-none-any.whl` | `fbe34056c040b624c00b38117eb57f8b945e9ce5d188ec59de46454e2141ff0e` | 2,613,712 |
 
-- **Current reader provider** `spicy_docs-0.85.0+readers.20270101.4` preserves
+- **Current reader provider** `spicy_docs-0.85.0+readers.20270102.1` fixes real-data EPA,
+  DOL WHD, and USDA RD Infrastructure parsing edge cases atop `20270101.4`.
+  It pairs with `spicy_docs_citations-1.2.3+ss.kew8.20270101.1` and
+  `spicy_docs_persons-0.1.8`. Built from `mikewolfd/spicy-docs` commit `db6d2dace25b41ac815aff4470aa1dd13ccb9109`
+  (tree `188808a71abe79e44fd761fbc95c17f8978b5c33`) with `uv build --wheel`
+  (`SOURCE_DATE_EPOCH=1700000000`). All 746 packaged files match their `RECORD` hashes.
+  The wheel contains 4,306,225 bytes and has SHA-256 `62a0567a53ed45d2153e67d6249b4766cfbde981c5d6571cfb57861495883f31`.
+  [Reader receipt](spicy_docs-0.85.0+readers.20270102.1.json) ·
+  [Citations receipt](spicy_docs_citations-1.2.3+ss.kew8.20270101.1.json) ·
+  [Persons receipt](spicy_docs_persons-0.1.8.json)
+
+- **Prior reader provider** `spicy_docs-0.85.0+readers.20270101.4` preserves
   uninhabited territory null RUCC/UIC codes (`60030`, `60040`) atop `20270101.3`.
   It pairs with `spicy_docs_citations-1.2.3+ss.kew8.20270101.1` and
   `spicy_docs_persons-0.1.8`. Built from `mikewolfd/spicy-docs` commit `6eb536cb48b940969ad0eeb2b7d79c2cdee2e1d1`
@@ -252,10 +263,10 @@ name, so their digests are recorded here, hashed from the bytes at `000770ea`:
   `sha256:bfe8fcf87c64cd83b65b81aaea01017041c9a0f3f286ac647c48973b864ffbf1`, 708,624 bytes).
   `rdflib` is optional, so `pyproject.toml` asks for the `rdf` extra to keep the DCAT and graph
   exports. Paired RefSpec wheel
-  `refspec-0.1.0.dev34-py3-none-any.whl` (2,595,461 bytes) adds EPA, DOL, NLRB and USDA
-  Wave 4 schemes. It reproduced byte for byte from `Formspec-Labs/RefSpec` commit
-  `bb67f0b3bb90a7a78cf857dde7d7bbc39f2a13cf`. The image checks SHA-256
-  `deba24adaae7d9756fcb3877e51198d8ba094c68a0a86207c6b9bd680dec6f6a`
+  `refspec-0.1.0.dev35-py3-none-any.whl` (3,294,459 bytes) accepts EPA regional NPDES
+  prefixes (`01`–`10`) and WHD `case_id` `0` atop `dev34`. It built from `mikewolfd/RefSpec`
+  commit `8b005911f8dd40a6f518b5092fc64b8c89fc2164`. The image checks SHA-256
+  `f144510ed6c2eac075f1b021093da2e6b64e156fc44a390fc9f88f3c418f6002`
   before installing it with `--no-deps`. The image pins RefSpec separately from the project lock.
   Only the `ddk-bridge` extra and dependency group use `data-design-kit`.
 

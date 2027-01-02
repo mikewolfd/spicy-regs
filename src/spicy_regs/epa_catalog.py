@@ -131,7 +131,7 @@ IDENTITY = {
 # with both SpicyDocs and RefSpec.
 PATTERNS = {
     "epa-frs-registry-id": r"^[0-9]{12}$",
-    "epa-npdes-id": r"^[A-Z]{2}[A-Z0-9]{7}$",
+    "epa-npdes-id": r"^(?:[A-Z]{2}|0[1-9]|10)[A-Z0-9]{7}$",
     "epa-pwsid": r"^[A-Z]{2}[A-Z0-9]{7}$",
     "epa-orispl": r"^[1-9][0-9]{0,5}$",
     "epa-fifra-reg-no": r"^[1-9][0-9]{0,5}-[1-9][0-9]{0,4}(?:-[1-9][0-9]{0,4})?$",

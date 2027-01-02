@@ -91,7 +91,7 @@
           ],
           "description": "National Pollutant Discharge Elimination System permit identifier.",
           "logicalTypeOptions": {
-            "pattern": "^[A-Z]{2}[A-Z0-9]{7}$"
+            "pattern": "^(?:[A-Z]{2}|0[1-9]|10)[A-Z0-9]{7}$"
           }
         },
         {
@@ -573,7 +573,7 @@
           ],
           "description": "National Pollutant Discharge Elimination System permit identifier.",
           "logicalTypeOptions": {
-            "pattern": "^[A-Z]{2}[A-Z0-9]{7}$"
+            "pattern": "^(?:[A-Z]{2}|0[1-9]|10)[A-Z0-9]{7}$"
           }
         },
         {

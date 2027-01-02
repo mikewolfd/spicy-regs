@@ -1893,8 +1893,8 @@ wheels = [
 
 [[package]]
 name = "spicy-docs"
-version = "0.85.0+readers.20270101.4"
-source = { path = "vendor/spicy_docs-0.85.0+readers.20270101.4-py3-none-any.whl" }
+version = "0.85.0+readers.20270102.1"
+source = { path = "vendor/spicy_docs-0.85.0+readers.20270102.1-py3-none-any.whl" }
 dependencies = [
     { name = "inflate64" },
     { name = "jsonschema" },
@@ -1902,7 +1902,7 @@ dependencies = [
     { name = "spicy-docs-citations" },
 ]
 wheels = [
-    { filename = "spicy_docs-0.85.0+readers.20270101.4-py3-none-any.whl", hash = "sha256:3b77f94505186d624243c6e8eda053c1f9db9f9df966cc96a06c9db9a2a0f966" },
+    { filename = "spicy_docs-0.85.0+readers.20270102.1-py3-none-any.whl", hash = "sha256:62a0567a53ed45d2153e67d6249b4766cfbde981c5d6571cfb57861495883f31" },
 ]
 
 [package.optional-dependencies]
@@ -2106,7 +2106,7 @@ requires-dist = [
     { name = "rulespec-artifacts", marker = "extra == 'source-readers'", path = "vendor/rulespec_artifacts-1.1.4-py3-none-any.whl" },
     { name = "sentence-transformers", marker = "extra == 'embed'" },
     { name = "smart-open", extras = ["s3"], marker = "extra == 'source-readers'", specifier = "==8.0.1" },
-    { name = "spicy-docs", extras = ["acquisition", "html", "pdf", "pdf-pypdf", "bill-diff", "courtlistener-local", "word", "workbooks", "xlsx", "yaml"], marker = "extra == 'source-readers'", path = "vendor/spicy_docs-0.85.0+readers.20270101.4-py3-none-any.whl" },
+    { name = "spicy-docs", extras = ["acquisition", "html", "pdf", "pdf-pypdf", "bill-diff", "courtlistener-local", "word", "workbooks", "xlsx", "yaml"], marker = "extra == 'source-readers'", path = "vendor/spicy_docs-0.85.0+readers.20270102.1-py3-none-any.whl" },
     { name = "spicy-docs-citations", path = "vendor/spicy_docs_citations-1.2.3+ss.kew8.20270101.1-py3-none-any.whl" },
     { name = "torch", marker = "extra == 'embed'" },
     { name = "tqdm" },
@@ -2130,7 +2130,7 @@ source-readers = [
     { name = "pypdf", specifier = "==6.14.2" },
     { name = "rulespec-artifacts", path = "vendor/rulespec_artifacts-1.1.4-py3-none-any.whl" },
     { name = "smart-open", extras = ["s3"], specifier = "==8.0.1" },
-    { name = "spicy-docs", extras = ["acquisition", "html", "pdf", "pdf-pypdf", "bill-diff", "courtlistener-local", "word", "workbooks", "xlsx", "yaml"], path = "vendor/spicy_docs-0.85.0+readers.20270101.4-py3-none-any.whl" },
+    { name = "spicy-docs", extras = ["acquisition", "html", "pdf", "pdf-pypdf", "bill-diff", "courtlistener-local", "word", "workbooks", "xlsx", "yaml"], path = "vendor/spicy_docs-0.85.0+readers.20270102.1-py3-none-any.whl" },
 ]
 
 [[package]]

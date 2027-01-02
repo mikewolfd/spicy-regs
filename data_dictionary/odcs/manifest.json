@@ -1019,7 +1019,7 @@
     "dol-whd-enforcement": {
       "family": "dol-whd-enforcement",
       "path": "families/dol-whd-enforcement.odcs.json",
-      "sha256": "2a43871a943a9e93c2afa5d31b4cab3a30521e43a1f049719f932814c8cb10b0",
+      "sha256": "37a36c39745520e4097e9cf7a6a7312732d024b2637fc50d6170cfdd5c5ae265",
       "contract_id": "urn:spicy-regs:odcs:family:dol-whd-enforcement",
       "domain": "spicygov",
       "secondary_domains": [
@@ -1059,7 +1059,7 @@
     "epa-echo-water": {
       "family": "epa-echo-water",
       "path": "families/epa-echo-water.odcs.json",
-      "sha256": "1eb277557a23dc143f5ed0b965f197f359e30490f5eaa3151f432af54b81a151",
+      "sha256": "f6eb5135e15a3e31ad528d93eba8fedc2845385d59e505b02deaff4fd4fd8c32",
       "contract_id": "urn:spicy-regs:odcs:family:epa-echo-water",
       "domain": "spicygov",
       "secondary_domains": [
