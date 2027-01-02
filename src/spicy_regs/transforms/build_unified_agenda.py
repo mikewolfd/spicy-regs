@@ -49,6 +49,7 @@ from loguru import logger
 from spicy_regs.parquet_layout import BufferedParquetWriter, ParquetWriter, write_query
 from spicy_regs.transforms.html_text import register_strip_html_xml, strip_html_xml
 from spicy_regs.transforms.parquet_rows import str_or_none
+from spicy_regs.transforms.rules_hygiene import clean_cfr_references, clean_cfr_references_json
 from spicy_regs.sources import r2
 from spicy_regs.sources.unified_agenda import DEFAULT_EDITION, UnifiedAgendaReader, newest_edition
 
@@ -184,7 +185,7 @@ def _shape(doc: dict) -> dict:
         "major": str_or_none(doc.get("major")),
         "publication_id": str_or_none(doc.get("publication_id")),
         "timetable_json": json.dumps(timetable),
-        "cfr_references_json": json.dumps(doc.get("cfr_references") or []),
+        "cfr_references_json": json.dumps(clean_cfr_references(doc.get("cfr_references"))),
         "legal_authority_json": json.dumps(doc.get("legal_authority") or []),
         "first_action_date": first_action,
         "next_action_date": next_action,
@@ -398,6 +399,14 @@ def build_unified_agenda(
                 register_strip_html_xml(con)
             visible = "abstract" if clean_prior else "strip_html_xml(abstract)"
             prior_values["abstract"] = f"nullif({visible}, '') AS abstract"
+        if "cfr_references_json" in prior_names:
+            con.create_function(
+                "clean_cfr_references_json",
+                clean_cfr_references_json,
+                ["VARCHAR"],
+                "VARCHAR",
+            )
+            prior_values["cfr_references_json"] = "clean_cfr_references_json(cfr_references_json) AS cfr_references_json"
         prior_cols = ", ".join(prior_values.values())
         union = (
             f"SELECT {prior_cols}, 0 AS _src FROM read_parquet('{prior_file}') "
