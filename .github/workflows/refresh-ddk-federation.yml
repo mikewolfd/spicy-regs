@@ -49,10 +49,11 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/prior-checks
-          key: ddk-federation-checks-${{ github.run_id }}
+          key: ddk-federation-checks-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             ddk-federation-checks-
       - name: Check published inputs and both directions of each federation join
+        id: federation
         env:
           PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -70,19 +71,22 @@ jobs:
           uv run --no-sync python -m spicy_regs.ddk_federation \
             --output "$RUNNER_TEMP/federation" "${ARGS[@]}" \
             | tee "$RUNNER_TEMP/selection.json"
-          if [[ -f "$RUNNER_TEMP/federation/checks.json" ]]; then
+          if [[ -f "$RUNNER_TEMP/federation/checks.json" ]] && jq -e '.status != "unchanged" and (.records.linkChecks | type == "object")' "$RUNNER_TEMP/federation/checks.json" >/dev/null; then
             mkdir -p "$RUNNER_TEMP/prior-checks"
             cp "$RUNNER_TEMP/federation/checks.json" "$RUNNER_TEMP/prior-checks/checks.json"
+            echo "save_cache=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "save_cache=false" >> "$GITHUB_OUTPUT"
           fi
           jq -r '"DDK federation \(.status) at \(.release). Verified \(.joins) graph declarations (reused: \(.reusedCount // 0), probed: \(.probedCount // 0))."' \
             "$RUNNER_TEMP/selection.json" >> "$GITHUB_STEP_SUMMARY"
       - name: Save federation check cache
-        if: success()
+        if: success() && steps.federation.outputs.save_cache == 'true'
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/prior-checks
-          key: ddk-federation-checks-${{ github.run_id }}
+          key: ddk-federation-checks-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

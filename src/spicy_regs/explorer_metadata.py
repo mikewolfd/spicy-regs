@@ -8,6 +8,7 @@ publisher; no Parquet, container image, or publication pointer is changed.
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from copy import deepcopy
 from datetime import datetime, timezone
 import hashlib
@@ -285,7 +286,15 @@ def build_bundle(index: dict, *, descriptions: dict | None = None, registry: dic
                 proofs[identity] = None  # Conflicting evidence never selects an arbitrary winner.
             else:
                 proofs[identity] = proof
-        with binding_resolver(base_url=base_url, client=client, bucket=bucket, fetch_manifest=fetch_manifest):
+        has_explicit_resolver = any(
+            arg is not None for arg in (base_url, client, bucket, fetch_manifest)
+        )
+        resolver_ctx = (
+            binding_resolver(base_url=base_url, client=client, bucket=bucket, fetch_manifest=fetch_manifest)
+            if has_explicit_resolver
+            else nullcontext()
+        )
+        with resolver_ctx:
             for spec in navigation:
                 for i, target in enumerate(spec["targets"]):
                     proof = proofs.get((spec["id"], i))

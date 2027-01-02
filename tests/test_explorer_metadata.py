@@ -873,7 +873,7 @@ def test_court_parentheticals_group_id_documents_unexported_group_table():
     )
 
 
-def test_build_bundle_resolves_externalized_member_manifest_for_measurements(tmp_path):
+def test_build_bundle_resolves_externalized_member_manifest_for_measurements(tmp_path, monkeypatch):
     """Externalized memberManifest tables resolve cleanly during measurement attachment via client/bucket or fetch_manifest."""
     import hashlib
 
@@ -974,3 +974,42 @@ def test_build_bundle_resolves_externalized_member_manifest_for_measurements(tmp
     )
     assert fetched == [manifest_key]
     assert bundle_pub["navigation"][0]["targets"][0]["directions"]["forward"]["measurement"]["status"] == "measured"
+
+    # Ambient outer binding_resolver is preserved when build_bundle receives no explicit resolver kwargs,
+    # and a shared manifest is read only once across multiple routes using the same externalized table.
+    spec2 = {**spec, "id": "source-to-target-dup"}
+    with binding_resolver(client=Store({manifest_key: raw_manifest}), bucket="test"):
+        proof2 = MeasurementCache(tmp_path / "cache2").measure(selected, paths, spec2, source_identity=("id",))
+    store_ambient = Store({manifest_key: raw_manifest})
+    with binding_resolver(client=store_ambient, bucket="test"):
+        bundle_ambient = build_bundle(
+            selected,
+            descriptions=descriptions,
+            registry=registry,
+            join_record={"joins": [], "navigation": [spec, spec2]},
+            audit={},
+            measurements=[proof, proof2],
+        )
+    assert store_ambient.reads == [manifest_key]
+    assert bundle_ambient["navigation"][0]["targets"][0]["directions"]["forward"]["measurement"]["status"] == "measured"
+    assert bundle_ambient["navigation"][1]["targets"][0]["directions"]["forward"]["measurement"]["status"] == "measured"
+
+    # Explicit base_url on selected_binding overrides ambient client/fetch_manifest rather than silently deferring.
+    from spicy_regs.navigation_measurements import selected_binding
+
+    seen_calls: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        "spicy_regs.navigation_measurements.table_members",
+        lambda _idx, _tbl, **kw: seen_calls.append(kw) or [],
+    )
+    with binding_resolver(client=store_ambient, bucket="test", fetch_manifest=lambda _k, _r: raw_manifest):
+        selected_binding(selected, "source", base_url="https://override.example")
+    assert seen_calls == [
+        {
+            "base_url": "https://override.example",
+            "client": None,
+            "bucket": None,
+            "fetch_manifest": None,
+            "manifest_cache": {},
+        }
+    ]

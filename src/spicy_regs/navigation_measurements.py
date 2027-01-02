@@ -124,7 +124,18 @@ def selected_binding(index, table, extra_tables=None, *, base_url=None):
                 'schema': extra['publicationSchema'], 'rows': sum(m['rows'] for m in descriptor['members']),
                 'members': descriptor['members']}
     resolver = _BINDING_RESOLVER.get()
-    effective_base_url = base_url if base_url is not None else (resolver.base_url if resolver is not None else None)
+    if base_url is not None:
+        effective_base_url = base_url
+        effective_client = None
+        effective_bucket = None
+        effective_fetch_manifest = None
+        effective_manifest_cache = resolver.manifest_cache if resolver is not None else None
+    else:
+        effective_base_url = resolver.base_url if resolver is not None else None
+        effective_client = resolver.client if resolver is not None else None
+        effective_bucket = resolver.bucket if resolver is not None else None
+        effective_fetch_manifest = resolver.fetch_manifest if resolver is not None else None
+        effective_manifest_cache = resolver.manifest_cache if resolver is not None else None
     return {'table': table, 'pin': table_pin(index, table + '.parquet'),
             'schema': descriptor['columns'], 'rows': descriptor['rows'],
             'members': [{'path': m.path, 'sha256': m.sha256, 'byteSize': m.byte_size, 'rows': m.rows}
@@ -132,10 +143,10 @@ def selected_binding(index, table, extra_tables=None, *, base_url=None):
                             index,
                             table + '.parquet',
                             base_url=effective_base_url,
-                            client=resolver.client if resolver is not None else None,
-                            bucket=resolver.bucket if resolver is not None else None,
-                            fetch_manifest=resolver.fetch_manifest if resolver is not None else None,
-                            manifest_cache=resolver.manifest_cache if resolver is not None else None,
+                            client=effective_client,
+                            bucket=effective_bucket,
+                            fetch_manifest=effective_fetch_manifest,
+                            manifest_cache=effective_manifest_cache,
                         )]}
 
 

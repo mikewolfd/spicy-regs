@@ -193,15 +193,19 @@ name, so their digests are recorded here, hashed from the bytes at `000770ea`:
 - **Prior reader provider** `spicy_docs-0.85.0+readers.20261203.5` (paired with `spicy_docs_citations-1.2.3-py3-none-any.whl`, `sha256:c43bff00...`, unchanged from `.4`) is built offline (`sha256:f8521e9b...`) from `spicy-docs` `fork/main` commit `223f0999`. It adds spicy-docs#103 (GPO `BGsddV01` bold minus mapped to hyphen-minus; body-text derivation `007`, with htm/xml/uslm/txt reading as `006`) atop `.4` (`28d74f90`: `spicy-docs-citations==1.2.3` `ss-h2fh`, `ss-paxv`, `ss-balb`, `ss-3u95`). CRPT/CHRG rule versions carry `text=007`, so PDF bodies re-read on their next rollup. Paired RefSpec wheel `refspec-0.1.0.dev31` (`sha256:56d1cf48...`) is built from RefSpec `60983de0`.
 
 - **Optional DDK catalog bridge wheel** `data_design_kit-0.3.4-py3-none-any.whl` was built
-  from `data-design-kit` commit `2ee6b19c8cc854a9707c7c7043baa367c1b518fb` with
+  from `data-design-kit` commit `bd736247e677cc13f40a8f1ff1a5d277992bb26b` with
   `SOURCE_DATE_EPOCH=1700000000`
-  (`sha256:9429f2f1ed42c1ba17a0ca9a80f9e0fb147d27aa504b08d88bd5c31df48804d0`, 1,064,366 bytes,
+  (`sha256:4f0fa0d61e35098ea7706a023f48d70b4312f43c0a63c56f2b4396da51a18244`, 1,064,695 bytes,
   the same from two clean `git archive` builds).
-  It adds `federatedImports` and updated federation relationship fields, raises the record-probe
-  request budget to `65536` with 8 concurrent workers and explicit counter diagnostics for the
-  6-catalog federation (`603` nodes / `1,117` edges including USDA), and exposes
-  `drop_missing_offers` on `refresh_federation`.
-  It supersedes the build with the same name and version from `23d6c9caaeb5a71a2f87e6211373fde17b4c4173`
+  It adds `graphIndexOnly` link validation, `_public_offers` pruning of orphaned `graphIndexOnly`
+  links when internal `graphIndex` offers are omitted, `searchRouting` pins, raises the
+  record-probe request budget to `65536` with 8 concurrent workers and explicit counter
+  diagnostics for the 6-catalog federation (`603` nodes / `1,117` edges including USDA), and
+  exposes strict boolean `drop_missing_offers` on `refresh_federation`.
+  It supersedes the build with the same name and version from `2ee6b19c8cc854a9707c7c7043baa367c1b518fb`
+  (`sha256:9429f2f1ed42c1ba17a0ca9a80f9e0fb147d27aa504b08d88bd5c31df48804d0`, 1,064,366 bytes),
+  which lacked `_public_offers` `graphIndexOnly` pruning.
+  That build superseded the build with the same name and version from `23d6c9caaeb5a71a2f87e6211373fde17b4c4173`
   (`sha256:6ddc6917bb7de970335ce70e1570407f6d7f0c2a7d1db1b6798cb2e501afa7f8`, 1,050,958 bytes),
   which added `data-design-kit` PRs #260 (preserve exact Arrow types and warn about unlinked concepts),
   #261 (finish DuckDB count results before running streaming quality checks),
