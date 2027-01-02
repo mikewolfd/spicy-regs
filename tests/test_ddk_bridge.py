@@ -4185,6 +4185,21 @@ def test_refresh_uses_published_profile_and_forwards_allow_origin(monkeypatch, t
     assert calls[-1][2] is None
     assert calls[-1][3] == ["https://data.spicygov.ai", "https://dad.spicygov.ai"]
 
+    # --prior-checks forwards an existing checks.json path without changing the default no-flag signature.
+    prior_path = tmp_path / "checks.json"
+    prior_path.write_text("{}", encoding="utf-8")
+    seen_prior: list[Path | None] = []
+
+    def record_with_prior(federation_url, output, *, storage, allowed_origins, prior_checks=None):
+        seen_prior.append(prior_checks)
+        return {"status": "checked"}
+
+    monkeypatch.setattr(federation_refresh, "refresh_published_federation", record_with_prior)
+    ddk_federation.main(["--output", str(tmp_path), "--prior-checks", str(prior_path)])
+    assert seen_prior == [prior_path]
+    ddk_federation.main(["--output", str(tmp_path), "--prior-checks", str(tmp_path / "missing.json")])
+    assert seen_prior == [prior_path, None]
+
 
 def test_refresh_drops_only_the_reviewed_links_that_ddk_names(monkeypatch, tmp_path: Path) -> None:
     from importlib import import_module

@@ -42,14 +42,22 @@ def main(argv: Sequence[str] | None = None) -> None:
         default=None,
         help="Optional HTTPS origin allowlist entry (repeatable); defaults to the reviewed published profile",
     )
+    parser.add_argument(
+        "--prior-checks",
+        type=Path,
+        default=None,
+        help="Optional prior checks.json path for reusing unchanged verified pinned federation links",
+    )
     args = parser.parse_args(argv)
 
     refresh_published_federation = import_module("ddk.federation_refresh").refresh_published_federation
     storage = Boto3BridgeStorageAdapter(bridge_prefix=FEDERATION_PREFIX) if args.publish else None
+    prior_checks = args.prior_checks if (args.prior_checks is not None and args.prior_checks.is_file()) else None
 
     def refresh(**options):
+        extra = {"prior_checks": prior_checks, **options} if prior_checks is not None else options
         return refresh_published_federation(
-            FEDERATION_URL, args.output, storage=storage, allowed_origins=args.allow_origin or None, **options)
+            FEDERATION_URL, args.output, storage=storage, allowed_origins=args.allow_origin or None, **extra)
 
     try:
         receipt = refresh()
