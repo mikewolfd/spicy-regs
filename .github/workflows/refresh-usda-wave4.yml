@@ -66,6 +66,8 @@ jobs:
           uv run --frozen publish-local-generation "${args[@]}" --dry-run --output "$root/dry-run"
           cp "$root/dry-run/dry-run.json" output/
           if [ "$SKIP_UPLOAD" = false ]; then
+            prior=$(jq -r '.prior.artifactDigest // empty' output/dry-run.json)
+            if [ -n "$prior" ]; then args+=(--expect-prior "$prior"); fi
             uv run --frozen publish-local-generation "${args[@]}" --output "$root/publish"
             cp "$root/publish/receipt.json" output/
           fi

@@ -116,6 +116,8 @@ jobs:
           uv run --frozen publish-local-generation "${ARGS[@]}" --dry-run --output "$FNS/dry-run"
           cp "$FNS/dry-run/dry-run.json" output/
           if [ "$SKIP_UPLOAD" = "true" ]; then exit 0; fi
+          PRIOR=$(jq -r '.prior.artifactDigest // empty' output/dry-run.json)
+          if [ -n "$PRIOR" ]; then ARGS+=(--expect-prior "$PRIOR"); fi
           uv run --frozen publish-local-generation "${ARGS[@]}" --output "$FNS/publish"
           cp "$FNS/publish/receipt.json" output/
 
