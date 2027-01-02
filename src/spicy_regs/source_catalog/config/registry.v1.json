@@ -15873,18 +15873,18 @@
           "code_refs": [
             {
               "path": "repo:spicy-docs/src/spicy_docs/sources/federal_register/native.py",
-              "start_line": 565,
-              "end_line": 702,
+              "start_line": 568,
+              "end_line": 705,
               "symbol": "iter_federal_register_pages",
-              "sha256": "16c340ff70c3b531cf01ac1159d69f1c82501173ae69af8d4c5f01ebbfcaa1f4",
+              "sha256": "b669a6bdf6bb4e2088d3b3e8b2b897540cd1c5b081d14aa7bd771caf92db7e1d",
               "scope": "current checkout capability"
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/schemas/federal_register.py",
-              "start_line": 63,
-              "end_line": 119,
+              "start_line": 65,
+              "end_line": 126,
               "symbol": "project_federal_register_document",
-              "sha256": "cbeadef9da6f4ad9b07c4b8a1123a45bcf5b627e791733bd3b054582ae8aa92d",
+              "sha256": "d5dc0268541f43d439ec0fa2a09066d494b3428ad71a53685fce8b8709a5a58c",
               "scope": "current checkout capability"
             }
           ],
@@ -18392,18 +18392,18 @@
           "code_refs": [
             {
               "path": "repo:spicy-docs/src/spicy_docs/sources/federal_register/native.py",
-              "start_line": 565,
-              "end_line": 702,
+              "start_line": 568,
+              "end_line": 705,
               "symbol": "iter_federal_register_pages",
-              "sha256": "16c340ff70c3b531cf01ac1159d69f1c82501173ae69af8d4c5f01ebbfcaa1f4",
+              "sha256": "b669a6bdf6bb4e2088d3b3e8b2b897540cd1c5b081d14aa7bd771caf92db7e1d",
               "scope": "current checkout capability"
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/schemas/federal_register.py",
-              "start_line": 63,
-              "end_line": 119,
+              "start_line": 65,
+              "end_line": 126,
               "symbol": "project_federal_register_document",
-              "sha256": "cbeadef9da6f4ad9b07c4b8a1123a45bcf5b627e791733bd3b054582ae8aa92d",
+              "sha256": "d5dc0268541f43d439ec0fa2a09066d494b3428ad71a53685fce8b8709a5a58c",
               "scope": "current checkout capability"
             }
           ],
@@ -28469,18 +28469,18 @@
           "code_refs": [
             {
               "path": "repo:spicy-docs/src/spicy_docs/sources/federal_register/native.py",
-              "start_line": 565,
-              "end_line": 702,
+              "start_line": 568,
+              "end_line": 705,
               "symbol": "iter_federal_register_pages",
-              "sha256": "16c340ff70c3b531cf01ac1159d69f1c82501173ae69af8d4c5f01ebbfcaa1f4",
+              "sha256": "b669a6bdf6bb4e2088d3b3e8b2b897540cd1c5b081d14aa7bd771caf92db7e1d",
               "scope": "current checkout capability"
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/schemas/federal_register.py",
-              "start_line": 63,
-              "end_line": 119,
+              "start_line": 65,
+              "end_line": 126,
               "symbol": "project_federal_register_document",
-              "sha256": "cbeadef9da6f4ad9b07c4b8a1123a45bcf5b627e791733bd3b054582ae8aa92d",
+              "sha256": "d5dc0268541f43d439ec0fa2a09066d494b3428ad71a53685fce8b8709a5a58c",
               "scope": "current checkout capability"
             }
           ],
@@ -41444,10 +41444,10 @@
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/sources/federal_register/native.py",
-              "start_line": 565,
-              "end_line": 702,
+              "start_line": 568,
+              "end_line": 705,
               "symbol": "iter_federal_register_pages",
-              "sha256": "16c340ff70c3b531cf01ac1159d69f1c82501173ae69af8d4c5f01ebbfcaa1f4",
+              "sha256": "b669a6bdf6bb4e2088d3b3e8b2b897540cd1c5b081d14aa7bd771caf92db7e1d",
               "scope": "current checkout capability"
             },
             {
@@ -41494,10 +41494,10 @@
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/sources/federal_register/native.py",
-              "start_line": 565,
-              "end_line": 702,
+              "start_line": 568,
+              "end_line": 705,
               "symbol": "iter_federal_register_pages",
-              "sha256": "16c340ff70c3b531cf01ac1159d69f1c82501173ae69af8d4c5f01ebbfcaa1f4",
+              "sha256": "b669a6bdf6bb4e2088d3b3e8b2b897540cd1c5b081d14aa7bd771caf92db7e1d",
               "scope": "current checkout capability"
             },
             {
@@ -80261,18 +80261,18 @@
           "code_refs": [
             {
               "path": "repo:spicy-docs/src/spicy_docs/sources/federal_register/native.py",
-              "start_line": 565,
-              "end_line": 702,
+              "start_line": 568,
+              "end_line": 705,
               "symbol": "iter_federal_register_pages",
-              "sha256": "16c340ff70c3b531cf01ac1159d69f1c82501173ae69af8d4c5f01ebbfcaa1f4",
+              "sha256": "b669a6bdf6bb4e2088d3b3e8b2b897540cd1c5b081d14aa7bd771caf92db7e1d",
               "scope": "current checkout capability"
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/schemas/federal_register.py",
-              "start_line": 63,
-              "end_line": 119,
+              "start_line": 65,
+              "end_line": 126,
               "symbol": "project_federal_register_document",
-              "sha256": "cbeadef9da6f4ad9b07c4b8a1123a45bcf5b627e791733bd3b054582ae8aa92d",
+              "sha256": "d5dc0268541f43d439ec0fa2a09066d494b3428ad71a53685fce8b8709a5a58c",
               "scope": "current checkout capability"
             }
           ],
@@ -80295,18 +80295,18 @@
           "code_refs": [
             {
               "path": "repo:spicy-docs/src/spicy_docs/sources/federal_register/native.py",
-              "start_line": 565,
-              "end_line": 702,
+              "start_line": 568,
+              "end_line": 705,
               "symbol": "iter_federal_register_pages",
-              "sha256": "16c340ff70c3b531cf01ac1159d69f1c82501173ae69af8d4c5f01ebbfcaa1f4",
+              "sha256": "b669a6bdf6bb4e2088d3b3e8b2b897540cd1c5b081d14aa7bd771caf92db7e1d",
               "scope": "current checkout capability"
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/schemas/federal_register.py",
-              "start_line": 63,
-              "end_line": 119,
+              "start_line": 65,
+              "end_line": 126,
               "symbol": "project_federal_register_document",
-              "sha256": "cbeadef9da6f4ad9b07c4b8a1123a45bcf5b627e791733bd3b054582ae8aa92d",
+              "sha256": "d5dc0268541f43d439ec0fa2a09066d494b3428ad71a53685fce8b8709a5a58c",
               "scope": "current checkout capability"
             }
           ],
@@ -83343,18 +83343,18 @@
           "code_refs": [
             {
               "path": "repo:spicy-docs/src/spicy_docs/sources/federal_register/native.py",
-              "start_line": 565,
-              "end_line": 702,
+              "start_line": 568,
+              "end_line": 705,
               "symbol": "iter_federal_register_pages",
-              "sha256": "16c340ff70c3b531cf01ac1159d69f1c82501173ae69af8d4c5f01ebbfcaa1f4",
+              "sha256": "b669a6bdf6bb4e2088d3b3e8b2b897540cd1c5b081d14aa7bd771caf92db7e1d",
               "scope": "current checkout capability"
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/schemas/federal_register.py",
-              "start_line": 63,
-              "end_line": 119,
+              "start_line": 65,
+              "end_line": 126,
               "symbol": "project_federal_register_document",
-              "sha256": "cbeadef9da6f4ad9b07c4b8a1123a45bcf5b627e791733bd3b054582ae8aa92d",
+              "sha256": "d5dc0268541f43d439ec0fa2a09066d494b3428ad71a53685fce8b8709a5a58c",
               "scope": "current checkout capability"
             }
           ],
@@ -90332,18 +90332,18 @@
           "code_refs": [
             {
               "path": "repo:spicy-docs/src/spicy_docs/sources/federal_register/native.py",
-              "start_line": 565,
-              "end_line": 702,
+              "start_line": 568,
+              "end_line": 705,
               "symbol": "iter_federal_register_pages",
-              "sha256": "16c340ff70c3b531cf01ac1159d69f1c82501173ae69af8d4c5f01ebbfcaa1f4",
+              "sha256": "b669a6bdf6bb4e2088d3b3e8b2b897540cd1c5b081d14aa7bd771caf92db7e1d",
               "scope": "current checkout capability"
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/schemas/federal_register.py",
-              "start_line": 63,
-              "end_line": 119,
+              "start_line": 65,
+              "end_line": 126,
               "symbol": "project_federal_register_document",
-              "sha256": "cbeadef9da6f4ad9b07c4b8a1123a45bcf5b627e791733bd3b054582ae8aa92d",
+              "sha256": "d5dc0268541f43d439ec0fa2a09066d494b3428ad71a53685fce8b8709a5a58c",
               "scope": "current checkout capability"
             }
           ],
@@ -97362,18 +97362,18 @@
           "code_refs": [
             {
               "path": "repo:spicy-docs/src/spicy_docs/sources/federal_register/native.py",
-              "start_line": 565,
-              "end_line": 702,
+              "start_line": 568,
+              "end_line": 705,
               "symbol": "iter_federal_register_pages",
-              "sha256": "16c340ff70c3b531cf01ac1159d69f1c82501173ae69af8d4c5f01ebbfcaa1f4",
+              "sha256": "b669a6bdf6bb4e2088d3b3e8b2b897540cd1c5b081d14aa7bd771caf92db7e1d",
               "scope": "current checkout capability"
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/schemas/federal_register.py",
-              "start_line": 63,
-              "end_line": 119,
+              "start_line": 65,
+              "end_line": 126,
               "symbol": "project_federal_register_document",
-              "sha256": "cbeadef9da6f4ad9b07c4b8a1123a45bcf5b627e791733bd3b054582ae8aa92d",
+              "sha256": "d5dc0268541f43d439ec0fa2a09066d494b3428ad71a53685fce8b8709a5a58c",
               "scope": "current checkout capability"
             }
           ],
@@ -99237,18 +99237,18 @@
           "code_refs": [
             {
               "path": "repo:spicy-docs/src/spicy_docs/sources/federal_register/native.py",
-              "start_line": 565,
-              "end_line": 702,
+              "start_line": 568,
+              "end_line": 705,
               "symbol": "iter_federal_register_pages",
-              "sha256": "16c340ff70c3b531cf01ac1159d69f1c82501173ae69af8d4c5f01ebbfcaa1f4",
+              "sha256": "b669a6bdf6bb4e2088d3b3e8b2b897540cd1c5b081d14aa7bd771caf92db7e1d",
               "scope": "current checkout capability"
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/schemas/federal_register.py",
-              "start_line": 63,
-              "end_line": 119,
+              "start_line": 65,
+              "end_line": 126,
               "symbol": "project_federal_register_document",
-              "sha256": "cbeadef9da6f4ad9b07c4b8a1123a45bcf5b627e791733bd3b054582ae8aa92d",
+              "sha256": "d5dc0268541f43d439ec0fa2a09066d494b3428ad71a53685fce8b8709a5a58c",
               "scope": "current checkout capability"
             }
           ],
@@ -100808,18 +100808,18 @@
           "code_refs": [
             {
               "path": "repo:spicy-docs/src/spicy_docs/sources/federal_register/native.py",
-              "start_line": 565,
-              "end_line": 702,
+              "start_line": 568,
+              "end_line": 705,
               "symbol": "iter_federal_register_pages",
-              "sha256": "16c340ff70c3b531cf01ac1159d69f1c82501173ae69af8d4c5f01ebbfcaa1f4",
+              "sha256": "b669a6bdf6bb4e2088d3b3e8b2b897540cd1c5b081d14aa7bd771caf92db7e1d",
               "scope": "current checkout capability"
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/schemas/federal_register.py",
-              "start_line": 63,
-              "end_line": 119,
+              "start_line": 65,
+              "end_line": 126,
               "symbol": "project_federal_register_document",
-              "sha256": "cbeadef9da6f4ad9b07c4b8a1123a45bcf5b627e791733bd3b054582ae8aa92d",
+              "sha256": "d5dc0268541f43d439ec0fa2a09066d494b3428ad71a53685fce8b8709a5a58c",
               "scope": "current checkout capability"
             }
           ],
@@ -101887,18 +101887,18 @@
           "code_refs": [
             {
               "path": "repo:spicy-docs/src/spicy_docs/sources/federal_register/native.py",
-              "start_line": 565,
-              "end_line": 702,
+              "start_line": 568,
+              "end_line": 705,
               "symbol": "iter_federal_register_pages",
-              "sha256": "16c340ff70c3b531cf01ac1159d69f1c82501173ae69af8d4c5f01ebbfcaa1f4",
+              "sha256": "b669a6bdf6bb4e2088d3b3e8b2b897540cd1c5b081d14aa7bd771caf92db7e1d",
               "scope": "current checkout capability"
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/schemas/federal_register.py",
-              "start_line": 63,
-              "end_line": 119,
+              "start_line": 65,
+              "end_line": 126,
               "symbol": "project_federal_register_document",
-              "sha256": "cbeadef9da6f4ad9b07c4b8a1123a45bcf5b627e791733bd3b054582ae8aa92d",
+              "sha256": "d5dc0268541f43d439ec0fa2a09066d494b3428ad71a53685fce8b8709a5a58c",
               "scope": "current checkout capability"
             }
           ],
@@ -159162,10 +159162,10 @@
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/sources/federal_register/native.py",
-              "start_line": 565,
-              "end_line": 702,
+              "start_line": 568,
+              "end_line": 705,
               "symbol": "iter_federal_register_pages",
-              "sha256": "16c340ff70c3b531cf01ac1159d69f1c82501173ae69af8d4c5f01ebbfcaa1f4",
+              "sha256": "b669a6bdf6bb4e2088d3b3e8b2b897540cd1c5b081d14aa7bd771caf92db7e1d",
               "scope": "current checkout capability"
             },
             {
@@ -159212,10 +159212,10 @@
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/sources/federal_register/native.py",
-              "start_line": 565,
-              "end_line": 702,
+              "start_line": 568,
+              "end_line": 705,
               "symbol": "iter_federal_register_pages",
-              "sha256": "16c340ff70c3b531cf01ac1159d69f1c82501173ae69af8d4c5f01ebbfcaa1f4",
+              "sha256": "b669a6bdf6bb4e2088d3b3e8b2b897540cd1c5b081d14aa7bd771caf92db7e1d",
               "scope": "current checkout capability"
             },
             {
@@ -160356,18 +160356,18 @@
           "code_refs": [
             {
               "path": "repo:spicy-docs/src/spicy_docs/sources/federal_register/native.py",
-              "start_line": 565,
-              "end_line": 702,
+              "start_line": 568,
+              "end_line": 705,
               "symbol": "iter_federal_register_pages",
-              "sha256": "16c340ff70c3b531cf01ac1159d69f1c82501173ae69af8d4c5f01ebbfcaa1f4",
+              "sha256": "b669a6bdf6bb4e2088d3b3e8b2b897540cd1c5b081d14aa7bd771caf92db7e1d",
               "scope": "current checkout capability"
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/schemas/federal_register.py",
-              "start_line": 63,
-              "end_line": 119,
+              "start_line": 65,
+              "end_line": 126,
               "symbol": "project_federal_register_document",
-              "sha256": "cbeadef9da6f4ad9b07c4b8a1123a45bcf5b627e791733bd3b054582ae8aa92d",
+              "sha256": "d5dc0268541f43d439ec0fa2a09066d494b3428ad71a53685fce8b8709a5a58c",
               "scope": "current checkout capability"
             }
           ],
@@ -160390,18 +160390,18 @@
           "code_refs": [
             {
               "path": "repo:spicy-docs/src/spicy_docs/sources/federal_register/native.py",
-              "start_line": 565,
-              "end_line": 702,
+              "start_line": 568,
+              "end_line": 705,
               "symbol": "iter_federal_register_pages",
-              "sha256": "16c340ff70c3b531cf01ac1159d69f1c82501173ae69af8d4c5f01ebbfcaa1f4",
+              "sha256": "b669a6bdf6bb4e2088d3b3e8b2b897540cd1c5b081d14aa7bd771caf92db7e1d",
               "scope": "current checkout capability"
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/schemas/federal_register.py",
-              "start_line": 63,
-              "end_line": 119,
+              "start_line": 65,
+              "end_line": 126,
               "symbol": "project_federal_register_document",
-              "sha256": "cbeadef9da6f4ad9b07c4b8a1123a45bcf5b627e791733bd3b054582ae8aa92d",
+              "sha256": "d5dc0268541f43d439ec0fa2a09066d494b3428ad71a53685fce8b8709a5a58c",
               "scope": "current checkout capability"
             }
           ],
@@ -162714,18 +162714,18 @@
           "code_refs": [
             {
               "path": "repo:spicy-docs/src/spicy_docs/sources/federal_register/native.py",
-              "start_line": 565,
-              "end_line": 702,
+              "start_line": 568,
+              "end_line": 705,
               "symbol": "iter_federal_register_pages",
-              "sha256": "16c340ff70c3b531cf01ac1159d69f1c82501173ae69af8d4c5f01ebbfcaa1f4",
+              "sha256": "b669a6bdf6bb4e2088d3b3e8b2b897540cd1c5b081d14aa7bd771caf92db7e1d",
               "scope": "current checkout capability"
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/schemas/federal_register.py",
-              "start_line": 63,
-              "end_line": 119,
+              "start_line": 65,
+              "end_line": 126,
               "symbol": "project_federal_register_document",
-              "sha256": "cbeadef9da6f4ad9b07c4b8a1123a45bcf5b627e791733bd3b054582ae8aa92d",
+              "sha256": "d5dc0268541f43d439ec0fa2a09066d494b3428ad71a53685fce8b8709a5a58c",
               "scope": "current checkout capability"
             }
           ],
@@ -183067,18 +183067,18 @@
           "code_refs": [
             {
               "path": "repo:spicy-docs/src/spicy_docs/sources/federal_register/native.py",
-              "start_line": 565,
-              "end_line": 702,
+              "start_line": 568,
+              "end_line": 705,
               "symbol": "iter_federal_register_pages",
-              "sha256": "16c340ff70c3b531cf01ac1159d69f1c82501173ae69af8d4c5f01ebbfcaa1f4",
+              "sha256": "b669a6bdf6bb4e2088d3b3e8b2b897540cd1c5b081d14aa7bd771caf92db7e1d",
               "scope": "current checkout capability"
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/schemas/federal_register.py",
-              "start_line": 63,
-              "end_line": 119,
+              "start_line": 65,
+              "end_line": 126,
               "symbol": "project_federal_register_document",
-              "sha256": "cbeadef9da6f4ad9b07c4b8a1123a45bcf5b627e791733bd3b054582ae8aa92d",
+              "sha256": "d5dc0268541f43d439ec0fa2a09066d494b3428ad71a53685fce8b8709a5a58c",
               "scope": "current checkout capability"
             }
           ],
