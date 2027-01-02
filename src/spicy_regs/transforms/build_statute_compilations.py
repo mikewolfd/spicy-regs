@@ -50,7 +50,7 @@ from spicy_regs.parquet_layout import BufferedParquetWriter, write_table
 
 COMPILATIONS = "statute_compilations"
 SECTIONS = "statute_compilation_sections"
-READER_VERSION = "statute-compilations-uslm-v2"
+READER_VERSION = "statute-compilations-uslm-v3"
 
 COMPS_DTD_NAMESPACE = "http://schemas.gpo.gov/xml/comps-dtd"
 XHTML_NAMESPACE = "http://www.w3.org/1999/xhtml"
@@ -69,6 +69,12 @@ _PRIVATE_LAW_RE = re.compile(r"\b(?:Private\s+Law|Pvt\.?\s*L\.?)\b", re.IGNORECA
 _PUBLIC_LAW_RE = re.compile(
     r"(?:Public\s+Law|P(?:ub)?\.?\s*L\.?)\s*([1-9][0-9]*)\s*[-\u2013\u2014]\s*([1-9][0-9]*)"
     r"|^([1-9][0-9]*)\s*[-\u2013\u2014]\s*([1-9][0-9]*)$",
+    re.IGNORECASE,
+)
+_CURRENCY_LAW_RE = re.compile(
+    r"This\s+publication\s+is\s+a\s+compilation\s+of\s+the\s+text\s+of\s+"
+    r"(?P<citation>(?:Public\s+Law|P(?:ub)?\.?\s*L\.?)\s*[1-9][0-9]*\s*[-\u2013\u2014]\s*[1-9][0-9]*"
+    r"|[1-9][0-9]*\s*[-\u2013\u2014]\s*[1-9][0-9]*)",
     re.IGNORECASE,
 )
 
@@ -423,6 +429,25 @@ def _preface_public_law(congress: str | None, citations: tuple[str, ...]) -> tup
     return f"{pair[0]}-{pair[1]}", f"{pair[0]}-public-{pair[1]}"
 
 
+def _currency_public_law(congress: str | None, explanation_notes: tuple[str, ...]) -> tuple[str | None, str | None]:
+    """Derive the enacted law from the preface's Currency explanationNote as a last choice.
+
+    Some compilations processed since 2026-09-25 have neither ``<meta><docNumber>``, ``<meta><citableAs>``,
+    nor a ``<citationNote>``. Their opening ``<explanationNote>`` says "This publication is a compilation
+    of the text of Public Law X-Y ...". Read only that sentence, and only when its Congress matches the
+    file's ``<congress>``; a mismatched Congress is left blank for manual review.
+    """
+    for note in explanation_notes:
+        match = _CURRENCY_LAW_RE.search(note)
+        if match is None:
+            continue
+        pair = _parse_public_law_pair(match["citation"])
+        if pair is None or str(pair[0]) != congress:
+            return None, None
+        return f"{pair[0]}-{pair[1]}", f"{pair[0]}-public-{pair[1]}"
+    return None, None
+
+
 def _current_through_public_law(values: tuple[str, ...]) -> tuple[str | None, str | None]:
     """Derive ``(current_through_law_number, current_through_law_id)`` from the highest valid stated PL."""
     parsed = [pair for value in values if (pair := _parse_public_law_pair(value)) is not None]
@@ -620,11 +645,16 @@ def parse_compilation_xml(
     preface_text: str | None = None
     preface_current_through: list[str] = []
     preface_citations: list[str] = []
+    preface_explanation_notes: list[str] = []
     if preface_el is not None:
         for cite_el in preface_el.findall(f"{_USLM_PREFIX}citationNote/{_USLM_PREFIX}citableAs"):
             cite_txt = " ".join(_literal_text(cite_el).split())
             if cite_txt:
                 preface_citations.append(cite_txt)
+        for note_el in preface_el.findall(f"{_USLM_PREFIX}explanationNote"):
+            note_txt = " ".join(_literal_text(note_el).split())
+            if note_txt:
+                preface_explanation_notes.append(note_txt)
         ed_el = preface_el.find(f"{_USLM_PREFIX}editionNote")
         if ed_el is not None:
             ed_txt = " ".join(_literal_text(ed_el).split())
@@ -756,6 +786,10 @@ def parse_compilation_xml(
     enacted_law_number, enacted_law_id = _enacted_public_law(congress_val, metadata.doc_number, metadata.citable_as)
     if enacted_law_number is None and not any(_PRIVATE_LAW_RE.search(citation) for citation in metadata.citable_as):
         enacted_law_number, enacted_law_id = _preface_public_law(congress_val, tuple(preface_citations))
+    if enacted_law_number is None and not any(_PRIVATE_LAW_RE.search(citation) for citation in metadata.citable_as):
+        enacted_law_number, enacted_law_id = _currency_public_law(
+            congress_val, tuple(preface_explanation_notes)
+        )
     citable_as = metadata.citable_as or tuple(preface_citations)
     cur_law_number, cur_law_id = _current_through_public_law(metadata.current_through_public_law)
     if cur_law_number is None and preface_current_through:
