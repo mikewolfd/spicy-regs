@@ -43,7 +43,8 @@ name, so their digests are recorded here, hashed from the bytes at `000770ea`:
   It pairs with `spicy_docs_citations-1.2.3+ss.kew8.20270101.1` and
   `spicy_docs_persons-0.1.8`. Built from `mikewolfd/spicy-docs` commit `db6d2dace25b41ac815aff4470aa1dd13ccb9109`
   (tree `188808a71abe79e44fd761fbc95c17f8978b5c33`) with `uv build --wheel`
-  (`SOURCE_DATE_EPOCH=1700000000`). All 746 packaged files match their `RECORD` hashes.
+  (`SOURCE_DATE_EPOCH=1700000000`). All 703 packaged source files (707 `RECORD`
+  entries) match their `RECORD` hashes.
   The wheel contains 4,306,225 bytes and has SHA-256 `62a0567a53ed45d2153e67d6249b4766cfbde981c5d6571cfb57861495883f31`.
   [Reader receipt](spicy_docs-0.85.0+readers.20270102.1.json) ·
   [Citations receipt](spicy_docs_citations-1.2.3+ss.kew8.20270101.1.json) ·
@@ -264,8 +265,9 @@ name, so their digests are recorded here, hashed from the bytes at `000770ea`:
   `rdflib` is optional, so `pyproject.toml` asks for the `rdf` extra to keep the DCAT and graph
   exports. Paired RefSpec wheel
   `refspec-0.1.0.dev35-py3-none-any.whl` (3,294,459 bytes) accepts EPA regional NPDES
-  prefixes (`01`–`10`) and WHD `case_id` `0` atop `dev34`. It built from `mikewolfd/RefSpec`
-  commit `8b005911f8dd40a6f518b5092fc64b8c89fc2164`. The image checks SHA-256
+  prefixes (`01`–`10`) and WHD `case_id` `0` (plus the updated `refspec/civic/*`
+  vocabulary assets on `mikewolfd/RefSpec` `main`) atop `dev34`. It built from
+  `mikewolfd/RefSpec` commit `8b005911f8dd40a6f518b5092fc64b8c89fc2164`. The image checks SHA-256
   `f144510ed6c2eac075f1b021093da2e6b64e156fc44a390fc9f88f3c418f6002`
   before installing it with `--no-deps`. The image pins RefSpec separately from the project lock.
   Only the `ddk-bridge` extra and dependency group use `data-design-kit`.

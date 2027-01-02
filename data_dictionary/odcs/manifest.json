@@ -1059,7 +1059,7 @@
     "epa-echo-water": {
       "family": "epa-echo-water",
       "path": "families/epa-echo-water.odcs.json",
-      "sha256": "f6eb5135e15a3e31ad528d93eba8fedc2845385d59e505b02deaff4fd4fd8c32",
+      "sha256": "7ac738f99eafb2d9da1e87bf442683d05530dba164833ce30d5bf668d3f2d706",
       "contract_id": "urn:spicy-regs:odcs:family:epa-echo-water",
       "domain": "spicygov",
       "secondary_domains": [
